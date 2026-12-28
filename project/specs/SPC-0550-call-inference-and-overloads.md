@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-7341,
@@ -66,7 +66,7 @@ check-phase dependency ordering (`walk/java_call.rs`), generic varargs
 binding, independent class/method type-parameter solving, constructor
 overload resolution, source and bytecode diamond inference (including
 anonymous diamonds and generic constructors), method references,
-inherited member and field lookup, and two-stage Kotlin call scheduling
+inherited member and field lookup, and Kotlin postponed-atom completion
 are implemented.
 
 ## Scope
@@ -93,12 +93,11 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   (`schedule_call`), argument leaf splitting (`Arguments::of`), JLS
   §18.5.2.2 check-phase dependency ordering (`attribute_in_order`), and
   generic invocation solving (`infer_generic_invocation`).
-- **`walk/call.rs`**: Drives Kotlin call scheduling (`schedule_call`),
-  `infer_call_combine`, receiver and supertype method lookup
-  (`lookup_method_in_type`, `lookup_method_in_type_direct`), constructor
-  diagnosis (`diagnose_constructor_call`), diamond candidate
-  construction and solving (`diamond_constructor_candidates`,
-  `solve_diamond`).
+- **`walk/call.rs`**: Implements `infer_call_combine`, receiver and
+  supertype method lookup (`lookup_method_in_type`,
+  `lookup_method_in_type_direct`), constructor diagnosis
+  (`diagnose_constructor_call`), diamond candidate construction and
+  solving (`diamond_constructor_candidates`, `solve_diamond`).
 - **`walk/java_property.rs`**: Finds the property Kotlin makes of a Java
   getter (`find`), types its read as a call of the getter (`read`),
   records a call of its value (`call_value`), and pairs the getter with
@@ -132,10 +131,13 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
 - **`walk/kotlin_call.rs` and `walk/kotlin_call/`**: Build Kotlin
   candidates, select within each scope level, map value arguments and
   report Kotlin call-application diagnostics.
+  `walk/kotlin_call/postponed.rs` drives Kotlin call scheduling
+  (`schedule_call`) and postponed-atom completion
+  (`complete_kotlin_call`).
 - **`walk/func.rs`**: Implements method reference typing
   (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
   `exact_constructor`), SAM extraction (`extract_sam_signature`), and
-  Kotlin call-signature pre-resolution (`resolve_call_signature`,
+  Kotlin call-signature pre-resolution (`resolve_call_targets`,
   `positions_candidates_disagree_on`).
 - **`walk/resolve.rs`**: Implements `resolve_new_expr_type`,
   `infer_field_access`, `lookup_field_in_type`, and JLS §6.5.5 lexical
@@ -230,16 +232,16 @@ selection. Kotlin method calls collect rejected receiver members and
 further visible callable layers after selection fails. Recovery typing
 uses the selected recovery candidate.
 
-#### Kotlin calls (`walk/call.rs`)
+#### Kotlin calls (`walk/kotlin_call/postponed.rs`)
 
-Kotlin calls use two-stage callback scheduling in `call::schedule_call`.
-`walk/kotlin_call/mapping.rs` runs `vlie_def::map_kotlin_arguments` for
-pre-typing expected-type propagation
-(`apply_expected_argument_mapping`), `KotlinCandidate` applicability
-(`map_candidate_arguments`), and check-phase typing — covering named
-arguments, Kotlin 1.4+ mixed positional-named arguments, defaulted
-parameters (including non-trailing defaults, defaults inherited from
-overridden source or bytecode declarations via
+Kotlin calls use candidate-owned postponed atoms and joint constraint
+completion. `walk/kotlin_call/mapping.rs` runs
+`vlie_def::map_kotlin_arguments` for pre-typing expected-type
+propagation (`apply_expected_argument_mapping`), `KotlinCandidate`
+applicability (`map_candidate_arguments`), and check-phase typing —
+covering named arguments, Kotlin 1.4+ mixed positional-named arguments,
+defaulted parameters (including non-trailing defaults, defaults
+inherited from overridden source or bytecode declarations via
 `effective_kotlin_parameters`, and named arguments after a default),
 `vararg` parameters (including non-trailing `vararg` and `*spread`,
 checking spread compatibility against `kotlin_view::vararg_parameter`),
@@ -255,7 +257,7 @@ inapplicable; the selected candidate passes its mapped call-site-ordered
 formal types once to the check phase:
 
 1. Evaluate the receiver standalone, with no expected type.
-2. Pre-resolve per-argument expected types via `resolve_call_signature`
+2. Pre-resolve per-argument expected types via `resolve_call_targets`
    and compute candidate disagreements via
    `positions_candidates_disagree_on`, both drawing from the same
    argument-mapped candidate collector (`call_candidates` /
@@ -292,16 +294,29 @@ formal types once to the check phase:
    same known inputs. The lambda infers its body without a
    candidate-specific return target, so the resulting function type
    informs applicability, as in the result-type overloads of `sumOf`.
-3. Split arguments syntactically into plain arguments and callbacks
-   (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain
-   arguments first in original order, re-resolve both the signature and
-   candidate disagreements with their concrete types (narrowing
-   potentially applicable candidates against concrete plain-argument
-   types when at least one fits), and push refined expected types to
-   callbacks in original order (REQ-2350). Calls without callbacks
-   evaluate all arguments in lexical order (REQ-2352). Type parameters
-   appearing only in a callback's return position solve from the
-   callback body's inferred return type (REQ-2351).
+3. The mapped `KotlinCandidate` queues lambda and callable-reference
+   arguments as postponed atoms. Ordinary arguments are evaluated in
+   lexical order (REQ-2352). An unresolved generic invocation in
+   argument position retains its `NestedCall` problem, including the
+   bounds from already attributed lambdas, to join the candidate's
+   constraint system. Suspension is limited to direct arguments of calls
+   that resume postponed atoms; constructor and anonymous object
+   creation arguments finish attribution immediately.
+4. Partially solve the candidate's constraints from its receiver,
+   expected result, ordinary arguments, joined nested calls, and
+   attributed atoms. Attribute the first postponed atom with usable
+   input types, including the receiver and implicit parameter through
+   the shared lambda scope binding. The receiver and parameters whose
+   types are inferred must be free of unresolved inference variables.
+   Explicitly typed lambda parameters are ready from their annotations.
+   If none has usable inputs, recover in source order. Repeat the
+   partial solve after every atom so a sibling argument or lambda result
+   can inform the next atom (REQ-2350, REQ-2351).
+5. Complete the selected candidate using `solve_joint` with the Kotlin
+   policy. A nested invocation in a lambda's result position contributes
+   its own return constraint. Record the nested invocations' solved type
+   arguments and result types from the completed system. A nested call's
+   uninformed variables remain eligible for inference until completion.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution
@@ -541,7 +556,7 @@ candidate.
 - **Source and bytecode expansion**: Both source and classpath callees
   walk `parameterized_supertypes` to the declaring ancestor via unified
   `Candidate::of` (`walk/candidate.rs`, REQ-2344) and
-  `resolve_call_signature` / `class_call_signature` (`walk/func.rs`),
+  `resolve_call_targets` / `class_call_signature` (`walk/func.rs`),
   converting wildcard receiver arguments through
   `java_captured_type_args` (Java) or `type_args_as_solved` (Kotlin,
   REQ-2345). For Java, vararg element expansion happens in the check

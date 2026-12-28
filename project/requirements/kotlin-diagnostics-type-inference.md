@@ -82,7 +82,7 @@ ImplicitNothingType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt,
@@ -97,12 +97,18 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundInformedByArgumentIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/BoundRewrittenFromInformedVariableIsClean.kt,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
-  crates/vlie-infer/src/walk/tests.rs]
+  crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsNoInformation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomPartialInstantiation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomFailedSuspension.kt]
 
 When a Kotlin generic call with no expected-type context, whose
 arguments all have known types, leaves a type parameter with no binding
 from its arguments or from body-driven builder solving, the type
-inference MUST report K10003 NoInformationForTypeParameter.
+inference MUST report K10003 NoInformationForTypeParameter. A relation
+between two otherwise uninformed variables of joined Kotlin calls MUST
+leave both variables eligible for this diagnostic after joint
+completion.
 
 ## REQ-6054
 

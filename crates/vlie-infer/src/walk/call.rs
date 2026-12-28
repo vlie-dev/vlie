@@ -15,8 +15,6 @@ use crate::declared_bounds::applied_bound_parts;
 use crate::refinements::NarrowTarget;
 use crate::subtype_checker::SubtypeChecker;
 
-use super::drive::{PostStep, Step, push_post, sched_child_with_expected};
-use super::func::resolve_call_signature;
 use super::overload::{maybe_emit_platform_coercion, resolve_call_return_type};
 
 /// The classes the declared bounds of the type variable `owner`'s `index`-th
@@ -223,204 +221,25 @@ pub(super) fn captured_bound_classes<'db>(
 
 // ── Call inference ───────────────────────────────────────────────────────
 
-/// Schedule a Kotlin call in the non-recursive walk: evaluate the receiver,
-/// then (once its type is known) resolve the signature and evaluate each
-/// argument with its per-parameter expected type, then combine. A Java call
-/// is scheduled by [`super::java_call::schedule_call`].
-pub(super) fn schedule_call<'db>(
-    stack: &mut Vec<Step<'db>>,
-    expr_id: ExprId<'db>,
-    receiver: Option<ExprId<'db>>,
-    outer: Option<ExprId<'db>>,
-) {
-    push_post(stack, PostStep::Expr(expr_id));
-    if let Some(r) = receiver {
-        // A call's receiver is its own standalone expression, not a poly
-        // expression subject to the *call's* enclosing target type (JLS
-        // §15.12: only the whole invocation, never its receiver, is
-        // context-dependent) — so it must not inherit whatever expected-type
-        // frame is currently on top of the stack. Without this, a chained
-        // generic call under an outer expected type (`final HashSet<Tuple2<
-        // Object, Object>> actual = empty().zip(empty());`) leaked that
-        // *outer* type down into solving the *receiver*'s own unrelated
-        // generic method (`empty()`'s own `<T> HashSet<T>`), binding its `T`
-        // to the whole outer `Tuple2<Object, Object>` instead of leaving it
-        // to solve from `empty()`'s own (lack of) argument context — nesting
-        // the outer type inside itself one level deeper than real.
-        sched_child_with_expected(stack, r, Expected::Nothing);
-    }
-    // The outer instance of `outer.super(...)` is a standalone expression
-    // too, evaluated before the receiver and the arguments (JLS 8.8.7.1).
-    if let Some(o) = outer {
-        sched_child_with_expected(stack, o, Expected::Nothing);
-    }
-}
-
-/// The parts of the call `expr_id` its steps read: its receiver, method name
-/// and arguments. `None` for any other expression, which no call step names.
-fn call_parts<'a, 'db>(
-    hir: &'a vlie_hir::BodyWithSourceMap<'db>,
-    expr_id: ExprId<'db>,
-) -> Option<(Option<ExprId<'db>>, &'a str, &'a [ExprId<'db>])> {
-    match &hir.body.exprs[expr_id] {
-        Expr::Call {
-            receiver,
-            method_name,
-            args,
-            ..
-        } => Some((*receiver, method_name.as_str(), args)),
-        _ => None,
-    }
-}
-
-/// A Kotlin call's step once its receiver is typed: resolve the signature
-/// and schedule each argument with its per-parameter expected type, then
-/// the call's own [`PostStep::CallAfterArgs`].
-pub(super) fn post_call_receiver<'db>(
+/// Register lambda arguments for loop analysis and inline contracts before
+/// the Kotlin candidate attributes any of their bodies.
+pub(super) fn register_kotlin_lambda_args<'db>(
     ctx: &mut InferenceContext<'db>,
-    stack: &mut Vec<Step<'db>>,
     expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    receiver_ty: Option<&InferTy<'db>>,
 ) {
-    let hir = Arc::clone(&ctx.bwsm);
-    let Some((receiver, method_name, args)) = call_parts(&hir, expr_id) else {
-        return;
-    };
-    if let Some(receiver) = receiver {
-        super::receivers::select_super(ctx, receiver, method_name, Some(args.len()));
-    }
-    if !args.is_empty() {
-        let facts = ctx.refinements.snapshot_top();
-        ctx.callee_facts.insert(expr_id, facts);
-    }
-    let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
     super::loops::register_lambda_args(ctx, args);
-    super::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty.as_ref());
-    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
-    let no_known_args = vec![None; args.len()];
-    // Per-arg expected types from the signature, when resolvable (PCLA /
-    // builder inference G2).
-    let expected = callee.expected(ctx, expr_id, args, &no_known_args);
-    // Inventory row 28: no target where the overloads disagree.
-    let disagree = callee.disagreements(ctx, expr_id, args, &no_known_args);
-    let expected_at = |i: usize| agreed_expected(&expected, &disagree, i);
-
-    // A callback argument (lambda/method-ref literal) — purely
-    // structural, the same syntactic test `builder_lambda_args_for`
-    // already uses — versus a plain one. When a call mixes both kinds,
-    // evaluate every plain argument first and re-resolve the signature
-    // from their own now-concrete types before computing a callback
-    // argument's expected type: a type parameter bindable from a plain
-    // argument (design: "a type parameter solvable only from a callback
-    // argument", Phase 1) then reaches the callback's own pushed
-    // expected type instead of collapsing to `Error`/`Postponed` for
-    // lack of any earlier binding source. Degrades to the original flat
-    // scheduling — provably identical behavior — whenever either group
-    // is empty (no callback argument to feed, or nothing plain to feed
-    // it from).
-    let is_callback = |a: ExprId<'db>| is_callback_argument(ctx, a);
-    let callback_positions: Vec<usize> = args
-        .iter()
-        .enumerate()
-        .filter(|&(_, &a)| is_callback(a))
-        .map(|(i, _)| i)
-        .collect();
-    let plain_positions: Vec<usize> = args
-        .iter()
-        .enumerate()
-        .filter(|&(_, &a)| !is_callback(a))
-        .map(|(i, _)| i)
-        .collect();
-    let mixed = !callback_positions.is_empty() && !plain_positions.is_empty();
-
-    if !mixed {
-        let scheduled: Vec<(ExprId<'db>, Expected<'db>)> = args
-            .iter()
-            .enumerate()
-            .map(|(i, a)| (*a, expected_at(i)))
-            .collect();
-        push_post(stack, PostStep::CallAfterArgs(expr_id));
-        for (a, expected) in scheduled.into_iter().rev() {
-            sched_child_with_expected(stack, a, expected);
-        }
-        super::implicit_it::record_open_call(
-            ctx,
-            expr_id,
-            std::iter::empty(),
-            callback_positions.len(),
-        );
-        return;
-    }
-
-    let plain_scheduled: Vec<(ExprId<'db>, Expected<'db>)> = plain_positions
-        .iter()
-        .map(|&i| (args[i], expected_at(i)))
-        .collect();
-
-    push_post(stack, PostStep::CallAfterArgs(expr_id));
-    push_post(stack, PostStep::CallAfterPlainArgs(expr_id));
-    for (a, expected) in plain_scheduled.into_iter().rev() {
-        sched_child_with_expected(stack, a, expected);
-    }
-}
-
-/// What a call expects of its argument `i`: what `expected` says, unless
-/// `disagree` says that the functions the call can mean expect different
-/// types there. A shared callback input target already accounts for the
-/// disagreement, as does a target on which they all expect nothing.
-fn agreed_expected<'db>(expected: &[Expected<'db>], disagree: &[bool], i: usize) -> Expected<'db> {
-    match expected.get(i) {
-        Some(Expected::Nothing) => Expected::Nothing,
-        Some(inputs @ Expected::CallbackInputs(_)) => inputs.clone(),
-        Some(expected) if !disagree[i] => expected.clone(),
-        _ => Expected::Unknown,
-    }
+    super::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty);
 }
 
 /// Whether the argument `arg` is a callback, a lambda or a method reference,
-/// which a Kotlin call types after its plain arguments.
+/// which Kotlin candidate completion attributes when its inputs are ready.
 pub(super) fn is_callback_argument<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
     matches!(
         ctx.bwsm.body.exprs[arg],
         Expr::Lambda { .. } | Expr::MethodRef { .. }
     )
-}
-
-/// A Kotlin call's step once its plain arguments are typed: resolve the
-/// signature and candidate disagreements again from their types and schedule
-/// each callback argument with its per-parameter expected type.
-pub(super) fn post_call_plain_args<'db>(
-    ctx: &mut InferenceContext<'db>,
-    stack: &mut Vec<Step<'db>>,
-    expr_id: ExprId<'db>,
-) {
-    let hir = Arc::clone(&ctx.bwsm);
-    let Some((receiver, method_name, args)) = call_parts(&hir, expr_id) else {
-        return;
-    };
-    let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
-    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
-    let known_arg_tys: Vec<Option<Type<'db>>> = args
-        .iter()
-        .map(|&a| {
-            if is_callback_argument(ctx, a) {
-                None
-            } else {
-                Some(ctx.table.resolve_completely(ctx.expr_ty(a), None, ctx.db))
-            }
-        })
-        .collect();
-    let expected = callee.expected(ctx, expr_id, args, &known_arg_tys);
-    let disagree = callee.disagreements(ctx, expr_id, args, &known_arg_tys);
-    for (i, &a) in args.iter().enumerate().rev() {
-        if !is_callback_argument(ctx, a) {
-            continue;
-        }
-        let expected = agreed_expected(&expected, &disagree, i);
-        sched_child_with_expected(stack, a, expected);
-    }
-    let plain = known_arg_tys.iter().copied().flatten();
-    let callbacks = args.len() - plain.clone().count();
-    super::implicit_it::record_open_call(ctx, expr_id, plain, callbacks);
 }
 
 /// A call's step once its receiver and arguments are typed: select the
@@ -992,116 +811,9 @@ pub(super) fn local_function_parameters<'db>(
         .collect()
 }
 
-/// What a Kotlin call passes its arguments to.
-enum Callee<'a, 'db> {
-    /// A function of this name: a member or an extension of the receiver's
-    /// type, or without a receiver, one in scope.
-    Function(Option<InferTy<'db>>, &'a str),
-    /// A value of a function type, which declares these parameters.
-    Value(Vec<Type<'db>>),
-}
-
-impl<'db> Callee<'_, 'db> {
-    /// What the callee expects of each argument, as far as the types
-    /// `known_arg_tys` of the arguments typed so far tell. Empty when it is
-    /// no function of the name that takes the arguments.
-    fn expected(
-        &self,
-        ctx: &InferenceContext<'db>,
-        expr_id: ExprId<'db>,
-        args: &[ExprId<'db>],
-        known_arg_tys: &[Option<Type<'db>>],
-    ) -> Vec<Expected<'db>> {
-        match self {
-            Self::Function(receiver, name) => {
-                resolve_call_signature(ctx, expr_id, receiver.as_ref(), name, args, known_arg_tys)
-                    .unwrap_or_default()
-            }
-            Self::Value(params) => params
-                .iter()
-                .map(|&param| Expected::Type(InferTy::Resolved(param)))
-                .collect(),
-        }
-    }
-
-    /// The argument positions at which the functions the call can mean
-    /// expect different types.
-    fn disagreements(
-        &self,
-        ctx: &InferenceContext<'db>,
-        expr_id: ExprId<'db>,
-        args: &[ExprId<'db>],
-        known_arg_tys: &[Option<Type<'db>>],
-    ) -> Vec<bool> {
-        match self {
-            Self::Function(receiver, name) => super::func::positions_candidates_disagree_on(
-                ctx,
-                expr_id,
-                receiver.as_ref(),
-                name,
-                args,
-                known_arg_tys,
-            ),
-            Self::Value(_) => vec![false; args.len()],
-        }
-    }
-}
-
-/// What the Kotlin call `expr_id` of `name` on `receiver`, of type
-/// `receiver_ty`, passes a callback argument to. A call of a value, a name in
-/// scope or a property of `receiver`, calls the function its function type
-/// describes, or for a class type, its `invoke` operator. A call without a
-/// callback argument keeps its receiver and name, since only a callback needs
-/// the parameters before it is typed.
-fn callee<'a, 'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    receiver: Option<ExprId<'db>>,
-    receiver_ty: Option<InferTy<'db>>,
-    name: &'a str,
-    args: &[ExprId<'db>],
-) -> Callee<'a, 'db> {
-    if super::flow::is_java(ctx) || !args.iter().any(|&arg| is_callback_argument(ctx, arg)) {
-        return Callee::Function(receiver_ty, name);
-    }
-    let value = match (receiver, &receiver_ty) {
-        (None, _) => match super::implicit_it::implicit_it(ctx, expr_id) {
-            Some(it) => super::implicit_it::callee_type(ctx, expr_id, it).map(InferTy::Resolved),
-            None => value_in_scope(ctx, expr_id, name),
-        },
-        (Some(_), Some(InferTy::Resolved(site))) => {
-            called_through_receiver(ctx, expr_id, receiver, &receiver_ty, *site, name)
-        }
-        _ => None,
-    };
-    let Some(InferTy::Resolved(value)) = value else {
-        return Callee::Function(receiver_ty, name);
-    };
-    match value.kind(ctx.db) {
-        TypeKind::Applied { .. } => Callee::Function(
-            Some(InferTy::Resolved(value)),
-            ConventionName::Invoke.as_str(),
-        ),
-        // An extension function type takes its receiver before the call's
-        // dot or as the first argument.
-        TypeKind::Function {
-            receiver, params, ..
-        } => match receiver {
-            Some(own) if args.len() == params.len() + 1 => Callee::Value(
-                std::iter::once(*own)
-                    .chain(params.iter().copied())
-                    .collect(),
-            ),
-            _ if args.len() == params.len() => Callee::Value(params.to_vec()),
-            _ => Callee::Function(receiver_ty, name),
-        },
-        _ => Callee::Function(receiver_ty, name),
-    }
-}
-
 /// The type of the value that the bare call `expr_id` of `name` calls, when
 /// the name is that of a value in scope and not of a declared function.
-fn value_in_scope<'db>(
+pub(super) fn value_in_scope<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     name: &str,
@@ -1126,7 +838,7 @@ fn value_in_scope<'db>(
 /// the type `site`, calls: the receiver itself for `f.invoke { .. }` on a
 /// function type, a property of the receiver, or a value in scope of a
 /// function type with a receiver. `None` when `site` has a function `name`.
-fn called_through_receiver<'db>(
+pub(super) fn called_through_receiver<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Option<ExprId<'db>>,
@@ -4887,14 +4599,29 @@ fn resolve_generic_method<'db>(
         )
         .map(|inferred| inferred.ty);
     }
+    // Each attribution owns its deferred diagnostics, including a retry of
+    // a candidate whose attempted suspension could not retain its problem.
+    ctx.kotlin_nested_no_information.remove(&expr_id);
     type_literals_by_references(ctx, &param_types, args, arg_tys, &mut arg_concrete);
     let mut pairs = super::solve::argument_pairs(ctx, &param_types, &arg_concrete, is_vararg);
+    let joined: Vec<_> = args
+        .iter()
+        .zip(&pairs)
+        .enumerate()
+        .filter_map(|(i, (&arg, &(formal, _)))| {
+            super::kotlin_call::joint_argument(ctx, arg, formal)
+                .map(|kind| super::solve::Joined { pair: i, kind })
+        })
+        .collect();
     pairs.extend(extension_constraint(ctx, candidate, expr_id));
     // The formals whose actual says something about them, be it that its own
     // type is in error. `null` and a function literal without a type of its
     // own say nothing.
     let unread: Vec<Type<'db>> = pairs
         .iter()
+        .enumerate()
+        .filter(|(index, _)| !joined.iter().any(|j| j.pair == *index))
+        .map(|(_, pair)| pair)
         .filter(|(_, actual)| match actual.kind(ctx.db) {
             TypeKind::Never => false,
             TypeKind::Function { .. } => {
@@ -4949,21 +4676,48 @@ fn resolve_generic_method<'db>(
         throws: candidate.throws.clone(),
         callbacks: super::solve::callback_exceptions(ctx, &param_types, args),
     };
-    let sol = super::solve::solve(
-        ctx,
-        &super::solve::Problem {
-            owner: tp_owner,
-            declared_bounds,
-            pairs,
-            return_target: target.map(|t| (ret_ty, t)),
-            lower,
-            exact: Vec::new(),
-            mode,
-            exceptions,
-        },
-    );
+    let problem = super::solve::Problem {
+        owner: tp_owner,
+        declared_bounds,
+        pairs,
+        return_target: target.map(|t| (ret_ty, t)),
+        lower,
+        exact: Vec::new(),
+        mode,
+        exceptions,
+    };
+    let jointly_inferred = !joined.is_empty();
+    let sol = super::solve::solve_joint(ctx, &problem, &joined, super::solve::Retry::WithoutTarget);
     if let Some(ty) = finish_unsettled_generic_call(ctx, expr_id, tp_owner, ret_ty, &sol) {
         return Some(ty);
+    }
+    if !sol.inconsistent && mode == crate::infer::CompletionMode::Applicability {
+        ctx.nested_calls.insert(
+            expr_id,
+            super::solve::NestedCall {
+                call: expr_id,
+                owner: tp_owner,
+                declared_bounds: problem.declared_bounds.clone(),
+                pairs: problem.pairs.clone(),
+                joined,
+                ret: ret_ty,
+                throws: Vec::new(),
+                exact: Vec::new(),
+                lower: problem.lower.clone(),
+                pending: args
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, &arg)| {
+                        (is_callback_argument(ctx, arg)
+                            && ctx.in_progress.expr_tys.get(arg).is_none())
+                        .then_some((i, arg))
+                    })
+                    .collect(),
+            },
+        );
+    } else if !sol.inconsistent {
+        super::kotlin_call::record_nested(ctx, expr_id, &sol);
+        ctx.nested_calls.remove(&expr_id);
     }
     let mut solved = sol.types_or_error(ctx.db);
     super::nullable_inference::widen_to_type_variables(ctx, own, ret_ty, &given, &mut solved);
@@ -4981,14 +4735,21 @@ fn resolve_generic_method<'db>(
         )));
     }
 
-    if !has_expected_context {
+    if !has_expected_context
+        || jointly_inferred
+        || mode == crate::infer::CompletionMode::Applicability
+    {
         for (i, tp_name) in own.names.iter().enumerate() {
             if sol.informed[i] {
                 continue;
             }
             // K10007: kotlinc allows one builder lambda per postponed type
             // parameter; every one past the first is flagged at its own range.
-            for &excess in builder_args[i].iter().skip(1) {
+            for &excess in builder_args[i]
+                .iter()
+                .skip(1)
+                .filter(|_| !has_expected_context)
+            {
                 ctx.in_progress
                     .diagnostics
                     .push(vlie_common::Diagnostic::new(
@@ -5014,13 +4775,25 @@ fn resolve_generic_method<'db>(
                     .is_empty()
                     || uses_receiver_out_of_sight(ctx, &builder_args[i]);
                 if !is_constrained {
-                    detect_no_information_for_type_param(ctx, expr_id, tp_name.as_str());
+                    if mode == crate::infer::CompletionMode::Applicability {
+                        ctx.kotlin_nested_no_information
+                            .entry(expr_id)
+                            .or_default()
+                            .push((i, tp_name.clone()));
+                    } else if !has_expected_context
+                        || (jointly_inferred
+                            && !ret_ty.mentions_type_param(ctx.db, tp_owner, i as u16))
+                    {
+                        detect_no_information_for_type_param(ctx, expr_id, tp_name.as_str());
+                    }
                 }
-                solved[i] = Type::new_error(ctx.db);
+                if !has_expected_context {
+                    solved[i] = Type::new_error(ctx.db);
+                }
             }
             // K10008 / K10009: the other two builder-inference restrictions,
             // whether or not the body's calls solved the variable.
-            if !builder_args[i].is_empty() {
+            if !has_expected_context && !builder_args[i].is_empty() {
                 let id = InferVarId::new(mint_postponed_var_id(expr_id, i as u16));
                 check_postponed_receiver_escapes(ctx, id, &builder_args[i]);
                 check_postponed_anonymous_type(ctx, expr_id, solved[i]);

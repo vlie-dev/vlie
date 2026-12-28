@@ -40,6 +40,8 @@ pub(super) enum PostStep<'db> {
     JoinSafeCall(ExprId<'db>),
     /// Join normal body completion and continues before a Kotlin loop step.
     LoopAfterBody(ExprId<'db>),
+    /// Join the resumed Kotlin call's exit facts with the saved facts.
+    JoinRefinements,
     /// Record a `try` body's completion and switch to exceptional catch entry.
     TryAfterBody(ExprId<'db>),
     /// Fold a `catch` handler's completion and restore sibling catch entry.
@@ -103,10 +105,13 @@ pub(super) enum PostStep<'db> {
         /// Whether the switch's type starts from the first arm's (JLS 15.28.1).
         lub_from_first: bool,
     },
-    /// A Kotlin call's callback arguments, scheduled once its plain arguments
-    /// are typed.
-    CallAfterPlainArgs(ExprId<'db>),
-    /// A call's type, once its receiver and arguments are typed.
+    /// Resume Kotlin candidate completion after an argument is attributed.
+    CompleteKotlinCall {
+        expr: ExprId<'db>,
+        /// True once an enclosing candidate resumes this call's atoms.
+        resumed: bool,
+    },
+    /// A Java call's type once its arguments are typed.
     CallAfterArgs(ExprId<'db>),
     /// The callback operand of a Kotlin operator that stands for a call,
     /// scheduled once the operand that receives the call is typed.
@@ -199,6 +204,8 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
                 super::expr::eval_one(ctx, id, &mut stack);
                 super::integer_literal::record_contextual_type(ctx, id);
             }
+            // The enclosing candidate checks this call after resuming its atoms.
+            Step::CheckLoopReachability(id) if ctx.kotlin_suspended.contains_key(&id) => {}
             Step::CheckLoopReachability(id) => {
                 super::loops::resolve_lambda_args(ctx, id);
                 if super::flow::is_never(ctx, &ctx.expr_ty(id)) {
@@ -217,6 +224,7 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
         PostStep::LoopAfterBody(id) => ctx
             .refinements
             .finish_loop_body(id, &ctx.inline_loop_lambdas),
+        PostStep::JoinRefinements => ctx.refinements.join_saved(),
         PostStep::TryAfterBody(body) => {
             let diverges = super::flow::is_never(ctx, &ctx.expr_ty(body));
             let writes = crate::refinements::collect_assigned_targets(ctx, body);
@@ -286,8 +294,8 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             result,
             lub_from_first,
         } => super::flow::post_match_arm(ctx, stack, expr, arm, result, lub_from_first),
-        PostStep::CallAfterPlainArgs(expr) => {
-            super::call::post_call_plain_args(ctx, stack, expr);
+        PostStep::CompleteKotlinCall { expr, resumed } => {
+            super::kotlin_call::complete_kotlin_call(ctx, stack, expr, resumed);
         }
         PostStep::CallAfterArgs(expr) => super::call::post_call_args(ctx, expr),
         PostStep::OperatorCallback(expr) => {

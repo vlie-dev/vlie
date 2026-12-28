@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2200,
@@ -375,6 +375,11 @@ fail silently).
 - **Error recovery**: Unresolved names (REQ-2206), ambiguous overloads
   (REQ-2207), and type mismatches record `TypeKind::Error` after
   emitting a diagnostic so later operations absorb without cascading.
+
+Kotlin call-specific postponed atoms are attributed during candidate
+completion in the body walk, using the joined nested invocation system
+(`SPC-0550`). Unresolved standalone lambda targets use the
+deferred-lambda pass.
 
 ### Phase 2: Deferred lambdas and Java functional checks
 

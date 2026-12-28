@@ -2,7 +2,7 @@
 id: SPC-0570
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2401,
@@ -48,14 +48,14 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                       |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                           |
-| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs` |
+| Property                 | Value                                                                                                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                            |
+| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
-Kotlin phase-1 callback targets—solve through this engine.
+Kotlin postponed-atom targets—solve through this engine.
 
 ## Scope
 
@@ -86,15 +86,15 @@ large solver dependency into the hottest analysis path.
 
 ### Consumers
 
-| Consumer                                                                       | What it reads                                                                                         |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `walk::call` / `walk::java_call`                                               | Invocation type, joint nested-call resolutions, and check-phase callback inputs                       |
-| `schedule_call` / `generic_param_types`                                        | Per-argument expected types for Kotlin phase-1 callback scheduling                                    |
-| `walk::overload`                                                               | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
-| `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001` | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
-| `K10003`, `K10004`, `K10005`, `K10007`, `K10008`, `K10009`, `K90001`           | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
-| `flow_diagnostics`, `vlie-analysis`                                            | Final expression types in `InferenceResult`                                                           |
-| Salsa (`inference(db, FunctionLoc)`)                                           | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
+| Consumer                                                                         | What it reads                                                                                         |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `walk::call` / `walk::java_call`                                                 | Invocation type, joint nested-call resolutions, and check-phase callback inputs                       |
+| `walk/kotlin_call/postponed.rs` (`complete_kotlin_call`) / `generic_param_types` | Partial expected types for Kotlin postponed-atom completion                                           |
+| `walk::overload`                                                                 | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
+| `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001`   | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
+| `K10003`, `K10004`, `K10005`, `K10007`, `K10008`, `K10009`, `K90001`             | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
+| `flow_diagnostics`, `vlie-analysis`                                              | Final expression types in `InferenceResult`                                                           |
+| Salsa (`inference(db, FunctionLoc)`)                                             | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
 
 ### `Problem` and `Solution` contract (`walk/solve.rs`)
 
@@ -182,10 +182,10 @@ flowchart LR
   `view: ClassViewKey<'db>`, and failure flags (`inconsistent`,
   `failure`, `stuck_failure`, `capture_failed`, `unsettled`). In Java,
   nested invocations join the enclosing session via `solve_joint` and
-  `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); in Kotlin,
-  nested calls solve independently under
-  `CompletionMode::Applicability`. Sessions never outlive one
-  `inference` query run (`REQ-2410`).
+  `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); Kotlin nested
+  invocations join the enclosing session through `solve_joint` during
+  postponed-atom completion. Sessions never outlive one `inference`
+  query run (`REQ-2410`).
 - **Structural variable operations (`infer/substitution.rs`)**:
   `mentions` supplies the occurs check and ground-bound test. It
   examines all compound type children, including enclosing types, both
@@ -282,7 +282,11 @@ flowchart LR
   (`add_stuck`/`release_stuck`) models JLS §18.5.2.2 callback
   dependencies, while `walk/java_call.rs` drives multi-round attribution
   using `Solution::influence` (`InferenceSession::reach`). In Kotlin,
-  `schedule_call` runs a two-phase plain-then-callback walk.
+  `KotlinCandidate` owns the remaining lambda and callable-reference
+  atoms. The walk joins unresolved nested invocation problems and
+  partially solves the bound set again after attributing each ready
+  atom. The completed solution supplies the enclosing and nested call
+  instantiations.
 - A deferred lambda result can itself be a generic invocation or diamond
   creation. The check phase retains variables named by its pending
   constraints until the input types are known. For an equality

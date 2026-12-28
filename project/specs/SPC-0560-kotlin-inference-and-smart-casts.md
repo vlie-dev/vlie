@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2250,
@@ -44,10 +44,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -222,10 +222,15 @@ return the property's type with receiver arguments substituted.
   literal's `vlie_hir::Expr::Lambda` carries no receiver because the
   expected function type is known only during inference after HIR
   lowering.
-- `generic_param_types` runs Phase 1 (`phase_one_instantiation`) to
-  solve type parameters already determined by plain arguments or the
-  call's expected return type (`REQ-8467`), pushing per-argument
-  expected types to callbacks.
+- `generic_param_types` runs `partial_instantiation` for the candidate's
+  remaining postponed atoms. It joins open generic argument calls and
+  uses the receiver, expected result, attributed arguments, and recorded
+  builder bounds to determine the next atom's input types (`REQ-8467`).
+  Completion attributes one ready atom at a time, preferring known
+  inputs in source order and recovering in source order if none are
+  ready. A lambda result can inform a later lambda's input or a nested
+  invocation's type argument. The selected candidate completes the
+  joined system (`SPC-0550`).
 - Any remaining type parameter occurring in a lambda's receiver position
   (`Function { receiver: Some(recv), .. }`) or a callback's return
   position is minted as
@@ -239,7 +244,7 @@ return the property's type with receiver arguments substituted.
   `K10008 KBuilderInferenceStubReceiverEscapes`).
   `resolve_generic_method` feeds those bounds as `Problem.lower` into
   `KotlinPolicy` (`REQ-8466`).
-- `resolve_call_signature` resolves same-file top-level functions and
+- `resolve_call_targets` resolves same-file top-level functions and
   receiver/enclosing-class members (not imported or stdlib classpath
   facades such as `buildList`/`buildMap`), and `resolve_generic_method`
   skips `K10003`–`K10009` for bytecode callees.
@@ -383,9 +388,9 @@ return the property's type with receiver arguments substituted.
   B) or its implicit `it` (Case A) its type at every level of nesting.
   Receiver-lambda scope functions (`with`, `run`, `apply`, `myRun`,
   `myApply` with `block: T.() -> R`) populate `lambda_receiver_scopes`
-  through `bind_lambda_implicit_scope`. In a safe call, `x?.let { }`,
-  the receiver's type holds no null
-  (`InferenceContext::call_receiver_ty`).
+  through `bind_lambda_implicit_scope` when their postponed atom is
+  attributed. In a safe call, `x?.let { }`, the receiver's type holds no
+  null (`InferenceContext::call_receiver_ty`).
 - **Operator conventions (`walk/operator_call.rs`, `walk/invoke.rs`)**:
   `+`, `-`, `*`, `/`, `%`, unary `-`, `+` and `!`, `in`, `!in`, `a[i]`
   and the call `a()` of a value whose type is no function type are typed
@@ -634,9 +639,9 @@ in JVM bytecode while preserving the `suspend` flag and
   positional parameters so lambda bodies resolve implicit `this` members
   and constrain `R` directly. Java callers continue to read the raw JVM
   `FunctionN` descriptor with `Continuation` as an ordinary parameter.
-- **Trailing-lambda alignment and Phase 1 argument mapping
+- **Trailing-lambda alignment and partial-solution argument mapping
   (`walk/kotlin_call/mapping.rs`, `walk/func.rs`,
-  `walk/bare_call.rs`)**: Both `resolve_call_signature` and
+  `walk/bare_call.rs`)**: Both `resolve_call_targets` and
   `positions_candidates_disagree_on` share the same mapped candidate
   collector (`call_candidates` / `receiver_member_candidates`),
   projecting Kotlin bare, member, inherited-member, extension, and
@@ -644,7 +649,7 @@ in JVM bytecode while preserving the `suspend` flag and
   and Kotlin bytecode `@kotlin.Metadata` records) into call-argument
   order through `kotlin_call::apply_expected_argument_mapping` (backed
   by `vlie_def::map_kotlin_arguments`) before arity/applicability
-  filtering, disagreement comparison, and Phase 1 solving
+  filtering, disagreement comparison, and partial solving
   (`generic_param_types`). Named and reordered arguments, omitted
   defaulted parameters, non-trailing `vararg` spans (supplying array
   expected types to named or `*spread` `vararg` arguments), and trailing
@@ -653,12 +658,12 @@ in JVM bytecode while preserving the `suspend` flag and
   fallback), and concrete plain-argument types narrow potentially
   applicable candidates before callbacks are scheduled (`SPC-0550`).
   Spread arguments (`*arr`) unwrap to their array element type when
-  paired against an element-typed `vararg` placeholder in Phase 1. For
-  Kotlin calls whose callee exposes no parameter metadata and supplies
-  fewer arguments than declared parameters with a trailing lambda,
-  `align_expected_to_args` aligns the trailing lambda to the **last**
-  parameter before Phase 1 solving, disagreement comparison, and
-  postponed-variable detection so omitted leading parameters with
+  paired against an element-typed `vararg` placeholder during partial
+  solving. For Kotlin calls whose callee exposes no parameter metadata
+  and supplies fewer arguments than declared parameters with a trailing
+  lambda, `align_expected_to_args` aligns the trailing lambda to the
+  **last** parameter before partial solving, disagreement comparison,
+  and postponed-variable detection so omitted leading parameters with
   defaults (as in `runBlocking { 42 }`) do not misalign the lambda
   against parameter 0 (`REQ-2265`). Source `ParamItem` declarations also
   record explicit defaults.
@@ -984,7 +989,9 @@ pub(crate) enum Narrowing<'db> {
   call-argument lambda literals contribute only when every crossed
   argument resolves to an inline parameter without `noinline` or
   `crossinline` and the non-local jump feature is enabled. The walk
-  retains pending snapshots until the enclosing calls resolve. The
+  retains pending snapshots until the enclosing calls resolve. Direct
+  lambda arguments are registered before postponed-atom attribution, and
+  a suspended call's reachability check runs after its atoms resume. The
   loop's conditional break participates in the exit join unless its
   condition is literal true. An expression of non-null `Nothing` leaves
   no continuing path. A jump across a `finally` drops facts invalidated

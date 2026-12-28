@@ -587,6 +587,7 @@ fn raw_generic_constructor_reference<'db>(
         ret,
         throws: Vec::new(),
         exact: Vec::new(),
+        lower: Vec::new(),
         pending: Vec::new(),
     })
 }
@@ -1070,6 +1071,7 @@ pub(super) fn infer_generic_invocation<'db>(
                     ret,
                     throws: candidate.throws.clone(),
                     exact: arguments.exact.clone(),
+                    lower: Vec::new(),
                     pending: arguments.pending.clone(),
                 },
             );

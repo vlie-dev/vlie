@@ -236,9 +236,8 @@ pub(crate) struct LambdaReturnFrame<'db> {
     /// `(try_depth_at_return, refinement_snapshot)` for each local `return`
     /// targeting this callable.
     pub(crate) return_exits: Vec<(usize, crate::refinements::RefinementLayer<'db>)>,
-    /// Value types of each local `return` targeting this callable (`Unit` when
-    /// no value expression is written).
-    pub(crate) return_tys: Vec<InferTy<'db>>,
+    /// Each local return's value expression and type (`Unit` for a bare return).
+    pub(crate) returns: Vec<(Option<ExprId<'db>>, InferTy<'db>)>,
 }
 
 /// The receiver a Kotlin function literal's body has, and the literal.
@@ -691,6 +690,9 @@ pub(crate) struct InferenceContext<'db> {
     /// In Java, each operand of a conditional argument is one too
     /// (`add_conditional_operands`).
     pub(crate) call_arguments: FxHashSet<ExprId<'db>>,
+    /// Kotlin arguments whose enclosing call has a postponed-atom continuation.
+    /// Constructor and anonymous object creation steps do not resume atoms.
+    pub(crate) kotlin_resumable_arguments: FxHashSet<ExprId<'db>>,
     /// The type of each Java cast whose operand is a call, by that call: the
     /// result a signature-polymorphic invocation takes there (JLS 15.12.3).
     /// It never constrains generic inference through the expected-type stack.
@@ -778,9 +780,9 @@ pub(crate) struct InferenceContext<'db> {
     /// unrelated call, or returned from the lambda) — anything containing
     /// `Postponed` that is *not* in this set is an escape.
     pub(crate) postponed_consumed_args: FxHashSet<ExprId<'db>>,
-    /// The inference problem of each Java generic call in argument position
-    /// whose target is not yet a proper type, which the enclosing invocation
-    /// solves jointly with its own (JLS 18.5.2, ADR-0611).
+    /// The inference problem of each generic call in argument or lambda-result
+    /// position whose target is not yet proper. The enclosing invocation joins
+    /// its bounds before completing the candidate (SPC-0550).
     ///
     /// A poly invocation has no standalone type: `instanceOf(A.class)` is an
     /// `instanceOf` of any supertype of `A`, and which one belongs to the
@@ -789,6 +791,13 @@ pub(crate) struct InferenceContext<'db> {
     /// here; the enclosing call's solve adds its variables and bounds to its
     /// own and then re-types the argument against the parameter it solved.
     pub(crate) nested_calls: FxHashMap<ExprId<'db>, crate::walk::NestedCall<'db>>,
+    /// Kotlin nested calls' uninformed variables, diagnosed after completion.
+    pub(crate) kotlin_nested_no_information:
+        FxHashMap<ExprId<'db>, Vec<(usize, smol_str::SmolStr)>>,
+    /// Pending Kotlin nested calls and the facts at their argument site.
+    pub(crate) kotlin_suspended: FxHashMap<ExprId<'db>, crate::refinements::RefinementLayer<'db>>,
+    /// Result expressions of attributed Kotlin lambdas with an open nested call.
+    pub(crate) kotlin_joined_lambda_results: FxHashMap<ExprId<'db>, Vec<Option<ExprId<'db>>>>,
     /// Each Java method reference in argument position that elides its type
     /// arguments and denotes a generic method whose return type names its own
     /// type parameters, by the method it denotes: the enclosing invocation
@@ -1018,8 +1027,22 @@ impl<'db> InferenceContext<'db> {
                 _ => Vec::new(),
             })
             .collect();
-        let mut lambda_results = lambda_result_expressions(&bwsm.body);
-        if file_import_map.language == vlie_common::Language::Java {
+        let java = file_import_map.language == vlie_common::Language::Java;
+        let kotlin_resumable_arguments = if java {
+            FxHashSet::default()
+        } else {
+            bwsm.body
+                .exprs
+                .iter()
+                .filter_map(|(_, expr)| match expr {
+                    vlie_hir::Expr::Call { args, .. } => Some(args.iter().copied()),
+                    _ => None,
+                })
+                .flatten()
+                .collect()
+        };
+        let mut lambda_results = lambda_result_expressions(&bwsm.body, !java);
+        if java {
             add_poly_operands(&bwsm.body, &mut call_arguments);
             add_poly_operands(&bwsm.body, &mut lambda_results);
         }
@@ -1110,6 +1133,7 @@ impl<'db> InferenceContext<'db> {
             call_receivers,
             assigned_variables,
             call_arguments,
+            kotlin_resumable_arguments,
             polymorphic_cast_targets: FxHashMap::default(),
             lambda_results,
             captured_mutable_locals,
@@ -1126,6 +1150,9 @@ impl<'db> InferenceContext<'db> {
             callee_facts: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
+            kotlin_nested_no_information: FxHashMap::default(),
+            kotlin_suspended: FxHashMap::default(),
+            kotlin_joined_lambda_results: FxHashMap::default(),
             nested_method_refs: FxHashMap::default(),
             formal_fits: std::cell::RefCell::default(),
             attributed_lambdas: FxHashMap::default(),
@@ -1580,6 +1607,27 @@ impl<'db> InferenceContext<'db> {
     /// Consume the context, run fixup, and produce the final `InferenceResult`.
     pub(crate) fn fixup(mut self) -> InferenceResult<'db> {
         let db = self.db;
+        let mut missing_nested: Vec<_> = std::mem::take(&mut self.kotlin_nested_no_information)
+            .into_iter()
+            .collect();
+        missing_nested.sort_by_key(|(expr, _)| expr.into_raw().into_u32());
+        for (expr, missing) in missing_nested {
+            let solved = self.in_progress.method_type_args.get(&expr);
+            for (index, name) in missing {
+                if solved
+                    .and_then(|(_, types)| types.get(index))
+                    .is_none_or(|ty| ty.has_error(db))
+                {
+                    self.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::KNoInformationForTypeParameter,
+                            self.expr_diagnostic_range(expr),
+                            [name],
+                        ));
+                }
+            }
+        }
         let mut expr_types: Vec<Option<Type<'db>>> = vec![None; self.bwsm.body.exprs.len()];
 
         // A deferred lambda's own body (`infer_lambda_deferred`, Phase 2 of
@@ -2438,7 +2486,10 @@ pub(crate) fn switch_results<'db>(
 
 /// The result expressions of every lambda in the body, excluding returns
 /// belonging to nested lambdas.
-fn lambda_result_expressions<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<ExprId<'db>> {
+fn lambda_result_expressions<'db>(
+    body: &vlie_hir::Body<'db>,
+    kotlin: bool,
+) -> FxHashSet<ExprId<'db>> {
     use vlie_hir::{Expr, HirNode, each_child};
     let mut results = FxHashSet::default();
     for (_, e) in body.exprs.iter() {
@@ -2451,6 +2502,16 @@ fn lambda_result_expressions<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<ExprI
         if !matches!(body.exprs[*lambda_body], Expr::Block { .. }) {
             results.insert(*lambda_body);
             continue;
+        }
+        if kotlin {
+            let mut tail = *lambda_body;
+            while let Expr::Block {
+                tail: Some(next), ..
+            } = body.exprs[tail]
+            {
+                tail = next;
+            }
+            results.insert(tail);
         }
         let mut work = vec![HirNode::Expr(*lambda_body)];
         while let Some(node) = work.pop() {
