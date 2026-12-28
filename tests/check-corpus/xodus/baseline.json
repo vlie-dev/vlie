@@ -1,0 +1,210 @@
+{
+  "entries": [
+    {
+      "file": "entity-store/src/main/java/jetbrains/exodus/entitystore/util/ImmutableSingleTypeEntityIdBitSet.java",
+      "line": 166,
+      "code": "J11001"
+    },
+    {
+      "file": "entity-store/src/main/java/jetbrains/exodus/entitystore/util/MultiTypeEntityIdSet.java",
+      "line": 53,
+      "code": "J11001"
+    },
+    {
+      "file": "entity-store/src/main/java/jetbrains/exodus/entitystore/util/SingleTypeEntityIdSet.java",
+      "line": 34,
+      "code": "J11001"
+    },
+    {
+      "file": "entity-store/src/main/java/jetbrains/exodus/entitystore/util/SingleTypeEntityIdSet.java",
+      "line": 68,
+      "code": "J11001"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/EntityIterableCacheReverseIndex.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/EntityIterableCacheReverseIndex.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/EntityIterableCacheReverseIndex.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/EntityIterableCacheReverseIndex.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/PersistentEntityStoreRefactorings.kt",
+      "line": 357,
+      "code": "K04002"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/PersistentEntityStoreRefactorings.kt",
+      "line": 426,
+      "code": "K04002"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/PersistentEntityStoreRefactorings.kt",
+      "line": 541,
+      "code": "K04002"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/PersistentEntityStoreRefactorings.kt",
+      "line": 548,
+      "code": "K04002"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/PersistentEntityStoreRefactorings.kt",
+      "line": 557,
+      "code": "K04002"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/iterate/SelectDistinctIterable.kt",
+      "line": 125,
+      "code": "K07003"
+    },
+    {
+      "file": "entity-store/src/main/kotlin/jetbrains/exodus/entitystore/iterate/SelectManyIterable.kt",
+      "line": 103,
+      "code": "K07003"
+    },
+    {
+      "file": "environment/src/main/java/jetbrains/exodus/env/TransactionBase.java",
+      "line": 69,
+      "code": "J11001"
+    },
+    {
+      "file": "environment/src/main/java/jetbrains/exodus/tree/patricia/SinglePageImmutableNode.java",
+      "line": 424,
+      "code": "J04006"
+    },
+    {
+      "file": "environment/src/main/java/jetbrains/exodus/tree/patricia/SinglePageImmutableNode.java",
+      "line": 437,
+      "code": "J04006"
+    },
+    {
+      "file": "environment/src/main/java/jetbrains/exodus/tree/patricia/SinglePageImmutableNode.java",
+      "line": 461,
+      "code": "J04006"
+    },
+    {
+      "file": "environment/src/main/kotlin/jetbrains/exodus/env/Environments.kt",
+      "line": 161,
+      "code": "K10006"
+    },
+    {
+      "file": "environment/src/main/kotlin/jetbrains/exodus/env/Environments.kt",
+      "line": 208,
+      "code": "K10006"
+    },
+    {
+      "file": "environment/src/main/kotlin/jetbrains/exodus/env/Environments.kt",
+      "line": 212,
+      "code": "K10006"
+    },
+    {
+      "file": "environment/src/main/kotlin/jetbrains/exodus/log/LogWarmup.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "environment/src/main/kotlin/jetbrains/exodus/log/LogWarmup.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "environment/src/test/kotlin/jetbrains/exodus/env/StoreTest.kt",
+      "line": 389,
+      "code": "K04002"
+    },
+    {
+      "file": "environment/src/test/kotlin/jetbrains/exodus/env/StoreTest.kt",
+      "line": 527,
+      "code": "K04002"
+    },
+    {
+      "file": "query/src/main/kotlin/jetbrains/exodus/query/Or.kt",
+      "line": 68,
+      "code": "K04002"
+    },
+    {
+      "file": "query/src/main/kotlin/jetbrains/exodus/query/Or.kt",
+      "line": 69,
+      "code": "K04002"
+    },
+    {
+      "file": "query/src/main/kotlin/jetbrains/exodus/query/Or.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "query/src/main/kotlin/jetbrains/exodus/query/Or.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "query/src/main/kotlin/jetbrains/exodus/query/Or.kt",
+      "line": 105,
+      "code": "K04002"
+    },
+    {
+      "file": "query/src/main/kotlin/jetbrains/exodus/query/Or.kt",
+      "line": 113,
+      "code": "K04002"
+    },
+    {
+      "file": "tools/src/main/kotlin/jetbrains/exodus/env/Reflect.kt",
+      "line": 91,
+      "code": "K04002"
+    },
+    {
+      "file": "utils/src/main/kotlin/jetbrains/exodus/core/dataStructures/hash/LongHashMap.kt",
+      "line": 115,
+      "code": "K06004"
+    },
+    {
+      "file": "utils/src/main/kotlin/jetbrains/exodus/core/dataStructures/hash/LongLongHashMap.kt",
+      "line": 172,
+      "code": "K06004"
+    },
+    {
+      "file": "utils/src/main/kotlin/jetbrains/exodus/core/dataStructures/hash/PackedLongHashSet.kt",
+      "line": 30,
+      "code": "K11003"
+    },
+    {
+      "file": "utils/src/main/kotlin/jetbrains/exodus/core/dataStructures/hash/PackedLongHashSet.kt",
+      "line": 90,
+      "code": "K06004"
+    },
+    {
+      "file": "utils/src/main/kotlin/jetbrains/exodus/core/dataStructures/hash/PackedLongHashSet.kt",
+      "line": 93,
+      "code": "K06004"
+    },
+    {
+      "file": "utils/src/main/kotlin/jetbrains/exodus/util/IOUtil.kt",
+      "line": 124,
+      "code": "K06004"
+    },
+    {
+      "file": "utils/src/test/kotlin/jetbrains/exodus/core/dataStructures/hash/LongSetTest.kt",
+      "line": 98,
+      "code": "K04002"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
