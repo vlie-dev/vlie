@@ -1112,7 +1112,9 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches
    the receivers the function's declaration gives,
    `compute_static_receivers`: the extension receiver with the instance
-   members its type inherits (excluding Java `static` fields), then the
+   members its type declares or inherits (excluding Java `static` fields
+   and enum constants, which are static entries of their enum class and
+   are reached through enclosing enum scopes or qualification), then the
    enclosing class's dispatch receiver, whose inherited members the next
    step finds. Each receiver layer is filtered by the caller's
    acceptance predicate before lookup decides whether to continue

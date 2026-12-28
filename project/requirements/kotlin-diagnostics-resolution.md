@@ -293,6 +293,7 @@ ConventionCallAmbiguity.
   [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityClassMember.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityLocalVal.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityParameter.kt,
+  tests/diagnostics/kotlin/06-resolution/EnumCompanionExtensionWhenAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/SealedWhenTransitiveAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/SealedWhenTopLevelValueAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/SealedWhenCallableNames.kt,

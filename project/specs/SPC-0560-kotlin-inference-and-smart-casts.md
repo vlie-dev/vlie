@@ -383,7 +383,10 @@ return the property's type with receiver arguments substituted.
   lambda can supply the dispatch receiver of an extension property with
   either an explicit or an implicit extension receiver. A local
   declaration that a bare call can invoke comes before every literal's
-  receiver.
+  receiver. Instance property lookup on an implicit receiver
+  (`receivers::member_property`) excludes enum constants, which are
+  static entries of their enum class and are reached through enclosing
+  enum scopes, imports, or qualification.
 - **Scope functions (`walk/func.rs`, `walk/call.rs`, `REQ-8484`)**:
   Value-parameter scope functions (`let`, `also`, and user-defined
   equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve

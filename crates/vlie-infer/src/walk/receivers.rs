@@ -566,6 +566,25 @@ pub(super) fn companion_value<'db>(
     ))
 }
 
+/// Whether `(owner, member_index)` is an enum constant. Enum entries are static
+/// members of their enum class and are not accessible through an instance or
+/// implicit receiver (such as a receiver lambda or inner-class extension).
+fn is_enum_constant<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, owner) {
+        return matches!(
+            members.get(member_index as usize),
+            Some(vlie_def::MemberItem::EnumConstant(_))
+        );
+    }
+    ctx.type_decl(owner)
+        .member(ctx.db, member_index)
+        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. }))
+}
+
 /// The property `name` a receiver of type `receiver` has, its own or an
 /// inherited one, and its type there.
 pub(super) fn member_property<'db>(
@@ -586,6 +605,9 @@ pub(super) fn member_property<'db>(
                     return None;
                 };
                 let (ty, member_index) = lookup_field_in_type(ctx, *base, name, scope)?;
+                if is_enum_constant(ctx, *base, member_index) {
+                    return None;
+                }
                 let ty = field_type_through_receiver(ctx, *base, member_index, ty, site, owner_ty);
                 let resolved = ResolvedName::Extension {
                     receiver: *base,

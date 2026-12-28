@@ -5642,7 +5642,20 @@ pub(super) fn resolve_when_shorthand<'db>(
     // Inside the enum the name reaches the constant itself; an ordinary
     // lookup reaching the same singleton likewise adds no competing value.
     let same = |candidate: &ResolvedName<'db>| match candidate {
-        ResolvedName::Member { owner, .. } => is_enum && owner == scrutinee_tid,
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => {
+            is_enum
+                && vlie_def::canonical_in_view(ctx.db, ctx.view, *owner)
+                    == vlie_def::canonical_in_view(ctx.db, ctx.view, *scrutinee_tid)
+                && ctx
+                    .type_decl(*owner)
+                    .member(ctx.db, *member_index)
+                    .is_some_and(|m| {
+                        matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
+                    })
+        }
         ResolvedName::Type(tid) => {
             leaves.contains(&vlie_def::canonical_in_view(ctx.db, ctx.view, *tid))
         }
