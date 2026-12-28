@@ -156,6 +156,9 @@ pub(in crate::walk) fn fixed_value_param_refs<'db>(
     if !fixed {
         return None;
     }
+    if let Some(params) = decl.kotlin_value_parameters(member_index) {
+        return Some(params.into_boxed_slice());
+    }
     let params = decl.member_param_type_refs(ctx.db, member_index);
     let receiver = usize::from(decl.kotlin_receiver_type(member_index).is_some());
     Some(params.iter().skip(receiver).cloned().collect())

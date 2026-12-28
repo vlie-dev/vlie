@@ -387,9 +387,10 @@ the erased `Object` return, so `runBlocking { 42 }` types as `Int`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/ClasspathSuspendLambdaReceiversAreClean.kt]
 
 A suspend function type recognized from its JVM encoding MUST surface as
 a function type marked `suspend`, the same representation a source

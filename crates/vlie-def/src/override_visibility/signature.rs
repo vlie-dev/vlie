@@ -398,6 +398,17 @@ fn stated_argument(
         SupertypeTypeArg::Super(_) | SupertypeTypeArg::Wildcard => {
             Some(Erased::qualified("java.lang.Object"))
         }
+        SupertypeTypeArg::Function {
+            receiver,
+            params,
+            suspend,
+            ..
+        } => {
+            let arity = usize::from(receiver.is_some()) + params.len() + usize::from(*suspend);
+            Some(Erased::qualified(&format!(
+                "kotlin.jvm.functions.Function{arity}"
+            )))
+        }
         SupertypeTypeArg::EnclosingTypeParam { .. } | SupertypeTypeArg::Unresolved => None,
     }
 }

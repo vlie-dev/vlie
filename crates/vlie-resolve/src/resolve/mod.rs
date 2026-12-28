@@ -2232,6 +2232,20 @@ fn erase_supertype_arg<'db>(
         vlie_def::SupertypeTypeArg::Array(element) => erase_supertype_arg(db, element, keys, subst)
             .map(|key| smol_str::SmolStr::new(format!("[{key}"))),
         vlie_def::SupertypeTypeArg::Primitive(p) => Some(smol_str::SmolStr::new(format!("{p:?}"))),
+        vlie_def::SupertypeTypeArg::Function {
+            receiver,
+            params,
+            suspend,
+            ..
+        } => {
+            let arity = usize::from(receiver.is_some()) + params.len() + usize::from(*suspend);
+            match keys {
+                ParamKeys::Resolved => Some(smol_str::format_smolstr!(
+                    "kotlin.jvm.functions.Function{arity}"
+                )),
+                ParamKeys::Written => Some(smol_str::format_smolstr!("Function{arity}")),
+            }
+        }
         vlie_def::SupertypeTypeArg::EnclosingTypeParam { .. }
         | vlie_def::SupertypeTypeArg::Extends(_)
         | vlie_def::SupertypeTypeArg::Super(_)

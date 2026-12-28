@@ -45,8 +45,10 @@ pub(super) struct ReceiverMember<'db> {
 /// arguments. A Kotlin class's members are its own and the ones it inherits
 /// and doesn't override, so a supertype's method whose parameter types, read
 /// through the receiver and erased, are those of a method already met in
-/// another class is overridden there and is no member of the receiver. Each
-/// class's methods include those of every part of a multi-file facade.
+/// another class is overridden there and is no member of the receiver.
+/// Member extensions are excluded because they require an extension
+/// receiver of their own. Each class's methods include those of every part
+/// of a multi-file facade.
 pub(super) fn receiver_members<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
@@ -88,7 +90,9 @@ pub(super) fn receiver_members<'db>(
                     owner: part,
                     member_index,
                 };
-                if met.iter().any(|(_, _, m)| m.candidate.name == name) {
+                if super::call::is_extension_function(ctx, &name)
+                    || met.iter().any(|(_, _, m)| m.candidate.name == name)
+                {
                     continue;
                 }
                 let Some(candidate) = Candidate::of(ctx, &name, Site::Receiver(receiver)) else {

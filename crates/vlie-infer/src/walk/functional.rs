@@ -127,20 +127,6 @@ pub(crate) fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Des
 /// Kotlin SAM conversion uses the target declaration's language to choose
 /// between a Kotlin fun interface and a Java SAM interface.
 fn kotlin_descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Descriptor<'db> {
-    // A JVM CPS-transformed suspend function moves its return type to
-    // Continuation<? super R> and returns Object. Recover R so the body
-    // constrains it (SPC-0560, "Suspend lambdas across the classpath
-    // boundary"). Java reads Continuation as an ordinary parameter.
-    if let TypeKind::Applied { base, args, .. } = ty.kind(ctx.db)
-        && let Some((params, ret)) = super::func::suspend_sam_signature(ctx.db, *base, args)
-    {
-        return Descriptor::Function(FunctionType {
-            params,
-            ret,
-            thrown: Vec::new(),
-            generic: false,
-        });
-    }
     descriptor_for_rule(ty, ctx, SamRule::Kotlin)
 }
 
