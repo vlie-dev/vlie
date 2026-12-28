@@ -15,7 +15,7 @@ use anyhow::Result;
 use serde_json::json;
 
 use crate::support::{
-    prepend_path, release_workflows, sha256_hex, tools_dir, workflow_jobs, write_tar_gz,
+    prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow_jobs, write_tar_gz,
 };
 
 // --- ReleaseAcceptance workflow tests ---
@@ -48,6 +48,66 @@ fn the_user_guide_publishes_after_the_github_release() -> Result<()> {
     assert!(site.contains("path: target/guide"));
     assert!(site.contains("actions/deploy-pages@"));
     assert!(jobs["publish"].contains("pages: write"));
+    Ok(())
+}
+
+#[test]
+fn workspace_declares_and_inherits_rust_version_and_checks_msrv_in_ci() -> Result<()> {
+    let root = repo_root()?;
+    let workspace_toml = fs::read_to_string(root.join("Cargo.toml"))?;
+    let ws_pkg = workspace_toml
+        .split("[workspace.package]")
+        .nth(1)
+        .and_then(|rest| rest.split("\n[").next())
+        .unwrap_or_default();
+    assert!(
+        ws_pkg.contains("rust-version = \""),
+        "root Cargo.toml [workspace.package] must declare rust-version"
+    );
+    assert!(
+        ws_pkg.contains("publish = false"),
+        "workspace must keep publish = false"
+    );
+    assert!(
+        workspace_toml.contains("rust-version.workspace = true"),
+        "root vlie package must inherit rust-version"
+    );
+    for entry in fs::read_dir(root.join("crates"))? {
+        let manifest = entry?.path().join("Cargo.toml");
+        if manifest.is_file() {
+            let text = fs::read_to_string(&manifest)?;
+            assert!(
+                text.contains("rust-version.workspace = true"),
+                "{} must inherit rust-version.workspace = true",
+                manifest.display()
+            );
+        }
+    }
+
+    let ci_build = fs::read_to_string(root.join(".github/workflows/build-and-test.yml"))?;
+    let ci_jobs = workflow_jobs(&ci_build)?;
+    let msrv = ci_jobs["msrv"];
+    assert!(msrv.contains("rust-version = "));
+    assert!(msrv.contains("rustup toolchain install \"$msrv\""));
+    assert!(msrv.contains("RUSTUP_TOOLCHAIN=$msrv"));
+    assert!(msrv.contains("cargo build --locked -p vlie -p vlied"));
+    Ok(())
+}
+
+#[test]
+fn release_verification_checks_cargo_install_on_linux_macos_and_windows() -> Result<()> {
+    let workflow = release_workflows()?;
+    let jobs = workflow_jobs(&workflow)?;
+    let job = jobs["verify-cargo-install"];
+    for runner in ["ubuntu-24.04", "macos-15", "windows-2025"] {
+        assert!(job.contains(runner), "missing runner {runner}");
+    }
+    assert!(job.contains("cargo install --locked --git"));
+    assert!(job.contains("--tag \"$TAG\""));
+    assert!(job.contains("--rev \"$COMMIT\""));
+    assert!(job.contains("--root \"$root_cargo\" vlie vlied"));
+    assert!(job.contains("tools/verify-server-pair.sh"));
+    assert!(jobs["publish"].contains("needs: [meta, build, verify]"));
     Ok(())
 }
 

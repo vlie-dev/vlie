@@ -90,6 +90,34 @@ jobs:
       # build, which keeps the Build job focused on tests and binaries.
       - run: cargo test --workspace --doc
 
+  msrv:
+    name: Minimum Rust version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUSTFLAGS: ""
+    steps:
+      - *checkout
+      - name: Install the declared rust-version
+        id: msrv
+        run: |
+          msrv=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^rust-version = "\([^"]*\)"$/\1/p' Cargo.toml)
+          if [ -z "$msrv" ]; then
+            echo "::error::Cargo.toml [workspace.package] does not declare rust-version"
+            exit 1
+          fi
+          rustup toolchain install "$msrv" --profile minimal
+          echo "version=$msrv" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: msrv-${{ steps.msrv.outputs.version }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build vlie and vlied with the declared rust-version
+        run: |
+          rustc --version
+          cargo build --locked -p vlie -p vlied
+
   # Compiles the workspace binary, every workspace test binary (archived for
   # `test`), the combined `layers` and `diagnostics` gold runners, and
   # `xtask` once on one runner.

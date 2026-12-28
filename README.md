@@ -203,7 +203,17 @@ LSP smoke test. The release notes record the result for Intel and Apple
 Silicon and identify unsigned binaries whose signatures could not be
 verified.
 
-Or build from source:
+Or install from a release tag with Cargo (requires Rust 1.100.1 or
+later):
+
+```sh
+cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied
+```
+
+A source build has no PGO profile or release attestation, so the release
+archives are the faster and verifiable choice.
+
+Or build from a local checkout:
 
 ```sh
 cargo build --locked --profile dist -p vlie -p vlied

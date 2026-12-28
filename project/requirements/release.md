@@ -337,6 +337,32 @@ each linked crate and include its license text, applicable crate
 notices, and bundled grammar notices. Dependency-policy CI MUST fail if
 the notices cannot be generated for any release target.
 
+## REQ-0966
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+- tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
+  .github/workflows/build-and-test.yml,
+  .github/workflows/release-verify.yml]
+
+A tagged release `v<version>` MUST be installable from source in one
+command with
+`cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied`,
+placing `vlie` and `vlied` together in the target root with matching
+build identities and `vlie version` matching the tag, without publishing
+any workspace crate to crates.io. `[workspace.package]` MUST declare
+`rust-version` for the oldest supported Rust toolchain, every workspace
+crate MUST inherit it, CI MUST build `vlie` and `vlied` with that
+declared toolchain, and release verification MUST exercise
+`cargo install` into an empty root on Linux, macOS, and Windows before
+publication.
+
+Supporting `cargo install` from the release tag gives Rust users and
+platforms without a prebuilt archive a verified source-install and
+upgrade path while keeping internal workspace crates unpublished.
+
 ## REQ-9961
 
 - class: non-functional

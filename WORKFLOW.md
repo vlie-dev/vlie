@@ -65,18 +65,18 @@ result.
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow             | What it checks                                     |
-| -------------------- | -------------------------------------------------- |
-| `build-and-test.yml` | Clippy, the tests, memory budgets, and fuzzing     |
-| `corpora.yml`        | Every corpus, one language after another           |
-| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus  |
-| `policies.yml`       | Contribution, static checks, and dependencies      |
-| `editors.yml`        | Every editor integration, or the ones you name     |
-| `grammars.yml`       | The grammars and editing rules                     |
-| `guide.yml`          | The user guide's links and verified commands       |
-| `lsp-budgets.yml`    | Language server latency and editing memory         |
-| `oracle.yml`         | Agreement with the compilers' own diagnostic tests |
-| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios    |
+| Workflow             | What it checks                                       |
+| -------------------- | ---------------------------------------------------- |
+| `build-and-test.yml` | Clippy, MSRV, the tests, memory budgets, and fuzzing |
+| `corpora.yml`        | Every corpus, one language after another             |
+| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus    |
+| `policies.yml`       | Contribution, static checks, and dependencies        |
+| `editors.yml`        | Every editor integration, or the ones you name       |
+| `grammars.yml`       | The grammars and editing rules                       |
+| `guide.yml`          | The user guide's links and verified commands         |
+| `lsp-budgets.yml`    | Language server latency and editing memory           |
+| `oracle.yml`         | Agreement with the compilers' own diagnostic tests   |
+| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios      |
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.
