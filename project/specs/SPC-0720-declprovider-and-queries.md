@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-5721,
@@ -122,6 +122,13 @@ Notes on specific methods:
   from the member's `nullability` and `param_nullability` when the stub
   states one (from Kotlin metadata or a nullability annotation), and the
   class's `nullability_default` otherwise.
+- For Kotlin bytecode declarations, `annotations` and each member's
+  `MemberDecl::annotations` return the qualified annotation names and
+  decoded enum, class-literal, string, and boolean argument facts from
+  the stub's Kotlin annotation model. `resolve_binary_class` reads the
+  requesting class view and constructs the same nested declaration
+  identity as a qualified source reference. The same provider supplies
+  source annotations through the item tree.
 - `member_kotlin_value_params` reads parameter names, default flags, and
   vararg flags from Kotlin function and constructor metadata. It
   excludes extension receivers.
@@ -323,7 +330,7 @@ Key query invariants and contracts:
   Kotlin expression body infers for a function with no written result,
   after any projection to the Java view, so another compilation's
   `fun echo(x: MessageInfo) = x` returns the reader's platform
-  `MessageInfo` as its parameter does. The Kotlin and Java semantic
+  `MessageInfo` as its parameter does. The Kotlin and Java analysis
   checks that compare a written type of another declaration, such as an
   overridden result, an overridden property's type, a type parameter's
   bound or an opt-in marker, read it with `resolve_type_ref_in_class_in`

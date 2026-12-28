@@ -111,7 +111,8 @@ use crate::jdk_modules::ModuleDescriptor;
 // 66: `ClassStub` and `MemberStub` record Java nullability/mutability
 //     annotation provenance for Kotlin mode-aware enhancement.
 // 67: `KotlinEffect` guards non-zero `ProtoBuf.Effect.condition_kind` values.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 67;
+// 68: Kotlin declaration annotations include binary-retained JVM annotations.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 68;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -441,7 +442,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (67, 58, 6_219_366_150_813_927_696)
+            (68, 58, 6_219_366_150_813_927_696)
         );
     }
 

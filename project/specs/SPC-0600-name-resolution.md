@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-5723,
@@ -673,6 +673,10 @@ backbone:
   `source_facade_classes`, honoring `@file:JvmName` and
   `@file:JvmMultifileClass`; `REQ-9913`, `REQ-6045, REQ-6046`,
   `REQ-9917`).
+- A Kotlin receiver's field or property lookup selects a decoded Kotlin
+  property before its same-named JVM backing field. Visibility checks
+  and the resolution recorded in inference both use the property
+  declaration. Java reads the JVM field.
 - A Java getter and the setter paired with it (`getX`/`isX` and `setX`)
   are synthesized into a Kotlin property during member lookup, through a
   receiver and by a bare name (`walk/java_property.rs`, `REQ-9917`,

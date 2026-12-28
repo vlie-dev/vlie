@@ -6,5 +6,5 @@ class UnstableApi
 
 fun caller() {
     UnstableApi()
- // ^^^^^^^^^^^^^ K15001
+ // ^^^^^^^^^^^^^ K15001 constructor-call
 }

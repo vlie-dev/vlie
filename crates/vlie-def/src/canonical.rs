@@ -202,6 +202,27 @@ fn platform_class<'db>(
     Some(class_file_identity(db, view, &fqn.package, &name))
 }
 
+/// Resolve a binary class name in the reader's classpath to its declaration identity.
+pub fn resolve_binary_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let binary = if package.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{package}.{name}")
+    };
+    class_copy_named(db, view, &binary)?;
+    Some(class_file_identity(
+        db,
+        view,
+        &SmolStr::new(package),
+        &binary,
+    ))
+}
+
 /// The one identity of the class file of binary name `name` in `view`, as a
 /// descriptor naming it resolves: the outermost of its `$`-separated
 /// prefixes that `view` reads as a class, then each member class below it,

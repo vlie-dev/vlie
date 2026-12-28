@@ -2731,6 +2731,57 @@ fn map_stub_modality(m: vlie_stubs::Modality) -> Modifiers {
     }
 }
 
+/// Convert the annotation facts a Kotlin binary declares into item-tree facts.
+fn decoded_annotations(
+    annotations: &[vlie_stubs::kotlin_model::KotlinAnnotation],
+) -> Box<[Annotation]> {
+    use vlie_stubs::kotlin_model::KotlinAnnotationValue as Value;
+    annotations
+        .iter()
+        .map(|annotation| {
+            let (package, simple) = annotation
+                .class
+                .rsplit_once('.')
+                .unwrap_or(("", annotation.class.as_str()));
+            Annotation {
+                name: Name::new(simple),
+                qualifier: (!package.is_empty())
+                    .then(|| package.split('.').map(Name::new).collect()),
+                arguments: annotation
+                    .arguments
+                    .iter()
+                    .map(|(name, value)| crate::AnnotationArgument {
+                        name: Some(Name::new(name.as_str())),
+                        enum_constant: match value {
+                            Value::Enum { entry, .. } => Some(Name::new(entry.as_str())),
+                            _ => None,
+                        },
+                        class_literal: match value {
+                            Value::Class {
+                                class,
+                                array_dimensions: 0,
+                            } => Some(class.split('.').map(Name::new).collect()),
+                            _ => None,
+                        },
+                        boolean: match value {
+                            Value::Boolean(value) => Some(*value),
+                            _ => None,
+                        },
+                        string_value: match value {
+                            Value::String(value) => Some(value.clone()),
+                            _ => None,
+                        },
+                        number: None,
+                        elements: None,
+                        annotation: None,
+                    })
+                    .collect(),
+                use_site: None,
+            }
+        })
+        .collect()
+}
+
 fn map_stub_member(ms: &vlie_stubs::MemberStub, member_index: u32) -> MemberDecl {
     use vlie_stubs::MemberKind;
     let name = Name::new(ms.name.as_str());
@@ -2877,7 +2928,13 @@ fn map_stub_member(ms: &vlie_stubs::MemberStub, member_index: u32) -> MemberDecl
         kind,
         visibility,
         modifiers,
-        annotations: Box::new([]),
+        annotations: decoded_annotations(
+            function
+                .map(|f| f.annotations.as_slice())
+                .or_else(|| property.map(|p| p.annotations.as_slice()))
+                .or_else(|| constructor.map(|c| c.annotations.as_slice()))
+                .unwrap_or_default(),
+        ),
         member_index,
         source_location: None,
         setter_visibility,
@@ -3287,7 +3344,10 @@ impl DeclProvider for BytecodeTypeDecl {
     }
 
     fn annotations(&self, _db: &dyn Db) -> Arc<[crate::Annotation]> {
-        Arc::from([])
+        self.stub.kotlin_info.as_ref().map_or_else(
+            || Arc::from([]),
+            |info| Arc::from(decoded_annotations(&info.annotations)),
+        )
     }
 
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
