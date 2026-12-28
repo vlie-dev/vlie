@@ -504,9 +504,7 @@ pub(super) fn settle_function_value_args<'db>(
         return;
     }
     let receiver_written = receiver.is_some() && args.len() == params.len() + 1;
-    if receiver_written
-        && let (Some(&arg), Some(recv_ty)) = (args.first(), receiver)
-    {
+    if receiver_written && let (Some(&arg), Some(recv_ty)) = (args.first(), receiver) {
         super::flow::settle_unstable_for_expected_type(ctx, arg, recv_ty);
     }
     for (&arg, &param_ty) in args

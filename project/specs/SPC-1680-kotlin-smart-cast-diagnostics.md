@@ -21,13 +21,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                     |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                             |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                   |
+| Metric            | Value                                                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                      |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
 | Gold fixtures     | `117` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 13 and 10 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
-| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                            |
+| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                             |
 
 ## Scope
 
@@ -118,22 +118,44 @@ lint category, and `Counterpart::Kotlinc` in
   judges every recorded read against the body's complete
   `in_place_closures` set, clears `InferenceResult::smart_casts` for
   every unstable read (`SPC-0560`), and emits `K17005` only when
-  `suppress_diagnostic` is false. During the walk, a consumer sets
-  `suppress_diagnostic` without removing the stability record: any-type
-  consumers (string templates, `==`/`!=`/`===`/`!==`, `is`, `as`/`as?`,
-  `when` subject) via `flow::settle_unstable_in_any_value`;
-  nullability-relaxing consumers (`!!`, `?:`, safe-call receiver, or a
-  nullable `if` branch) for pure-nullability narrowings via
-  `flow::settle_unstable_in_nullable_value`; expected-type consumers
-  (typed local initializers, assignments, returns, resolved member,
-  constructor, substituted generic, and function-value call arguments)
-  when the declared type is a subtype of the expected type via
-  `flow::settle_unstable_for_expected_type`, reverting unstable reads to
-  their declared type so downstream assignments and untyped local copies
-  (`val copy = x`) do not inherit an impossible narrowing. `K17006`
-  implicit-invoke checks are never suppressed. It is not applied to an
-  assignment target (looking through `Annotated`), so a write to a
-  captured `var` never reports `K17005`.
+  `suppress_diagnostic` is false. It is not applied to an assignment
+  target (looking through `Annotated`), so a write to a captured `var`
+  never reports `K17005`.
+- **Consumer-demand settlement** (`flow::settle_unstable_in_any_value`,
+  `flow::settle_unstable_in_nullable_value`,
+  `flow::settle_unstable_for_expected_type`,
+  `flow::settle_unstable_untyped_local_init`,
+  `call::settle_unstable_smartcast_arguments`,
+  `invoke::settle_function_value_args`): applies uniformly to pending
+  member-property reports (`unstable_smartcasts`, `K17001`–`K17004`,
+  `K17007`) and captured-local reports (`pending_local_smartcasts`,
+  `K17005`, setting `suppress_diagnostic` without removing the deferred
+  stability record; `K17006` is never suppressed):
+  - **Any-type consumers** (`Any?` — string templates,
+    `==`/`!=`/`===`/`!==`, `is`, `as`/`as?`, `when` subject) settle both
+    member-property and `K17005` reports on their value-producing tails.
+  - **Nullability-relaxing consumers** (`!!`, `?:`, safe-call receiver,
+    or a nullable `if` branch) settle member-property reports and
+    pure-nullability `K17005` narrowings, while preserving type-test
+    narrowings.
+  - **Expected-type consumers** (typed local initializers, assignments,
+    returns, function-value calls, and resolved member/constructor
+    arguments using the Kotlin named-argument mapping) settle a read
+    when its declared type is a subtype of every candidate's expected
+    type (or when the expected type contains an error), and revert
+    unstable reads to their declared type so downstream assignments do
+    not inherit an impossible narrowing. For a method-owned type
+    parameter with no explicit type arguments or with Java platform
+    nullability (`T!`), demand is judged against the type parameter's
+    declared upper bound (with the parameter's nullability) rather than
+    a type argument inferred from the read's own narrowing.
+  - **Untyped local initializers** (`val s = x`,
+    `val s = if (c) x else "z"`,
+    `val s = when (k) { 1 -> x; else -> "z" }`) settle unstable reads
+    across every value-producing tail (`Block`, `If`, `Match`,
+    `Annotated`, `Opaque`), revert those reads to their declared types,
+    and recompute enclosing branch LUBs so the new local binding
+    receives its declared nullable or supertype type.
 - `flow::check_unsafe_implicit_invoke`
   (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee
   (`g`), reporting `K12006` when the narrowed type stays `Nullable` and
@@ -171,22 +193,14 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
 #### K17001 MutablePropertySmartcastImpossible
 
 - **Trigger**: a member property read requires a smart cast on a source
-  member property declared `var`. The K17001-K17004/K17007 reports wait
-  for the read's use (`InProgressResult::unstable_smartcasts`): a use
-  that takes the property's own nullable type drops it. That includes a
-  call argument whose parameter, in every candidate taking the call's
-  argument count without a `vararg`, is nullable or of unknown
-  nullability, using the Kotlin argument-to-parameter mapping for named
-  arguments (`settle_unstable_smartcast_arguments`), such as
-  `ExecutionException(error)` or `acceptNull(b.name)`; a nullable or
-  untyped local initializer (`val s: String? = b.name`,
-  `val s = b.name`, which binds `s` to the declared nullable type),
-  nullable return, or nullable assignment; `==`/`!=`/`===`/`!==`, `is`,
-  `as`/`as?`, string templates, `!!`, `?:`, a Kotlin `when` subject, or
-  a safe call's receiver. The value of a safe call `x?.p` is nullable,
-  so a read of `p` there needs no non-null smart cast, and only one to
-  another class waits for the use of the whole safe call. A report no
-  use drops is emitted when the body's inference finishes. (REQ-6401)
+  member property declared `var`. Pending `K17001`–`K17004`/`K17007`
+  reports wait in `InProgressResult::unstable_smartcasts` and are
+  settled by the shared consumer-demand rules in **Shared machinery**
+  (any-type, nullability-relaxing, expected-type, and untyped-local
+  consumers). The value of a safe call `x?.p` is nullable, so a read of
+  `p` there needs no non-null smart cast, and only one to another class
+  waits for the use of the whole safe call. Any report no consumer
+  settles is emitted when the body's inference finishes. (REQ-6401)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
   property-read expression.

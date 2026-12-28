@@ -8267,9 +8267,13 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             },
         },
     };
-    let call_receiver = match &ctx.bwsm.body.exprs[expr_id] {
-        Expr::Call { receiver, .. } => *receiver,
-        _ => None,
+    let (call_receiver, has_explicit_type_args) = match &ctx.bwsm.body.exprs[expr_id] {
+        Expr::Call {
+            receiver,
+            type_args,
+            ..
+        } => (*receiver, !type_args.is_empty()),
+        _ => (None, false),
     };
     let (is_implicit_self, site) = match call_receiver.map(|r| ctx.expr_ty(r)) {
         None => (true, None),
@@ -8279,6 +8283,7 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
     let instantiation = ctx.in_progress.method_type_args.get(&expr_id).cloned();
 
     enum ParamDemand<'db> {
+        Any,
         Resolved(Type<'db>),
         NullableRef,
         NonNullRef,
@@ -8295,15 +8300,32 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
         _ => ParamDemand::NonNullRef,
     };
 
-    // Keep each candidate's fixed parameter demands in argument order, using
-    // instantiated parameter types when available (including substituted
-    // generics) and falling back to declared parameter nullability otherwise.
+    // Keep each candidate's fixed parameter demands in argument order. For an
+    // uninstantiated method type parameter (when no explicit type arguments
+    // were written, or when the formal has Java platform nullability `T!`),
+    // judge against the type parameter's declared upper bound rather than a
+    // type argument inferred from the read's own narrowing.
     let mut lists: Vec<Box<[ParamDemand<'db>]>> = Vec::new();
     for (owner, member_index) in callees {
         let Some(params) = super::kotlin_call::fixed_value_param_refs(ctx, owner, member_index)
         else {
             continue;
         };
+        let selected = ResolvedName::Member {
+            owner,
+            member_index,
+        };
+        let raw_candidate = super::overload::candidate_param_lists(
+            ctx,
+            std::slice::from_ref(&selected),
+            is_implicit_self,
+            site,
+        )
+        .into_iter()
+        .next();
+        let method_owner = raw_candidate
+            .as_ref()
+            .and_then(|c| c.own_type_params().map(|(m, _)| m));
         let target_of = selected_parameter_targets(
             ctx,
             (owner, member_index),
@@ -8312,6 +8334,33 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             instantiation.as_ref(),
         );
         let demand_at = |ctx: &InferenceContext<'db>, param_index: usize| {
+            if let Some(raw) = raw_candidate
+                .as_ref()
+                .and_then(|c| c.params.get(param_index).copied())
+                && let TypeKind::TypeParam {
+                    owner: tp_owner,
+                    index: tp_index,
+                } = raw.kind(ctx.db)
+                && method_owner == Some(*tp_owner)
+                && (!has_explicit_type_args || raw.nullability(ctx.db) == Nullability::Unknown)
+            {
+                let bounds = resolve_type_param_bound_types(ctx, *tp_owner, *tp_index);
+                if bounds.is_empty() {
+                    return ParamDemand::Any;
+                }
+                if raw.nullability(ctx.db) != Nullability::NotNull {
+                    return if bounds.len() == 1 {
+                        ParamDemand::Resolved(crate::context::nullable_type(ctx.db, bounds[0]))
+                    } else {
+                        ParamDemand::NullableRef
+                    };
+                }
+                return if bounds.len() == 1 {
+                    ParamDemand::Resolved(bounds[0])
+                } else {
+                    ParamDemand::NonNullRef
+                };
+            }
             if let Some(ref resolve) = target_of
                 && let Some(ty) = resolve(ctx, param_index, true)
                 && !ty.has_error(ctx.db)
@@ -8324,11 +8373,7 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             }
         };
         if named {
-            let candidate = ResolvedName::Member {
-                owner,
-                member_index,
-            };
-            let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &candidate) else {
+            let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &selected) else {
                 return;
             };
             let Some(mapping) = vlie_def::map_kotlin_call_args(
@@ -8357,17 +8402,26 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
         return;
     }
     for (index, arg) in args.iter().enumerate() {
-        let resolved: Option<Vec<Type<'db>>> = lists
-            .iter()
-            .map(|params| match params.get(index) {
-                Some(ParamDemand::Resolved(ty)) => Some(*ty),
-                _ => None,
-            })
-            .collect();
-        if let Some(expected_types) = resolved {
-            super::flow::settle_unstable_for_expected_types(ctx, *arg, &expected_types);
+        let mut expected_types = Vec::new();
+        let mut all_typed_or_any = true;
+        for params in &lists {
+            match params.get(index) {
+                Some(ParamDemand::Any) => {}
+                Some(ParamDemand::Resolved(ty)) => expected_types.push(*ty),
+                _ => {
+                    all_typed_or_any = false;
+                    break;
+                }
+            }
+        }
+        if all_typed_or_any {
+            if expected_types.is_empty() {
+                super::flow::settle_unstable_in_any_value(ctx, *arg);
+            } else {
+                super::flow::settle_unstable_for_expected_types(ctx, *arg, &expected_types);
+            }
         } else if lists.iter().all(|params| match params.get(index) {
-            Some(ParamDemand::NullableRef) => true,
+            Some(ParamDemand::Any | ParamDemand::NullableRef) => true,
             Some(ParamDemand::Resolved(ty)) => ty.nullability(ctx.db) != Nullability::NotNull,
             _ => false,
         }) {
