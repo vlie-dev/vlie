@@ -148,6 +148,14 @@ pub enum SyncError {
     /// what it reported (REQ-1142).
     #[error("Bazel failed: {0}")]
     BazelFailed(String),
+    /// A Bazel target pattern was rejected before Bazel ran (REQ-9521).
+    #[error("invalid Bazel target pattern {pattern:?}: {reason}")]
+    InvalidBazelTarget {
+        /// The rejected target pattern.
+        pattern: String,
+        /// Why the pattern is invalid.
+        reason: &'static str,
+    },
     /// The build's wrapper isn't executable and the sync couldn't make it so
     /// (REQ-1139).
     #[error(
@@ -356,6 +364,12 @@ impl SyncOptions {
                 .init_scripts
                 .clone_from(&self.settings.gradle.init_scripts);
         }
+        if !self.settings.bazel.targets.is_empty() {
+            settings
+                .bazel
+                .targets
+                .clone_from(&self.settings.bazel.targets);
+        }
         settings.validate()?;
         options.offline = self
             .settings
@@ -532,6 +546,13 @@ impl SyncOptions {
         self
     }
 
+    /// Limit Bazel sync to `targets` (Bazel target patterns, replacing
+    /// configured `[sync.bazel].targets`) (REQ-9521).
+    pub fn with_bazel_targets(mut self, targets: Vec<String>) -> Self {
+        self.settings.bazel.targets = targets;
+        self
+    }
+
     /// Resolve offline when `condition` holds.
     pub fn offline_if(mut self, condition: bool) -> Self {
         self.offline = condition;
@@ -628,12 +649,15 @@ mod tests {
             [sync.gradle]
             properties = { shared = "config", keep = "gradle" }
             init_scripts = ["configured.gradle"]
+            [sync.bazel]
+            targets = ["//configured/..."]
         "#,
         )
         .unwrap();
         let mut options = SyncOptions::new(dir.path().to_path_buf())
             .offline_if(false)
-            .with_trust_policy(crate::TrustPolicy::ClientTrusted);
+            .with_trust_policy(crate::TrustPolicy::ClientTrusted)
+            .with_bazel_targets(vec!["//override/...".into()]);
         options.settings.maven.profiles = vec!["override".into()];
         options
             .settings
@@ -660,6 +684,7 @@ mod tests {
             configured.settings.gradle.init_scripts,
             [PathBuf::from("override.gradle")]
         );
+        assert_eq!(configured.settings.bazel.targets, ["//override/..."]);
         assert_eq!(
             configured.init_script_path(std::path::Path::new("override.gradle")),
             nested.canonicalize().unwrap().join("override.gradle")

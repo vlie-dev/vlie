@@ -424,6 +424,7 @@ fn run_command(
             maven_property,
             gradle_property,
             gradle_init_script,
+            bazel_target,
             build,
             resync,
             capture,
@@ -471,6 +472,7 @@ fn run_command(
             options.settings.maven.properties = maven_property.into_iter().collect();
             options.settings.gradle.properties = gradle_property.into_iter().collect();
             options.settings.gradle.init_scripts = gradle_init_script;
+            options.settings.bazel.targets = bazel_target;
 
             if !quiet && vlie_project::is_workspace_trusted(&project_dir) {
                 report(format_args!(

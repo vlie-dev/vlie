@@ -42,10 +42,10 @@ pub use cache_identity::{
     jdk_identity, load_workspace_model_fingerprint, workspace_model_fingerprint,
 };
 pub use config::{
-    AnalysisSection, CONFIG_FILE_NAME, Config, ConfigError, ExtensionsSection, GradleSyncSection,
-    LintSection, MavenSyncSection, ProjectSection, RefactorSection, RenameSection, RuleSetting,
-    SUPPORTED_SCHEMA_VERSION, StarlarkSection, SyncSection, find_config_file, load, load_from,
-    parse,
+    AnalysisSection, BazelSyncSection, CONFIG_FILE_NAME, Config, ConfigError, ExtensionsSection,
+    GradleSyncSection, LintSection, MavenSyncSection, ProjectSection, RefactorSection,
+    RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection, SyncSection,
+    find_config_file, load, load_from, parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{

@@ -124,14 +124,17 @@ def _extract_javac_options(ctx, opts):
         return [token for opt in items for token in ctx.tokenize(str(opt))], True
     return [str(opt) for opt in items], False
 
-def _vlie_java_aspect_impl(target, ctx):
+def _extract_target(target, ctx, propagate):
     if not _is_main_repo(target.label):
         return []
 
-    transitive_infos, transitive_artifacts = _transitive_aspect_info(ctx)
+    if propagate:
+        transitive_infos, transitive_artifacts = _transitive_aspect_info(ctx)
+    else:
+        transitive_infos, transitive_artifacts = [], []
 
     if JavaInfo not in target or ctx.rule.kind == "java_import":
-        return _passthrough(transitive_infos, transitive_artifacts)
+        return _passthrough(transitive_infos, transitive_artifacts) if propagate else []
 
     java_info = target[JavaInfo]
     comp_info = java_info.compilation_info
@@ -268,6 +271,14 @@ def _vlie_java_aspect_impl(target, ctx):
     all_infos = depset([out_file], transitive = transitive_infos)
     all_artifacts = depset(artifact_files, transitive = transitive_artifacts)
 
+    if not propagate:
+        return [
+            OutputGroupInfo(
+                vlie_info = all_infos,
+                vlie_artifacts = all_artifacts,
+            ),
+        ]
+
     return [
         _VlieAspectInfo(
             info_files = all_infos,
@@ -279,11 +290,25 @@ def _vlie_java_aspect_impl(target, ctx):
         ),
     ]
 
+def _vlie_java_aspect_impl(target, ctx):
+    return _extract_target(target, ctx, True)
+
+def _vlie_java_scoped_aspect_impl(target, ctx):
+    return _extract_target(target, ctx, False)
+
+_TOOLCHAINS = [
+    config_common.toolchain_type(_JAVA_RUNTIME_TOOLCHAIN_TYPE, mandatory = False),
+    config_common.toolchain_type(_JAVA_TOOLCHAIN_TYPE, mandatory = False),
+]
+
 vlie_java_aspect = aspect(
     implementation = _vlie_java_aspect_impl,
     attr_aspects = ["deps", "exports", "runtime_deps"],
-    toolchains = [
-        config_common.toolchain_type(_JAVA_RUNTIME_TOOLCHAIN_TYPE, mandatory = False),
-        config_common.toolchain_type(_JAVA_TOOLCHAIN_TYPE, mandatory = False),
-    ],
+    toolchains = _TOOLCHAINS,
+)
+
+vlie_java_scoped_aspect = aspect(
+    implementation = _vlie_java_scoped_aspect_impl,
+    attr_aspects = [],
+    toolchains = _TOOLCHAINS,
 )

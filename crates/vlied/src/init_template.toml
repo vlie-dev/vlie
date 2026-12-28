@@ -28,6 +28,9 @@
 # properties = {}
 # init_scripts = []
 
+# [sync.bazel]
+# targets = []
+
 ## Diagnostic severities. A value is "error", "warning", "information" or
 ## "hint"; [lint.groups], [lint.categories] and [lint.rules] also accept "off".
 ##

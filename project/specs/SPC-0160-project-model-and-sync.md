@@ -29,6 +29,7 @@ states:
     REQ-9516,
     REQ-9519,
     REQ-9520,
+    REQ-9521,
     REQ-1134,
     REQ-1135,
     REQ-1138,
@@ -148,7 +149,7 @@ preserves the root project's existing `.vlie/project.json` and
 ### Command-line interface
 
 ```text
-vlie sync [--project-dir <dir>] [--build-system gradle|maven|bazel] [--offline|--online] [--timeout-secs <N>] [--maven-profile <NAME>] [--maven-property <NAME=VALUE>] [--gradle-property <NAME=VALUE>] [--gradle-init-script <PATH>] [--verbose] [--build] [--resync] [--trust]
+vlie sync [--project-dir <dir>] [--build-system gradle|maven|bazel] [--offline|--online] [--timeout-secs <N>] [--maven-profile <NAME>] [--maven-property <NAME=VALUE>] [--gradle-property <NAME=VALUE>] [--gradle-init-script <PATH>] [--bazel-target <PATTERN>] [--verbose] [--build] [--resync] [--trust]
 vlie trust [--grant [<dir>] | --revoke [<dir>]]
 vlie check [--no-sync] [--project <dir>] [PATHS...]
 ```
@@ -1670,7 +1671,33 @@ compiler inputs through the aspect.
   `--aspects=@@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect`.
   Every invocation passes `--output_groups=vlie_info,vlie_artifacts`,
   `--keep_going`, `--build_event_json_file=<tmp>`, `--nofetch` when
-  `--offline` is set, and `//...`.
+  `--offline` is set, `--`, and the target pattern(s) (`//...` by
+  default, or the configured `--bazel-target` / `[sync.bazel].targets`
+  patterns).
+- **Target-pattern scoping (`REQ-9521`)**:
+  `vlie sync --bazel-target <PATTERN>` (repeatable, overriding
+  `[sync.bazel].targets` in `.vlie.toml`) limits a Bazel import to the
+  targets matching the given Bazel target pattern(s), including negative
+  exclusions (for example `//services/...` and
+  `-//services/legacy/...`). Every pattern is validated before Bazel
+  runs via `vlie_config::sync::validate_bazel_target_pattern`, rejecting
+  empty patterns, whitespace or control characters, option-like `--`
+  prefixes, malformed repository prefixes, empty or `.`/`..` package
+  segments, trailing slashes, multiple colons, empty target names,
+  misplaced `...` wildcards (or non-wildcard target names after `...`),
+  and disallowed package/target characters with an error naming the
+  invalid pattern (`ConfigError::InvalidBazelTarget`,
+  `SyncError::InvalidBazelTarget`, or a CLI usage error). When target
+  patterns are configured, `sync/bazel.rs` runs the non-propagating
+  `vlie_java_scoped_aspect` (`attr_aspects = []`) instead of the
+  workspace-wide `vlie_java_aspect`, so only matched targets emit
+  `.vlie-target.json` and become workspace modules while their own
+  `vlie_artifacts` still materialize compile-classpath jars of unmatched
+  workspace dependencies (which `model.rs` interns into `jar_pool` as
+  `ClasspathItem::Archive` entries). If Bazel itself rejects a pattern
+  and produces no targets, `sync/bazel.rs` returns
+  `SyncError::BazelFailed` naming the rejected pattern alongside Bazel's
+  `ERROR:` lines.
 - **Aspect metadata**: `vlie_java_aspect` propagates a private provider
   along `deps`, `exports`, and `runtime_deps` inside the main repository
   (skipping external repositories and `java_import` rules) so `manual`

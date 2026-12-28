@@ -65,3 +65,224 @@ pub fn validate_init_script(raw: &str) -> Result<(), &'static str> {
     }
     Ok(())
 }
+
+/// Validate a Bazel target pattern (for example `//services/...`,
+/// `//pkg:target`, or `-//services/legacy/...`).
+///
+/// # Errors
+/// Returns the reason the pattern is not a valid Bazel target pattern.
+pub fn validate_bazel_target_pattern(pattern: &str) -> Result<(), &'static str> {
+    if pattern.is_empty() {
+        return Err("target pattern must not be empty");
+    }
+    if pattern.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err("target pattern must not contain whitespace or control characters");
+    }
+    let body = pattern.strip_prefix('-').unwrap_or(pattern);
+    if body.is_empty() {
+        return Err("target pattern must not be empty");
+    }
+    if body.starts_with('-') {
+        return Err("target pattern must not start with '--'");
+    }
+
+    let body = if let Some(after_at) = body.strip_prefix('@') {
+        let after_at = after_at.strip_prefix('@').unwrap_or(after_at);
+        if let Some((repo, _)) = after_at.split_once("//") {
+            if !repo.is_empty() {
+                validate_bazel_repo_name(repo)?;
+            }
+            &after_at[repo.len()..]
+        } else {
+            if after_at.is_empty() {
+                return Err("repository name must not be empty");
+            }
+            validate_bazel_repo_name(after_at)?;
+            return Ok(());
+        }
+    } else {
+        body
+    };
+
+    let after_slashes = if let Some(rest) = body.strip_prefix("//") {
+        if rest.is_empty() {
+            return Err("expected a package or target after '//'");
+        }
+        if rest.starts_with('/') {
+            return Err("package path must not contain empty segments");
+        }
+        rest
+    } else if body.starts_with('/') {
+        return Err("absolute target patterns must start with '//'");
+    } else {
+        body
+    };
+
+    let (pkg, target_opt) = match after_slashes.split_once(':') {
+        Some((pkg, target)) => {
+            if target.contains(':') {
+                return Err("target pattern must contain at most one ':'");
+            }
+            if target.is_empty() {
+                return Err("target name after ':' must not be empty");
+            }
+            (pkg, Some(target))
+        }
+        None => (after_slashes, None),
+    };
+
+    let mut recursive = false;
+    if !pkg.is_empty() {
+        if pkg.starts_with('/') || pkg.ends_with('/') {
+            return Err("package path must not have leading or trailing '/'");
+        }
+        let segments: Vec<&str> = pkg.split('/').collect();
+        for (idx, seg) in segments.iter().enumerate() {
+            if seg.is_empty() {
+                return Err("package path must not contain empty segments");
+            }
+            if *seg == "." || *seg == ".." {
+                return Err("package path must not contain '.' or '..' segments");
+            }
+            if *seg == "..." {
+                if idx + 1 != segments.len() {
+                    return Err("'...' wildcard must be the final package segment");
+                }
+                recursive = true;
+            } else if !seg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'+'))
+            {
+                return Err("package path contains an invalid character");
+            }
+        }
+    }
+
+    if let Some(target) = target_opt {
+        if recursive {
+            if !matches!(target, "all" | "all-targets" | "*") {
+                return Err("recursive '...' pattern only allows ':all', ':all-targets', or ':*'");
+            }
+        } else {
+            validate_bazel_target_name(target)?;
+        }
+    }
+
+    Ok(())
+}
+
+fn validate_bazel_repo_name(repo: &str) -> Result<(), &'static str> {
+    if repo.starts_with('.') || repo.contains("..") {
+        return Err("invalid Bazel repository name");
+    }
+    if !repo
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'+' | b'~'))
+    {
+        return Err("invalid Bazel repository name");
+    }
+    Ok(())
+}
+
+fn validate_bazel_target_name(target: &str) -> Result<(), &'static str> {
+    if target == "*" {
+        return Ok(());
+    }
+    if target.contains('*') {
+        return Err("wildcard '*' in target name must be ':*'");
+    }
+    if target.contains('\\') {
+        return Err("target name must not contain '\\'");
+    }
+    if target.starts_with('/') || target.ends_with('/') {
+        return Err("target name must not start or end with '/'");
+    }
+    for seg in target.split('/') {
+        if seg.is_empty() {
+            return Err("target name must not contain '//'");
+        }
+        if seg == "." || seg == ".." {
+            return Err("target name must not contain '.' or '..' segments");
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_valid_bazel_target_patterns() {
+        for pattern in [
+            "//...",
+            "//services/...",
+            "//services/...:all",
+            "//services/...:all-targets",
+            "//services/...:*",
+            "//services/auth:auth_lib",
+            "//services/auth:all",
+            "//services/auth:*",
+            "//services/auth",
+            "//:root_lib",
+            "//:all",
+            "...",
+            "services/...",
+            "services:lib",
+            ":lib",
+            "-//services/legacy/...",
+            "-//services/legacy:old",
+            "@repo//pkg:target",
+            "@@rules_java+//java/...",
+            "@//services/...",
+            "@repo",
+        ] {
+            assert_eq!(
+                validate_bazel_target_pattern(pattern),
+                Ok(()),
+                "expected valid pattern: {pattern}"
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_bazel_target_patterns() {
+        for pattern in [
+            "",
+            "   ",
+            "-",
+            "--keep_going",
+            "//",
+            "/services/...",
+            "///services/...",
+            "//services//auth",
+            "//services/",
+            "//services/:all",
+            "//services:",
+            ":",
+            "//a:b:c",
+            "//services/*",
+            "//.../services",
+            "//services/...:my_target",
+            "//../outside/...",
+            "//services/./auth",
+            "//services auth",
+            "//services\0auth",
+            "//services\\auth",
+            "@",
+            "@@",
+            "@@@repo//pkg:lib",
+            "@bad!repo//pkg:lib",
+            "//services:foo*bar",
+            "//services:../bar",
+            "//services:/bar",
+            "//services:bar/",
+            "//services:a//b",
+        ] {
+            assert!(
+                validate_bazel_target_pattern(pattern).is_err(),
+                "expected invalid pattern: {pattern:?}"
+            );
+        }
+    }
+}

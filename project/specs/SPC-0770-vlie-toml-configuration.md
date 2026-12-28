@@ -233,6 +233,7 @@ corresponding settings for one invocation.
 | `maven.properties`    | table of strings | empty   | Pass Maven user properties using `-Dname=value`.                |
 | `gradle.properties`   | table of strings | empty   | Pass Gradle project properties using `-Pname=value`.            |
 | `gradle.init_scripts` | list of paths    | empty   | Pass each workspace-relative path using `--init-script`.        |
+| `bazel.targets`       | list of strings  | empty   | Limit Bazel sync to targets matching these Bazel patterns.      |
 
 Profile names are nonempty individual names without whitespace, control
 characters, or commas. Property names are nonempty and contain no
@@ -245,7 +246,9 @@ configuration consumer validates every known key. The nondefault parsed
 `[sync]` settings and named init scripts are hashed as build inputs
 (`SPC-0160`). Unrelated tables and comments do not change the sync
 settings digest. Init script paths must name files without a trailing
-directory separator.
+directory separator. Bazel target patterns are validated by
+`vlie_config::sync::validate_bazel_target_pattern`, and an invalid entry
+fails configuration loading naming the rejected pattern.
 
 #### `[lint]`
 

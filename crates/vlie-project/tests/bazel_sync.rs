@@ -613,11 +613,47 @@ java_library(
 
     // 3. Follow-up `--offline` (`--nofetch`) sync reuses the stable cached
     //    aspect directory and succeeds.
-    let mut offline_opts = options;
+    let mut offline_opts = options.clone();
     offline_opts.offline = true;
     let offline_model = sync_bazel(root, &offline_opts).expect("offline Bazel sync succeeds");
     assert!(offline_model.is_complete());
     assert_eq!(offline_model.modules.len(), model.modules.len());
     let loaded = load_project_config(root).unwrap().expect("reloaded model");
     assert_eq!(loaded.modules.len(), model.modules.len());
+
+    // 4. Scoped sync (`REQ-9521`) imports only the targets matched by the
+    //    pattern, keeps unmatched workspace dependencies on the compile
+    //    classpath as archive entries, and rejects invalid or nonexistent
+    //    patterns with an error naming the pattern.
+    let scoped_opts = options.clone().with_bazel_targets(vec!["//app/...".into()]);
+    let scoped_model = sync_bazel(root, &scoped_opts).expect("scoped Bazel sync succeeds");
+    let scoped_ids: Vec<&str> = scoped_model.modules.iter().map(|m| m.id.as_str()).collect();
+    assert_eq!(scoped_ids, vec!["//app:app"]);
+    assert!(
+        scoped_model.modules[0].compilations[0]
+            .classpath
+            .iter()
+            .any(|item| matches!(
+                item,
+                ClasspathItem::Archive { index }
+                    if scoped_model.jar_pool[*index]
+                        .path
+                        .ends_with("liblib-hjar.jar")
+            )),
+        "unmatched workspace dependency must remain available as a classpath archive"
+    );
+
+    let invalid_opts = options.clone().with_bazel_targets(vec!["//app/*".into()]);
+    let invalid_err = sync_bazel(root, &invalid_opts).unwrap_err();
+    assert!(
+        invalid_err.to_string().contains("//app/*"),
+        "invalid pattern error must name pattern: {invalid_err}"
+    );
+
+    let nonexistent_opts = options.with_bazel_targets(vec!["//no_such_pkg/...".into()]);
+    let nonexistent_err = sync_bazel(root, &nonexistent_opts).unwrap_err();
+    assert!(
+        nonexistent_err.to_string().contains("//no_such_pkg/..."),
+        "Bazel-rejected pattern error must name pattern: {nonexistent_err}"
+    );
 }

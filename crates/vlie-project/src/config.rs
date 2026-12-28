@@ -29,7 +29,7 @@ mod rules;
 mod starlark;
 mod sync;
 
-pub use sync::{GradleSyncSection, MavenSyncSection, SyncSection};
+pub use sync::{BazelSyncSection, GradleSyncSection, MavenSyncSection, SyncSection};
 pub(crate) use sync::{load_sync, load_sync_from};
 
 use lint::parse_setting;
@@ -118,6 +118,11 @@ pub enum ConfigError {
     #[error("invalid [sync].{key}: {reason}")]
     InvalidSync {
         key: &'static str,
+        reason: &'static str,
+    },
+    #[error("invalid [sync].bazel.targets pattern {pattern:?}: {reason}")]
+    InvalidBazelTarget {
+        pattern: String,
         reason: &'static str,
     },
     #[error("failed to read {path}: {source}")]
