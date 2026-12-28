@@ -33,6 +33,10 @@ $ vlie check
 - Every command exits 0; `exit=N` states the status of the block's last
   command.
 
+`guide-test` also compares the tables of
+[`src/supported-platforms.md`](src/supported-platforms.md) with the
+files their values come from, so change both together.
+
 `cargo xtask guide-test` defines these rules, and
 [SPC-0884](../project/specs/SPC-0884-packaging-and-release.md) records
 them.

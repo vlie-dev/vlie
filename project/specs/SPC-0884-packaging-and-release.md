@@ -34,10 +34,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
 
 ## Scope
 
@@ -489,11 +489,27 @@ project that does not build fails the run.
   language, a block with no command, and a guide with no verified block
   are errors.
 
+The page `supported-platforms.md` states the platforms, language
+versions, tested JDK, Gradle and Maven versions, editor minimums and
+support window. Before it builds a project, `cargo xtask guide-test`
+compares each table of the page with its sources, and fails on a
+difference; a unit test of `vlie-xtask` runs the same comparison.
+
+| Table                               | Sources                                                                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Operating systems and architectures | The build matrix and `MACOSX_DEPLOYMENT_TARGET` of `release-build.yml`; the glibc of the matrix's Linux runner                     |
+| Languages                           | `MIN` and `LATEST` of `JavaVersion` and `KotlinVersion` in `vlie-common`                                                           |
+| JDKs and build tools                | The `java`, `gradle` and `maven` pins of `mise.toml`, and the legacy Gradle and JDK `build-and-test.yml` installs                  |
+| Editors                             | `engines.vscode`, the Neovim plugin's version check and `engines.coc` of `coc-vlie`; every client under `editors/` must have a row |
+| How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                     |
+
 `.github/workflows/guide.yml` runs the link check and the verified
 commands against the `vlie` the commit builds. `ci.yml` calls it for a
-pull request that changes `guide/` or the workflow, for a merge group
-that changes any of those, `mise.toml`, `ci.yml` or what the Rust checks
-read, and for a full run. `nightly.yml` calls it each night.
+pull request that changes `guide/`, a `.github/workflows/` file the page
+takes values from, `guide.yml`, `mise.toml`, `SECURITY.md`, an editor
+client's README or an editor manifest the page reads, for a merge group
+that changes any of those, `ci.yml` or what the Rust checks read, and
+for a full run. `nightly.yml` calls it each night.
 
 The `site` job of `release-publish.yml` builds the site of the tagged
 commit, checks its links and deploys it with GitHub Pages after the
@@ -518,5 +534,6 @@ tags. A manual release run does not publish.
 | Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                   | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                              |
 | Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                     | `bundle`, `verify`, or the verification in `draft` fails before the release is public (`REQ-0964`)      |
 | Broken internal link, or a table of contents entry with no page, in the user guide                          | `guide-links` fails in CI and in the `site` job, before anything is deployed                            |
+| A source of the supported platforms page changes without the page                                           | `cargo xtask guide-test` fails, naming the section and both tables                                      |
 | A verified command's exit status or marked output changes                                                   | `cargo xtask guide-test` fails, naming the page, project and command                                    |
 | Tag differs from root `Cargo.toml` version                                                                  | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                      |
