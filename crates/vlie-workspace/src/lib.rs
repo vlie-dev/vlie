@@ -40,6 +40,7 @@ mod git_scope;
 mod interner;
 mod kmp_metadata;
 mod layout;
+mod lint_listing;
 mod placement;
 mod ref_overlay;
 mod rules;
@@ -77,6 +78,7 @@ pub use interner::{
     ContentInterner, InternedFile, InternerKey, InternerPartition, PartitionStats,
     SessionRetention, TenantId,
 };
+pub use lint_listing::{LintListing, ListedCode, ListedSet, lint_listing};
 pub use working_set::{RootModules, WorkingSet};
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};

@@ -57,6 +57,8 @@ impl Forwarding {
             })
         };
         match command {
+            // It reads only the configuration, so no daemon is worth starting.
+            Commands::Check(check) if check.list_groups => None,
             Commands::Check(check) => forwarding(
                 Method::Command,
                 check.stdin || check.overlay.iter().any(|(_, file)| file == Path::new("-")),
@@ -433,7 +435,8 @@ mod tests {
     #[test]
     fn a_command_without_analysis_starts_no_daemon() {
         for args in [
-            &["vlie", "init"][..],
+            &["vlie", "check", "--list-groups"][..],
+            &["vlie", "init"],
             &["vlie", "doctor"],
             &["vlie", "version"],
             &["vlie", "lsp", "--settings-schema"],

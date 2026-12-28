@@ -236,26 +236,82 @@ pub fn check_enabled(db: &dyn Db, file: FileId, kind: vlie_common::DiagnosticKin
         base,
         || source_origin(db, file),
         || {
-            if kind.kotlinc_extra_warning() {
-                return kotlinc_options_of(db, file).is_some_and(|options| options.extra_warnings);
-            }
-            if kind.kotlinc_experimental_checker() {
-                return kotlinc_options_of(db, file)
-                    .is_some_and(|options| options.experimental_checkers);
-            }
-            if kind.javac_lint().is_none() {
-                if matches!(kind.counterpart(), vlie_common::Counterpart::Kotlinc(_))
-                    && base == vlie_common::Severity::Warning
-                    && kotlinc_options_of(db, file).is_some_and(|options| options.nowarn)
-                {
-                    return false;
-                }
-                return kind.enabled_by_default();
-            }
-            let versions = resolve_target_versions(db, file);
-            javac_lint_on(kind, &javac_options_of(db, file), &versions)
+            lint_on(
+                kind,
+                base,
+                || kotlinc_options_of(db, file),
+                || {
+                    (
+                        javac_options_of(db, file),
+                        resolve_target_versions(db, file),
+                    )
+                },
+            )
         },
     )
+}
+
+/// Whether the build's compiler options, or `kind`'s own default where they
+/// say nothing, turn `kind`'s check on. `base` is its level before any
+/// configuration.
+fn lint_on<K, J>(
+    kind: vlie_common::DiagnosticKind,
+    base: vlie_common::Severity,
+    kotlinc: impl FnOnce() -> Option<K>,
+    javac: impl FnOnce() -> (J, vlie_common::TargetVersions),
+) -> bool
+where
+    K: std::ops::Deref<Target = KotlincOptions>,
+    J: std::ops::Deref<Target = JavacOptions>,
+{
+    if kind.kotlinc_extra_warning() {
+        return kotlinc().is_some_and(|options| options.extra_warnings);
+    }
+    if kind.kotlinc_experimental_checker() {
+        return kotlinc().is_some_and(|options| options.experimental_checkers);
+    }
+    if kind.javac_lint().is_none() {
+        if matches!(kind.counterpart(), vlie_common::Counterpart::Kotlinc(_))
+            && base == vlie_common::Severity::Warning
+            && kotlinc().is_some_and(|options| options.nowarn)
+        {
+            return false;
+        }
+        return kind.enabled_by_default();
+    }
+    let (javac, versions) = javac();
+    javac_lint_on(kind, &javac, &versions)
+}
+
+/// What the database's configuration makes of `kind` in a written file of a
+/// build that passes no compiler option, at `versions`: its level, `None`
+/// where its check doesn't run, and the tier that decided it. A code off by
+/// default that no setting turns on is decided by
+/// [`vlie_common::DecidingTier::Default`], whatever tier gave it a level.
+pub fn configured_state(
+    db: &dyn Db,
+    config: DiagnosticsConfig,
+    kind: vlie_common::DiagnosticKind,
+    versions: &vlie_common::TargetVersions,
+) -> vlie_common::SeverityDecision {
+    let base = kind.level(|feature| versions.kotlin_feature_enabled(feature));
+    let mut decision = config.decide_severity_in(db, kind, base, SourceOrigin::Written);
+    let runs = !kind.configurable_at(base)
+        || config.runs(db, kind, base, SourceOrigin::default, || {
+            lint_on(
+                kind,
+                base,
+                || None::<&KotlincOptions>,
+                || (Box::new(JavacOptions::default()), *versions),
+            )
+        });
+    if !runs && decision.level.is_some() {
+        decision = vlie_common::SeverityDecision {
+            level: None,
+            tier: vlie_common::DecidingTier::Default,
+        };
+    }
+    decision
 }
 
 /// Whether a person wrote `file` or the build generated it ([`is_generated`]).

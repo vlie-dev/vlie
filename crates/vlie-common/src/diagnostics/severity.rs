@@ -40,6 +40,34 @@ impl SourceOrigin {
     }
 }
 
+/// The tier that decided a diagnostic's level in [`SeverityOverrides::decide_in`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DecidingTier {
+    /// The diagnostic isn't configurable at its level: a compiler error.
+    Fixed,
+    /// The file is generated and `[lint].generated` is unset.
+    Generated,
+    /// A `[lint.rules]` entry for the code.
+    Rule,
+    /// A `[lint.categories]` entry for the code's theme.
+    Category,
+    /// The `[lint.groups]` entry of this group.
+    Group(DiagnosticGroup),
+    /// `[lint].enabled = false`.
+    LintDisabled,
+    /// `[lint].severity`.
+    LintSeverity,
+    /// No configuration names the code.
+    Default,
+}
+
+/// A diagnostic's level, `None` where it is off, and the tier that decided it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeverityDecision {
+    pub level: Option<Severity>,
+    pub tier: DecidingTier,
+}
+
 /// The configuration tiers a diagnostic's level resolves against, from the
 /// most specific to the least: per-code disables and level overrides,
 /// per-category disables and level overrides, `[lint.groups]` overrides (by
@@ -91,25 +119,39 @@ impl SeverityOverrides<'_> {
         group_overrides: &BTreeMap<DiagnosticGroup, Option<Severity>>,
         kind: DiagnosticKind,
     ) -> Option<Option<Severity>> {
+        Self::winning_group(group_overrides, kind).map(|(_, setting)| setting)
+    }
+
+    /// [`resolve_group_setting`](Self::resolve_group_setting) with the group
+    /// whose setting won. Of two groups that agree, the first is named.
+    fn winning_group(
+        group_overrides: &BTreeMap<DiagnosticGroup, Option<Severity>>,
+        kind: DiagnosticKind,
+    ) -> Option<(DiagnosticGroup, Option<Severity>)> {
         if group_overrides.is_empty() {
             return None;
         }
-        let mut best: Option<(u8, Option<Severity>)> = None;
+        let mut best: Option<(DiagnosticGroup, Option<Severity>)> = None;
         for (&group, &setting) in group_overrides {
             if !group.contains(kind) {
                 continue;
             }
             let rank = group.specificity_rank();
             best = match best {
-                None => Some((rank, setting)),
-                Some((best_rank, _)) if rank < best_rank => Some((rank, setting)),
-                Some((best_rank, current)) if rank == best_rank => {
-                    Some((rank, more_severe(current, setting)))
+                None => Some((group, setting)),
+                Some((winner, current)) => {
+                    let best_rank = winner.specificity_rank();
+                    if rank < best_rank
+                        || (rank == best_rank && more_severe(current, setting) != current)
+                    {
+                        Some((group, setting))
+                    } else {
+                        Some((winner, current))
+                    }
                 }
-                existing => existing,
             };
         }
-        best.map(|(_, setting)| setting)
+        best
     }
 
     /// Resolves the effective level of `kind` in a file where its level before
@@ -155,39 +197,50 @@ impl SeverityOverrides<'_> {
         base: Severity,
         origin: SourceOrigin,
     ) -> Option<Severity> {
+        self.decide_in(kind, base, origin).level
+    }
+
+    /// [`resolve_in`](Self::resolve_in) with the tier that decided the level.
+    pub fn decide_in(
+        &self,
+        kind: DiagnosticKind,
+        base: Severity,
+        origin: SourceOrigin,
+    ) -> SeverityDecision {
+        let decided = |level, tier| SeverityDecision { level, tier };
         if !kind.configurable_at(base) {
-            return Some(base);
+            return decided(Some(base), DecidingTier::Fixed);
         }
         if origin == SourceOrigin::Generated && !self.lint_generated {
-            return None;
+            return decided(None, DecidingTier::Generated);
         }
 
         let code = kind.code();
         let category = kind.category();
 
         if self.disabled_rules.contains(code) {
-            return None;
+            return decided(None, DecidingTier::Rule);
         }
         if let Some(severity) = self.severity_overrides.get(code) {
-            return Some(*severity);
+            return decided(Some(*severity), DecidingTier::Rule);
         }
         if self.disabled_categories.contains(&category) {
-            return None;
+            return decided(None, DecidingTier::Category);
         }
         if let Some(severity) = self.category_overrides.get(&category) {
-            return Some(*severity);
+            return decided(Some(*severity), DecidingTier::Category);
         }
-        if let Some(setting) = Self::resolve_group_setting(self.group_overrides, kind) {
-            return setting;
+        if let Some((group, setting)) = Self::winning_group(self.group_overrides, kind) {
+            return decided(setting, DecidingTier::Group(group));
         }
         // `[lint].enabled = false` turns off the diagnostics with no compiler
         // counterpart and leaves the ones that mirror a compiler warning (REQ-3431).
         if !self.lint_enabled && kind.counterpart() == Counterpart::VlieOnly {
-            return None;
+            return decided(None, DecidingTier::LintDisabled);
         }
         if let Some(severity) = self.lint_default_severity {
-            return Some(severity);
+            return decided(Some(severity), DecidingTier::LintSeverity);
         }
-        Some(base)
+        decided(Some(base), DecidingTier::Default)
     }
 }

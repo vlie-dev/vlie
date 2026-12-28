@@ -89,6 +89,9 @@ command then runs as `vlied --oneshot` and starts no daemon
 - Effective `[daemon] enabled = false` (including the environment
   override and the `VLIE_NO_DAEMON` alias).
 
+`vlie check --list-groups` reads only the configuration (`SPC-0250`), so
+it is not forwarded and runs as `vlied --oneshot`.
+
 An address, from `--daemon-addr`, `VLIE_DAEMON_ADDRESS`,
 `VLIE_DAEMON_ADDR` or the user configuration, sends these commands to
 the daemon that listens there instead, as "Addresses" below says.

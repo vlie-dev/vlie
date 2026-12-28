@@ -7,6 +7,7 @@ mod daemon;
 mod doctor;
 mod fix_cli;
 mod invocation;
+mod list_groups;
 mod logging;
 mod mcp;
 mod project_cli;
@@ -557,7 +558,21 @@ fn run_command(
                 allow_dirty,
                 session_probe,
                 agent_hook,
+                list_groups,
             } = *check;
+            if list_groups {
+                let directory = workspace.map(|(_, directory)| directory.to_path_buf());
+                let directory = directory
+                    .or_else(|| std::env::current_dir().ok())
+                    .unwrap_or_else(|| PathBuf::from("."));
+                let config = config.map(|path| directory.join(path));
+                let project_dir = if project.as_os_str() == "." {
+                    directory
+                } else {
+                    directory.join(project)
+                };
+                return list_groups::run(&project_dir, config.as_deref(), format);
+            }
             if dump_cst {
                 let Some(file) = file.as_deref() else {
                     return 2;

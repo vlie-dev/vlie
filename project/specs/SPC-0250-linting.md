@@ -266,6 +266,37 @@ under `[lint.categories]` and has no group spelling.
 carries the valid name with the fewest edits from it, ignoring case.
 `.vlie.toml` reads group names under `[lint.groups]` (`SPC-0770`).
 
+### Listing groups and themes (`--list-groups`)
+
+`vlie check --list-groups` prints what the effective `.vlie.toml`
+(`--config`, else the nearest one from `--project`, else none) makes of
+every built-in group, under `[lint.groups]`, and every theme with a
+slug, under `[lint.categories]`, and checks no source. Each set shows
+its name, `= "<level>"` or `= "off"` where its own table entry gives
+one, and one line per member: the code, `off` or its level, and the
+deciding setting. A theme's members are its configurable codes; a set
+with no member still prints. The deciding setting is the `[lint.rules]`,
+`[lint.categories]`, `[lint.groups]` or `[lint]` entry whose tier gave
+the level (of two groups of one specificity that agree, the first),
+`default` where no setting decides or where a code off by default is
+turned on by none, or `compile error` for a code whose level at the
+configured Kotlin version is fixed.
+
+The state is that of a written file of a build that passes no compiler
+option, at the `[project]` language versions: the build model is not
+loaded, so build options and generated sources are not reflected.
+`--format text` and `compact` print the lines above. `--format json`
+prints one document: `{"groups": [set], "categories": [set]}`, where a
+set is `{"name", "configured", "members"}` (`configured` is `null`
+without an entry) and a member is `{"code", "level", "setting"}`. Other
+formats, scope options, and options that shape or fix a report are
+refused, and a failed run exits `2`; a listing exits `0`. Unknown group
+names are warned about on stderr.
+`vlie_common::SeverityOverrides::decide_in` gives the level and its
+tier, `vlie_salsa::configured_state` adds default enablement through
+`DiagnosticsConfig::runs`, and `vlie_workspace::lint_listing` builds the
+listing that `vlied` renders.
+
 ### Stage ownership and structural check skipping
 
 Configurable diagnostics are emitted from the existing analysis stage

@@ -395,6 +395,18 @@ impl DiagnosticsConfig {
         base: Severity,
         origin: SourceOrigin,
     ) -> Option<Severity> {
+        self.decide_severity_in(db, kind, base, origin).level
+    }
+
+    /// [`resolve_severity_in`](Self::resolve_severity_in) with the tier that
+    /// decided the level.
+    pub fn decide_severity_in(
+        self,
+        db: &dyn crate::Db,
+        kind: vlie_common::DiagnosticKind,
+        base: Severity,
+        origin: SourceOrigin,
+    ) -> vlie_common::SeverityDecision {
         vlie_common::SeverityOverrides {
             disabled_rules: self.disabled_rules(db),
             disabled_categories: self.disabled_categories(db),
@@ -407,7 +419,7 @@ impl DiagnosticsConfig {
             // depend on the setting.
             lint_generated: origin == SourceOrigin::Generated && self.lint_generated(db),
         }
-        .resolve_in(kind, base, origin)
+        .decide_in(kind, base, origin)
     }
 }
 
