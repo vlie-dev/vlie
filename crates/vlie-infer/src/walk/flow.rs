@@ -966,6 +966,15 @@ pub(super) fn post_match_scrutinee<'db>(
     scrutinee: ExprId<'db>,
     arms: &[MatchArm<'db>],
 ) {
+    if !is_java(ctx) {
+        // A Kotlin when subject is evaluated once and may be nullable. An
+        // unstable property read needs no smart cast merely to be that value.
+        if let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&scrutinee) {
+            ctx.in_progress
+                .record_expr(scrutinee, InferTy::Resolved(settled.declared));
+        }
+        settle_unstable_in_nullable_value(ctx, scrutinee);
+    }
     if arms.is_empty() {
         // An empty when or switch falls through without taking any arm.
         ctx.in_progress

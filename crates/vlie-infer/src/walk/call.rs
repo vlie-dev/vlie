@@ -8052,10 +8052,9 @@ pub(super) fn last_argument_of<'db>(
 
 /// Drop the pending impossible-smart-cast report of each argument of the
 /// Kotlin call `expr_id`, typed `ty`, that the parameter it is passed to
-/// takes unnarrowed: a nullable or platform-typed one of the class-file
-/// method the call resolved to, or of every class-file constructor of the
-/// arguments' count a construction may choose. A positional argument meets
-/// the parameter at its index; any other keeps its report.
+/// takes unnarrowed: a nullable or platform-typed parameter of the resolved
+/// call, or of every fixed-arity constructor the call may choose. Named
+/// arguments use the Kotlin parameter mapping when the declaration exposes it.
 pub(super) fn settle_unstable_smartcast_arguments<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -8063,19 +8062,23 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
     args: &[ExprId<'db>],
     ty: &InferTy<'db>,
 ) {
-    if super::flow::is_java(ctx)
-        || call_arg_names(ctx, expr_id).iter().any(Option::is_some)
-        || ctx.in_progress.unstable_smartcasts.is_empty()
-    {
+    if super::flow::is_java(ctx) || ctx.in_progress.unstable_smartcasts.is_empty() {
         return;
     }
+    let arg_names = call_arg_names(ctx, expr_id);
+    let named = arg_names.iter().any(Option::is_some);
     let callees: Vec<(TypeId<'db>, u32)> = match ctx
         .in_progress
         .call_resolutions
         .get(expr_id)
         .copied()
         .flatten()
-    {
+        .or_else(|| {
+            ctx.in_progress
+                .constructor_resolutions
+                .get(&expr_id)
+                .copied()
+        }) {
         Some(callee) => vec![callee],
         None => match ctx.in_progress.path_resolutions.get(expr_id) {
             Some(resolved) => called_member(ctx, resolved).into_iter().collect(),
@@ -8097,15 +8100,43 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             },
         },
     };
-    // Each callee's parameter types, excluding any with a `vararg` or a
-    // different count, which the arguments meet some other way.
-    let lists: Vec<Box<[vlie_def::TypeRef]>> = callees
-        .iter()
-        .filter_map(|&(owner, member_index)| {
-            let params = super::kotlin_call::fixed_value_param_refs(ctx, owner, member_index)?;
-            (params.len() == args.len()).then_some(params)
-        })
-        .collect();
+    // Keep each candidate's fixed parameter types in argument order. If a
+    // candidate has no readable named-argument mapping, its report stays.
+    let mut lists = Vec::new();
+    for (owner, member_index) in callees {
+        let Some(params) = super::kotlin_call::fixed_value_param_refs(ctx, owner, member_index)
+        else {
+            continue;
+        };
+        if named {
+            let candidate = ResolvedName::Member {
+                owner,
+                member_index,
+            };
+            match super::kotlin_call::kt_argument_mapping(
+                ctx,
+                expr_id,
+                &candidate,
+                &arg_names,
+                args.len(),
+            ) {
+                Some(Some(mapping)) => {
+                    let Some(mapped) = mapping
+                        .into_iter()
+                        .map(|index| params.get(index?).cloned())
+                        .collect::<Option<Vec<_>>>()
+                    else {
+                        return;
+                    };
+                    lists.push(mapped.into_boxed_slice());
+                }
+                Some(None) => continue,
+                None => return,
+            }
+        } else if params.len() == args.len() {
+            lists.push(params);
+        }
+    }
     if lists.is_empty() {
         return;
     }

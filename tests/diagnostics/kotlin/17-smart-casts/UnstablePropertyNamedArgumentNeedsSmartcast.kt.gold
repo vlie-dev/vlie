@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2cb0b3b8394cb167 SMARTCAST_IMPOSSIBLE@6:52
+class RequiredBox(var value: String?)
+fun acceptRequired(optional: String?, required: String) {}
+
+fun namedRequired(b: RequiredBox) {
+    if (b.value != null) acceptRequired(required = b.value, optional = null)
+                                                // ^ K17001 non-null-parameter
+}
+
+## Diagnostics
+  (count: 1)
+K17001    KMutablePropertySmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that.  6:52..6:59    "b.value"
