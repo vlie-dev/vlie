@@ -1,8 +1,10 @@
 ## Source
 object O
+    // ^ K05002
 class O
    // ^ K05002
 
 ## Diagnostics
-  (count: 1)
-K05002    KClassifierRedeclaration             Redeclaration: 'O' is already declared as a classifier in this scope. Rename one declaration.  2:7..2:8      "O"
+  (count: 2)
+K05002    KClassifierRedeclaration             Redeclaration: 'O' is already declared as a classifier in this scope. Rename one declaration.  1:8..1:9      "O"
+K05002    KClassifierRedeclaration             Redeclaration: 'O' is already declared as a classifier in this scope. Rename one declaration.  3:7..3:8      "O"

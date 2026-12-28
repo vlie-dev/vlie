@@ -1,8 +1,10 @@
 ## Source
 var a = 1
+ // ^ K05001
 var a = 2
  // ^ K05001
 
 ## Diagnostics
-  (count: 1)
-K05001    KRedeclaration                       Conflicting declarations: 'a' is declared more than once in this scope. Rename or remove one declaration.  2:5..2:6      "a"
+  (count: 2)
+K05001    KRedeclaration                       Conflicting declarations: 'a' is declared more than once in this scope. Rename or remove one declaration.  1:5..1:6      "a"
+K05001    KRedeclaration                       Conflicting declarations: 'a' is declared more than once in this scope. Rename or remove one declaration.  3:5..3:6      "a"
