@@ -9,9 +9,8 @@ local config = require('vlie.config')
 local M = {}
 
 M.REFUSED = "Sync runs this folder's build scripts, so it runs only in a trusted workspace."
-M.EXPLANATION = "A sync runs a JDK and this project's Maven or Gradle build to read its "
-  .. "dependencies. A Maven sync also installs the project's modules into the local Maven "
-  .. 'repository, ~/.m2 by default.'
+M.EXPLANATION = "A sync runs a JDK and this project's Maven or Gradle build, downloads "
+  .. "dependencies into the build tool's cache, and may compile modules that are not yet built."
 
 local function normalize(path)
   local real = vim.uv.fs_realpath(path) or path

@@ -69,6 +69,10 @@ H.case(':Vlie trust records the folder and restarts, and the offer is explained'
   H.wait('the explanation', function() return #asked == 2 end)
   assert(asked[2]:find('has not been synced', 1, true), asked[2])
   assert(asked[2]:find('Maven or Gradle build', 1, true), asked[2])
+  assert(asked[2]:find('cache', 1, true), asked[2])
+  assert(asked[2]:find('compile', 1, true), asked[2])
+  assert(not asked[2]:find('installs', 1, true), asked[2])
+  assert(not asked[2]:find('~/.m2', 1, true), asked[2])
   H.eq(require('vlie.trust').explained(repo), false, 'a cancelled explanation')
 end)
 

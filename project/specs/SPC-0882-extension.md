@@ -287,15 +287,16 @@ TypeScript 7.0.
 - **First-sync confirmation:** Before the first sync in a trusted
   workspace (`context.workspaceState` key `vlie.syncExplained`), the
   extension shows a modal confirmation (`SYNC_EXPLANATION` in
-  `src/trust.ts`) explaining that sync runs a JDK and the project's
-  Maven or Gradle build tool, and accepts the prompt only when the user
-  selects **Sync** (REQ-0921). Until accepted, `adjustSettings` clamps
-  `vlie.sync` to `"ask"`. The server's offer to sync a never-synced
-  folder (`REQ-9953`) uses the same action titles, so the trust gate and
-  this confirmation apply to it too. A confirmation that answers a
-  server prompt shows the prompt's message, which names the folder,
-  above the explanation, so each of several offers is decided on its own
-  (`answerSyncPrompt` in `src/trust.ts`).
+  `src/trust.ts`) explaining that a sync runs a JDK and the project's
+  Maven or Gradle build, downloads dependencies into the build tool's
+  cache, and may compile modules that are not yet built, and accepts the
+  prompt only when the user selects **Sync** (REQ-0921). Until accepted,
+  `adjustSettings` clamps `vlie.sync` to `"ask"`. The server's offer to
+  sync a never-synced folder (`REQ-9953`) uses the same action titles,
+  so the trust gate and this confirmation apply to it too. A
+  confirmation that answers a server prompt shows the prompt's message,
+  which names the folder, above the explanation, so each of several
+  offers is decided on its own (`answerSyncPrompt` in `src/trust.ts`).
 - **Telemetry:** Both `initializationOptions.telemetry` and
   `workspace/configuration` `vlie.telemetry` evaluate to `true` only
   when `vscode.env.isTelemetryEnabled` and `vlie.telemetry` are both

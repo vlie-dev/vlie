@@ -53,7 +53,7 @@ export function syncPromptAnswer(gate: Omit<Gate, "telemetry">): "refuse" | "exp
 
 /** The first-sync explanation (REQ-0921). */
 export const SYNC_EXPLANATION =
-  "A sync runs a JDK and this project's Maven or Gradle build to read its dependencies. A Maven sync also installs the project's modules into the local Maven repository, ~/.m2 by default.";
+  "A sync runs a JDK and this project's Maven or Gradle build, downloads dependencies into the build tool's cache, and may compile modules that are not yet built.";
 
 /** Why Vlie: Sync is refused in Restricted Mode (REQ-0913). */
 export const SYNC_REFUSED =
