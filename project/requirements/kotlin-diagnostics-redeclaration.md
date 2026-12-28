@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-redeclaration
-revised: 2026-12-19
+revised: 2026-12-28
 ---
 
 # Kotlin Diagnostics Redeclaration requirements
@@ -10,13 +10,30 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_002.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_003.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt]
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePropertyRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePropertyRedeclarationFirst.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePrivateAndPublicPropertyRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePublicAndPrivatePropertyClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileHiddenPropertyClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileTypeAliasReceiverPropertyRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileContextTypeAliasPropertyRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePrivatePropertyClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileDifferentPackagesClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileSeparateModulesClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileExpectActualClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberTypeAliasReceiverRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberTypeAliasShadowedByNestedClassClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt]
 
 When two Kotlin callable or property declarations in one scope share a
 name, the semantic analysis MUST report K05001 Redeclaration at every
@@ -27,12 +44,21 @@ MUST NOT collide.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_002.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_003.kt]
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_003.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileClassifierRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileTypeAliasAndClassRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileClassAndTypeAliasRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileDifferentPackagesClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileSeparateModulesClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileExpectActualClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/NestedClassifierRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt]
 
 When two Kotlin classifiers among classes, objects, and typealiases
 share a name in one scope, the semantic analysis MUST report K05002
@@ -42,12 +68,13 @@ ClassifierRedeclaration.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsGenericAndNullable.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsInClass.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsSameParams.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DeeplyNestedGenericOverload.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt]
 
 When two Kotlin functions in one scope share a name, the number of their

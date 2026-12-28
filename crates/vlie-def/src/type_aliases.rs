@@ -509,6 +509,18 @@ pub fn expand_enclosing_type_alias<'db>(
     expand(db, file, loc, ty)
 }
 
+/// Expand `ty` using the already-resolved typealias declaration `loc` in
+/// `file`, replacing the alias's type parameters with `ty`'s type arguments
+/// and propagating nullability.
+pub fn expand_type_alias_loc<'db>(
+    db: &'db dyn Db,
+    file: FileId,
+    loc: TypeAliasLoc<'db>,
+    ty: &TypeRef,
+) -> Option<TypeRef> {
+    expand(db, file, loc, ty)
+}
+
 fn expand<'db>(
     db: &'db dyn Db,
     file: FileId,

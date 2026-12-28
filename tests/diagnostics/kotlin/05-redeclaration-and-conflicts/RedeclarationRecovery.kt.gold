@@ -1,0 +1,21 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2c65b7a9bafb8ee2 CLASSIFIER_REDECLARATION@5:7 REDECLARATION@6:5 CLASSIFIER_REDECLARATION@10:7 REDECLARATION@12:5
+// ===== file: First.kt =====
+package p
+
+class A
+val x = 1
+// ===== file: Second.kt =====
+package p
+
+class A
+   // ^ K05002 recovery-after-redeclaration
+val x = 2
+ // ^ K05001 recovery-after-redeclaration
+
+fun after(): Int = 42
+
+## Diagnostics
+  (count: 2)
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  10:7..10:8    "A"
+K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  12:5..12:6    "x"

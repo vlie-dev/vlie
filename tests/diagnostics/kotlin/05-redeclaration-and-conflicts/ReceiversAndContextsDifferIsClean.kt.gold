@@ -1,5 +1,7 @@
 ## Source
 //! expect: none
+//! tests: K05001 distinct-receivers-and-contexts
+//! tests: K05001 type-parameter-receiver
 //! verdict: kotlinc 2.4.20 accept h=2b80f61a6387c215
 // Properties and functions of one name are apart when their extension
 // receivers or their context parameters are.

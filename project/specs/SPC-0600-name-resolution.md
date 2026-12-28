@@ -524,9 +524,9 @@ pub struct FileImportMap<'db> {
 - **Kotlin named imports (`resolve_kotlin_named_import`)**: Resolves in
   order: (1) top-level type in `ScopedTypeIndex` or classpath (emitting
   `K03007` once per ambiguous named import on duplicate source types and
-  binding the first `ScopedTypeIndex` match for recovery because
-  Kotlin's `K05002` is single-file only, `KConflictingImport` on alias
-  clashes, `K06013`/`K06014` on corrupt/missing-dependency bytecode;
+  binding the first `ScopedTypeIndex` match for recovery alongside
+  declaration-site `K05002`, `KConflictingImport` on alias clashes,
+  `K06013`/`K06014` on corrupt/missing-dependency bytecode;
   source-vs-classpath collisions and star-import ambiguity follow
   separate rules); (2) source top-level functions/properties, extensions
   among them, that the importing file's compilation sees via

@@ -403,12 +403,10 @@ Every semantic stage produces recoverable values rather than aborting
   (`resolve_import_path` binds the first match silently) because
   duplicate top-level Java declarations are flagged once by
   `J05001 DuplicateClass` (`REQ-3408`) and ambiguous uses are flagged at
-  use sites (`J06003`); Kotlin checks duplicate classifiers only within
-  a single file (`K05002`), so `resolve_kotlin_named_import` emits
-  `K03007` once per ambiguous named import for duplicate source types
+  use sites (`J06003`); in Kotlin, `K05002` (`SPC-1560`) flags colliding
+  top-level classifiers across files of one package at their
+  declarations, and `resolve_kotlin_named_import` also emits `K03007`
+  once per ambiguous named import for duplicate source types
   (source-vs-classpath collisions and star-import ambiguity follow
   separate rules) and binds the first `ScopedTypeIndex` match so
-  downstream resolution continues. Remove or gate `K03007` if Kotlin
-  gains a cross-file duplicate-classifier check, or add a Java
-  import-site ambiguity diagnostic if a Java named-import ambiguity case
-  arises that `J05001` does not catch.
+  downstream resolution continues.

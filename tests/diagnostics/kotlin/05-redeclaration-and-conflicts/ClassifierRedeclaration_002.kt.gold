@@ -1,8 +1,10 @@
 ## Source
 class A
+   // ^ K05002 duplicate-top-level-class
 class A
-   // ^ K05002
+   // ^ K05002 duplicate-top-level-class
 
 ## Diagnostics
-  (count: 1)
-K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  2:7..2:8      "A"
+  (count: 2)
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  1:7..1:8      "A"
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  3:7..3:8      "A"

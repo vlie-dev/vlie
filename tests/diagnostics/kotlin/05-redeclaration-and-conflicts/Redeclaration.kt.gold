@@ -1,8 +1,10 @@
 ## Source
 val item = 1
+ // ^^^^ K05001 duplicate-top-level-property
 val item = 2
- // ^^^^ K05001
+ // ^^^^ K05001 duplicate-top-level-property
 
 ## Diagnostics
-  (count: 1)
-K05001    KRedeclaration                       Conflicting declarations: 'item' is declared more than once in this scope. Rename or remove one declaration.  2:5..2:9      "item"
+  (count: 2)
+K05001    KRedeclaration                       Conflicting declarations: 'item' is declared more than once in this scope. Rename or remove one declaration.  1:5..1:9      "item"
+K05001    KRedeclaration                       Conflicting declarations: 'item' is declared more than once in this scope. Rename or remove one declaration.  3:5..3:9      "item"

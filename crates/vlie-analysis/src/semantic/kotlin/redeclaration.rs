@@ -4,18 +4,28 @@
 //! Kotlin redeclaration and conflict semantic checks (theme `K05`): two
 //! declarations that share a scope and a name or a JVM signature collide.
 
-use rustc_hash::FxHashMap;
+mod package;
 
+use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
+use vlie_def::{DeclarationNodeTable, TypeRef};
 use vlie_parser::SyntaxNode;
 
 use crate::semantic::common::ident_text;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+use self::package::{TopLevelCollision, package_scope_of, package_top_level_redeclarations};
+
 /// The `KT_NAME` child of a Kotlin declaration, if it has a simple name.
 fn kotlin_name_node(node: &SyntaxNode) -> Option<SyntaxNode> {
     node.children().find(|c| c.kind() == SyntaxKind::KT_NAME)
+}
+
+/// Whether `node` is a top-level declaration of a Kotlin file.
+fn is_top_level(node: &SyntaxNode) -> bool {
+    node.parent()
+        .is_some_and(|p| p.kind() == SyntaxKind::KT_SOURCE_FILE)
 }
 
 /// The Kotlin classifier syntax kinds that introduce a named classifier into
@@ -26,10 +36,36 @@ const KOTLIN_CLASSIFIER_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_TYPEALIAS_DECL,
 ];
 
+/// Emit `kind` at each colliding top-level declaration recorded for `cx.file()`.
+fn emit_top_level_collisions(
+    collisions: &[TopLevelCollision],
+    kind: DiagnosticKind,
+    cx: &SemanticContext<'_>,
+    out: &mut Vec<Diagnostic>,
+) {
+    if collisions.is_empty() {
+        return;
+    }
+    let table = DeclarationNodeTable::new(&cx.cst_root(), cx.language());
+    for collision in collisions {
+        let Some(node) = table.get(collision.ast_id) else {
+            continue;
+        };
+        let Some(name_node) = kotlin_name_node(node) else {
+            continue;
+        };
+        out.push(Diagnostic::with_args(
+            kind,
+            name_node.text_range(),
+            [collision.name.clone()],
+        ));
+    }
+}
+
 /// Buckets declarations by `(enclosing scope offset, simple name)` in pre-order
-/// and flags every declaration after the first as a redeclaration. Shared by the
-/// two Kotlin checks below, which differ only in the emitted kind and which
-/// declaration nodes they visit.
+/// and flags every declaration after the first as a redeclaration. Used for
+/// member/local scopes and Kotlin scripts; top-level `.kt` declarations are
+/// checked by [`package_top_level_redeclarations`].
 #[derive(Default)]
 struct KotlinNameBucket {
     /// `(enclosing scope offset, name, what else tells it apart) → count`.
@@ -71,8 +107,10 @@ impl KotlinNameBucket {
 
 /// K05001 — two property declarations in one scope share a simple name
 /// (`val item = 1; val item = 2`), an extension receiver and context
-/// parameters. Functions are excluded: same-named functions are governed by
-/// overload resolution, not redeclaration.
+/// parameters. Top-level `.kt` properties are checked across all files of the
+/// package via `package_top_level_redeclarations`; member, local, and script
+/// properties stay per file. Functions are excluded: same-named functions are
+/// governed by overload resolution, not redeclaration.
 pub struct KotlinRedeclarationCheck;
 
 impl SemanticCheck for KotlinRedeclarationCheck {
@@ -98,19 +136,35 @@ impl SemanticVisitor for KotlinRedeclarationVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if cx.language() == Language::Kotlin && is_top_level(node) {
+            return;
+        }
         if is_hidden_by_deprecation(node) {
             return;
         }
         // A receiver that doesn't resolve is never taken for another's.
-        if let Some(inputs) = receiver_and_context_key(node, cx) {
+        if let Some(inputs) = receiver_and_context_key(node, cx, true) {
             self.0
                 .record(node, inputs, DiagnosticKind::KRedeclaration, out);
+        }
+    }
+
+    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let Some(pkg) = package_scope_of(cx.db(), cx.file()) else {
+            return;
+        };
+        let redeclarations = package_top_level_redeclarations(cx.db(), pkg);
+        if let Some(collisions) = redeclarations.properties.get(&cx.file().file_id(cx.db())) {
+            emit_top_level_collisions(collisions, DiagnosticKind::KRedeclaration, cx, out);
         }
     }
 }
 
 /// K05002 — two classifiers (`class`, `object`, `typealias`) in one scope share a
-/// simple name (`class Box; typealias Box = List<Int>`).
+/// simple name (`class Box; typealias Box = List<Int>`). Top-level `.kt`
+/// classifiers are checked across all files of the package via
+/// `package_top_level_redeclarations`; nested, local, and script classifiers
+/// stay per file.
 pub struct KotlinClassifierRedeclarationCheck;
 
 impl SemanticCheck for KotlinClassifierRedeclarationCheck {
@@ -135,13 +189,31 @@ impl SemanticVisitor for KotlinClassifierRedeclarationVisitor {
         KOTLIN_CLASSIFIER_KINDS
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        if cx.language() == Language::Kotlin && is_top_level(node) {
+            return;
+        }
         self.0.record(
             node,
             String::new(),
             DiagnosticKind::KClassifierRedeclaration,
             out,
         );
+    }
+
+    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        let Some(pkg) = package_scope_of(cx.db(), cx.file()) else {
+            return;
+        };
+        let redeclarations = package_top_level_redeclarations(cx.db(), pkg);
+        if let Some(collisions) = redeclarations.classifiers.get(&cx.file().file_id(cx.db())) {
+            emit_top_level_collisions(
+                collisions,
+                DiagnosticKind::KClassifierRedeclaration,
+                cx,
+                out,
+            );
+        }
     }
 }
 
@@ -241,7 +313,7 @@ fn is_hidden_by_deprecation(node: &SyntaxNode) -> bool {
 /// resolve (so the function is excluded from overload comparison).
 fn overload_signature_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
     let mut key = type_parameters_key(node);
-    key.push_str(&receiver_and_context_key(node, cx)?);
+    key.push_str(&receiver_and_context_key(node, cx, false)?);
     key.push('(');
     for list in node
         .children()
@@ -252,7 +324,7 @@ fn overload_signature_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option
                 key.push_str("vararg ");
             }
             let ty = param.children().find(|c| is_kt_type_node(c.kind()))?;
-            key.push_str(&type_node_key(&ty, cx)?);
+            key.push_str(&type_node_key(&ty, cx, false)?);
             key.push(',');
         }
     }
@@ -276,7 +348,11 @@ fn type_parameters_key(node: &SyntaxNode) -> String {
 /// The part of a declaration's signature its context parameters and its
 /// extension receiver make, or `None` if any of their types fails to
 /// resolve. Empty for a declaration with neither.
-fn receiver_and_context_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
+fn receiver_and_context_key(
+    node: &SyntaxNode,
+    cx: &SemanticContext<'_>,
+    expand_aliases: bool,
+) -> Option<String> {
     let mut key = String::new();
     let in_parameter_list = node
         .children()
@@ -291,7 +367,7 @@ fn receiver_and_context_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Opti
     for param in context {
         let ty = param.children().find(|c| is_kt_type_node(c.kind()))?;
         key.push_str("context:");
-        key.push_str(&type_node_key(&ty, cx)?);
+        key.push_str(&type_node_key(&ty, cx, expand_aliases)?);
         key.push('|');
     }
     if let Some(recv) = node
@@ -300,7 +376,7 @@ fn receiver_and_context_key(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Opti
     {
         let ty = recv.children().find(|c| is_kt_type_node(c.kind()))?;
         key.push_str("recv:");
-        key.push_str(&type_node_key(&ty, cx)?);
+        key.push_str(&type_node_key(&ty, cx, expand_aliases)?);
         key.push('|');
     }
     Some(key)
@@ -326,21 +402,41 @@ fn is_kt_type_node(kind: SyntaxKind) -> bool {
     )
 }
 
-fn type_node_key(ty: &SyntaxNode, cx: &SemanticContext<'_>) -> Option<String> {
-    canon_type_ref(&vlie_def::kotlin_type_ref(ty), cx, ty)
+fn type_node_key(
+    ty: &SyntaxNode,
+    cx: &SemanticContext<'_>,
+    expand_aliases: bool,
+) -> Option<String> {
+    canon_type_ref(&vlie_def::kotlin_type_ref(ty), cx, ty, expand_aliases, 0)
+}
+
+/// Expand `tr` at `at` only when lexical scope selects a typealias (never
+/// letting an outer file-level alias shadow a nearer enclosing class or type
+/// parameter), expanding directly from the resolved `TypeAliasLoc` so renamed
+/// imports of nested aliases and library aliases expand accurately.
+fn expand_type_alias_at(
+    cx: &SemanticContext<'_>,
+    at: &SyntaxNode,
+    tr: &TypeRef,
+) -> Option<TypeRef> {
+    let loc = cx.type_alias_loc_at(at, tr)?;
+    let db = cx.db();
+    vlie_def::expand_type_alias_loc(db, cx.file().file_id(db), loc, tr)
 }
 
 /// Canonicalize a `TypeRef` to a comparable string, resolving every named head to
 /// its `TypeId`. Returns `None` on any unresolved head or unsupported form, so an
 /// incomplete signature is never treated as matching another.
 /// `at` is the type node `tr` was read from, whose enclosing classes scope
-/// every name in it.
+/// every name in it. `alias_depth` bounds only typealias expansion recursion so
+/// deeply nested non-aliased signatures remain comparable.
 fn canon_type_ref(
     tr: &vlie_def::TypeRef,
     cx: &SemanticContext<'_>,
     at: &SyntaxNode,
+    expand_aliases: bool,
+    alias_depth: u8,
 ) -> Option<String> {
-    use vlie_def::TypeRef;
     use vlie_types::Nullability;
     match tr {
         TypeRef::Named {
@@ -348,11 +444,19 @@ fn canon_type_ref(
             nullable,
             ..
         } => {
+            if expand_aliases {
+                if alias_depth > 8 {
+                    return None;
+                }
+                if let Some(expanded) = expand_type_alias_at(cx, at, tr) {
+                    return canon_type_ref(&expanded, cx, at, expand_aliases, alias_depth + 1);
+                }
+            }
             let tid = cx.resolve_type_ref_at(at, tr)?;
             let base = format!("{:?}", tid.fqn(cx.db()));
             let mut args = Vec::with_capacity(type_args.len());
             for a in type_args.iter() {
-                args.push(canon_type_ref(a, cx, at)?);
+                args.push(canon_type_ref(a, cx, at, expand_aliases, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
                 "?"
@@ -361,12 +465,18 @@ fn canon_type_ref(
             };
             Some(format!("{base}<{}>{nul}", args.join(",")))
         }
-        TypeRef::Array { element, .. } => Some(format!("[{}]", canon_type_ref(element, cx, at)?)),
+        TypeRef::Array { element, .. } => Some(format!(
+            "[{}]",
+            canon_type_ref(element, cx, at, expand_aliases, alias_depth)?
+        )),
         TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
-        TypeRef::Annotated { inner, .. } => canon_type_ref(inner, cx, at),
-        TypeRef::DefinitelyNonNull(inner) => {
-            Some(format!("{} & Any", canon_type_ref(inner, cx, at)?))
+        TypeRef::Annotated { inner, .. } => {
+            canon_type_ref(inner, cx, at, expand_aliases, alias_depth)
         }
+        TypeRef::DefinitelyNonNull(inner) => Some(format!(
+            "{} & Any",
+            canon_type_ref(inner, cx, at, expand_aliases, alias_depth)?
+        )),
         TypeRef::Function {
             context,
             receiver,
@@ -376,12 +486,15 @@ fn canon_type_ref(
             nullable,
         } => {
             let recv = match receiver {
-                Some(r) => format!("{}.", canon_type_ref(r, cx, at)?),
+                Some(r) => format!(
+                    "{}.",
+                    canon_type_ref(r, cx, at, expand_aliases, alias_depth)?
+                ),
                 None => String::new(),
             };
             let mut ps = Vec::with_capacity(params.len());
             for p in context.iter().chain(params.iter()) {
-                ps.push(canon_type_ref(p, cx, at)?);
+                ps.push(canon_type_ref(p, cx, at, expand_aliases, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
                 "?"
@@ -392,7 +505,7 @@ fn canon_type_ref(
             Some(format!(
                 "{s}fn {recv}({})->{}{nul}",
                 ps.join(","),
-                canon_type_ref(ret, cx, at)?
+                canon_type_ref(ret, cx, at, expand_aliases, alias_depth)?
             ))
         }
         // Wildcards, intersections, and error types are not comparable soundly.

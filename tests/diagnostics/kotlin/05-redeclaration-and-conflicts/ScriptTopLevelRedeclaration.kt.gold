@@ -1,0 +1,23 @@
+## Source
+// No single-invocation kotlinc verdict: kotlinc compiles .kts scripts separately
+// from .kt sources in the same package.
+// ===== file: Other.kt =====
+package p
+
+class A
+val x = 1
+// ===== file: script.kts =====
+package p
+
+class A
+class A
+   // ^ K05002 script-top-level-classifier
+
+val x = 1
+val x = 2
+ // ^ K05001 script-top-level-property
+
+## Diagnostics
+  (count: 2)
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  12:7..12:8    "A"
+K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  16:5..16:6    "x"
