@@ -96,7 +96,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 70`):
+`CACHE_FORMAT_VERSION = 71`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -125,7 +125,7 @@ metadata, independent of the protobuf schema:
 | `KotlinTypeParameter`                  | `id`, `name`, `variance` (`Invariant`, `In`, `Out`), `reified`, `upper_bounds`, `annotations`                                                                                                                                                                                                        |
 | `KotlinValueParameter`                 | `name`, `ty`, `vararg_element_type`, `declares_default`, `crossinline`, `noinline`, `annotations`                                                                                                                                                                                                    |
 | `KotlinFunction`                       | `name`, `visibility`, `modality`, `member_kind`, `modifiers` (`suspend`, `operator`, `infix`, `inline`, `tailrec`, `external`, `expect`, …), `type_parameters`, `receiver`, `context_receivers`, `context_parameters`, `value_parameters`, `return_type`, `contract`, `jvm_signature`, `annotations` |
-| `KotlinProperty`                       | as a function, plus `getter`/`setter` (`KotlinAccessor`), `setter_parameter`, and `jvm` (`JvmPropertySignature`: `field`, `getter`, `setter`, `synthetic_method`, `delegate_method`)                                                                                                                 |
+| `KotlinProperty`                       | as a function, plus `getter`/`setter` (`KotlinAccessor`), `getter_contract`, `setter_parameter`, and `jvm` (`JvmPropertySignature`: `field`, `getter`, `setter`, `synthetic_method`, `delegate_method`)                                                                                              |
 | `KotlinConstructor`, `KotlinTypeAlias` | visibility, flags and value parameters; a type alias's `type_parameters`, `underlying_type` and `expanded_type`                                                                                                                                                                                      |
 | `KotlinAnnotation`                     | `class` and typed `arguments` (`Byte`, `Char`, `Short`, `Int`, `Long`, `Float`, `Double`, `Boolean`, `String`, `Class`, `Enum`, `Annotation`, `Array`, `Unsigned`)                                                                                                                                   |
 | `KotlinContract`                       | The `effects` list carries `returns`, `returns not null`, `callsInPlace(kind)` and `implies` conditions over parameter references, constants, `is` checks, conjunctions and disjunctions; any effect with a non-zero `condition_kind` decodes as `KotlinEffectKind::Other`.                          |
@@ -351,13 +351,13 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   parameters, extension receiver, context receivers and context
   parameters, value parameters (name, type, `vararg` element type,
   `declaresDefault`, `crossinline`, `noinline`), return type, contract
-  and `JvmMethodSignature`; a property its accessors, setter parameter
-  and `JvmPropertySignature`. kotlinc writes each context parameter's
-  type a second time as a context receiver, so a function or property
-  with context parameters keeps no context receivers. A JVM signature
-  without a descriptor takes the descriptor kotlinc's `ClassMapperLite`
-  computes from the Kotlin types. A member that fails to decode is
-  dropped; the rest of the class stays.
+  and `JvmMethodSignature`; a property its accessors, getter contract
+  (field 40), setter parameter and `JvmPropertySignature`. kotlinc
+  writes each context parameter's type a second time as a context
+  receiver, so a function or property with context parameters keeps no
+  context receivers. A JVM signature without a descriptor takes the
+  descriptor kotlinc's `ClassMapperLite` computes from the Kotlin types.
+  A member that fails to decode is dropped; the rest of the class stays.
 - **Member reconciliation (`REQ-3102`):** functions carrying
   `@kotlin.Deprecated(..., level = HIDDEN)` or matching a deprecated JVM
   method discarded during structural parsing as `ACC_SYNTHETIC` or

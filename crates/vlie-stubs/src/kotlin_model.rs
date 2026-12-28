@@ -489,6 +489,9 @@ pub struct KotlinProperty {
     pub return_type: KotlinType,
     /// The getter, when the property has one.
     pub getter: Option<KotlinAccessor>,
+    /// The getter's contract, when the metadata records one.
+    #[serde(default)]
+    pub getter_contract: Option<KotlinContract>,
     /// The setter, when the property has one.
     pub setter: Option<KotlinAccessor>,
     /// The setter's parameter, when it names one.

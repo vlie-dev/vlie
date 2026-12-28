@@ -1844,9 +1844,7 @@ fn resolve_field_on_narrowed<'db>(
         if !kotlin_property_hidden(ctx, site, field_name, FieldScope::InstanceOnly)
             && let Some(field) = select_field(ctx, site, field_name, FieldScope::InstanceOnly)
         {
-            ctx.in_progress
-                .field_resolutions
-                .insert(expr_id, Some((field.owner, field.member_index)));
+            record_selected_field(ctx, expr_id, receiver_expr, site, &field);
             check_member_visible(ctx, field.owner, field.member_index, expr_id);
             return Some(InferTy::Resolved(field.ty));
         }
@@ -4137,6 +4135,32 @@ pub(super) struct SelectedField<'db> {
     pub(super) ty: Type<'db>,
 }
 
+/// Record the selected field and apply the getter contract on a Kotlin read.
+fn record_selected_field<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    receiver: Type<'db>,
+    field: &SelectedField<'db>,
+) {
+    ctx.in_progress
+        .field_resolutions
+        .insert(expr, Some((field.owner, field.member_index)));
+    if !super::flow::is_java(ctx) {
+        super::contract_returns::apply_getter_contracts(
+            ctx,
+            expr,
+            receiver_expr,
+            super::contracts::ContractSource::Getter {
+                owner: field.owner,
+                member_index: field.member_index,
+                receiver,
+                dispatch: None,
+            },
+        );
+    }
+}
+
 /// The field or property `name` that the class of `receiver_t` or a supertype
 /// declares.
 pub(super) fn select_field<'db>(
@@ -4687,10 +4711,7 @@ pub(super) fn infer_field_access<'db>(
     }
 
     if let Some(field) = select_field(ctx, receiver_t, field_name, field_scope) {
-        // Record the field resolution for LSP (owner type, member index).
-        ctx.in_progress
-            .field_resolutions
-            .insert(expr_id, Some((field.owner, field.member_index)));
+        record_selected_field(ctx, expr_id, receiver_expr, receiver_t, &field);
         check_member_visible(ctx, field.owner, field.member_index, expr_id);
         report_instance_field_through_type(
             ctx,

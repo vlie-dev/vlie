@@ -124,7 +124,13 @@ pub(crate) fn type_facts<'db>(
     let is_type =
         |place| resolve_narrow_target(ctx, place).map(|target| (target, Narrowing::IsType(ty)));
     if let Some(fact) = is_type(expr) {
-        return vec![fact];
+        let mut facts = vec![fact];
+        if excludes_null(ctx.db, ctx.view, ty)
+            && let Some(contract) = ctx.call_contract_narrowings.get(&expr)
+        {
+            facts.extend(contract.on_not_null.iter().cloned());
+        }
+        return facts;
     }
     let mut facts = if excludes_null(ctx.db, ctx.view, ty) {
         non_null_facts(ctx, expr)

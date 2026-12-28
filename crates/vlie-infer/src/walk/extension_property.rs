@@ -24,6 +24,8 @@ pub(super) struct Property<'db> {
     pub(super) name: ResolvedName<'db>,
     /// Its type with both receivers' type arguments substituted.
     pub(super) ty: Type<'db>,
+    /// The extension receiver used to solve the property's type parameters.
+    receiver: Type<'db>,
     /// The implicit dispatch receiver, when the property has one.
     pub(super) dispatch: Option<Type<'db>>,
 }
@@ -85,6 +87,7 @@ pub(super) fn taking_receiver<'db>(
         let property = Property {
             name: name.clone(),
             ty: result.probe(),
+            receiver,
             dispatch,
         };
         Some((property, result))
@@ -299,6 +302,17 @@ pub(super) fn infer_access<'db>(
         ctx.in_progress
             .field_resolutions
             .insert(expr, Some((owner, member_index)));
+        super::contract_returns::apply_getter_contracts(
+            ctx,
+            expr,
+            receiver_expr,
+            super::contracts::ContractSource::Getter {
+                owner,
+                member_index,
+                receiver: property.receiver,
+                dispatch: property.dispatch,
+            },
+        );
     }
     Some(InferTy::Resolved(property.ty))
 }

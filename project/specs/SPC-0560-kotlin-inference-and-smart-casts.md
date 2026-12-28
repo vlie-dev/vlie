@@ -547,33 +547,43 @@ return the property's type with receiver arguments substituted.
   `walk/contract_returns.rs`)**: Both decoded `@kotlin.Metadata`
   contracts (`TypeDecl::member_contract`, with non-zero
   `ProtoBuf.Effect.condition_kind` filtered in `vlie-stubs`) and source
-  `contract { ... }` blocks (`vlie_hir::function_contract`, a bounded
-  Salsa query guarded by `kotlin.contracts` import, package, or
-  qualification so files without contracts never trigger a full parse)
-  normalize to `vlie_def::ContractEffect` (`CallsInPlace` and
-  `ReturnsImplies`). At a resolved Kotlin call, `apply_return_contracts`
-  aligns call arguments to value parameters through
-  `vlie_def::map_kotlin_call_args` (excluding the synthetic `$this`
-  parameter on source file facades), resolves `is`/`!is` target types in
-  the callee's own scope (`resolve_kotlin_member_type_ref` /
-  `resolve_top_level_contract_type`, preserving Kotlin nullability) with
-  method and owner class type-argument substitution, and walks
-  `&&`/`||`/`!` conclusions with an explicit worklist (`REQ-2257`,
-  `REQ-9889`). Unconditional `returns() implies` effects narrow
-  `ctx.refinements` immediately after the call (including non-null
-  argument transfers through `non_null_facts` for
-  `requireNotNull`/`checkNotNull` and boolean parameter arguments such
-  as `require(cond)` and `check(cond)`, which apply
-  `narrowings_of(cond)`). Conditional `returns(true)`, `returns(false)`,
-  `returns(null)`, and `returnsNotNull()` effects are recorded in
+  `contract { ... }` blocks in functions and property getters
+  (`vlie_hir::function_contract`, a bounded Salsa query guarded by
+  `kotlin.contracts` import, package, or qualification so files without
+  contracts never trigger a full parse) normalize to
+  `vlie_def::ContractEffect` (`CallsInPlace` and `ReturnsImplies`). At a
+  resolved Kotlin call, `apply_return_contracts` aligns call arguments
+  to value parameters through `vlie_def::map_kotlin_call_args`
+  (excluding the synthetic `$this` parameter on source file facades),
+  resolves `is`/`!is` target types in the callee's own scope
+  (`resolve_kotlin_member_type_ref` / `resolve_top_level_contract_type`,
+  preserving Kotlin nullability) with method and owner class
+  type-argument substitution, and walks `&&`/`||`/`!` conclusions with
+  an explicit worklist (`REQ-2257`, `REQ-9889`). Reads of resolved
+  source and bytecode Kotlin properties use the selected getter's
+  effects through the same return-effect transfer with no value
+  arguments. The labelled extension receiver (`this@property`) or member
+  receiver maps to the receiver expression, and target types resolve in
+  the property's declaration scope, canonicalized in the caller's
+  compilation view, with extension, dispatch, and enclosing receiver
+  type arguments substituted. The property read establishes facts only
+  about the receiver it reads, on the matching result branch.
+  Unconditional `returns() implies` effects narrow `ctx.refinements`
+  immediately after the call or getter read (including non-null argument
+  transfers through `non_null_facts` for `requireNotNull`/`checkNotNull`
+  and boolean parameter arguments such as `require(cond)` and
+  `check(cond)`, which apply `narrowings_of(cond)`). Conditional
+  `returns(true)`, `returns(false)`, `returns(null)`, and
+  `returnsNotNull()` effects are recorded in
   `InferenceContext::call_contract_narrowings` and consumed by
   `non_null_facts`, `extract_narrowings` (`if`, `while`, `&&`, `||`,
   `!`, `== null`, `!= null`, boolean literal comparisons, subjectless
   `when`, and nested boolean contracts), `assume_expr_non_null` (`?.`,
   `?:` with a diverging fallback, and `!!`), `assume_expr_null` (Elvis
-  fallback), and `when` subject arms. Source `callsInPlace` effects feed
-  `in_place_lambdas` and `in_place_closures` through the same candidate
-  intersection as decoded metadata contracts.
+  fallback), non-null type tests and casts, and `when` subject arms.
+  Source `callsInPlace` effects feed `in_place_lambdas` and
+  `in_place_closures` through the same candidate intersection as decoded
+  metadata contracts.
 - **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source and
   bytecode `suspend` function types carry
   `TypeKind::Function { suspend: true, .. }`, and `Expr::SuspendPoint`
