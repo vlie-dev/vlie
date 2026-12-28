@@ -77,7 +77,7 @@ text, classpaths, or environments and add no Salsa reads.
 | `ScanSnapshot`       | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                  |
 | `KnownFileScan`      | Known-file verification: disk events and unread source paths                                                                                                         |
 | `DiskReader`         | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit |
-| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads Git's settings                                                          |
+| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads settings and diagnostic baseline reports                                |
 | `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s, the deduplicated count, and unread paths                               |
 | `DiskStage`          | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                            |
 | `OverlayEdit`        | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                      |

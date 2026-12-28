@@ -21,6 +21,7 @@
 //! | A ref overlay refuses differing build files and names every differing path | error path that no source file can reach | REQ-6223 | `ref_overlay::tests::ref_overlay_refuses_differing_build_files_naming_all` |
 //! | Baseline keys consume recorded counts and normalize file paths | pure data structure or algorithm | REQ-3221 | `baseline::tests::baseline_counts_keys_and_normalizes_paths` |
 //! | Baseline message keys ignore volatile workspace and sync context | pure data structure or algorithm | REQ-3221 | `baseline::tests::baseline_ignores_only_volatile_report_context` |
+//! | Baseline reads accept regular UTF-8 files and report invalid bytes and non-regular paths | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::baseline_reads_regular_utf8_reports_through_vfs` |
 //! | A malformed baseline reports its record line | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::baseline_rejects_malformed_records_and_accepts_metadata` |
 //! | A failed write that reaches rollback restores all files and reports the rollback outcome. | an error path that no source file can reach | REQ-0648 | `write::tests::failure_after_first_rename_rolls_back_all_files` |
 //! | Parsed `[lint.rules]` parameters flow into `DiagnosticsConfig` and are readable through `vlie_salsa` | configuration, project-model or command-line parsing | REQ-1285 | `config::tests::diagnostics_config_copies_rule_params` |

@@ -3,7 +3,7 @@
 
 //! Count-aware suppression of diagnostics recorded in a JSON-lines report.
 
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead};
 use std::path::{Component, Path, PathBuf};
 
 use rustc_hash::FxHashMap;
@@ -61,10 +61,9 @@ impl Baseline {
     /// Returns an error naming the report and line for malformed records, or
     /// the report path for an I/O failure.
     pub fn read(path: &Path, project_root: &Path) -> Result<Self, BaselineError> {
-        let file = vlie_common::filesystem::check_read(path)
-            .and_then(|()| std::fs::File::open(path))
-            .map_err(|error| BaselineError::new(path, None, error))?;
-        Self::parse(BufReader::new(file), project_root, path)
+        let bytes =
+            vlie_vfs::read_bytes(path).map_err(|error| BaselineError::new(path, None, error))?;
+        Self::parse(bytes.as_slice(), project_root, path)
     }
 
     fn parse(
@@ -265,6 +264,29 @@ mod tests {
         assert!(!baseline.suppress(path, "J33025", "different (annotation processor P, reported by the build's javac at sync 2026-12-02T00:00:00Z) [only in main]"));
         assert!(baseline.suppress(path, "J33025", "bad (annotation processor P, reported by the build's javac at sync 2026-12-02T00:00:00Z) [only in main]"));
         assert!(!baseline.suppress(path, "J33025", "bad (annotation processor P, reported by the build's javac at sync 2026-12-03T00:00:00Z) [only in main]"));
+    }
+
+    #[test]
+    fn baseline_reads_regular_utf8_reports_through_vfs() {
+        let root = tempfile::tempdir().unwrap();
+        let report = root.path().join("baseline.jsonl");
+        let record = "{\"file\":\"A.java\",\"code\":\"E\",\"message\":\"café\"}\n";
+        std::fs::write(&report, record).unwrap();
+        let mut baseline = Baseline::read(&report, root.path()).unwrap();
+        assert!(baseline.suppress(Path::new("A.java"), "E", "café"));
+
+        let mut invalid = record.as_bytes().to_vec();
+        invalid.extend_from_slice(&[0xff, b'\n']);
+        std::fs::write(&report, invalid).unwrap();
+        let error = Baseline::read(&report, root.path()).unwrap_err();
+        assert_eq!(error.line, Some(2));
+        assert!(matches!(error.source, BaselineCause::Io(ref cause)
+            if cause.kind() == io::ErrorKind::InvalidData));
+
+        let error = Baseline::read(root.path(), root.path()).unwrap_err();
+        assert_eq!(error.line, None);
+        assert!(matches!(error.source, BaselineCause::Io(ref cause)
+            if cause.kind() == io::ErrorKind::InvalidInput));
     }
 
     #[test]
