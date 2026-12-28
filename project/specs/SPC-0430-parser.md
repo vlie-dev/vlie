@@ -166,8 +166,10 @@ and exposes `tree -> T`, `green -> &GreenNode`,
 ### Token source
 
 `TokenSource<'t>` (`crates/vlie-parser/src/parser/token_source.rs`)
-holds cumulative byte offsets (with an end sentinel), computed from the
-raw lexer tokens or borrowed from a finished lex (`SPC-0470`), and makes
+holds the cumulative byte start offset of each raw token (with no end
+sentinel), computed from the raw lexer tokens or borrowed from a
+finished lex (`SPC-0470`), while `raw_offset` derives the end offset
+past the last token from the final token's start and length. It makes
 one pass over the tokens to record the raw indices of non-trivia tokens
 (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
 `LINE_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT`, `SHEBANG`, and `BOM`.

@@ -33,6 +33,7 @@
 //! | The one edit a notification's changes reduce to gives the text they give one by one. | a pure data structure or algorithm | REQ-8019 | `document::tests::a_batch_of_changes_reduces_to_one_edit` |
 //! | That edit runs from the first changed byte to the last. | a pure data structure or algorithm | REQ-8019 | `document::tests::the_coalesced_edit_spans_only_changed_bytes` |
 //! | An unchanged or empty change batch writes no input. | incremental recomputation | REQ-8796 | `document::tests::an_unchanged_or_empty_batch_writes_nothing` |
+//! | A single-character ranged `didChange` updates the token cache without re-lexing the whole file, while a whole-document change falls back to a full lex. | incremental recomputation | REQ-6215 | `document::tests::did_change_single_character_edit_lexes_only_affected_range_and_matches_fresh` |
 //! | The end of a session cancels the queries it left running. | concurrency or cancellation | REQ-9959 | `server::tests::the_end_of_a_session_cancels_its_queries` |
 //! | An event reaches only the session whose thread raised it. | concurrency or cancellation | REQ-9956 | `logging::tests::an_event_reaches_only_the_session_of_its_thread` |
 //! | A warning of an analysis worker reaches the session its pool works for. | concurrency or cancellation | REQ-9956 | `logging::tests::a_warning_of_an_analysis_worker_is_its_sessions` |

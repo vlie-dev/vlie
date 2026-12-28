@@ -23,7 +23,7 @@ use vlie_common::{ContentHash, Diagnostic, Language};
 use crate::lexer::java::JavaIncrementalLexer;
 use crate::lexer::java_cursor::JavaLexerState;
 use crate::lexer::kotlin::{KotlinIncrementalLexer, KotlinLexerState};
-use crate::lexer::{LexOutput, Token};
+use crate::lexer::{LexOutput, Token, read_u32};
 
 /// Number of tokens between consecutive stateful lexer checkpoints.
 ///
@@ -565,10 +565,4 @@ fn decode_checkpoints(
         return None;
     }
     Some(checkpoints)
-}
-
-fn read_u32(bytes: &mut &[u8]) -> Option<u32> {
-    let (head, rest) = bytes.split_at_checked(4)?;
-    *bytes = rest;
-    Some(u32::from_le_bytes([head[0], head[1], head[2], head[3]]))
 }

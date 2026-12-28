@@ -92,10 +92,12 @@ pub struct LexOutput {
 }
 ```
 
-- `Token` is 8 bytes (a 16-bit `SyntaxKind` and a 32-bit byte length),
-  checked by a compile-time assertion in `lexer/mod.rs`, and stores no
-  text (`REQ-8995`); callers slice the source using cumulative byte
-  offsets.
+- `Token` is defined in `crates/vlie-common/src/token.rs` and
+  re-exported by `vlie-parser` (`vlie_parser::Token`,
+  `vlie_parser::lexer::Token`). It is 8 bytes (a 16-bit `SyntaxKind` and
+  a 32-bit byte length), checked by a compile-time assertion in
+  `crates/vlie-common/src/token.rs`, and stores no text (`REQ-8995`);
+  callers slice the source using cumulative byte offsets.
 - `Token::is_erroneous` returns `true` only for `SyntaxKind::ERROR`.
   Malformed literals with diagnostics (such as unterminated strings or
   bad numbers) retain their nominal token kind and report through

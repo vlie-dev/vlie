@@ -17,7 +17,7 @@ use crate::LineIndex;
 use super::cursor::Cursor;
 use super::kotlin_helpers::{kotlin_keyword, lex_operator};
 use super::shared::{is_ident_continue, is_ident_start, lex_block_comment, lex_line_comment};
-use super::{LexOutput, Token};
+use super::{LexOutput, Token, read_u32};
 
 /// Lexer mode: tracks whether we're in normal code or inside a string template.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,12 +174,6 @@ fn decode_mode(bytes: &mut &[u8]) -> Option<Mode> {
         }),
         _ => None,
     }
-}
-
-fn read_u32(bytes: &mut &[u8]) -> Option<u32> {
-    let (head, rest) = bytes.split_at_checked(4)?;
-    *bytes = rest;
-    Some(u32::from_le_bytes([head[0], head[1], head[2], head[3]]))
 }
 
 /// Lightweight mutable tracker that advances a saved [`KotlinLexerState`]

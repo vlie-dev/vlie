@@ -37,7 +37,7 @@ pub struct LexOutput {
 pub(crate) struct Lexed {
     /// The token stream, trivia included.
     pub(crate) tokens: Arc<[Token]>,
-    /// The byte offset each token starts at, then the offset the last ends at.
+    /// The byte start offset of each token in `tokens`.
     pub(crate) offsets: Arc<[u32]>,
     /// The diagnostics the lexer reported.
     pub(crate) diagnostics: Arc<[vlie_common::Diagnostic]>,
@@ -48,7 +48,7 @@ impl Lexed {
     pub(crate) fn empty() -> Self {
         Self {
             tokens: Arc::from([]),
-            offsets: Arc::from([0]),
+            offsets: Arc::from([]),
             diagnostics: Arc::from([]),
         }
     }
@@ -74,15 +74,20 @@ impl From<LexOutput> for Lexed {
     }
 }
 
-/// The byte offset each of `tokens` starts at, then the offset the last ends
-/// at.
+/// The byte start offset of each token in `tokens`.
 pub(crate) fn token_offsets(tokens: &[Token]) -> Vec<u32> {
-    let mut offsets = Vec::with_capacity(tokens.len() + 1);
+    let mut offsets = Vec::with_capacity(tokens.len());
     let mut offset = 0u32;
-    offsets.push(offset);
     for token in tokens {
-        offset += token.len;
         offsets.push(offset);
+        offset += token.len;
     }
     offsets
+}
+
+/// Read one little-endian `u32` from the front of `bytes`, advancing the slice.
+pub(crate) fn read_u32(bytes: &mut &[u8]) -> Option<u32> {
+    let (head, rest) = bytes.split_at_checked(4)?;
+    *bytes = rest;
+    Some(u32::from_le_bytes([head[0], head[1], head[2], head[3]]))
 }

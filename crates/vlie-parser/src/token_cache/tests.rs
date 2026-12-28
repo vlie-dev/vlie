@@ -10,7 +10,10 @@ use crate::lexer::java_cursor::JavaLexerState;
 use crate::lexer::kotlin::KotlinLexerState;
 
 use super::edit::{NormalizedEdit, normalize_edits};
-use super::{CHECKPOINT_INTERVAL, Edit, EditResult, LexerState, TokenCache, token_stream_in_range};
+use super::{
+    CHECKPOINT_INTERVAL, Edit, EditResult, LexerState, TokenCache, TokenSnapshot,
+    token_stream_in_range,
+};
 
 fn edit(old_start: u32, old_end: u32, new_start: u32, new_len: u32) -> Edit {
     Edit {
@@ -388,6 +391,211 @@ fn java_forced_non_initial_checkpoint_restart_and_escapes() {
         &format!("{p}\\uD83D\\uDC00; int x;"),
         edit((at + 6) as u32, (at + 6) as u32, (at + 6) as u32, 6),
     );
+}
+
+#[test]
+fn salsa_snapshot_checkpoint_codec_round_trips_non_default_states_and_rejects_invalid_bytes() {
+    use vlie_common::ContentHash;
+
+    // 1. Kotlin nested SingleLineString interpolation stack with brace_depth > 0.
+    let mut nested_single = String::from("val s = \"${ \"${ ");
+    for _ in 0..35 {
+        nested_single.push_str("a + ");
+    }
+    nested_single.push_str("foo }\" }\"");
+
+    // 2. Kotlin MultiLineString interpolation with nested braces.
+    let mut nested_multi = String::from("val m = \"\"\"${ run { ");
+    for _ in 0..35 {
+        nested_multi.push_str("a + ");
+    }
+    nested_multi.push_str("foo } }\"\"\"");
+
+    // 3. Kotlin multi-dollar interpolation (`dollar_count == 2`) plus a checkpoint
+    //    landing right after `INTERPOLATION_PREFIX` (`pending_dollar_count == 2`).
+    let mut multi_dollar = String::from("val d = $$\"$${ ");
+    for _ in 0..35 {
+        multi_dollar.push_str("a + ");
+    }
+    multi_dollar.push_str("foo }\"");
+    // 63 * 2 = 126 tokens (`a;` * 63) + `;` (126) + `$$` INTERPOLATION_PREFIX (127)
+    // puts token 128 at `"` with `pending_dollar_count == 2`.
+    let mut pending_prefix = "a;".repeat(63);
+    pending_prefix.push_str(";$$\"hello\"");
+
+    // 4. Java `was_backslash: true`, `in_escape_tail: true`, and `was_unicode_escape: true`.
+    let mut java_backslash = "a;".repeat(63);
+    java_backslash.push_str(";\\\\u0041; int x = 1;");
+
+    let mut java_escape_tail = "a;".repeat(63);
+    java_escape_tail.push_str(";\\u12; int x = 1;");
+
+    let mut java_unicode_backslash = "a;".repeat(63);
+    java_unicode_backslash.push_str(";\\u005c\\u0041; int x = 1;");
+
+    let cases = [
+        (
+            "kotlin nested single-line template",
+            Language::Kotlin,
+            nested_single,
+        ),
+        ("kotlin multiline template", Language::Kotlin, nested_multi),
+        (
+            "kotlin multi-dollar template",
+            Language::Kotlin,
+            multi_dollar,
+        ),
+        (
+            "kotlin pending dollar prefix",
+            Language::Kotlin,
+            pending_prefix,
+        ),
+        ("java was_backslash", Language::Java, java_backslash),
+        ("java in_escape_tail", Language::Java, java_escape_tail),
+        (
+            "java was_unicode_escape",
+            Language::Java,
+            java_unicode_backslash,
+        ),
+    ];
+
+    for (label, language, src) in &cases {
+        let original = TokenSnapshot::lex(*language, Arc::from(src.as_str()));
+        assert!(
+            original.checkpoint_count() >= 2,
+            "{label}: expected non-initial checkpoint"
+        );
+        let cp1 = &original.checkpoints()[1];
+        match language {
+            Language::Java => assert_ne!(
+                cp1.state,
+                LexerState::Java(JavaLexerState::INITIAL),
+                "{label}: checkpoint 1 must carry non-default Java state"
+            ),
+            Language::Kotlin | Language::KotlinScript => assert_ne!(
+                cp1.state,
+                LexerState::Kotlin(KotlinLexerState::initial()),
+                "{label}: checkpoint 1 must carry non-default Kotlin state"
+            ),
+            _ => {}
+        }
+
+        let hash = ContentHash::of(src);
+        let encoded = original
+            .to_salsa_snapshot(hash, hash)
+            .expect("valid snapshot must encode");
+        let decoded =
+            TokenSnapshot::from_salsa_snapshot(&encoded).expect("encoded snapshot must decode");
+        assert_eq!(
+            *decoded, *original,
+            "{label}: round trip lost checkpoint state"
+        );
+    }
+
+    // Reject branches: construct a valid 2-checkpoint Java and Kotlin snapshot and
+    // corrupt each field in turn.
+    let java_src = format!("{}; int x = 1;", "a;".repeat(70));
+    let java_snap = TokenSnapshot::lex(Language::Java, Arc::from(java_src.as_str()));
+    let java_hash = ContentHash::of(&java_src);
+    let java_encoded = java_snap.to_salsa_snapshot(java_hash, java_hash).unwrap();
+    assert!(java_snap.checkpoint_count() >= 2);
+
+    let kt_src = cases[0].2.as_str();
+    let kt_snap = TokenSnapshot::lex(Language::Kotlin, Arc::from(kt_src));
+    let kt_hash = ContentHash::of(kt_src);
+    let kt_encoded = kt_snap.to_salsa_snapshot(kt_hash, kt_hash).unwrap();
+    assert!(kt_snap.checkpoint_count() >= 2);
+
+    // Wrong format version.
+    let mut bad = java_encoded.clone();
+    let mut bytes = bad.checkpoints.to_vec();
+    bytes[0] = 2;
+    bad.checkpoints = bytes.into();
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+
+    // Bad state tag (Kotlin tag in Java snapshot, Java tag in Kotlin snapshot, unknown tag).
+    for (encoded, bad_tag) in [
+        (&java_encoded, 1u8),
+        (&java_encoded, 9u8),
+        (&kt_encoded, 0u8),
+    ] {
+        let mut bad = encoded.clone();
+        let mut bytes = bad.checkpoints.to_vec();
+        // Header is 1 version + 4 count; first checkpoint is 4 token_index + 4 byte_offset + 1 tag.
+        bytes[13] = bad_tag;
+        bad.checkpoints = bytes.into();
+        assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+    }
+
+    // Invalid Java state bitfield (reserved upper bits set).
+    let mut bad = java_encoded.clone();
+    let mut bytes = bad.checkpoints.to_vec();
+    bytes[14] = 0b1000;
+    bad.checkpoints = bytes.into();
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+
+    // Invalid Kotlin mode tag (tag 3) and invalid `at_file_start` byte (2).
+    let mut bad = kt_encoded.clone();
+    let mut bytes = bad.checkpoints.to_vec();
+    bytes[14] = 3;
+    bad.checkpoints = bytes.into();
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+
+    let mut bad = kt_encoded.clone();
+    let mut bytes = bad.checkpoints.to_vec();
+    // Checkpoint 0 has Mode::Normal (1 byte), brace_depth (4 bytes), pending_dollar_count (4 bytes),
+    // then `at_file_start` at byte offset 14 + 1 + 4 + 4 = 23.
+    bytes[23] = 2;
+    bad.checkpoints = bytes.into();
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+
+    // Truncated bytes at every prefix shorter than the full encoding.
+    for cut in [0, 1, 4, 5, 13, 14, java_encoded.checkpoints.len() - 1] {
+        let mut bad = java_encoded.clone();
+        bad.checkpoints = Arc::from(&java_encoded.checkpoints[..cut]);
+        assert!(
+            TokenSnapshot::from_salsa_snapshot(&bad).is_none(),
+            "Java truncation at {cut} must be rejected"
+        );
+    }
+    for cut in [0, 14, 24, kt_encoded.checkpoints.len() - 1] {
+        let mut bad = kt_encoded.clone();
+        bad.checkpoints = Arc::from(&kt_encoded.checkpoints[..cut]);
+        assert!(
+            TokenSnapshot::from_salsa_snapshot(&bad).is_none(),
+            "Kotlin truncation at {cut} must be rejected"
+        );
+    }
+
+    // Trailing garbage byte.
+    let mut bad = java_encoded.clone();
+    let mut bytes = bad.checkpoints.to_vec();
+    bytes.push(0);
+    bad.checkpoints = bytes.into();
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+
+    // Checkpoints out of order (duplicate `(0, 0)` as checkpoint 1).
+    let mut bad = java_encoded.clone();
+    let mut bytes = bad.checkpoints.to_vec();
+    // Java checkpoint 0 is bytes 5..15 (10 bytes); checkpoint 1 starts at byte 15.
+    bytes[15..19].copy_from_slice(&0u32.to_le_bytes());
+    bytes[19..23].copy_from_slice(&0u32.to_le_bytes());
+    bad.checkpoints = bytes.into();
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+
+    // First checkpoint not at `(0, 0)`.
+    let mut bad = java_encoded.clone();
+    let mut bytes = bad.checkpoints.to_vec();
+    let tok1_offset = java_snap.offsets()[1];
+    bytes[5..9].copy_from_slice(&1u32.to_le_bytes());
+    bytes[9..13].copy_from_slice(&tok1_offset.to_le_bytes());
+    bad.checkpoints = bytes.into();
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
+
+    // Empty checkpoint list for non-empty token stream.
+    let mut bad = java_encoded;
+    bad.checkpoints = Arc::from([1u8, 0, 0, 0, 0]);
+    assert!(TokenSnapshot::from_salsa_snapshot(&bad).is_none());
 }
 
 #[test]

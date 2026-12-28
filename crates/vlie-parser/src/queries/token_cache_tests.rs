@@ -517,3 +517,89 @@ fn edit_open_document_clears_undecodable_and_updates_token_cache_incrementally()
     );
     assert_matches_fresh(&db, sf, "Decode.java");
 }
+
+/// Two consecutive `edit_open_document` calls inside a Kotlin nested string
+/// template (and a Java file with a `was_backslash` checkpoint) decode the
+/// non-default checkpoint carried in `ReparseBase::tokens` on the second edit
+/// and restart in the exact lexer state.
+#[test]
+fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
+    // Kotlin nested template: 100 repetitions of `a + ` (400 tokens) before
+    // the first edit and 100 more after, so both edits live well past
+    // checkpoint 1 inside the nested `${ "${ ... }" }` interpolation.
+    let mut kt_src = String::from("val s = \"${ \"${ ");
+    for _ in 0..100 {
+        kt_src.push_str("a + ");
+    }
+    kt_src.push_str("foo + bar + ");
+    for _ in 0..100 {
+        kt_src.push_str("c + ");
+    }
+    kt_src.push_str("qux + zap }\" }\"\nval tail = 1\n");
+
+    let mut db = setup_db();
+    let kt_sf = add_file(&mut db, 60, "Template.kt", &kt_src, Language::Kotlin);
+    let kt_total = lexed(&db, kt_sf).tokens().len() as u64;
+    let _ = (diet_cst(&db, kt_sf), full_cst(&db, kt_sf));
+
+    // Edit 1 encodes the updated snapshot into `ReparseBase::tokens`. Querying
+    // `full_cst` (which parses via `lexed`) decodes it through
+    // `from_salsa_snapshot`, and Edit 2 then restarts from that decoded
+    // non-default Kotlin template checkpoint on a multi-token edit.
+    let edit1 = replace_substring(&kt_src, "foo + bar", "baz1 - qux2");
+    edit_open_document(&mut db, kt_sf, &edit1);
+    let _ = full_cst(&db, kt_sf);
+
+    let text1 = kt_sf.content(&db).to_string();
+    let edit2 = replace_substring(&text1, "qux + zap", "m1 * n2");
+    let before = crate::counters::TOKENS_LEXED.get();
+    edit_open_document(&mut db, kt_sf, &edit2);
+    let after_lex = lexed(&db, kt_sf);
+    let delta = crate::counters::TOKENS_LEXED.get() - before;
+
+    let base_tokens = kt_sf
+        .reparse_base(&db)
+        .and_then(|b| b.tokens.clone())
+        .expect("second edit must populate ReparseBase::tokens");
+    assert!(Arc::ptr_eq(after_lex.tokens_arc(), &base_tokens.tokens));
+    assert!(
+        delta < kt_total / 2,
+        "second edit inside Kotlin template lexed {delta} tokens out of {kt_total}"
+    );
+    assert_matches_fresh(&db, kt_sf, "Template.kt");
+
+    // Sibling: Java `was_backslash: true` at checkpoint 1 (token 128).
+    let mut java_src = "a;".repeat(63);
+    java_src.push_str(";\\\\u0041; int foo = 1; ");
+    for i in 0..200 {
+        let _ = writeln!(java_src, "int f{i} = {i};");
+    }
+    let java_sf = add_file(&mut db, 61, "Escapes.java", &java_src, Language::Java);
+    let java_total = lexed(&db, java_sf).tokens().len() as u64;
+    let _ = (diet_cst(&db, java_sf), full_cst(&db, java_sf));
+
+    let j_edit1 = replace_substring(&java_src, "int f150 = 150", "int g150 = 151");
+    edit_open_document(&mut db, java_sf, &j_edit1);
+    let _ = full_cst(&db, java_sf);
+
+    // Multi-token edit right after checkpoint 1 (`was_backslash: true`) forces
+    // restart from the decoded checkpoint 1; losing `was_backslash` would
+    // mislex `\\u0041` and fail `assert_matches_fresh`.
+    let j_text1 = java_sf.content(&db).to_string();
+    let j_edit2 = replace_substring(&j_text1, "int foo", "long bar");
+    let before = crate::counters::TOKENS_LEXED.get();
+    edit_open_document(&mut db, java_sf, &j_edit2);
+    let after_lex = lexed(&db, java_sf);
+    let delta = crate::counters::TOKENS_LEXED.get() - before;
+
+    let base_tokens = java_sf
+        .reparse_base(&db)
+        .and_then(|b| b.tokens.clone())
+        .expect("second Java edit must populate ReparseBase::tokens");
+    assert!(Arc::ptr_eq(after_lex.tokens_arc(), &base_tokens.tokens));
+    assert!(
+        delta < java_total / 2,
+        "second edit after Java backslash checkpoint lexed {delta} tokens out of {java_total}"
+    );
+    assert_matches_fresh(&db, java_sf, "Escapes.java");
+}

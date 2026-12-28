@@ -287,16 +287,16 @@ discriminant (`REQ-3916`). Stages increment non-configurable codes in
 bulk (`record_stage`) or per visited construct (`record_check` /
 `record_checks`):
 
-| Stage              | Construct counted              | Where raised                                   |
-| ------------------ | ------------------------------ | ---------------------------------------------- |
-| Lexer              | Token                          | Each language's `token_stream`                 |
-| Parser             | Parse event of a full file     | `parse_java` and `parse_kotlin`                |
-| Syntax validator   | Node the check registers for   | Syntax validator walk via each check's `codes` |
-| Semantic validator | Node the visitor registers for | Shared semantic walk via each check's `codes`  |
-| Import resolution  | Import declaration             | File import map                                |
-| Inference          | Function body                  | Per-body inference query                       |
-| Flow               | Function body                  | Per-body flow-diagnostics query                |
-| Module graph       | Java compilation unit          | `module_diagnostics`                           |
+| Stage              | Construct counted              | Where raised                                                                                                                                   |
+| ------------------ | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Lexer              | Token                          | Each language's `record_lexed_run` (called from `token_stream`, `TokenSnapshot::lex`, and checkpoint re-lex passes in `token_cache/splice.rs`) |
+| Parser             | Parse event of a full file     | `parse_java` and `parse_kotlin`                                                                                                                |
+| Syntax validator   | Node the check registers for   | Syntax validator walk via each check's `codes`                                                                                                 |
+| Semantic validator | Node the visitor registers for | Shared semantic walk via each check's `codes`                                                                                                  |
+| Import resolution  | Import declaration             | File import map                                                                                                                                |
+| Inference          | Function body                  | Per-body inference query                                                                                                                       |
+| Flow               | Function body                  | Per-body flow-diagnostics query                                                                                                                |
+| Module graph       | Java compilation unit          | `module_diagnostics`                                                                                                                           |
 
 Configurable diagnostics are excluded from `record_stage` and raise
 their own counter only after `vlie_salsa::check_enabled` permits
