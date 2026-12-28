@@ -1275,6 +1275,7 @@ mod tests {
             environment: Vec::new(),
             umask: None,
             stdout_terminal: false,
+            stderr_terminal: false,
             one_stream: false,
         };
         let local = host.localize(call(directory.path())).unwrap();

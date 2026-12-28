@@ -351,11 +351,24 @@ fn read_stdin_input(
 /// The terminal the command's output ends up on: the client's for a daemon's
 /// worker, which itself writes to a pipe.
 fn terminal_state(handoff: &Handoff) -> TerminalState {
-    handoff
+    let mut state = handoff
         .stdout_terminal
         .map_or_else(TerminalState::detect, |stdout_terminal| {
             TerminalState::new(stdout_terminal, std::env::var_os("NO_COLOR").as_deref())
-        })
+        });
+    if let Some(stderr_terminal) = handoff.stderr_terminal {
+        state = state.with_stderr_tty(stderr_terminal);
+    }
+    state
+}
+
+/// Whether the command's standard error ends up on a terminal: the client's
+/// for a daemon worker, else this process's own stderr.
+fn stderr_is_terminal(handoff: &Handoff) -> bool {
+    use std::io::IsTerminal as _;
+    handoff
+        .stderr_terminal
+        .unwrap_or_else(|| std::io::stderr().is_terminal())
 }
 
 /// The same check command body serves daemon and standalone callers.
@@ -394,6 +407,7 @@ fn run_command(
     let config = cli.config;
     let quiet = cli.quiet;
     let verbose = cli.verbose;
+    let stderr_terminal = stderr_is_terminal(handoff);
 
     match cli.command {
         // `vlie` answers a line without a command itself.
@@ -428,6 +442,7 @@ fn run_command(
                     false,
                     true,
                     vlie::cli::OutputFormat::Text,
+                    false,
                     None,
                 ) {
                     Ok(_) => 0,
@@ -640,6 +655,7 @@ fn run_command(
                 no_sync || base.is_some() || agent_hook,
                 quiet,
                 format,
+                stderr_terminal,
                 None,
             ) {
                 Ok(outcome) => outcome,
@@ -1048,6 +1064,7 @@ fn run_command(
                 config: config.as_deref(),
                 quiet,
                 format,
+                stderr_terminal,
             },
         ),
         Some(Commands::Run {
@@ -1061,6 +1078,7 @@ fn run_command(
                 config: config.as_deref(),
                 quiet,
                 format,
+                stderr_terminal,
                 transform: Some(&transform),
                 evaluation,
                 editor: None,
@@ -1076,6 +1094,7 @@ fn run_command(
                 config: config.as_deref(),
                 quiet,
                 format,
+                stderr_terminal,
                 transform: None,
                 evaluation,
                 editor: None,
@@ -1097,6 +1116,7 @@ fn run_command(
                 config: config.as_deref(),
                 quiet,
                 format,
+                stderr_terminal,
                 workspace,
                 daemon_process: handoff.daemon_process,
             };
@@ -1127,9 +1147,14 @@ fn run_command(
                 Ok(dir) => dir,
                 Err(err) => return project_cli::report_failure(err),
             };
-            if let Err(err) =
-                project_cli::ensure_model_current(&project_root, no_sync, quiet, format, None)
-            {
+            if let Err(err) = project_cli::ensure_model_current(
+                &project_root,
+                no_sync,
+                quiet,
+                format,
+                stderr_terminal,
+                None,
+            ) {
                 return project_cli::report_sync_failure(&err);
             }
             let request = vlied::refactor::RefactorRequest {

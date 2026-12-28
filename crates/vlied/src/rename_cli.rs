@@ -25,6 +25,7 @@ pub(crate) struct Options<'a> {
     pub(crate) config: Option<&'a Path>,
     pub(crate) quiet: bool,
     pub(crate) format: OutputFormat,
+    pub(crate) stderr_terminal: bool,
 }
 
 pub(crate) fn run(
@@ -48,6 +49,7 @@ pub(crate) fn run(
         workspace.no_sync,
         options.quiet,
         options.format,
+        options.stderr_terminal,
         None,
     ) {
         return report_sync_failure(&error);

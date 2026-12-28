@@ -40,6 +40,7 @@ impl Worker {
             client_build_id: Some(crate::BUILD_ID.to_owned()),
             umask: call.umask,
             stdout_terminal: Some(call.stdout_terminal),
+            stderr_terminal: Some(call.stderr_terminal),
             daemon_process: Some(std::process::id()),
             daemon_log: log.map(Path::to_path_buf),
             request_id: Some(call.request_id.clone()),

@@ -655,7 +655,8 @@ snapshot handles. The workspace turn restores temporary disk and
 severity inputs even when the command fails.
 
 The daemon passes a worker the client's umask (`--client-umask`),
-whether its standard output is a terminal (`--client-terminal`), its own
+whether its standard output is a terminal (`--client-terminal`), whether
+its standard error is a terminal (`--client-stderr-terminal`), its own
 process ID (`--daemon-process`), and the call's correlation identifier
 (`--request-id`). A worker on Unix leads a process group of its own, so
 an interrupt also reaches the build tools it runs. It looks for its

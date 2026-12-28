@@ -83,15 +83,22 @@ pub(crate) fn text_source(options: &EvalOptions) -> TextSource {
 
 /// Brings the project model of `root` up to date in this process.
 pub(crate) fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<(), Failure> {
-    ensure_model_current(root, false, true, OutputFormat::Text, Some(cancelled))
-        .map(drop)
-        .map_err(|e| match e.refusal_message() {
-            Some(refusal) => Failure::Untrusted(format!(
-                "{}; here that option is the argument `no_sync`",
-                plain(&refusal)
-            )),
-            None => Failure::tool(format_error_chain(&e)),
-        })
+    ensure_model_current(
+        root,
+        false,
+        true,
+        OutputFormat::Text,
+        false,
+        Some(cancelled),
+    )
+    .map(drop)
+    .map_err(|e| match e.refusal_message() {
+        Some(refusal) => Failure::Untrusted(format!(
+            "{}; here that option is the argument `no_sync`",
+            plain(&refusal)
+        )),
+        None => Failure::tool(format_error_chain(&e)),
+    })
 }
 
 /// Names the text each file in `sources` was read from in each of its

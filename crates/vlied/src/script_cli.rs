@@ -37,6 +37,7 @@ pub(crate) struct Options<'a> {
     pub(crate) config: Option<&'a Path>,
     pub(crate) quiet: bool,
     pub(crate) format: OutputFormat,
+    pub(crate) stderr_terminal: bool,
     pub(crate) evaluation: EvaluationOptions,
     pub(crate) transform: Option<&'a TransformOptions>,
     pub(crate) editor: Option<&'a Arc<vlie_lsp::session::SessionEndpoint>>,
@@ -244,6 +245,7 @@ pub(crate) fn evaluate_workspace(
         no_sync || base.is_some(),
         options.quiet,
         options.format,
+        options.stderr_terminal,
         Some(cancelled),
     ) {
         return report_sync_failure(&e);

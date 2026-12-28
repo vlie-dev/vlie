@@ -210,6 +210,7 @@ fn call_at(
         umask: None,
         // The daemon doesn't see this process's `NO_COLOR`.
         stdout_terminal: terminal.stdout_tty && !terminal.no_color,
+        stderr_terminal: terminal.stderr_tty,
         one_stream: outputs_are_one_file(),
     }
 }
@@ -248,6 +249,7 @@ pub(crate) fn run(
             .collect(),
         umask,
         stdout_terminal: terminal.stdout_tty,
+        stderr_terminal: terminal.stderr_tty,
         one_stream: outputs_are_one_file(),
     };
     tracing::debug!(
@@ -451,6 +453,7 @@ mod tests {
         ] {
             let state = TerminalState {
                 stdout_tty,
+                stderr_tty: false,
                 no_color,
             };
             let call = call_at(&["check".into()], &[], "/project".into(), state);

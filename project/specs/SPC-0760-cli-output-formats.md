@@ -444,6 +444,19 @@ untrusted, stderr carries one JSON record with `schema_version` (`1`),
 `kind` (`"unsynced_build"`), `build_tool` (`"Maven"` or `"Gradle"`), and
 `message` (the sync hint in `SPC-0750`).
 
+When an automatic sync runs before answering in `--format agent`, stderr
+carries structured JSON records for the sync lifecycle (`SPC-0750`):
+
+- Sync start (suppressed by `--quiet`): `schema_version` (`1`), `kind`
+  (`"sync_started"`), `build_tool` (`"Maven"` or `"Gradle"`),
+  `first_sync` (boolean), and `message`.
+- Sync end on success (suppressed by `--quiet`): `schema_version` (`1`),
+  `kind` (`"sync_finished"`), `status` (`"ok"`), `first_sync` (boolean),
+  `modules` (module count), and `message`.
+- Sync end on failure (emitted even under `--quiet`): `schema_version`
+  (`1`), `kind` (`"sync_finished"`), `status` (`"failed"`), `error`
+  (plain-text failure reason), and `message`.
+
 Each diagnostic line includes `schema_version` (`1`), `file`, `range`
 (0-indexed), `severity`, `code`, `message`, `fixes`, optional `module`,
 and four agent-context fields (all CST byte ranges encoded as

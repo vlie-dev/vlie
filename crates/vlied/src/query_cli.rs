@@ -16,6 +16,7 @@ pub(crate) struct Context<'a> {
     pub config: Option<&'a Path>,
     pub quiet: bool,
     pub format: OutputFormat,
+    pub stderr_terminal: bool,
     pub workspace: Option<(&'a mut vlied::WorkspaceSession, &'a Path)>,
     pub daemon_process: Option<u32>,
 }
@@ -84,6 +85,7 @@ fn run(query: Query, limit: Option<usize>, target: ScriptWorkspace, context: Con
         config,
         quiet,
         format,
+        stderr_terminal,
         workspace,
         daemon_process,
     } = context;
@@ -106,7 +108,9 @@ fn run(query: Query, limit: Option<usize>, target: ScriptWorkspace, context: Con
             root.display()
         ));
     }
-    if let Err(error) = ensure_model_current(&root, target.no_sync, quiet, format, None) {
+    if let Err(error) =
+        ensure_model_current(&root, target.no_sync, quiet, format, stderr_terminal, None)
+    {
         return report_sync_failure(&error);
     }
     // What the error names, which the query consumes.

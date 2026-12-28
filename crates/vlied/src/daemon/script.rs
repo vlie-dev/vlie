@@ -85,6 +85,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     let config = cli.config.map(|path| directory.join(path));
     let quiet = cli.quiet;
     let format = cli.format;
+    let stderr_terminal = call.stderr_terminal;
     let no_sync = target.no_sync;
     let base = target.base.clone();
     let stop = Arc::new(AtomicBool::new(false));
@@ -115,6 +116,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                         config: None,
                         quiet,
                         format,
+                        stderr_terminal,
                         evaluation,
                         transform: transform.as_ref(),
                         editor: None,
@@ -159,6 +161,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                                     config: config.as_deref(),
                                     quiet,
                                     format,
+                                    stderr_terminal,
                                     transform: transform.as_ref(),
                                     evaluation,
                                     editor: editor.as_ref(),

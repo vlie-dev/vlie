@@ -211,6 +211,16 @@ fn network_hint(offline: bool) -> &'static str {
     }
 }
 
+/// Facts about a build-tool sync that is about to start inside
+/// [`ensure_model_current`](super::ensure_model_current).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct SyncStart {
+    /// Display name of the build tool (`"Gradle"` or `"Maven"`).
+    pub build_tool: &'static str,
+    /// Whether the workspace had no prior `.vlie/project.json`.
+    pub first_sync: bool,
+}
+
 /// The sink a sync hands each human-readable progress and warning line
 /// to, besides `tracing` (REQ-9515).
 #[derive(Clone)]
@@ -219,6 +229,17 @@ struct SyncProgress(Arc<dyn Fn(&str) + Send + Sync>);
 impl std::fmt::Debug for SyncProgress {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SyncProgress(..)")
+    }
+}
+
+/// Hook notified immediately before [`ensure_model_current`](super::ensure_model_current)
+/// launches a build tool.
+#[derive(Clone)]
+struct SyncStartHook(Arc<dyn Fn(SyncStart) + Send + Sync>);
+
+impl std::fmt::Debug for SyncStartHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SyncStartHook(..)")
     }
 }
 
@@ -265,6 +286,8 @@ pub struct SyncOptions {
     /// The sink each progress and warning line goes to besides `tracing`,
     /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
     progress: Option<SyncProgress>,
+    /// Hook notified right before an automatic sync launches a build tool.
+    on_start: Option<SyncStartHook>,
     cancel: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
@@ -285,6 +308,7 @@ impl SyncOptions {
             trust_config_dir: None,
             cache_root: None,
             progress: None,
+            on_start: None,
             cancel: None,
         }
     }
@@ -331,6 +355,21 @@ impl SyncOptions {
     pub fn with_progress(mut self, sink: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.progress = Some(SyncProgress(Arc::new(sink)));
         self
+    }
+
+    /// Notify `hook` immediately before [`ensure_model_current`](super::ensure_model_current)
+    /// launches a build tool. Not called when the model is current, skipped,
+    /// untrusted, reused from a template, or answered from a cached failure.
+    pub fn with_on_start(mut self, hook: impl Fn(SyncStart) + Send + Sync + 'static) -> Self {
+        self.on_start = Some(SyncStartHook(Arc::new(hook)));
+        self
+    }
+
+    /// Notify the start hook, if any, that a build-tool sync is starting.
+    pub(crate) fn notify_start(&self, start: SyncStart) {
+        if let Some(hook) = &self.on_start {
+            (hook.0)(start);
+        }
     }
 
     /// Set how the caller's trust interacts with the per-user list.
@@ -487,6 +526,36 @@ mod tests {
             vec![
                 "Maven run: help:effective-pom, 1.2 s".to_string(),
                 "Warning: partial sync".to_string(),
+            ]
+        );
+    }
+
+    /// REQ-0678: the start hook receives the build tool and first-sync flag.
+    #[test]
+    fn sync_options_on_start_hook_receives_start_event() {
+        let events = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let sink = Arc::clone(&events);
+        let options = SyncOptions::new(PathBuf::from("."))
+            .with_on_start(move |start| sink.lock().push(start));
+        options.notify_start(SyncStart {
+            build_tool: "Gradle",
+            first_sync: false,
+        });
+        options.notify_start(SyncStart {
+            build_tool: "Maven",
+            first_sync: true,
+        });
+        assert_eq!(
+            *events.lock(),
+            vec![
+                SyncStart {
+                    build_tool: "Gradle",
+                    first_sync: false,
+                },
+                SyncStart {
+                    build_tool: "Maven",
+                    first_sync: true,
+                },
             ]
         );
     }

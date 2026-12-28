@@ -349,6 +349,9 @@ pub struct Call {
     pub umask: Option<u32>,
     /// Whether the client's standard output is a terminal, which decides color.
     pub stdout_terminal: bool,
+    /// Whether the client's standard error is a terminal, which decides live
+    /// sync progress.
+    pub stderr_terminal: bool,
     /// Whether standard output and standard error are one file, as after
     /// `2>&1`. The call then writes both into one stream, which keeps the
     /// order of its lines.
@@ -658,6 +661,7 @@ mod tests {
             environment: vec![(odd(), odd())],
             umask: Some(0o027),
             stdout_terminal: true,
+            stderr_terminal: true,
             one_stream: false,
         };
         let payload = to_payload(&call).unwrap();
