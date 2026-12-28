@@ -3059,6 +3059,7 @@ async fn pushed_diagnostics_hold_back_semantic_stages_until_full_semantics() {
 
 /// Wait until the server reports `level`, asking with request ids from
 /// `id` on; returns the next free id.
+#[cfg(unix)]
 async fn reach_level(client: &mut TestClient, mut id: i64, level: &str) -> i64 {
     let wait_until = deadline();
     loop {
