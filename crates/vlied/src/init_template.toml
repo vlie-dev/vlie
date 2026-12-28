@@ -15,6 +15,19 @@
 # java_version = 25
 # kotlin_version = "2.5"
 
+## Build arguments shared by explicit and automatic syncs.
+# [sync]
+# timeout_secs = 3600
+# offline = false
+
+# [sync.maven]
+# profiles = []
+# properties = {}
+
+# [sync.gradle]
+# properties = {}
+# init_scripts = []
+
 ## Diagnostic severities. A value is "error", "warning", "information" or
 ## "hint"; [lint.groups], [lint.categories] and [lint.rules] also accept "off".
 ##

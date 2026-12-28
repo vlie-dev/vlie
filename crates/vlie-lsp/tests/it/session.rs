@@ -8026,7 +8026,7 @@ fn install_recording_wrapper(root: &std::path::Path) -> std::path::PathBuf {
         let wrapper = root.join("gradlew");
         std::fs::write(
             &wrapper,
-            "#!/bin/sh\necho ran > ran.marker\necho 'test Gradle wrapper ran' >&2\nexit 1\n",
+            "#!/bin/sh\necho \"$*\" >> ran.marker\necho 'test Gradle wrapper ran' >&2\nexit 1\n",
         )
         .unwrap();
         std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -8034,7 +8034,7 @@ fn install_recording_wrapper(root: &std::path::Path) -> std::path::PathBuf {
     #[cfg(windows)]
     std::fs::write(
         root.join("gradlew.bat"),
-        "@echo ran > ran.marker\r\necho test Gradle wrapper ran 1>&2\r\nexit /b 1\r\n",
+        "@echo %* >> ran.marker\r\necho test Gradle wrapper ran 1>&2\r\nexit /b 1\r\n",
     )
     .unwrap();
     root.join("ran.marker")
@@ -8061,6 +8061,11 @@ async fn build_file_session(trusted: bool) -> (TestClient, tempfile::TempDir) {
 async fn a_changed_build_file_asks_unless_the_user_opted_into_sync() {
     let (mut client, workspace) = build_file_session(true).await;
     let marker = install_recording_wrapper(workspace.path());
+    std::fs::write(
+        workspace.path().join(".vlie.toml"),
+        "[sync]\noffline = true\n[sync.gradle]\nproperties = { feature = 'enabled' }\n",
+    )
+    .unwrap();
     let build = workspace.path().join("build.gradle");
     let changed = |n: u32| {
         std::fs::write(&build, format!("plugins {{ id 'java' }}\n// {n}\n")).unwrap();
@@ -8136,6 +8141,9 @@ async fn a_changed_build_file_asks_unless_the_user_opted_into_sync() {
         marker.is_file(),
         "automatic sync must run the wrapper: {ran}"
     );
+    let args = std::fs::read_to_string(&marker).unwrap();
+    assert!(args.contains("--offline"), "{args}");
+    assert!(args.contains("-Pfeature=enabled"), "{args}");
     let failure = client.server_request("window/showMessageRequest").await;
     assert_eq!(failure["params"]["type"], 1, "{failure}");
     assert_eq!(

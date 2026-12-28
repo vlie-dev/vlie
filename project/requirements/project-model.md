@@ -232,10 +232,13 @@ module and write the modules that succeeded.
   crates/vlie-project/src/sync/mod.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
-  crates/vlie-project/src/sync/nested.rs]
+  crates/vlie-project/src/sync/nested.rs,
+  crates/vlie-project/src/config/sync.rs]
 
 When the build tool exceeds its timeout, `vlie sync` MUST kill the build
-process and report the timeout.
+process and report the timeout. Explicit and automatic syncs MUST use
+the workspace `[sync].timeout_secs` setting when supplied, with a
+per-run flag override.
 
 ## REQ-1131
 
@@ -323,10 +326,17 @@ executable bit, warn, and retry.
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
-  crates/vlie-project/src/sync/maven/failure_tests.rs]
+  crates/vlie-project/src/sync/maven/failure_tests.rs,
+  crates/vlie-project/tests/it/freshness.rs,
+  crates/vlie-project/src/config/sync.rs, tests/it/sync_cli.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/tests/it/template.rs]
 
 When the network is unavailable during sync, `vlie sync` MUST suggest
-`vlie sync --offline` or building the project once.
+`vlie sync --offline` or building the project once. Explicit and
+automatic syncs MUST use workspace `[sync]` offline mode and build
+arguments, with per-run flag overrides. Changing the table MUST make the
+model stale.
 
 ## REQ-1141
 

@@ -29,6 +29,7 @@ fn gradle_build(status: u8) -> tempfile::TempDir {
         format!(
             "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
              echo model >> \"$(dirname \"$0\")/calls.log\"\n\
+             echo \"$*\" >> args.log\n\
              mkdir -p .vlie && printf '%s' '{MODEL}' > .vlie/sync-output.json\n\
              echo '* What went wrong:' >&2\necho 'a task failed after the model' >&2\n\
              exit {status}\n"
@@ -997,4 +998,121 @@ fn automatic_sync_in_check_emits_agent_failure_record_with_and_without_quiet() {
             .is_some_and(|m| m.starts_with("Warning: automatic sync failed (")),
         "{quiet_finished}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn sync_cli_settings_override_workspace_arguments_for_one_run() {
+    let tmp = gradle_build(0);
+    let root = tmp.path();
+    std::fs::write(root.join(".vlie.toml"), "[sync]\noffline = true\n[sync.gradle]\nproperties = { feature = 'config', keep = 'yes' }\ninit_scripts = ['configured.gradle']\n").unwrap();
+    let output = sync(
+        root,
+        &[
+            "--online",
+            "--timeout-secs",
+            "30",
+            "--gradle-property",
+            "feature=override",
+            "--gradle-init-script",
+            "override.gradle",
+        ],
+    );
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let args = std::fs::read_to_string(root.join("args.log")).unwrap();
+    assert!(args.contains("-Pfeature=override"), "{args}");
+    assert!(args.contains("-Pkeep=yes"), "{args}");
+    assert!(args.contains("override.gradle"), "{args}");
+    assert!(!args.contains("configured.gradle"), "{args}");
+    assert!(!args.contains("--offline"), "{args}");
+    std::fs::remove_file(root.join("args.log")).unwrap();
+    assert!(sync(root, &[]).status.success());
+    let args = std::fs::read_to_string(root.join("args.log")).unwrap();
+    assert!(
+        args.contains("-Pfeature=config")
+            && args.contains("--offline")
+            && args.contains("configured.gradle"),
+        "{args}"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sync_cli_settings_usage_errors_do_not_grant_trust() {
+    let tmp = gradle_build(0);
+    let config = tempfile::tempdir().unwrap();
+    for (flag, value) in [
+        ("--maven-profile", "a,b"),
+        ("--maven-property", "bad name=value"),
+        ("--gradle-property", "bad name=value"),
+        ("--gradle-init-script", "../escape.gradle"),
+    ] {
+        let output = crate::vlie_command()
+            .env("XDG_CONFIG_HOME", config.path())
+            .args(["sync", "--trust", "--project-dir"])
+            .arg(tmp.path())
+            .args([flag, value])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(flag), "{stderr}");
+        assert!(!config.path().join("vlie/trust.toml").exists());
+    }
+    for args in [
+        vec!["--offline"],
+        vec!["--online"],
+        vec!["--timeout-secs", "5"],
+        vec!["--maven-profile", "extra"],
+        vec!["--maven-property", "feature=enabled"],
+        vec!["--gradle-property", "feature=enabled"],
+        vec!["--gradle-init-script", "setup.gradle"],
+    ] {
+        let output = crate::vlie_command()
+            .args(["sync", "--if-stale"])
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+    }
+    assert_eq!(model_runs(tmp.path()), 0);
+}
+
+#[cfg(unix)]
+#[test]
+fn sync_cli_settings_override_maven_profiles_and_properties() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    std::fs::write(root.join(".vlie.toml"), "[sync.maven]\nprofiles = ['configured']\nproperties = { feature = 'config', keep = 'yes' }\n").unwrap();
+    let wrapper = root.join("mvnw");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\necho \"$*\" >> args.log\necho '[ERROR] fixture Maven failure' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let output = sync(
+        root,
+        &[
+            "--maven-profile",
+            "extra",
+            "--maven-property",
+            "feature=override",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2));
+    let args = std::fs::read_to_string(root.join("args.log")).unwrap();
+    assert!(
+        args.contains("-Pextra")
+            && args.contains("-Dfeature=override")
+            && args.contains("-Dkeep=yes"),
+        "{args}"
+    );
+    assert!(!args.contains("-Pconfigured"), "{args}");
 }

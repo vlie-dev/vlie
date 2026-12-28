@@ -1012,6 +1012,13 @@ fn invoke_gradle(
 ) -> Result<std::process::Output, SyncError> {
     let mut cmd = Command::new(gradle);
     cmd.args(args).current_dir(root);
+    for (name, value) in &options.settings.gradle.properties {
+        cmd.arg(format!("-P{name}={value}"));
+    }
+    for script in &options.settings.gradle.init_scripts {
+        cmd.arg("--init-script")
+            .arg(options.init_script_path(script));
+    }
     if java_home.is_empty() {
         cmd.env_remove("JAVA_HOME");
     } else {
@@ -3450,8 +3457,18 @@ exit 1
         let mut outer = empty_project_config();
         outer.modules.push(module(":app", "app"));
         outer.included_builds.push("tools".into());
-        let options =
+        let mut options =
             SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        options
+            .settings
+            .gradle
+            .properties
+            .insert("feature".into(), "enabled".into());
+        options
+            .settings
+            .gradle
+            .init_scripts
+            .push("setup.gradle".into());
         let mut flight = super::super::InFlight::starting();
         super::super::nested::merge_nested_builds(&root, &mut outer, &options, &mut flight)
             .unwrap();
@@ -3471,6 +3488,10 @@ exit 1
         assert!(log.lines().all(|line| line.contains(registry)));
         let cleanup: Vec<_> = log.lines().last().unwrap().split_whitespace().collect();
         assert!(cleanup.windows(2).any(|args| args == ["--stop", "--quiet"]));
+        assert!(log.lines().next().unwrap().contains("-Pfeature=enabled"));
+        assert!(log.lines().next().unwrap().contains("--init-script"));
+        assert!(!cleanup.contains(&"-Pfeature=enabled"));
+        assert!(!cleanup.contains(&"--init-script"));
         assert!(!log.contains("--dependency-verification"), "{log}");
     }
 

@@ -521,6 +521,22 @@ fn an_incomplete_model_and_one_whose_settings_changed_are_not_stored() {
 }
 
 #[test]
+fn sync_settings_distinguish_templates_from_overrides() {
+    let repository = Repository::new();
+    gradle_build(&repository);
+    let mut options = repository.options(&repository.main);
+    options
+        .settings
+        .gradle
+        .properties
+        .insert("feature".into(), "override".into());
+    sync(&repository.main, &options).unwrap();
+    assert_eq!(repository.template_files().len(), 1);
+    assert!(!repository.linked_reuses());
+    assert_eq!(repository.template_files().len(), 2);
+}
+
+#[test]
 fn an_untrusted_or_canceled_check_takes_no_template() {
     let repository = Repository::new();
     gradle_reports(

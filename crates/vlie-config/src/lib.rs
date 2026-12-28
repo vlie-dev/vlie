@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 mod path;
+pub mod sync;
 
 pub use path::user_config_dir;
 

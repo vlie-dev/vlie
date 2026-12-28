@@ -74,6 +74,9 @@ pub enum SyncError {
     /// The caller stopped the build sync before it published its model.
     #[error("the sync was cancelled")]
     Cancelled,
+    /// Invalid workspace settings.
+    #[error(transparent)]
+    WorkspaceConfig(#[from] crate::config::ConfigError),
     /// An existing project model could not be loaded.
     #[error(transparent)]
     ProjectConfig(#[from] super::model_file::ProjectConfigError),
@@ -253,6 +256,8 @@ pub struct SyncOptions {
     pub build_system: Option<BuildTool>,
     /// Skip network dependency downloads.
     pub offline: bool,
+    /// Per-run build argument overrides.
+    pub settings: crate::config::SyncSection,
     /// Show build system output.
     pub verbose: bool,
     /// Compile the whole Maven project, even one built since it last changed
@@ -283,6 +288,7 @@ pub struct SyncOptions {
     /// The user cache the model templates of a repository live in; `None` is
     /// [`vlie_common::user_cache_dir`].
     cache_root: Option<PathBuf>,
+    init_script_root: Option<PathBuf>,
     /// The sink each progress and warning line goes to besides `tracing`,
     /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
     progress: Option<SyncProgress>,
@@ -298,6 +304,7 @@ impl SyncOptions {
             project_dir,
             build_system: None,
             offline: false,
+            settings: Default::default(),
             verbose: false,
             build: false,
             resync: false,
@@ -307,10 +314,77 @@ impl SyncOptions {
             trust_policy: crate::TrustPolicy::UserList,
             trust_config_dir: None,
             cache_root: None,
+            init_script_root: None,
             progress: None,
             on_start: None,
             cancel: None,
         }
+    }
+
+    pub(super) fn configured(&self, root: &std::path::Path) -> Result<Self, SyncError> {
+        let mut options = self.clone();
+        let mut settings = crate::config::load_sync_from(root)?;
+        settings.timeout_secs = self.settings.timeout_secs.or(settings.timeout_secs);
+        settings.offline = self.settings.offline.or(settings.offline);
+        if !self.settings.maven.profiles.is_empty() {
+            settings
+                .maven
+                .profiles
+                .clone_from(&self.settings.maven.profiles);
+        }
+        settings
+            .maven
+            .properties
+            .extend(self.settings.maven.properties.clone());
+        settings
+            .gradle
+            .properties
+            .extend(self.settings.gradle.properties.clone());
+        if !self.settings.gradle.init_scripts.is_empty() {
+            settings
+                .gradle
+                .init_scripts
+                .clone_from(&self.settings.gradle.init_scripts);
+        }
+        settings.validate()?;
+        options.offline = self
+            .settings
+            .offline
+            .unwrap_or(self.offline || settings.offline.unwrap_or(false));
+        options.timeout = if let Some(seconds) = self.settings.timeout_secs {
+            Duration::from_secs(seconds)
+        } else if self.timeout == DEFAULT_BUILD_TIMEOUT {
+            settings
+                .timeout_secs
+                .map(Duration::from_secs)
+                .unwrap_or(self.timeout)
+        } else {
+            self.timeout
+        };
+        if options.offline || settings.offline.is_some() {
+            settings.offline = Some(options.offline);
+        }
+        options.init_script_root = Some(root.canonicalize().unwrap_or_else(|_| root.to_path_buf()));
+        options.settings = settings;
+        Ok(options)
+    }
+
+    pub(super) fn init_script_path(&self, script: &std::path::Path) -> PathBuf {
+        self.init_script_root
+            .as_deref()
+            .unwrap_or(&self.project_dir)
+            .join(script)
+    }
+
+    pub(super) fn settings_digest(&self) -> Option<String> {
+        if self.settings == Default::default() && self.timeout == DEFAULT_BUILD_TIMEOUT {
+            return None;
+        }
+        Some(
+            blake3::hash(format!("{:?} {:?}", self.settings, self.timeout).as_bytes())
+                .to_hex()
+                .to_string(),
+        )
     }
 
     /// Keep the model templates under `dir` instead of the user cache.
@@ -334,6 +408,7 @@ impl SyncOptions {
     pub(super) fn cleanup_options(&self) -> Self {
         let mut options = self.clone();
         options.cancel = None;
+        options.settings = Default::default();
         options
     }
 
@@ -412,6 +487,7 @@ impl SyncOptions {
     /// Resolve from the build tools' local caches only.
     pub fn offline(mut self) -> Self {
         self.offline = true;
+        self.settings.offline = Some(true);
         self
     }
 
@@ -449,6 +525,16 @@ impl SyncOptions {
     /// Resolve offline when `condition` holds.
     pub fn offline_if(mut self, condition: bool) -> Self {
         self.offline = condition;
+        self.settings.offline = condition.then_some(true);
+        self
+    }
+
+    /// Override workspace offline mode for one run when explicitly selected.
+    pub fn with_offline_override(mut self, offline: Option<bool>) -> Self {
+        self.settings.offline = offline;
+        if let Some(offline) = offline {
+            self.offline = offline;
+        }
         self
     }
 
@@ -489,6 +575,91 @@ mod tests {
         assert!(options.resync);
         assert_eq!(options.timeout, Duration::from_secs(5));
         assert_eq!(options.build_system, Some(BuildTool::Gradle));
+    }
+
+    #[test]
+    fn configured_sync_options_are_overridden_for_one_run() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join(".vlie.toml"),
+            "[sync]\noffline = true\ntimeout_secs = 42\n",
+        )
+        .unwrap();
+        let mut options = SyncOptions::new(dir.path().to_path_buf());
+        let configured = options.configured(dir.path()).unwrap();
+        assert!(configured.offline);
+        assert_eq!(configured.timeout, Duration::from_secs(42));
+        options.settings.offline = Some(false);
+        options.settings.timeout_secs = Some(5);
+        let overridden = options.configured(dir.path()).unwrap();
+        assert!(!overridden.offline);
+        assert_eq!(overridden.timeout, Duration::from_secs(5));
+        assert!(
+            SyncOptions::new(dir.path().to_path_buf())
+                .configured(dir.path())
+                .unwrap()
+                .offline
+        );
+    }
+
+    #[test]
+    fn configured_sync_options_merge_lists_and_properties_without_changing_trust_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let nested = dir.path().join("nested");
+        std::fs::create_dir(&nested).unwrap();
+        std::fs::write(
+            dir.path().join(".vlie.toml"),
+            r#"
+            [sync]
+            offline = true
+            [sync.maven]
+            profiles = ["configured"]
+            properties = { shared = "config", keep = "maven" }
+            [sync.gradle]
+            properties = { shared = "config", keep = "gradle" }
+            init_scripts = ["configured.gradle"]
+        "#,
+        )
+        .unwrap();
+        let mut options = SyncOptions::new(dir.path().to_path_buf())
+            .offline_if(false)
+            .with_trust_policy(crate::TrustPolicy::ClientTrusted);
+        options.settings.maven.profiles = vec!["override".into()];
+        options
+            .settings
+            .maven
+            .properties
+            .insert("shared".into(), "override".into());
+        options
+            .settings
+            .gradle
+            .properties
+            .insert("shared".into(), "override".into());
+        options.settings.gradle.init_scripts = vec!["override.gradle".into()];
+        let configured = options.configured(&nested).unwrap();
+        assert_eq!(configured.project_dir, dir.path());
+        assert!(super::super::ensure_workspace_trusted(&nested, &configured, "Gradle").is_ok());
+        assert!(configured.offline);
+        assert_eq!(configured.settings.offline, Some(true));
+        assert_eq!(configured.settings.maven.profiles, ["override"]);
+        assert_eq!(configured.settings.maven.properties["shared"], "override");
+        assert_eq!(configured.settings.maven.properties["keep"], "maven");
+        assert_eq!(configured.settings.gradle.properties["shared"], "override");
+        assert_eq!(configured.settings.gradle.properties["keep"], "gradle");
+        assert_eq!(
+            configured.settings.gradle.init_scripts,
+            [PathBuf::from("override.gradle")]
+        );
+        assert_eq!(
+            configured.init_script_path(std::path::Path::new("override.gradle")),
+            nested.canonicalize().unwrap().join("override.gradle")
+        );
+        assert_eq!(configured.cleanup_options().settings, Default::default());
+        std::fs::write(dir.path().join(".vlie.toml"), "[sync]\noffline = false").unwrap();
+        options.offline = true;
+        let configured = options.configured(&nested).unwrap();
+        assert!(configured.offline);
+        assert_eq!(configured.settings.offline, Some(true));
     }
 
     #[test]

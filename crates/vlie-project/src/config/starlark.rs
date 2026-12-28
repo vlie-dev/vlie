@@ -5,7 +5,7 @@
 //! script execution budgets (`SPC-0770`, `SPC-0330`).
 
 use std::collections::BTreeMap;
-use std::path::{Component, Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Deserialize;
 
@@ -119,42 +119,8 @@ fn script_budget(
 /// Validates one `[starlark].rule_dirs` entry: must be a non-empty relative
 /// path that stays inside the project root (no absolute prefix or `..`).
 fn validate_rule_dir(raw: String) -> Result<PathBuf, ConfigError> {
-    if raw.is_empty() {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must not be empty",
-        });
-    }
-    if raw.contains('\0') {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must not contain NUL bytes",
-        });
-    }
-    let has_windows_drive =
-        raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':';
-    if Path::new(&raw).is_absolute()
-        || raw.starts_with('/')
-        || raw.starts_with('\\')
-        || has_windows_drive
-    {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must be relative to the project root",
-        });
-    }
-    if raw.split(['/', '\\']).any(|segment| segment == "..")
-        || Path::new(&raw).components().any(|c| {
-            matches!(
-                c,
-                Component::ParentDir | Component::RootDir | Component::Prefix(_)
-            )
-        })
-    {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must stay within the project root",
-        });
+    if let Err(reason) = super::validate_workspace_relative_path(&raw) {
+        return Err(ConfigError::InvalidRuleDir { path: raw, reason });
     }
     Ok(PathBuf::from(raw))
 }
@@ -163,6 +129,7 @@ fn validate_rule_dir(raw: String) -> Result<PathBuf, ConfigError> {
 mod tests {
     use super::*;
     use crate::config::{Config, parse};
+    use std::path::Path;
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))

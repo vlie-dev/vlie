@@ -213,7 +213,9 @@ progress from a lost daemon connection before replaying the editor state
   carries the stale-model diagnostic until a sync (`SPC-0262`,
   `REQ-1132`). `sync.rs` forwards `ServerState::client_trust` into
   `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the
-  same trust gate before running Gradle or Maven.
+  same trust gate before running Gradle or Maven. All sync requests read
+  the workspace `[sync]` settings (`SPC-0770`), including offline mode
+  and the build timeout.
 - **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders
   of the session at `initialized`, and each folder
   `workspace/didChangeWorkspaceFolders` adds, are checked as they join,

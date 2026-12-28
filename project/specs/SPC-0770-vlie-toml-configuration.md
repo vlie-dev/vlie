@@ -5,6 +5,8 @@ status: live
 revised: 2026-12-28
 states:
   [
+    REQ-1130,
+    REQ-1140,
     REQ-3300,
     REQ-3301,
     REQ-3302,
@@ -37,10 +39,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                              |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                           |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -214,6 +216,34 @@ value types (`ConfigError::InvalidRuleParam`).
 | ---------------- | -------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
 | `java_version`   | `u8`     | `25` (`LATEST`)      | Default Java target release (`0`–`255`); per-module build-tool versions keep precedence (`REQ-3311`). |
 | `kotlin_version` | `string` | `"2.5"` (`LATEST`)   | Default Kotlin target `"major.minor"`; per-module build-tool versions keep precedence (`REQ-3311`).   |
+
+#### `[sync]`
+
+Explicit sync, automatic check sync, and language-server sync read the
+same workspace settings. The command-line flags override the
+corresponding settings for one invocation.
+
+| Key                   | Type             | Default | Behavior                                                        |
+| --------------------- | ---------------- | ------- | --------------------------------------------------------------- |
+| `timeout_secs`        | positive integer | 3600    | Timeout per build-tool invocation in seconds (1–4,294,967,295). |
+| `offline`             | boolean          | false   | Pass Maven `-o` or Gradle `--offline`.                          |
+| `maven.profiles`      | list of strings  | empty   | Activate Maven profiles using `-P`.                             |
+| `maven.properties`    | table of strings | empty   | Pass Maven user properties using `-Dname=value`.                |
+| `gradle.properties`   | table of strings | empty   | Pass Gradle project properties using `-Pname=value`.            |
+| `gradle.init_scripts` | list of paths    | empty   | Pass each workspace-relative path using `--init-script`.        |
+
+Profile names are nonempty individual names without whitespace, control
+characters, or commas. Property names are nonempty and contain no
+whitespace, control characters, or equals signs. Property values are
+strings without NUL characters. Init script paths are relative to the
+workspace and contain no parent traversal. Invalid known keys are
+configuration errors naming the key. Sync validates the schema and its
+table independently of analysis and formatting settings; the full
+configuration consumer validates every known key. The nondefault parsed
+`[sync]` settings and named init scripts are hashed as build inputs
+(`SPC-0160`). Unrelated tables and comments do not change the sync
+settings digest. Init script paths must name files without a trailing
+directory separator.
 
 #### `[lint]`
 
@@ -496,6 +526,8 @@ naming the offending file, key, or value (`REQ-3302`):
   changed shape still reports its version instead of a type error.
 - Malformed `[project].kotlin_version` (must parse as `"major.minor"`,
   `ConfigError::InvalidKotlinVersion`).
+- Invalid `[sync]` timeout, profile, property, or init script path
+  (`ConfigError::InvalidSync`).
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,
   `"information"`, `"hint"`; `"off"` is rejected,
   `ConfigError::InvalidGlobalSeverity`).

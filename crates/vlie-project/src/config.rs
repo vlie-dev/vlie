@@ -14,6 +14,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use vlie_config::sync::validate_workspace_relative_path;
 
 use vlie_common::{
     DiagnosticKind, JavaVersion, KotlinVersion, ParseKotlinVersionError, RuleParamSpec,
@@ -26,6 +27,10 @@ mod lint;
 mod refactor;
 mod rules;
 mod starlark;
+mod sync;
+
+pub use sync::{GradleSyncSection, MavenSyncSection, SyncSection};
+pub(crate) use sync::{load_sync, load_sync_from};
 
 use lint::parse_setting;
 pub use lint::{LintSection, RuleSetting};
@@ -54,6 +59,7 @@ pub struct Config {
     /// which means version `1`.
     pub schema_version: Option<u32>,
     pub project: ProjectSection,
+    pub sync: SyncSection,
     pub lint: LintSection,
     pub analysis: AnalysisSection,
     pub extensions: ExtensionsSection,
@@ -109,6 +115,11 @@ pub struct ProjectSection {
 /// Unknown keys are not an error — see the module docs.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
+    #[error("invalid [sync].{key}: {reason}")]
+    InvalidSync {
+        key: &'static str,
+        reason: &'static str,
+    },
     #[error("failed to read {path}: {source}")]
     Io {
         path: PathBuf,
@@ -187,6 +198,8 @@ struct RawConfig {
     #[serde(default)]
     project: RawProjectSection,
     #[serde(default)]
+    sync: SyncSection,
+    #[serde(default)]
     lint: lint::RawLintSection,
     #[serde(default)]
     analysis: RawAnalysisSection,
@@ -233,6 +246,25 @@ struct RawProjectSection {
     kotlin_version: Option<String>,
 }
 
+/// Read the schema before deserializing keys, even when only one table is needed.
+fn read_schema_version(content: &str, path: &Path) -> Result<Option<u32>, ConfigError> {
+    let schema_version = toml::from_str::<RawSchemaProbe>(content)
+        .map_err(|source| ConfigError::Toml {
+            path: path.to_path_buf(),
+            source: Box::new(source),
+        })?
+        .schema_version;
+    if let Some(found) = schema_version
+        && found > SUPPORTED_SCHEMA_VERSION
+    {
+        return Err(ConfigError::UnsupportedSchemaVersion {
+            found,
+            supported: SUPPORTED_SCHEMA_VERSION,
+        });
+    }
+    Ok(schema_version)
+}
+
 /// Parses and validates the text of a `.vlie.toml` file. `path` is used only
 /// to build error messages.
 pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
@@ -250,17 +282,7 @@ fn parse_with_schema(
         path: path.to_path_buf(),
         source: Box::new(source),
     };
-    let schema_version = toml::from_str::<RawSchemaProbe>(content)
-        .map_err(toml_error)?
-        .schema_version;
-    if let Some(found) = schema_version
-        && found > SUPPORTED_SCHEMA_VERSION
-    {
-        return Err(ConfigError::UnsupportedSchemaVersion {
-            found,
-            supported: SUPPORTED_SCHEMA_VERSION,
-        });
-    }
+    let schema_version = read_schema_version(content, path)?;
     let raw: RawConfig = toml::from_str(content).map_err(toml_error)?;
 
     let kotlin_version = raw
@@ -287,7 +309,9 @@ fn parse_with_schema(
     let starlark = starlark::parse_section(raw.starlark)?;
     let format = parse_section(raw.format.as_ref())?;
 
+    raw.sync.validate()?;
     Ok(Config {
+        sync: raw.sync,
         daemon_ignored: raw.daemon.is_some(),
         refactor: raw.refactor,
         schema_version,
@@ -313,13 +337,16 @@ fn parse_with_schema(
 
 /// Reads and parses `.vlie.toml` at `path`.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
-    let content = vlie_common::filesystem::check_workspace(path)
+    parse(&read_config(path)?, path)
+}
+
+fn read_config(path: &Path) -> Result<String, ConfigError> {
+    vlie_common::filesystem::check_workspace(path)
         .and_then(|()| fs::read_to_string(path))
         .map_err(|source| ConfigError::Io {
             path: path.to_path_buf(),
             source,
-        })?;
-    parse(&content, path)
+        })
 }
 
 /// Searches `start_dir` and its ancestors for [`CONFIG_FILE_NAME`], returning

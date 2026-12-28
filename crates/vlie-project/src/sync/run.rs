@@ -85,6 +85,8 @@ pub(super) struct SyncRequest {
     build: bool,
     /// Whether the sync runs offline (`--offline`).
     offline: bool,
+    #[serde(default)]
+    settings_digest: Option<String>,
     /// Whether the sync discards the previous model before rebuilding it.
     #[serde(default)]
     resync: bool,
@@ -95,6 +97,11 @@ pub(super) struct SyncRequest {
 }
 
 impl SyncRequest {
+    /// Whether a cached failure applies to the effective build settings.
+    pub(super) fn same_settings(&self, options: &SyncOptions) -> bool {
+        self.offline == options.offline && self.settings_digest == options.settings_digest()
+    }
+
     /// The request a sync with `build_system`'s tool under `options` makes.
     pub(super) fn of(build_system: crate::wrapper::BuildSystem, options: &SyncOptions) -> Self {
         let build_system = match build_system {
@@ -105,6 +112,7 @@ impl SyncRequest {
             build_system: build_system.to_owned(),
             build: options.build,
             offline: options.offline,
+            settings_digest: options.settings_digest(),
             resync: options.resync,
             capture: options.capture_mode,
         }
