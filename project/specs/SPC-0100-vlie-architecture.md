@@ -324,7 +324,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-wasm`      | Wasmtime component admission, reviewed WIT imports, deterministic per-call stores and cancellation trampoline (SPC-0333), with a dependency on `vlie-ext-abi` alone among workspace crates                                                                                                                                              |
 | `vlie-salsa`     | `VlieDatabase`, `Db` trait, installed `ExtensionHost`, structural `ActiveExtensions` input, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `Cancellation` for every handle of one task, `AvailabilityLevel`, `TestDb`                                                 |
 | `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                                                                                                                                                                                       |
-| `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness.                                                                                                                                                             |
+| `vlie-project`   | Convention detection, Gradle, Maven, and Bazel `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness.                                                                                                                                                     |
 | `vlie-stubs`     | `.class`, JAR, `jimage`/`ct.sym`, and Kotlin `@Metadata` / `.kotlin_builtins` readers; `ClassStub`, per-archive indexes, and LMDB stub persistence                                                                                                                                                                                      |
 | `vlie-parser`    | Java and Kotlin lexers, hand-written recursive-descent parsers, lossless `rowan` CST, typed AST, incremental body reparse, diet parse, syntax checks                                                                                                                                                                                    |
 | `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                                                                                                                                                                                         |
@@ -541,20 +541,20 @@ through compiler-conformance testing (`vlie-oracle`, `vlie-corpus`, and
 
 Normal analysis never starts a JVM; only build synchronization
 (`vlie sync`, trusted pre-answer sync for an absent model or changed
-build files, or trusted LSP sync) invokes Gradle or Maven to produce
-`.vlie/project.json` (`REQ-1011`, `REQ-0756`, `REQ-0678`). Every
-build-execution path checks workspace trust in `vlie-project` before
-spawning Gradle, Maven, or a wrapper script. The extension discovery
-gate in `vlie-workspace` checks the same workspace trust decision before
-evaluating repository-supplied processors and scripts (SPC-0330).
-Keeping normal analysis zero-JVM avoids requiring a JDK runtime for
-startup or distribution and keeps cold start fast, because Rust-native
-bytecode stubs (`vlie-stubs`, `SPC-0730`) provide the declaration facts
-needed for resolution and type checking without executing bytecode. The
-trade-off is maintaining Vlie's own class-file, JAR, and `jimage`
-readers plus the shared LMDB stub cache (`SPC-0175`), and requiring
-`vlie sync` for build-generated sources unless modeled by a live
-extension (`SPC-0330`, `SPC-0331`).
+build files, or trusted LSP sync) invokes Gradle, Maven, or Bazel to
+produce `.vlie/project.json` (`REQ-1011`, `REQ-0756`, `REQ-0678`,
+`REQ-9519`). Every build-execution path checks workspace trust in
+`vlie-project` before spawning Gradle, Maven, Bazel, or a wrapper
+script. The extension discovery gate in `vlie-workspace` checks the same
+workspace trust decision before evaluating repository-supplied
+processors and scripts (SPC-0330). Keeping normal analysis zero-JVM
+avoids requiring a JDK runtime for startup or distribution and keeps
+cold start fast, because Rust-native bytecode stubs (`vlie-stubs`,
+`SPC-0730`) provide the declaration facts needed for resolution and type
+checking without executing bytecode. The trade-off is maintaining Vlie's
+own class-file, JAR, and `jimage` readers plus the shared LMDB stub
+cache (`SPC-0175`), and requiring `vlie sync` for build-generated
+sources unless modeled by a live extension (`SPC-0330`, `SPC-0331`).
 
 ### Product targets
 

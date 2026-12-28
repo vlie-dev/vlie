@@ -1,0 +1,1083 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Unit and fixture tests for Bazel workspace detection and aspect sync
+//! (REQ-9519, REQ-9520).
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use rustc_hash::FxHashSet;
+use serde_json::json;
+
+use super::{BUNDLED_ASPECT_BODY, aspect_source, bep, extract_with_bazel, model};
+use crate::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
+use crate::sync::config::{ClasspathItem, ProjectConfig};
+use crate::sync::hashes::collect_build_file_hashes;
+use crate::sync::model_file::load_project_config;
+use crate::sync::options::{BuildTool, SyncError, SyncOptions};
+use crate::sync::{needs_first_sync, sync, sync_alone, untrusted_refusal};
+
+fn write_file(path: &Path, content: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(path, content).unwrap();
+}
+
+fn write_srcjar(path: &Path, entries: &[(&str, &str)]) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    let file = fs::File::create(path).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, content) in entries {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(content.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+#[cfg(unix)]
+fn write_executable(path: &Path, script: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    write_file(path, script);
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn trusted_options(root: &Path) -> SyncOptions {
+    SyncOptions::new(root.to_path_buf()).with_trust_policy(crate::TrustPolicy::ClientTrusted)
+}
+
+/// REQ-9519: Bazel workspace markers (`MODULE.bazel`, `WORKSPACE.bazel`,
+/// `WORKSPACE`) are detected for convention discovery, enclosing workspace,
+/// first-sync prompting, and build-file hashing.
+#[test]
+fn detects_bazel_workspace_markers_and_hashes_build_files() {
+    for marker in ["MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE"] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write_file(&root.join(marker), "");
+        write_file(&root.join("app/BUILD.bazel"), "");
+        write_file(&root.join("tools/defs.bzl"), "");
+        write_file(&root.join("bazel-rules/java.bzl"), "");
+        write_file(&root.join("bazel-bin/ignored/BUILD"), "");
+
+        let detected = detect_project(root).expect("Bazel workspace detected");
+        assert_eq!(detected.build_system, DetectedBuildSystem::Bazel);
+        assert!(needs_first_sync(root));
+
+        let nested = root.join("app/src/main/java");
+        fs::create_dir_all(&nested).unwrap();
+        assert_eq!(enclosing_workspace(&nested).as_deref(), Some(root));
+
+        let hashes = collect_build_file_hashes(root, None);
+        assert!(hashes.contains_key(marker), "missing {marker}: {hashes:?}");
+        assert!(hashes.contains_key("app/BUILD.bazel"), "{hashes:?}");
+        assert!(hashes.contains_key("tools/defs.bzl"), "{hashes:?}");
+        assert!(hashes.contains_key("bazel-rules/java.bzl"), "{hashes:?}");
+        assert!(
+            !hashes.keys().any(|k| k.starts_with("bazel-bin")),
+            "bazel-bin must be pruned: {hashes:?}"
+        );
+    }
+}
+
+/// REQ-0756, REQ-0757, REQ-9519: an untrusted Bazel workspace refuses sync
+/// with a message naming Bazel and runs no build tool.
+#[test]
+fn untrusted_bazel_workspace_refuses_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let trust_dir = tempfile::tempdir().unwrap();
+    write_file(&dir.path().join("MODULE.bazel"), "");
+
+    let options = SyncOptions::new(dir.path().to_path_buf())
+        .with_trust_config_dir(trust_dir.path().to_path_buf());
+    let err = sync(dir.path(), &options).unwrap_err();
+    assert!(matches!(
+        err,
+        SyncError::Untrusted {
+            build_tool: "Bazel"
+        }
+    ));
+    assert!(untrusted_refusal(dir.path()).contains("Bazel"));
+}
+
+/// REQ-9519, REQ-9520: BEP NDJSON parsing extracts `.vlie-target.json` paths
+/// from both percent-encoded `file://` URIs and `pathPrefix` + `name`,
+/// deduplicates them, and records failed targets.
+#[test]
+fn parses_bep_ndjson_target_files_and_failures() {
+    let exec_root = Path::new("/execroot/ws");
+    let ndjson = concat!(
+        r#"{"namedSetOfFiles":{"files":[{"name":"lib.vlie-target.json","uri":"file:///execroot/my%20ws/bazel-out/bin/lib/lib.vlie-target.json"}]}}"#,
+        "\n",
+        r#"{"namedSetOfFiles":{"files":[{"name":"lib.vlie-target.json","uri":"file:///execroot/my%20ws/bazel-out/bin/lib/lib.vlie-target.json"},{"name":"app.vlie-target.json","pathPrefix":["bazel-out","bin"],"uri":null},{"name":"ignored.jar","uri":"file:///execroot/ws/ignored.jar"}]}}"#,
+        "\n",
+        r#"{"id":{"targetCompleted":{"label":"//broken:broken"}},"completed":{"success":false}}"#,
+        "\n",
+        r#"{"id":{"targetCompleted":{"label":"//lib:lib"}},"completed":{"success":true}}"#,
+        "\n",
+    );
+
+    let summary = bep::parse_bep(ndjson, exec_root).unwrap();
+    assert_eq!(
+        summary.target_files,
+        vec![
+            PathBuf::from("/execroot/my ws/bazel-out/bin/lib/lib.vlie-target.json"),
+            PathBuf::from("/execroot/ws/bazel-out/bin/app.vlie-target.json"),
+        ]
+    );
+    assert_eq!(summary.failed_targets, vec!["//broken:broken"]);
+}
+
+/// REQ-9519, REQ-9520: for each Java target of a fixture workspace, the
+/// synced `.vlie/project.json` records the exact sources, class paths,
+/// compiler options, generated sources (including macro/genrule outputs and
+/// annotation-processor `.srcjar`s), and annotation processors that Bazel
+/// passes to `javac`.
+#[cfg(unix)]
+#[test]
+fn imports_java_targets_with_classpaths_options_generated_sources_and_processors() {
+    let ws_dir = tempfile::tempdir().unwrap();
+    let root = ws_dir.path();
+    let exec_dir = tempfile::tempdir().unwrap();
+    let exec_root = exec_dir.path();
+    let bin_dir = tempfile::tempdir().unwrap();
+
+    // Workspace files.
+    write_file(&root.join("MODULE.bazel"), "module(name = \"fixture\")\n");
+    write_file(
+        &root.join("lib/src/main/java/com/acme/Lib.java"),
+        "package com.acme; public class Lib {}\n",
+    );
+    write_file(
+        &root.join("app/src/main/java/com/acme/App.java"),
+        "package com.acme; public class App {}\n",
+    );
+    write_file(
+        &root.join("app/src/test/java/com/acme/AppTest.java"),
+        "package com.acme; public class AppTest {}\n",
+    );
+
+    // Materialized artifacts in Bazel's execroot.
+    write_file(&exec_root.join("external/maven/guava.jar"), "jar");
+    write_file(&exec_root.join("external/maven/junit.jar"), "jar");
+    write_file(&exec_root.join("external/maven/auto-value.jar"), "jar");
+    write_file(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/lib/liblib-hjar.jar"),
+        "hjar",
+    );
+    write_file(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/lib/liblib.jar"),
+        "jar",
+    );
+    write_file(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/app/libapp-hjar.jar"),
+        "hjar",
+    );
+    write_file(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/app/libapp.jar"),
+        "jar",
+    );
+    write_file(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/app/GenHelper.java"),
+        "package com.acme; public class GenHelper {}\n",
+    );
+    write_srcjar(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/app/libapp-gensrc.srcjar"),
+        &[
+            (
+                "com/acme/AutoValue_App.java",
+                "package com.acme; class AutoValue_App {}\n",
+            ),
+            // Malicious Zip Slip entry must be ignored.
+            ("../escape.java", "class Escape {}"),
+        ],
+    );
+    write_file(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/gen/MacroGenerated.java"),
+        "package com.acme.gen; public class MacroGenerated {}\n",
+    );
+    write_srcjar(
+        &exec_root.join("bazel-out/k8-fastbuild/bin/gen/macro_rules.srcjar"),
+        &[(
+            "com/acme/gen/FromSrcjar.java",
+            "package com.acme.gen; public class FromSrcjar {}\n",
+        )],
+    );
+
+    // Aspect JSON outputs for 4 targets: //lib:lib, //app:app, //app:app_test, //gen:gen_lib.
+    let lib_json = exec_root.join("bazel-out/k8-fastbuild/bin/lib/lib.vlie-target.json");
+    write_file(
+        &lib_json,
+        &json!({
+            "label": "//lib:lib",
+            "package": "lib",
+            "name": "lib",
+            "kind": "java_library",
+            "is_test": false,
+            "srcs": [{"path": "lib/src/main/java/com/acme/Lib.java", "short_path": "lib/src/main/java/com/acme/Lib.java", "is_source": true}],
+            "generated_srcs": [],
+            "generated_srcjars": [],
+            "compile_classpath": ["external/maven/guava.jar"],
+            "javac_options": ["--release", "21", "-Xlint:all", "-Werror"],
+            "annotation_processors": [],
+            "processor_classpath": [],
+            "class_jars": ["bazel-out/k8-fastbuild/bin/lib/liblib.jar"],
+            "compile_jars": ["bazel-out/k8-fastbuild/bin/lib/liblib-hjar.jar"],
+            "deps": [],
+            "exports": [],
+            "java_home": "external/remotejdk21_linux"
+        })
+        .to_string(),
+    );
+
+    let app_json = exec_root.join("bazel-out/k8-fastbuild/bin/app/app.vlie-target.json");
+    write_file(
+        &app_json,
+        &json!({
+            "label": "//app:app",
+            "package": "app",
+            "name": "app",
+            "kind": "java_binary",
+            "is_test": false,
+            "srcs": [{"path": "app/src/main/java/com/acme/App.java", "short_path": "app/src/main/java/com/acme/App.java", "is_source": true}],
+            "generated_srcs": [{"path": "bazel-out/k8-fastbuild/bin/app/GenHelper.java", "short_path": "app/GenHelper.java", "is_source": false}],
+            "generated_srcjars": [{"path": "bazel-out/k8-fastbuild/bin/app/libapp-gensrc.srcjar", "short_path": "app/libapp-gensrc.srcjar", "is_source": false}],
+            "compile_classpath": [
+                "bazel-out/k8-fastbuild/bin/lib/liblib-hjar.jar",
+                "external/maven/guava.jar"
+            ],
+            "javac_options": ["-source", "17", "-target", "17", "-parameters", "-Aauto.value=true"],
+            "annotation_processors": ["com.google.auto.value.processor.AutoValueProcessor"],
+            "processor_classpath": ["external/maven/auto-value.jar"],
+            "class_jars": ["bazel-out/k8-fastbuild/bin/app/libapp.jar"],
+            "compile_jars": ["bazel-out/k8-fastbuild/bin/app/libapp-hjar.jar"],
+            "deps": ["//lib:lib"],
+            "exports": [],
+            "java_home": null
+        })
+        .to_string(),
+    );
+
+    let test_json = exec_root.join("bazel-out/k8-fastbuild/bin/app/app_test.vlie-target.json");
+    write_file(
+        &test_json,
+        &json!({
+            "label": "//app:app_test",
+            "package": "app",
+            "name": "app_test",
+            "kind": "java_test",
+            "is_test": true,
+            "srcs": [{"path": "app/src/test/java/com/acme/AppTest.java", "short_path": "app/src/test/java/com/acme/AppTest.java", "is_source": true}],
+            "generated_srcs": [],
+            "generated_srcjars": [],
+            "compile_classpath": [
+                "bazel-out/k8-fastbuild/bin/app/libapp-hjar.jar",
+                "external/maven/junit.jar"
+            ],
+            "javac_options": ["--release=21"],
+            "annotation_processors": [],
+            "processor_classpath": [],
+            "class_jars": [],
+            "compile_jars": [],
+            "deps": ["//app:app"],
+            "exports": [],
+            "java_home": null
+        })
+        .to_string(),
+    );
+
+    let gen_json = exec_root.join("bazel-out/k8-fastbuild/bin/gen/gen_lib.vlie-target.json");
+    write_file(
+        &gen_json,
+        &json!({
+            "label": "//gen:gen_lib",
+            "package": "gen",
+            "name": "gen_lib",
+            "kind": "java_library",
+            "is_test": false,
+            "srcs": [],
+            "generated_srcs": [{"path": "bazel-out/k8-fastbuild/bin/gen/MacroGenerated.java", "short_path": "gen/MacroGenerated.java", "is_source": false}],
+            "generated_srcjars": [{"path": "bazel-out/k8-fastbuild/bin/gen/macro_rules.srcjar", "short_path": "gen/macro_rules.srcjar", "is_source": false}],
+            "compile_classpath": [],
+            "javac_options": ["--release", "21"],
+            "annotation_processors": [],
+            "processor_classpath": [],
+            "class_jars": [],
+            "compile_jars": [],
+            "deps": [],
+            "exports": [],
+            "java_home": null
+        })
+        .to_string(),
+    );
+
+    let args_log = bin_dir.path().join("bazel-args.log");
+    let fake_bazel = bin_dir.path().join("bazel");
+    write_executable(
+        &fake_bazel,
+        &format!(
+            r#"#!/bin/sh
+set -eu
+printf '%s\n' "$*" >> "{args_log}"
+if [ "$1" = "info" ]; then
+  printf 'release: release 8.9.0\nexecution_root: %s\n' "{exec_root}"
+  exit 0
+fi
+bep=""
+for arg in "$@"; do
+  case "$arg" in
+    --build_event_json_file=*) bep="${{arg#--build_event_json_file=}}" ;;
+  esac
+done
+cat > "$bep" <<'EOF'
+{{"namedSetOfFiles":{{"files":[{{"name":"lib.vlie-target.json","uri":"file://{lib_json}"}},{{"name":"app.vlie-target.json","uri":"file://{app_json}"}},{{"name":"app_test.vlie-target.json","uri":"file://{test_json}"}},{{"name":"gen_lib.vlie-target.json","uri":"file://{gen_json}"}}]}}}}
+EOF
+exit 0
+"#,
+            args_log = args_log.display(),
+            exec_root = exec_root.display(),
+            lib_json = lib_json.display(),
+            app_json = app_json.display(),
+            test_json = test_json.display(),
+            gen_json = gen_json.display(),
+        ),
+    );
+
+    let cache_dir = tempfile::tempdir().unwrap();
+    let options = trusted_options(root).with_cache_root(cache_dir.path().to_path_buf());
+    let model: ProjectConfig = sync_alone(root, &options, || {
+        extract_with_bazel(&fake_bazel, root, &options)
+    })
+    .unwrap();
+
+    // Verify Bazel was invoked with --inject_repository and the bundled aspect.
+    let logged = fs::read_to_string(&args_log).unwrap();
+    assert!(
+        logged.contains("--inject_repository=vlie_bazel_aspect="),
+        "{logged}"
+    );
+    assert!(
+        logged.contains("--aspects=@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect"),
+        "{logged}"
+    );
+    assert!(
+        logged.contains("--output_groups=vlie_info,vlie_artifacts"),
+        "{logged}"
+    );
+    assert!(logged.contains("//..."), "{logged}");
+
+    // Verify .vlie/project.json was written and reloads cleanly.
+    let loaded = load_project_config(root).unwrap().expect("model written");
+    assert_eq!(loaded.build_system.as_deref(), Some("bazel"));
+    assert_eq!(loaded.module_edges_complete, Some(true));
+    assert!(loaded.is_complete());
+    assert_eq!(loaded.modules.len(), 4);
+
+    // Verify shared jar_pool deduplicates guava.jar across //lib:lib and //app:app.
+    let guava_entries: Vec<_> = loaded
+        .jar_pool
+        .iter()
+        .filter(|d| d.path.ends_with("external/maven/guava.jar"))
+        .collect();
+    assert_eq!(guava_entries.len(), 1, "jar_pool: {:?}", loaded.jar_pool);
+
+    // 1. Verify //lib:lib
+    let lib = loaded.modules.iter().find(|m| m.id == "//lib:lib").unwrap();
+    assert_eq!(lib.path.as_deref(), Some("lib"));
+    assert_eq!(lib.source_roots.len(), 1);
+    assert_eq!(lib.source_roots[0].path, "lib/src/main/java/com/acme");
+    assert!(!lib.source_roots[0].generated);
+    let lib_comp = &lib.compilations[0];
+    assert_eq!(lib_comp.name, "main");
+    assert_eq!(lib_comp.java_release, Some(21));
+    assert_eq!(
+        lib_comp.java_compiler_args.as_deref(),
+        Some(
+            &[
+                "--release".to_owned(),
+                "21".to_owned(),
+                "-Xlint:all".to_owned(),
+                "-Werror".to_owned()
+            ][..]
+        )
+    );
+    assert!(
+        lib_comp
+            .java_home
+            .as_deref()
+            .is_some_and(|h| h.ends_with("external/remotejdk21_linux"))
+    );
+    assert!(
+        lib_comp.java_output.is_none(),
+        "Bazel class jars must not populate java_output: {:?}",
+        lib_comp.java_output
+    );
+    assert_eq!(
+        lib_comp.source_filter.as_ref().unwrap().includes,
+        vec!["Lib.java"]
+    );
+
+    // 2. Verify //app:app (hand-written + generated genrule + annotation processor srcjar + workspace dep)
+    let app = loaded.modules.iter().find(|m| m.id == "//app:app").unwrap();
+    assert_eq!(app.source_roots.len(), 2);
+    assert!(!app.source_roots[0].generated);
+    assert!(app.source_roots[1].generated);
+    assert!(app.source_roots[1].path.starts_with(".vlie/bazel-gen/"));
+    let app_gen_dir = root.join(&app.source_roots[1].path);
+    assert!(app_gen_dir.join("app/GenHelper.java").is_file());
+    assert!(app_gen_dir.join("com/acme/AutoValue_App.java").is_file());
+    assert!(
+        !root.join(".vlie/bazel-gen/escape.java").exists(),
+        "Zip Slip entry must not be extracted"
+    );
+
+    let app_comp = &app.compilations[0];
+    assert_eq!(app_comp.java_source, Some(17));
+    assert_eq!(app.compiler.as_ref().unwrap().java_target, Some(17));
+    assert_eq!(
+        app.compiler.as_ref().unwrap().annotation_processors,
+        vec!["com.google.auto.value.processor.AutoValueProcessor"]
+    );
+    let app_args = app_comp.java_compiler_args.as_ref().unwrap();
+    assert!(app_args.contains(&"-parameters".to_owned()));
+    assert!(app_args.contains(&"-Aauto.value=true".to_owned()));
+    assert!(app_args.windows(2).any(|w| {
+        w[0] == "-processor" && w[1] == "com.google.auto.value.processor.AutoValueProcessor"
+    }));
+    assert!(app_args.contains(&"-processorpath".to_owned()));
+    assert!(app_args.iter().any(|a| a.ends_with("auto-value.jar")));
+
+    // Classpath order: //lib:lib compilation first, then guava.jar archive.
+    assert_eq!(app_comp.classpath.len(), 2);
+    assert_eq!(
+        app_comp.classpath[0],
+        ClasspathItem::Compilation {
+            module: "//lib:lib".to_owned(),
+            compilation: "main".to_owned(),
+        }
+    );
+    assert!(matches!(
+        app_comp.classpath[1],
+        ClasspathItem::Archive { .. }
+    ));
+    assert!(app.module_deps.iter().any(|d| d.id == "//lib:lib"));
+
+    // Source filter admits hand-written + generated files.
+    let filter = app_comp.source_filter.as_ref().unwrap();
+    assert!(filter.admits(Path::new("App.java")));
+    assert!(filter.admits(Path::new("app/GenHelper.java")));
+    assert!(filter.admits(Path::new("com/acme/AutoValue_App.java")));
+    assert!(!filter.admits(Path::new("AppTest.java")));
+
+    // 3. Verify //app:app_test (test target)
+    let test_mod = loaded
+        .modules
+        .iter()
+        .find(|m| m.id == "//app:app_test")
+        .unwrap();
+    assert_eq!(test_mod.source_roots[0].kind, "test");
+    let test_comp = &test_mod.compilations[0];
+    assert_eq!(test_comp.name, "test");
+    assert!(test_comp.compiles_tests());
+    assert_eq!(test_comp.java_release, Some(21));
+    assert!(test_mod.module_deps.iter().any(|d| d.id == "//app:app"));
+
+    // 4. Verify //gen:gen_lib (macro / generating-rule-only target)
+    let gen_mod = loaded
+        .modules
+        .iter()
+        .find(|m| m.id == "//gen:gen_lib")
+        .unwrap();
+    assert_eq!(gen_mod.source_roots.len(), 1);
+    assert!(gen_mod.source_roots[0].generated);
+    let gen_dir = root.join(&gen_mod.source_roots[0].path);
+    assert!(gen_dir.join("gen/MacroGenerated.java").is_file());
+    assert!(gen_dir.join("com/acme/gen/FromSrcjar.java").is_file());
+    assert!(gen_mod.compilations[0].source_filter.is_none());
+
+    // 5. Auxiliary Maven/Gradle subdirectories inside a Bazel workspace are
+    //    not treated as nested builds.
+    write_file(&root.join("examples/pom.xml"), "<project/>");
+    assert!(crate::sync::nested::nested_build_roots(root, &loaded).is_empty());
+
+    let _ = model;
+}
+
+/// REQ-9519: Bazel 7 uses canonical `@@vlie_bazel_aspect` with
+/// `--override_repository` and built-in `JavaInfo`; Bazel 8+ WORKSPACE repos
+/// use `--override_repository` with `@vlie_bazel_aspect`; `--offline` forwards
+/// `--nofetch` and reuses the exact same cached aspect directory across runs.
+#[cfg(unix)]
+#[test]
+fn version_aware_repo_flags_and_stable_cache_path_for_offline() {
+    let ws_dir = tempfile::tempdir().unwrap();
+    let root = ws_dir.path();
+    let exec_dir = tempfile::tempdir().unwrap();
+    let bin_dir = tempfile::tempdir().unwrap();
+    let cache_dir = tempfile::tempdir().unwrap();
+
+    // 1. Bazel 7.7.3 under Bzlmod -> --override_repository + @@vlie_bazel_aspect
+    write_file(&root.join("MODULE.bazel"), "");
+    let args7 = bin_dir.path().join("args7.log");
+    let fake_bazel7 = bin_dir.path().join("bazel7");
+    write_executable(
+        &fake_bazel7,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{args}\"\nif [ \"$1\" = \"info\" ]; then printf 'release: release 7.7.3\\nexecution_root: %s\\n' \"{exec}\"; exit 0; fi\nexit 0\n",
+            args = args7.display(),
+            exec = exec_dir.path().display(),
+        ),
+    );
+    let opts7 = trusted_options(root).with_cache_root(cache_dir.path().to_path_buf());
+    extract_with_bazel(&fake_bazel7, root, &opts7).unwrap();
+    let logged7 = fs::read_to_string(&args7).unwrap();
+    assert!(
+        logged7.contains("--override_repository=vlie_bazel_aspect="),
+        "{logged7}"
+    );
+    assert!(
+        logged7.contains("--aspects=@@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect"),
+        "{logged7}"
+    );
+
+    // 2. Bazel 8.9.0 with MODULE.bazel: online then --offline reuses exact same aspect dir.
+    let args8 = bin_dir.path().join("args8.log");
+    let fake_bazel8 = bin_dir.path().join("bazel8");
+    write_executable(
+        &fake_bazel8,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{args}\"\nif [ \"$1\" = \"info\" ]; then printf 'release: release 8.9.0\\nexecution_root: %s\\n' \"{exec}\"; exit 0; fi\nexit 0\n",
+            args = args8.display(),
+            exec = exec_dir.path().display(),
+        ),
+    );
+    let mut opts8 = trusted_options(root).with_cache_root(cache_dir.path().to_path_buf());
+    extract_with_bazel(&fake_bazel8, root, &opts8).unwrap();
+    opts8.offline = true;
+    extract_with_bazel(&fake_bazel8, root, &opts8).unwrap();
+    let logged8 = fs::read_to_string(&args8).unwrap();
+    let inject_flags: Vec<&str> = logged8
+        .split_whitespace()
+        .filter(|tok| tok.starts_with("--inject_repository=vlie_bazel_aspect="))
+        .collect();
+    assert_eq!(inject_flags.len(), 2, "{logged8}");
+    assert_eq!(
+        inject_flags[0], inject_flags[1],
+        "aspect dir must be stable"
+    );
+    let aspect_path = inject_flags[0]
+        .strip_prefix("--inject_repository=vlie_bazel_aspect=")
+        .unwrap();
+    assert!(Path::new(aspect_path).join("vlie_aspect.bzl").is_file());
+    assert!(logged8.contains("--nofetch"), "{logged8}");
+
+    // 3. WORKSPACE-only repo on Bazel 8.9.0 uses --override_repository + @vlie_bazel_aspect.
+    fs::remove_file(root.join("MODULE.bazel")).unwrap();
+    write_file(&root.join("WORKSPACE"), "");
+    let args_ws = bin_dir.path().join("args_ws.log");
+    let fake_ws = bin_dir.path().join("bazel_ws");
+    write_executable(
+        &fake_ws,
+        &format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"{args}\"\nif [ \"$1\" = \"info\" ]; then printf 'release: release 8.9.0\\nexecution_root: %s\\n' \"{exec}\"; exit 0; fi\nexit 0\n",
+            args = args_ws.display(),
+            exec = exec_dir.path().display(),
+        ),
+    );
+    extract_with_bazel(&fake_ws, root, &opts8).unwrap();
+    let logged_ws = fs::read_to_string(&args_ws).unwrap();
+    assert!(
+        logged_ws.contains("--override_repository=vlie_bazel_aspect="),
+        "{logged_ws}"
+    );
+    assert!(
+        logged_ws.contains("--aspects=@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect"),
+        "{logged_ws}"
+    );
+}
+
+/// REQ-1129, REQ-8698: when some Bazel targets fail under `--keep_going`, the
+/// targets that succeeded are kept, unaffected targets stay complete, and
+/// targets with failed dependencies or missing generated/classpath artifacts
+/// are reported by `incomplete_compilations()`.
+#[cfg(unix)]
+#[test]
+fn partial_bazel_failure_keeps_succeeded_targets_and_marks_incomplete() {
+    let ws_dir = tempfile::tempdir().unwrap();
+    let root = ws_dir.path();
+    let exec_dir = tempfile::tempdir().unwrap();
+    let exec_root = exec_dir.path();
+    let bin_dir = tempfile::tempdir().unwrap();
+
+    write_file(&root.join("MODULE.bazel"), "");
+    write_file(&root.join("ok/Ok.java"), "class Ok {}");
+    write_file(&root.join("dep/Dep.java"), "class Dep {}");
+    write_file(&root.join("gen/Gen.java"), "class Gen {}");
+    let ok_json = exec_root.join("ok.vlie-target.json");
+    write_file(
+        &ok_json,
+        &json!({
+            "label": "//ok:ok",
+            "package": "ok",
+            "name": "ok",
+            "kind": "java_library",
+            "is_test": false,
+            "srcs": [{"path": "ok/Ok.java", "short_path": "ok/Ok.java", "is_source": true}]
+        })
+        .to_string(),
+    );
+    let dep_json = exec_root.join("dep.vlie-target.json");
+    write_file(
+        &dep_json,
+        &json!({
+            "label": "//dep:dep",
+            "package": "dep",
+            "name": "dep",
+            "kind": "java_library",
+            "is_test": false,
+            "srcs": [{"path": "dep/Dep.java", "short_path": "dep/Dep.java", "is_source": true}],
+            "deps": ["//bad:bad"]
+        })
+        .to_string(),
+    );
+    let gen_json = exec_root.join("gen.vlie-target.json");
+    write_file(
+        &gen_json,
+        &json!({
+            "label": "//gen:gen",
+            "package": "gen",
+            "name": "gen",
+            "kind": "java_library",
+            "is_test": false,
+            "srcs": [{"path": "gen/Gen.java", "short_path": "gen/Gen.java", "is_source": true}],
+            "generated_srcs": [{"path": "bazel-out/bin/gen/Missing.java", "short_path": "gen/Missing.java", "is_source": false}],
+            "compile_classpath": ["external/maven/missing.jar"]
+        })
+        .to_string(),
+    );
+
+    let fake_bazel = bin_dir.path().join("bazel");
+    write_executable(
+        &fake_bazel,
+        &format!(
+            r#"#!/bin/sh
+if [ "$1" = "info" ]; then
+  printf 'release: release 8.9.0\nexecution_root: %s\n' "{exec_root}"
+  exit 0
+fi
+for arg in "$@"; do
+  case "$arg" in
+    --build_event_json_file=*) bep="${{arg#--build_event_json_file=}}" ;;
+  esac
+done
+cat > "$bep" <<'EOF'
+{{"namedSetOfFiles":{{"files":[{{"name":"ok.vlie-target.json","uri":"file://{ok_json}"}},{{"name":"dep.vlie-target.json","uri":"file://{dep_json}"}},{{"name":"gen.vlie-target.json","uri":"file://{gen_json}"}}]}}}}
+{{"id":{{"targetCompleted":{{"label":"//bad:bad"}}}},"completed":{{"success":false}}}}
+EOF
+echo "ERROR: //bad:bad: compilation failed" >&2
+exit 1
+"#,
+            exec_root = exec_root.display(),
+            ok_json = ok_json.display(),
+            dep_json = dep_json.display(),
+            gen_json = gen_json.display(),
+        ),
+    );
+
+    let options = trusted_options(root);
+    let extracted = extract_with_bazel(&fake_bazel, root, &options).unwrap();
+    assert_eq!(extracted.config.modules.len(), 3);
+    assert!(!extracted.config.is_complete());
+    assert!(
+        extracted.config.failed_builds[0]
+            .error
+            .contains("ERROR: //bad:bad: compilation failed")
+    );
+
+    let incomplete: Vec<(String, String)> = extracted
+        .config
+        .incomplete_compilations()
+        .into_iter()
+        .collect();
+    assert!(
+        !incomplete.iter().any(|(m, _)| m == "//ok:ok"),
+        "unaffected target stays complete: {incomplete:?}"
+    );
+    assert!(
+        incomplete.iter().any(|(m, _)| m == "//dep:dep"),
+        "target depending on failed target must be incomplete: {incomplete:?}"
+    );
+    assert!(
+        incomplete.iter().any(|(m, _)| m == "//gen:gen"),
+        "target with missing generated source / classpath jar must be incomplete: {incomplete:?}"
+    );
+    let gen_comp = &extracted
+        .config
+        .modules
+        .iter()
+        .find(|m| m.id == "//gen:gen")
+        .unwrap()
+        .compilations[0];
+    assert!(gen_comp.generated_sources_incomplete);
+    assert!(gen_comp.classpath_incomplete);
+}
+
+/// REQ-1128, REQ-1142, REQ-1130, REQ-1140: total Bazel failure, network
+/// failure, and timeout return the matching `SyncError` variants.
+#[cfg(unix)]
+#[test]
+fn total_failure_network_failure_and_timeout_report_matching_errors() {
+    let ws_dir = tempfile::tempdir().unwrap();
+    let root = ws_dir.path();
+    let exec_dir = tempfile::tempdir().unwrap();
+    let bin_dir = tempfile::tempdir().unwrap();
+    write_file(&root.join("MODULE.bazel"), "");
+
+    // 1. Total failure
+    let fail_bazel = bin_dir.path().join("bazel-fail");
+    write_executable(
+        &fail_bazel,
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = \"info\" ]; then echo \"{}\"; exit 0; fi\necho 'ERROR: syntax error in BUILD' >&2\nexit 1\n",
+            exec_dir.path().display()
+        ),
+    );
+    let err = extract_with_bazel(&fail_bazel, root, &trusted_options(root)).unwrap_err();
+    assert!(
+        matches!(err, SyncError::BazelFailed(ref msg) if msg.contains("ERROR: syntax error in BUILD")),
+        "{err:?}"
+    );
+
+    // 2. Network failure
+    let net_bazel = bin_dir.path().join("bazel-net");
+    write_executable(
+        &net_bazel,
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = \"info\" ]; then echo \"{}\"; exit 0; fi\necho 'ERROR: UnknownHostException: bcr.bazel.build' >&2\nexit 1\n",
+            exec_dir.path().display()
+        ),
+    );
+    let err = extract_with_bazel(&net_bazel, root, &trusted_options(root)).unwrap_err();
+    assert!(
+        matches!(err, SyncError::NetworkUnavailable { .. }),
+        "{err:?}"
+    );
+
+    // 3. Timeout
+    let slow_bazel = bin_dir.path().join("bazel-slow");
+    write_executable(
+        &slow_bazel,
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = \"info\" ]; then echo \"{}\"; exit 0; fi\nsleep 10\n",
+            exec_dir.path().display()
+        ),
+    );
+    let mut timeout_opts = trusted_options(root);
+    timeout_opts.timeout = Duration::from_millis(150);
+    let err = extract_with_bazel(&slow_bazel, root, &timeout_opts).unwrap_err();
+    assert!(
+        matches!(
+            err,
+            SyncError::Timeout {
+                tool: BuildTool::Bazel,
+                ..
+            }
+        ),
+        "{err:?}"
+    );
+}
+
+/// Verify Bazel 8+/9+ aspect source loads `JavaInfo` from `@rules_java` while
+/// Bazel 7 uses built-in `JavaInfo`, and that the aspect handles target runtime
+/// toolchains, `boot_classpath`, `javac_options` tokenization, and generating
+/// rules without `compilation_info`.
+#[test]
+fn bundled_aspect_contains_required_definitions() {
+    assert!(aspect_source(true).starts_with("load(\"@rules_java//java/common:java_info.bzl\""));
+    assert!(!aspect_source(false).contains("@rules_java"));
+    assert!(BUNDLED_ASPECT_BODY.contains("vlie_java_aspect = aspect("));
+    assert!(BUNDLED_ASPECT_BODY.contains("runtime_toolchain_type"));
+    assert!(BUNDLED_ASPECT_BODY.contains("boot_classpath"));
+    assert!(BUNDLED_ASPECT_BODY.contains("ctx.tokenize"));
+    assert!(BUNDLED_ASPECT_BODY.contains("transitive_compile_time_jars"));
+}
+
+/// REQ-9519: Bzlmod workspaces retry once with `--override_repository` when
+/// an older Bazel rejects `--inject_repository`.
+#[cfg(unix)]
+#[test]
+fn bzlmod_falls_back_to_override_repository_when_inject_unrecognized() {
+    let ws_dir = tempfile::tempdir().unwrap();
+    let root = ws_dir.path();
+    let exec_dir = tempfile::tempdir().unwrap();
+    let bin_dir = tempfile::tempdir().unwrap();
+    write_file(&root.join("MODULE.bazel"), "");
+
+    let args_log = bin_dir.path().join("args.log");
+    let fake_bazel = bin_dir.path().join("bazel");
+    write_executable(
+        &fake_bazel,
+        &format!(
+            r#"#!/bin/sh
+printf '%s\n' "$*" >> "{args_log}"
+if [ "$1" = "info" ]; then
+  printf '%s\n' "{exec_root}"
+  exit 0
+fi
+case "$*" in
+  *--inject_repository=*)
+    echo "ERROR: Unrecognized option: --inject_repository=vlie_bazel_aspect" >&2
+    exit 2
+    ;;
+esac
+exit 0
+"#,
+            args_log = args_log.display(),
+            exec_root = exec_dir.path().display(),
+        ),
+    );
+
+    let extracted = extract_with_bazel(&fake_bazel, root, &trusted_options(root)).unwrap();
+    assert_eq!(extracted.config.build_system.as_deref(), Some("bazel"));
+    let logged = fs::read_to_string(&args_log).unwrap();
+    assert!(logged.contains("--inject_repository="), "{logged}");
+    assert!(logged.contains("--override_repository="), "{logged}");
+}
+
+/// Direct model-builder tests: shell-escaped `javac_options` tokenization,
+/// `-processor`/`-d` handling, `boot_classpath` forwarding, external-repo
+/// sources & `../<repo>/` generated `short_path` materialization, and atomic
+/// `.vlie/bazel-gen` preservation on corrupt `.srcjar`.
+#[test]
+fn model_builder_handles_javac_options_bootclasspath_external_srcs_and_atomic_staging() {
+    let ws = tempfile::tempdir().unwrap();
+    let exec = tempfile::tempdir().unwrap();
+    write_file(&ws.path().join("pkg/A.java"), "class A {}");
+    write_file(
+        &exec.path().join("external/ext_repo/Ext.java"),
+        "package ext; public class Ext {}",
+    );
+    write_file(
+        &exec
+            .path()
+            .join("bazel-out/k8-fastbuild/bin/external/ext_repo/Gen.java"),
+        "package ext; public class Gen {}",
+    );
+    write_file(
+        &exec.path().join("external/jdk11/platformclasspath.jar"),
+        "bootjar",
+    );
+
+    let target: model::AspectTarget = serde_json::from_value(json!({
+        "label": "//pkg:a",
+        "package": "pkg",
+        "name": "a",
+        "kind": "java_library",
+        "is_test": false,
+        "srcs": [
+            {"path": "pkg/A.java", "short_path": "pkg/A.java", "is_source": true},
+            {"path": "external/ext_repo/Ext.java", "short_path": "../ext_repo/Ext.java", "is_source": true}
+        ],
+        "generated_srcs": [
+            {"path": "bazel-out/k8-fastbuild/bin/external/ext_repo/Gen.java", "short_path": "../ext_repo/Gen.java", "is_source": false}
+        ],
+        "boot_classpath": ["external/jdk11/platformclasspath.jar"],
+        "javac_options": [
+            "-source 11 -target 11",
+            "-processor com.acme.ProcA,com.acme.ProcB",
+            "-Amsg='hello world'",
+            "-d bazel-out/classes"
+        ],
+        "javac_options_tokenized": false,
+        "annotation_processors": ["com.acme.ProcA"]
+    }))
+    .unwrap();
+
+    let cfg =
+        model::build_project_config(ws.path(), exec.path(), vec![target], &FxHashSet::default())
+            .unwrap();
+    let module = &cfg.modules[0];
+    let compiler = module.compiler.as_ref().unwrap();
+    assert_eq!(compiler.java_source, Some(11));
+    assert_eq!(compiler.java_target, Some(11));
+    assert_eq!(
+        compiler.annotation_processors,
+        vec!["com.acme.ProcA", "com.acme.ProcB"]
+    );
+    let args = module.compilations[0].java_compiler_args.as_ref().unwrap();
+    assert!(args.contains(&"-Amsg=hello world".to_owned()), "{args:?}");
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "-bootclasspath" && w[1].ends_with("platformclasspath.jar")),
+        "{args:?}"
+    );
+    assert!(
+        module.compilations[0]
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("bazel-out/classes"))
+    );
+
+    // External-repo `srcs` and `../ext_repo/` generated files were materialized
+    // under `.vlie/bazel-gen/<target>/_external/ext_repo/...`.
+    let gen_root = module
+        .source_roots
+        .iter()
+        .find(|r| r.generated)
+        .expect("materialized generated root");
+    let gen_dir = ws.path().join(&gen_root.path);
+    assert!(gen_dir.join("_external/ext_repo/Ext.java").is_file());
+    assert!(gen_dir.join("_external/ext_repo/Gen.java").is_file());
+    assert!(!module.compilations[0].generated_sources_incomplete);
+    assert!(!module.compilations[0].classpath_incomplete);
+
+    // A corrupt `.srcjar` on the next sync fails WITHOUT deleting the previous
+    // `.vlie/bazel-gen` files.
+    write_file(&exec.path().join("bazel-out/bad.srcjar"), "not a zip");
+    let broken: model::AspectTarget = serde_json::from_value(json!({
+        "label": "//pkg:broken",
+        "package": "pkg",
+        "name": "broken",
+        "kind": "java_library",
+        "is_test": false,
+        "generated_srcjars": [{"path": "bazel-out/bad.srcjar", "short_path": "pkg/bad.srcjar", "is_source": false}]
+    }))
+    .unwrap();
+    let err =
+        model::build_project_config(ws.path(), exec.path(), vec![broken], &FxHashSet::default())
+            .unwrap_err();
+    assert!(matches!(err, SyncError::ParseError(_)), "{err:?}");
+    assert!(
+        gen_dir.join("_external/ext_repo/Ext.java").is_file(),
+        "failed sync must preserve existing .vlie/bazel-gen tree"
+    );
+}
+
+/// REQ-9519, REQ-9520: parses captured real Bazel 8.9.0 BEP NDJSON and
+/// `.vlie-target.json` payloads (including `//lib:lib`, `//gen:gen_lib`,
+/// `//proto:msg_java` from a `java_common.merge` rule without
+/// `compilation_info`, and `//app:app` with annotation processing) into a
+/// complete [`ProjectConfig`].
+#[test]
+fn parses_captured_bazel_8_9_bep_and_target_payloads() {
+    let exec_root = Path::new("/execroot/_main");
+    let captured_bep = concat!(
+        r#"{"id":{"namedSet":{"id":"2"}},"namedSetOfFiles":{"files":[{"name":"lib/lib.vlie-target.json","uri":"file:///execroot/_main/bazel-out/aarch64-fastbuild/bin/lib/lib.vlie-target.json","pathPrefix":["bazel-out","aarch64-fastbuild","bin"],"digest":"9dd3ecaa","length":"1036"}]}}"#,
+        "\n",
+        r#"{"id":{"namedSet":{"id":"4"}},"namedSetOfFiles":{"files":[{"name":"gen/gen_lib.vlie-target.json","uri":"file:///execroot/_main/bazel-out/aarch64-fastbuild/bin/gen/gen_lib.vlie-target.json","pathPrefix":["bazel-out","aarch64-fastbuild","bin"],"digest":"bbb36ffa","length":"1076"}]}}"#,
+        "\n",
+        r#"{"id":{"namedSet":{"id":"7"}},"namedSetOfFiles":{"files":[{"name":"lib/lib.vlie-target.json","uri":"file:///execroot/_main/bazel-out/aarch64-fastbuild/bin/lib/lib.vlie-target.json","pathPrefix":["bazel-out","aarch64-fastbuild","bin"],"digest":"9dd3ecaa","length":"1036"},{"name":"proto/msg_java.vlie-target.json","uri":"file:///execroot/_main/bazel-out/aarch64-fastbuild/bin/proto/msg_java.vlie-target.json","pathPrefix":["bazel-out","aarch64-fastbuild","bin"],"digest":"efb91bf5","length":"738"}]}}"#,
+        "\n",
+        r#"{"id":{"namedSet":{"id":"11"}},"namedSetOfFiles":{"files":[{"name":"app/app.vlie-target.json","uri":"file:///execroot/_main/bazel-out/aarch64-fastbuild/bin/app/app.vlie-target.json","pathPrefix":["bazel-out","aarch64-fastbuild","bin"],"digest":"44bd0ea6","length":"1546"}],"fileSets":[{"id":"7"}]}}"#,
+        "\n",
+        r#"{"id":{"targetCompleted":{"label":"//app:app","configuration":{"id":"5e9fafa5"}}},"completed":{"success":true}}"#,
+        "\n",
+    );
+    let summary = bep::parse_bep(captured_bep, exec_root).unwrap();
+    assert_eq!(summary.target_files.len(), 4);
+    assert!(summary.failed_targets.is_empty());
+
+    let ws = tempfile::tempdir().unwrap();
+    let exec = tempfile::tempdir().unwrap();
+    write_file(
+        &ws.path().join("lib/Lib.java"),
+        "package com.acme; public class Lib {}",
+    );
+    write_file(
+        &ws.path().join("app/App.java"),
+        "package com.acme; public class App {}",
+    );
+    write_file(
+        &exec
+            .path()
+            .join("bazel-out/aarch64-fastbuild/bin/gen/GeneratedVal.java"),
+        "package com.acme.gen; public class GeneratedVal {}",
+    );
+    write_file(
+        &exec.path().join(
+            "bazel-out/aarch64-fastbuild/bin/external/rules_java+/toolchains/platformclasspath.jar",
+        ),
+        "boot",
+    );
+    write_file(
+        &exec
+            .path()
+            .join("bazel-out/aarch64-fastbuild/bin/proc/libanno-hjar.jar"),
+        "hjar",
+    );
+    write_srcjar(
+        &exec
+            .path()
+            .join("bazel-out/aarch64-fastbuild/bin/proto/libmsg_java-src.jar"),
+        &[(
+            "com/acme/proto/Msg.java",
+            "package com.acme.proto; public class Msg {}",
+        )],
+    );
+    write_srcjar(
+        &exec
+            .path()
+            .join("bazel-out/aarch64-fastbuild/bin/app/libapp-gensrc.jar"),
+        &[(
+            "com/acme/ProcGenerated.java",
+            "package com.acme; public class ProcGenerated {}",
+        )],
+    );
+
+    // Real payloads captured from Bazel 8.9.0 running `vlie_aspect.bzl`.
+    let raw_targets = [
+        r#"{"annotation_processors":[],"boot_classpath":["bazel-out/aarch64-fastbuild/bin/external/rules_java+/toolchains/platformclasspath.jar"],"class_jars":["bazel-out/aarch64-fastbuild/bin/lib/liblib.jar"],"compile_classpath":[],"compile_jars":["bazel-out/aarch64-fastbuild/bin/lib/liblib-hjar.jar"],"deps":[],"exports":[],"generated_srcjars":[],"generated_srcs":[],"is_test":false,"java_home":"external/rules_java++toolchains+remotejdk21_linux_aarch64","javac_options":["-source","11","-target","11","-g","-parameters","-Xlint:all","-parameters"],"javac_options_tokenized":true,"kind":"java_library","label":"//lib:lib","name":"lib","package":"lib","processor_classpath":[],"srcs":[{"is_source":true,"path":"lib/Lib.java","short_path":"lib/Lib.java"}]}"#,
+        r#"{"annotation_processors":[],"boot_classpath":["bazel-out/aarch64-fastbuild/bin/external/rules_java+/toolchains/platformclasspath.jar"],"class_jars":["bazel-out/aarch64-fastbuild/bin/gen/libgen_lib.jar"],"compile_classpath":[],"compile_jars":["bazel-out/aarch64-fastbuild/bin/gen/libgen_lib-hjar.jar"],"deps":[],"exports":[],"generated_srcjars":[],"generated_srcs":[{"is_source":false,"path":"bazel-out/aarch64-fastbuild/bin/gen/GeneratedVal.java","short_path":"gen/GeneratedVal.java"}],"is_test":false,"java_home":"external/rules_java++toolchains+remotejdk21_linux_aarch64","javac_options":["-source","11","-target","11"],"javac_options_tokenized":true,"kind":"java_library","label":"//gen:gen_lib","name":"gen_lib","package":"gen","processor_classpath":[],"srcs":[]}"#,
+        r#"{"annotation_processors":[],"boot_classpath":[],"class_jars":["bazel-out/aarch64-fastbuild/bin/proto/libmsg_java.jar"],"compile_classpath":["bazel-out/aarch64-fastbuild/bin/lib/liblib-hjar.jar"],"compile_jars":["bazel-out/aarch64-fastbuild/bin/proto/libmsg_java-hjar.jar"],"deps":["//lib:lib"],"exports":[],"generated_srcjars":[{"is_source":false,"path":"bazel-out/aarch64-fastbuild/bin/proto/libmsg_java-src.jar","short_path":"proto/libmsg_java-src.jar"}],"generated_srcs":[],"is_test":false,"java_home":"external/rules_java++toolchains+remotejdk21_linux_aarch64","javac_options":[],"javac_options_tokenized":true,"kind":"merged_gen_java","label":"//proto:msg_java","name":"msg_java","package":"proto","processor_classpath":[],"srcs":[]}"#,
+        r#"{"annotation_processors":["com.acme.proc.MyProc"],"boot_classpath":["bazel-out/aarch64-fastbuild/bin/external/rules_java+/toolchains/platformclasspath.jar"],"class_jars":["bazel-out/aarch64-fastbuild/bin/app/libapp.jar"],"compile_classpath":["bazel-out/aarch64-fastbuild/bin/lib/liblib-hjar.jar","bazel-out/aarch64-fastbuild/bin/gen/libgen_lib-hjar.jar","bazel-out/aarch64-fastbuild/bin/proto/libmsg_java-hjar.jar","bazel-out/aarch64-fastbuild/bin/proc/libanno-hjar.jar"],"compile_jars":["bazel-out/aarch64-fastbuild/bin/app/libapp-hjar.jar"],"deps":["//lib:lib","//gen:gen_lib","//proto:msg_java","//proc:anno"],"exports":[],"generated_srcjars":[{"is_source":false,"path":"bazel-out/aarch64-fastbuild/bin/app/libapp-gensrc.jar","short_path":"app/libapp-gensrc.jar"}],"generated_srcs":[],"is_test":false,"java_home":"external/rules_java++toolchains+remotejdk21_linux_aarch64","javac_options":["-source","11","-target","11","-g","-parameters","-Acustom.opt=hello","-Xlint:unchecked"],"javac_options_tokenized":true,"kind":"java_library","label":"//app:app","name":"app","package":"app","processor_classpath":["bazel-out/aarch64-opt-exec-ST-d57f47055a04/bin/proc/libmy_proc.jar"],"srcs":[{"is_source":true,"path":"app/App.java","short_path":"app/App.java"}]}"#,
+    ];
+    let targets: Vec<model::AspectTarget> = raw_targets
+        .iter()
+        .map(|raw| serde_json::from_str(raw).unwrap())
+        .collect();
+
+    let cfg = model::build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
+        .unwrap();
+    assert!(cfg.is_complete());
+    assert!(cfg.incomplete_compilations().is_empty());
+
+    let proto = cfg
+        .modules
+        .iter()
+        .find(|m| m.id == "//proto:msg_java")
+        .unwrap();
+    assert!(proto.source_roots[0].generated);
+    assert!(
+        ws.path()
+            .join(&proto.source_roots[0].path)
+            .join("com/acme/proto/Msg.java")
+            .is_file()
+    );
+    assert_eq!(
+        proto.compilations[0].classpath,
+        vec![ClasspathItem::Compilation {
+            module: "//lib:lib".to_owned(),
+            compilation: "main".to_owned(),
+        }]
+    );
+
+    let app = cfg.modules.iter().find(|m| m.id == "//app:app").unwrap();
+    assert_eq!(
+        app.compiler.as_ref().unwrap().annotation_processors,
+        vec!["com.acme.proc.MyProc"]
+    );
+    let app_gen = app.source_roots.iter().find(|r| r.generated).unwrap();
+    assert!(
+        ws.path()
+            .join(&app_gen.path)
+            .join("com/acme/ProcGenerated.java")
+            .is_file()
+    );
+    assert_eq!(app.compilations[0].java_source, Some(11));
+}

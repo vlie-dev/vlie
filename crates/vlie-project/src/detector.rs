@@ -18,6 +18,7 @@ pub use vlie_common::{JavaVersion, KotlinVersion};
 pub enum DetectedBuildSystem {
     Gradle,
     Maven,
+    Bazel,
     Unknown,
 }
 
@@ -246,6 +247,7 @@ pub fn enclosing_workspace(directory: &Path) -> Option<PathBuf> {
             ancestors()
                 .find(|dir| holds("settings.gradle")(dir) || holds("settings.gradle.kts")(dir))
         })
+        .or_else(|| ancestors().find(|dir| has_bazel_workspace_marker(dir)))
         .or_else(|| {
             ancestors()
                 .skip_while(|dir| detect_build_system(dir).is_none())
@@ -265,16 +267,56 @@ fn detect_build_system(root: &Path) -> Option<DetectedBuildSystem> {
         Some(DetectedBuildSystem::Gradle)
     } else if descriptor_exists(root, "pom.xml") {
         Some(DetectedBuildSystem::Maven)
+    } else if has_bazel_workspace_marker(root) {
+        Some(DetectedBuildSystem::Bazel)
     } else {
         None
     }
+}
+
+/// Bazel workspace root marker filenames in preference order.
+const BAZEL_WORKSPACE_MARKERS: [&str; 3] = ["MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE"];
+
+/// Return the first Bazel workspace marker file in `root` (`MODULE.bazel`,
+/// `WORKSPACE.bazel`, or `WORKSPACE`), requiring a regular file whose on-disk
+/// name matches case-sensitively so a `workspace/` directory or lowercase
+/// `workspace` file on macOS/Windows never matches `WORKSPACE`.
+pub(crate) fn bazel_workspace_marker(root: &Path) -> Option<PathBuf> {
+    BAZEL_WORKSPACE_MARKERS
+        .iter()
+        .find(|&&name| exact_file_exists(root, name))
+        .map(|name| root.join(name))
+}
+
+/// Whether `root` holds a Bazel workspace marker file (`MODULE.bazel`,
+/// `WORKSPACE.bazel`, or `WORKSPACE`).
+pub(crate) fn has_bazel_workspace_marker(root: &Path) -> bool {
+    bazel_workspace_marker(root).is_some()
+}
+
+/// Whether `root` contains a file named `name` with an exact case-sensitive
+/// directory entry match (safe on case-insensitive filesystems such as macOS
+/// APFS and Windows NTFS).
+pub(crate) fn exact_file_exists(root: &Path, name: &str) -> bool {
+    let path = root.join(name);
+    if check_workspace(&path).is_err() || !path.is_file() {
+        return false;
+    }
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return false;
+    };
+    entries
+        .flatten()
+        .any(|entry| entry.file_name() == std::ffi::OsStr::new(name))
 }
 
 fn detect_modules(root: &Path, build_system: DetectedBuildSystem) -> Vec<ConventionModule> {
     match build_system {
         DetectedBuildSystem::Gradle => detect_gradle_modules(root),
         DetectedBuildSystem::Maven => detect_maven_modules(root),
-        DetectedBuildSystem::Unknown => vec![ConventionModule::single(root)],
+        DetectedBuildSystem::Bazel | DetectedBuildSystem::Unknown => {
+            vec![ConventionModule::single(root)]
+        }
     }
 }
 

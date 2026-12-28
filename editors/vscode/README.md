@@ -35,7 +35,7 @@ overrides `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_ADDR`, while an empty
 setting leaves `VLIE_DAEMON_ADDRESS`, then `VLIE_DAEMON_ADDR`, then
 `[daemon] address` in `config.toml` in charge. The language status
 detail and **Vlie: Show Version** display the running server's release,
-source, and daemon. Compatibility follows editor protocols 2 through 10
+source, and daemon. Compatibility follows editor protocols 2 through 11
 rather than the release version.
 
 ## Semantic highlighting

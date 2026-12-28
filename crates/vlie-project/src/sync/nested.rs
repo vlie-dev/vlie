@@ -62,6 +62,9 @@ pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<Path
     let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
     let outer_kind = outer.build_system.as_deref().unwrap_or("");
+    if outer_kind == "bazel" {
+        return Vec::new();
+    }
     let mut candidates: Vec<PathBuf> = outer
         .included_builds
         .iter()

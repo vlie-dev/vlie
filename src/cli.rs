@@ -1087,13 +1087,16 @@ pub enum BuildSystem {
     Gradle,
     /// Maven.
     Maven,
+    /// Bazel.
+    Bazel,
 }
 
 fn parse_build_system(value: &str) -> Result<BuildSystem, &'static str> {
     match value {
         "gradle" => Ok(BuildSystem::Gradle),
         "maven" => Ok(BuildSystem::Maven),
-        _ => Err("expected 'gradle' or 'maven'"),
+        "bazel" => Ok(BuildSystem::Bazel),
+        _ => Err("expected 'gradle', 'maven', or 'bazel'"),
     }
 }
 

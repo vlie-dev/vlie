@@ -269,18 +269,9 @@ pub(crate) fn is_source(path: &Path) -> bool {
     )
 }
 
-/// Whether `path` names a Gradle or Maven build file.
+/// Whether `path` names a Gradle, Maven, or Bazel build input file.
 pub(crate) fn is_build_file(path: &Path) -> bool {
-    matches!(
-        path.file_name().and_then(|n| n.to_str()),
-        Some(
-            "build.gradle"
-                | "build.gradle.kts"
-                | "settings.gradle"
-                | "settings.gradle.kts"
-                | "pom.xml"
-        )
-    )
+    vlie_project::is_build_input(path)
 }
 
 /// Run the discovery on the test's thread and deliver its result.
@@ -308,6 +299,12 @@ mod tests {
     fn build_files_and_sources_are_told_apart() {
         assert!(is_build_file(Path::new("/w/app/build.gradle.kts")));
         assert!(is_build_file(Path::new("/w/pom.xml")));
+        assert!(is_build_file(Path::new("/w/MODULE.bazel")));
+        assert!(is_build_file(Path::new("/w/WORKSPACE.bazel")));
+        assert!(is_build_file(Path::new("/w/WORKSPACE")));
+        assert!(is_build_file(Path::new("/w/app/BUILD.bazel")));
+        assert!(is_build_file(Path::new("/w/app/BUILD")));
+        assert!(is_build_file(Path::new("/w/tools/defs.bzl")));
         assert!(!is_build_file(Path::new("/w/App.java")));
         assert!(is_source(Path::new("/w/App.kt")));
     }

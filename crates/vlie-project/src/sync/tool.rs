@@ -151,7 +151,7 @@ pub(super) fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<
     let (unix, windows) = match system {
         BuildSystem::Gradle => ("gradlew", "gradlew.bat"),
         BuildSystem::Maven => ("mvnw", "mvnw.cmd"),
-        BuildSystem::Unknown => return Ok(None),
+        BuildSystem::Bazel | BuildSystem::Unknown => return Ok(None),
     };
     for filename in wrapper_names(cfg!(windows), unix, windows) {
         let path = root.join(filename);
@@ -167,12 +167,14 @@ pub(super) fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<
 
 /// Locate the selected tool's system launcher.
 pub(super) fn find_system_tool(system: BuildSystem) -> Option<PathBuf> {
-    let command = match system {
-        BuildSystem::Gradle => "gradle",
-        BuildSystem::Maven => "mvn",
-        BuildSystem::Unknown => return None,
-    };
-    which::which(command).ok()
+    match system {
+        BuildSystem::Gradle => which::which("gradle").ok(),
+        BuildSystem::Maven => which::which("mvn").ok(),
+        BuildSystem::Bazel => which::which("bazel")
+            .or_else(|_| which::which("bazelisk"))
+            .ok(),
+        BuildSystem::Unknown => None,
+    }
 }
 
 /// Check the file type, platform suffix and the process's effective access.
@@ -251,6 +253,7 @@ pub(super) fn error_lines(tool: BuildTool, output: &Output) -> String {
     let relevant = match tool {
         BuildTool::Gradle => gradle_failure(&stderr),
         BuildTool::Maven => maven_errors(&stdout, &stderr),
+        BuildTool::Bazel => bazel_errors(&stderr),
     };
     let lines = if relevant.is_empty() {
         stderr
@@ -326,6 +329,16 @@ fn maven_errors<'a>(stdout: &'a str, stderr: &'a str) -> Vec<&'a str> {
             let message = line.trim_start_matches("[ERROR]").trim();
             !message.is_empty() && !BOILERPLATE.iter().any(|b| message.starts_with(b))
         })
+        .take(ERROR_LINES)
+        .collect()
+}
+
+/// Bazel's `ERROR:` lines from standard error.
+fn bazel_errors(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| line.starts_with("ERROR:") || line.starts_with("FATAL:"))
         .take(ERROR_LINES)
         .collect()
 }

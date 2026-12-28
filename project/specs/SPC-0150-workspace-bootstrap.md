@@ -184,10 +184,10 @@ winning for per-path metadata (`path_versions`, `path_modules`,
    `target/generated-sources/`), so generated sources are indexed like
    any other source root (REQ-7421).
 2. **Convention detection**: Falls back to
-   `vlie_project::detect_project` (Gradle/Maven build layout heuristics)
-   when no synced model exists or the synced model lists no source
-   roots; falls back further to walking `workspace_root` directly when
-   no build files exist.
+   `vlie_project::detect_project` (Gradle, Maven, and Bazel build layout
+   heuristics) when no synced model exists or the synced model lists no
+   source roots; falls back further to walking `workspace_root` directly
+   when no build files exist.
 3. **Unconditional catch-all**: Always walks `workspace_root` last
    (skipping build/VCS output directories) so partial syncs or
    unrecognized layouts never drop recognized Java or Kotlin files

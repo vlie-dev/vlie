@@ -19,14 +19,15 @@ use thiserror::Error;
 /// real builds, a higher one leaves a hung build tool running longer.
 pub const DEFAULT_BUILD_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
-/// A build tool a sync runs, Gradle or Maven, the only two `vlie sync`
-/// reads (REQ-8704).
+/// A build tool a sync runs: Gradle, Maven, or Bazel.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum BuildTool {
     /// Gradle, through the build's wrapper or the `gradle` on `PATH`.
     Gradle,
     /// Maven, through the build's wrapper or the `mvn` on `PATH`.
     Maven,
+    /// Bazel, through `bazel` or `bazelisk` on `PATH`.
+    Bazel,
 }
 
 impl std::fmt::Display for BuildTool {
@@ -34,6 +35,7 @@ impl std::fmt::Display for BuildTool {
         f.write_str(match self {
             Self::Gradle => "Gradle",
             Self::Maven => "Maven",
+            Self::Bazel => "Bazel",
         })
     }
 }
@@ -123,9 +125,13 @@ pub enum SyncError {
          the Maven wrapper"
     )]
     NoMaven,
-    /// The directory holds neither a Maven nor a Gradle build, the only two
-    /// `vlie sync` reads (REQ-8704).
-    #[error("no Maven or Gradle build found")]
+    /// No `bazel` or `bazelisk` executable is on `PATH`.
+    #[error(
+        "no Bazel executable found; install Bazel or Bazelisk and put `bazel` or `bazelisk` on PATH"
+    )]
+    NoBazel,
+    /// The directory holds no supported build descriptor (REQ-8704).
+    #[error("no Maven, Gradle, or Bazel build found")]
     NoBuild,
     /// The build tool found no JVM to run on (REQ-1131).
     #[error("JVM not found. Install JDK 17+ or set JAVA_HOME")]
@@ -138,6 +144,10 @@ pub enum SyncError {
     /// relevant lines of what it reported (REQ-1142).
     #[error("Maven failed: {0}")]
     MavenFailed(String),
+    /// Bazel wrote no model; the payload is the first relevant lines of
+    /// what it reported (REQ-1142).
+    #[error("Bazel failed: {0}")]
+    BazelFailed(String),
     /// The build's wrapper isn't executable and the sync couldn't make it so
     /// (REQ-1139).
     #[error(

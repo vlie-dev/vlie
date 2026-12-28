@@ -37,6 +37,7 @@ pub fn render(options: InitOptions) -> String {
         let name = match build_system {
             BuildSystemOverride::Gradle => "gradle",
             BuildSystemOverride::Maven => "maven",
+            BuildSystemOverride::Bazel => "bazel",
         };
         let _ = writeln!(
             out,

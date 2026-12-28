@@ -324,6 +324,7 @@ fn build_tool(LauncherInspection { system, launcher }: LauncherInspection) -> Se
     let name = match system {
         BuildSystem::Gradle => Some("gradle"),
         BuildSystem::Maven => Some("maven"),
+        BuildSystem::Bazel => Some("bazel"),
         BuildSystem::Unknown => None,
     };
     let (status, summary, hint, wrapper, system_launcher, readiness, error) = match launcher {

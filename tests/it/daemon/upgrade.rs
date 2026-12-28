@@ -157,7 +157,8 @@ fn sync_lock_released(root: &Path, commands: [Command; 2], logs: [&Path; 2]) {
         let output = child.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(2), "{output:?}");
         assert!(
-            String::from_utf8_lossy(&output.stderr).contains("no Maven or Gradle build found"),
+            String::from_utf8_lossy(&output.stderr)
+                .contains("no Maven, Gradle, or Bazel build found"),
             "{output:?}"
         );
     }

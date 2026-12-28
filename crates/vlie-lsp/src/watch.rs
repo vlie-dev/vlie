@@ -914,6 +914,8 @@ fn watchers(
         "**/{*.gradle,*.versions.toml,gradle.properties,gradle-wrapper.properties}",
         "**/{maven.config,extensions.xml}",
         "**/buildSrc/**",
+        "**/{MODULE.bazel,MODULE.bazel.lock,WORKSPACE,WORKSPACE.bazel,BUILD,BUILD.bazel,.bazelrc,.bazelversion}",
+        "**/*.bzl",
         "**/.vlie/project.json",
         "**/.vlie.toml",
     ];
@@ -963,9 +965,9 @@ mod tests {
     fn a_config_above_every_folder_is_watched() {
         let roots = [PathBuf::from("/w/app")];
         let above = watchers(&roots, true, &[PathBuf::from("/w/.vlie.toml")].into());
-        assert_eq!(above.len(), 8);
+        assert_eq!(above.len(), 10);
         assert_eq!(
-            above[7]["globPattern"],
+            above[9]["globPattern"],
             json!({"baseUri": uri::from_path(Path::new("/w")).0, "pattern": ".vlie.toml"})
         );
         let roots = [PathBuf::from("/w/app"), PathBuf::from("/other/app")];
@@ -975,7 +977,7 @@ mod tests {
         ]
         .into();
         let both = watchers(&roots, true, &configs);
-        assert_eq!(both.len(), 16);
+        assert_eq!(both.len(), 20);
         for config in configs {
             let directory = config.parent().unwrap();
             assert!(both.iter().any(|watcher| watcher["globPattern"]
@@ -983,7 +985,7 @@ mod tests {
         }
         let roots = [PathBuf::from("/w/app")];
         let inside = watchers(&roots, true, &[PathBuf::from("/w/app/.vlie.toml")].into());
-        assert_eq!(inside.len(), 7);
+        assert_eq!(inside.len(), 9);
         assert_eq!(
             watchers(&roots, false, &[PathBuf::from("/w/.vlie.toml")].into())
                 .last()
@@ -1312,6 +1314,22 @@ always = true
             state.window.shown(&group_key).is_none(),
             "expected unknown-group notice to clear once fixed"
         );
+    }
+
+    #[test]
+    fn watchers_include_bazel_build_and_starlark_globs() {
+        let globs = watchers(&[], false, &std::collections::BTreeSet::new());
+        let patterns: Vec<&str> = globs
+            .iter()
+            .filter_map(|v| v.get("globPattern").and_then(Value::as_str))
+            .collect();
+        assert!(
+            patterns
+                .iter()
+                .any(|p| p.contains("MODULE.bazel") && p.contains("BUILD.bazel")),
+            "{patterns:?}"
+        );
+        assert!(patterns.contains(&"**/*.bzl"), "{patterns:?}");
     }
 
     /// A scanner of an earlier generation gets no snapshot, so it stops.

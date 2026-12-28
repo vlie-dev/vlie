@@ -1,0 +1,403 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Bazel sync: invoke Bazel with the bundled Starlark aspect to extract Java
+//! target compilation metadata into `.vlie/project.json` (REQ-9519, REQ-9520).
+
+mod bep;
+mod javac;
+mod model;
+mod sources;
+#[cfg(test)]
+mod tests;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use rustc_hash::FxHashSet;
+
+use super::Extracted;
+use super::config::FailedBuild;
+use super::options::{BuildTool, SyncError, SyncOptions};
+use super::tool;
+use crate::wrapper::BuildSystem;
+
+/// Bundled Starlark aspect body that reads `JavaInfo` from Bazel Java targets.
+const BUNDLED_ASPECT_BODY: &str = include_str!("bazel/vlie_aspect.bzl");
+
+/// Leading `load(...)` prepended for Bazel 8+ / 9+, where `JavaInfo` is loaded
+/// explicitly from `@rules_java` rather than exposed as a built-in global.
+const RULES_JAVA_LOAD: &str = "load(\"@rules_java//java/common:java_info.bzl\", \"JavaInfo\")\n\n";
+
+/// Repository name used when injecting or overriding the aspect repository.
+const ASPECT_REPO_NAME: &str = "vlie_bazel_aspect";
+
+/// Aspect specification referencing the apparent repository name (Bazel 8+
+/// `--inject_repository` and legacy `WORKSPACE` `--override_repository`).
+const ASPECT_SPEC_APPARENT: &str = "@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect";
+
+/// Aspect specification referencing the canonical repository name (Bazel 7
+/// `--override_repository` under Bzlmod, where apparent names are not mapped).
+const ASPECT_SPEC_CANONICAL: &str = "@@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect";
+
+/// How the bundled aspect repository is exposed to Bazel.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum AspectRepoMode {
+    /// Bazel 8+ with `MODULE.bazel`: `--inject_repository` + `@vlie_bazel_aspect`.
+    Inject,
+    /// Bazel 8+ with `WORKSPACE`: `--override_repository` + `@vlie_bazel_aspect`.
+    OverrideApparent,
+    /// Bazel 7 (Bzlmod or `WORKSPACE`): `--override_repository` + `@@vlie_bazel_aspect`.
+    OverrideCanonical,
+}
+
+/// Information queried once from `bazel info release execution_root`.
+#[derive(Debug, PartialEq, Eq)]
+struct BazelInfo {
+    execution_root: PathBuf,
+    major_version: Option<u32>,
+}
+
+/// Extract the project model of the Bazel workspace at `root`.
+///
+/// # Errors
+///
+/// Returns [`SyncError::NoBazel`] if neither `bazel` nor `bazelisk` is on
+/// `PATH`, [`SyncError::Timeout`] if Bazel exceeds [`SyncOptions::timeout`],
+/// [`SyncError::NetworkUnavailable`] on network errors, or
+/// [`SyncError::BazelFailed`] if Bazel produces no usable targets.
+pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
+    let bazel = find_bazel()?;
+    extract_with_bazel(&bazel, root, options)
+}
+
+pub(super) fn aspect_source(load_rules_java: bool) -> String {
+    if load_rules_java {
+        format!("{RULES_JAVA_LOAD}{BUNDLED_ASPECT_BODY}")
+    } else {
+        BUNDLED_ASPECT_BODY.to_owned()
+    }
+}
+
+fn extract_with_bazel(
+    bazel: &Path,
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<Extracted, SyncError> {
+    let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
+    let root = root.as_path();
+
+    options.check_cancelled()?;
+    let info = query_bazel_info(bazel, root, options)?;
+
+    options.check_cancelled()?;
+    let has_module_bazel = crate::detector::exact_file_exists(root, "MODULE.bazel");
+    let use_rules_java_load = info.major_version.is_none_or(|major| major >= 8);
+    let initial_mode = if info.major_version.is_some_and(|major| major <= 7) {
+        AspectRepoMode::OverrideCanonical
+    } else if has_module_bazel {
+        AspectRepoMode::Inject
+    } else {
+        AspectRepoMode::OverrideApparent
+    };
+
+    let aspect_dir = prepare_aspect_repo(&aspect_source(use_rules_java_load), options)?;
+    let bep_dir = TempDirGuard::new("bep")?;
+    let bep_path = bep_dir.path().join("bep.json");
+
+    let started = Instant::now();
+    options.report_info("Running Bazel aspect over //... to extract Java targets");
+
+    let mut output = run_aspect_build(bazel, root, &aspect_dir, &bep_path, initial_mode, options)?;
+
+    // When `bazel info release` did not report a version (for example, a
+    // development build) and Bazel rejects `--inject_repository`, fall back
+    // once to canonical `--override_repository` with built-in `JavaInfo`.
+    if initial_mode == AspectRepoMode::Inject
+        && !output.status.success()
+        && unrecognized_inject_flag(&output)
+    {
+        let _ = fs::remove_file(&bep_path);
+        let legacy_dir = prepare_aspect_repo(&aspect_source(false), options)?;
+        output = run_aspect_build(
+            bazel,
+            root,
+            &legacy_dir,
+            &bep_path,
+            AspectRepoMode::OverrideCanonical,
+            options,
+        )?;
+    }
+
+    let elapsed = started.elapsed();
+    options.report_info(&format!(
+        "Bazel aspect finished in {:.2}s",
+        elapsed.as_secs_f64()
+    ));
+
+    let bep_summary = if bep_path.is_file() {
+        let bep_content = fs::read_to_string(&bep_path)?;
+        bep::parse_bep(&bep_content, &info.execution_root)?
+    } else {
+        bep::BepSummary::default()
+    };
+
+    let mut targets = Vec::with_capacity(bep_summary.target_files.len());
+    for target_file in &bep_summary.target_files {
+        if !target_file.is_file() {
+            continue;
+        }
+        let raw = fs::read_to_string(target_file)?;
+        let parsed: model::AspectTarget = serde_json::from_str(&raw).map_err(|err| {
+            SyncError::ParseError(format!(
+                "invalid Bazel aspect target output {}: {err}",
+                target_file.display()
+            ))
+        })?;
+        targets.push(parsed);
+    }
+
+    if !output.status.success() && targets.is_empty() {
+        if let Some(net_err) = tool::network_failure(&output, options.offline) {
+            return Err(net_err);
+        }
+        let detail = tool::error_lines(BuildTool::Bazel, &output);
+        let detail = if detail.is_empty() {
+            format!("Bazel exited with {}", output.status)
+        } else {
+            detail
+        };
+        return Err(SyncError::BazelFailed(detail));
+    }
+
+    let failed_targets: FxHashSet<String> = bep_summary.failed_targets.iter().cloned().collect();
+    let mut project =
+        model::build_project_config(root, &info.execution_root, targets, &failed_targets)?;
+
+    if !output.status.success() {
+        for failed in &bep_summary.failed_targets {
+            options.report_warn(&format!(
+                "Warning: Bazel target {failed} failed to build during sync"
+            ));
+        }
+        let detail = tool::error_lines(BuildTool::Bazel, &output);
+        let error = if detail.is_empty() {
+            format!("Bazel exited with {}", output.status)
+        } else {
+            detail
+        };
+        project.failed_builds.push(FailedBuild {
+            path: ".".to_owned(),
+            error,
+            unresolved_only: false,
+        });
+    }
+
+    Ok(Extracted {
+        config: project,
+        raw_output: None,
+    })
+}
+
+fn find_bazel() -> Result<PathBuf, SyncError> {
+    tool::find_system_tool(BuildSystem::Bazel).ok_or(SyncError::NoBazel)
+}
+
+fn query_bazel_info(
+    bazel: &Path,
+    root: &Path,
+    options: &SyncOptions,
+) -> Result<BazelInfo, SyncError> {
+    let mut cmd = Command::new(bazel);
+    cmd.current_dir(root)
+        .args(["info", "release", "execution_root"]);
+    let output = tool::run(&mut cmd, BuildTool::Bazel, options)?;
+    if !output.status.success() {
+        if let Some(net_err) = tool::network_failure(&output, options.offline) {
+            return Err(net_err);
+        }
+        let detail = tool::error_lines(BuildTool::Bazel, &output);
+        let detail = if detail.is_empty() {
+            format!(
+                "`bazel info release execution_root` exited with {}",
+                output.status
+            )
+        } else {
+            detail
+        };
+        return Err(SyncError::BazelFailed(detail));
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_bazel_info(&text)
+}
+
+fn parse_bazel_info(stdout: &str) -> Result<BazelInfo, SyncError> {
+    let mut execution_root: Option<PathBuf> = None;
+    let mut major_version: Option<u32> = None;
+    let mut non_empty_lines = Vec::new();
+
+    for raw_line in stdout.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        non_empty_lines.push(line);
+        if let Some(val) = line.strip_prefix("execution_root:") {
+            let trimmed = val.trim();
+            if !trimmed.is_empty() {
+                execution_root = Some(PathBuf::from(trimmed));
+            }
+        } else if let Some(val) = line.strip_prefix("release:") {
+            major_version = parse_release_major(val.trim());
+        }
+    }
+
+    let execution_root = execution_root
+        .or_else(|| non_empty_lines.last().map(PathBuf::from))
+        .ok_or_else(|| {
+            SyncError::ParseError(
+                "`bazel info release execution_root` returned empty output".to_owned(),
+            )
+        })?;
+
+    Ok(BazelInfo {
+        execution_root,
+        major_version,
+    })
+}
+
+fn parse_release_major(release: &str) -> Option<u32> {
+    let rest = release.strip_prefix("release ").unwrap_or(release).trim();
+    let major = rest.split('.').next()?;
+    major.parse().ok()
+}
+
+static TEMP_DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Owned temporary directory removed on drop (used for per-run BEP files).
+struct TempDirGuard(PathBuf);
+
+impl TempDirGuard {
+    fn new(prefix: &str) -> std::io::Result<Self> {
+        let base = std::env::temp_dir();
+        let pid = std::process::id();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        for _ in 0..64 {
+            let seq = TEMP_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+            let path = base.join(format!("vlie-bazel-{prefix}-{pid}-{nanos}-{seq}"));
+            match fs::create_dir(&path) {
+                Ok(()) => return Ok(Self(path)),
+                Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(err) => return Err(err),
+            }
+        }
+        Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "failed to create unique temporary directory for Bazel sync",
+        ))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempDirGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Write the bundled aspect repository into a stable, content-addressed cache
+/// directory so subsequent `--offline` (`--nofetch`) syncs reuse the exact
+/// same path without invalidating Bazel's repository cache.
+fn prepare_aspect_repo(aspect_text: &str, options: &SyncOptions) -> Result<PathBuf, SyncError> {
+    let hash = blake3::hash(aspect_text.as_bytes()).to_hex();
+    let dir = options.cache_root().join("bazel-aspect").join(&hash[..16]);
+    fs::create_dir_all(&dir)?;
+
+    write_if_changed(&dir.join("REPO.bazel"), "")?;
+    write_if_changed(&dir.join("WORKSPACE"), "")?;
+    write_if_changed(&dir.join("BUILD.bazel"), "")?;
+    write_if_changed(&dir.join("vlie_aspect.bzl"), aspect_text)?;
+    Ok(dir)
+}
+
+fn write_if_changed(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Ok(existing) = fs::read_to_string(path)
+        && existing == content
+    {
+        return Ok(());
+    }
+    let tmp = path.with_extension(format!(
+        "tmp.{}.{}",
+        std::process::id(),
+        TEMP_DIR_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::write(&tmp, content)?;
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        if fs::read_to_string(path).is_ok_and(|existing| existing == content) {
+            return Ok(());
+        }
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn run_aspect_build(
+    bazel: &Path,
+    root: &Path,
+    aspect_dir: &Path,
+    bep_path: &Path,
+    mode: AspectRepoMode,
+    options: &SyncOptions,
+) -> Result<Output, SyncError> {
+    let (repo_flag, aspect_spec) = match mode {
+        AspectRepoMode::Inject => (
+            format!(
+                "--inject_repository={ASPECT_REPO_NAME}={}",
+                aspect_dir.display()
+            ),
+            ASPECT_SPEC_APPARENT,
+        ),
+        AspectRepoMode::OverrideApparent => (
+            format!(
+                "--override_repository={ASPECT_REPO_NAME}={}",
+                aspect_dir.display()
+            ),
+            ASPECT_SPEC_APPARENT,
+        ),
+        AspectRepoMode::OverrideCanonical => (
+            format!(
+                "--override_repository={ASPECT_REPO_NAME}={}",
+                aspect_dir.display()
+            ),
+            ASPECT_SPEC_CANONICAL,
+        ),
+    };
+    let mut cmd = Command::new(bazel);
+    cmd.current_dir(root)
+        .arg("build")
+        .arg(repo_flag)
+        .arg(format!("--aspects={aspect_spec}"))
+        .arg("--output_groups=vlie_info,vlie_artifacts")
+        .arg("--keep_going")
+        .arg(format!("--build_event_json_file={}", bep_path.display()));
+    if options.offline {
+        cmd.arg("--nofetch");
+    }
+    cmd.arg("//...");
+    tool::run(&mut cmd, BuildTool::Bazel, options)
+}
+
+fn unrecognized_inject_flag(output: &Output) -> bool {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    stderr.contains("Unrecognized option: --inject_repository")
+        || stderr.contains("Unknown option: --inject_repository")
+}

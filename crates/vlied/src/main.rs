@@ -250,6 +250,7 @@ fn build_system(arg: BuildSystem) -> vlie_project::BuildSystemOverride {
     match arg {
         BuildSystem::Gradle => vlie_project::BuildSystemOverride::Gradle,
         BuildSystem::Maven => vlie_project::BuildSystemOverride::Maven,
+        BuildSystem::Bazel => vlie_project::BuildSystemOverride::Bazel,
     }
 }
 

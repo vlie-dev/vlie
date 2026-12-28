@@ -45,6 +45,14 @@ pub(super) fn record(root: &Path, options: &SyncOptions, config: &ProjectConfig,
     let model = match why {
         Uncaptured::Disabled => CapturedModel::disabled(synced_at),
         Uncaptured::Failed(reason) => CapturedModel::without_plugin(synced_at, reason),
+        Uncaptured::NotSupported => {
+            if forget(root).is_err() {
+                options.report_warn(
+                    "Warning: .vlie/captured.json couldn't be removed, so an earlier capture may still be shown",
+                );
+            }
+            return;
+        }
     };
     if capture::write_captured(root, &model).is_none() {
         options.report_warn(
@@ -60,6 +68,9 @@ pub(super) enum Uncaptured {
     Disabled,
     /// The capture plugin couldn't be built, for this reason.
     Failed(String),
+    /// The build system (Bazel) does not run the javac capture plugin, so any
+    /// capture left by an earlier Maven or Gradle sync must be removed.
+    NotSupported,
 }
 
 /// `options` with the capture kit the sync's compiles run with, so what the
@@ -74,6 +85,10 @@ pub(super) fn with_capture(
     if options.capture_mode == CaptureMode::Disabled {
         options.capture = None;
         return Ok((options, Some(Uncaptured::Disabled)));
+    }
+    if build_system == BuildSystem::Bazel {
+        options.capture = None;
+        return Ok((options, Some(Uncaptured::NotSupported)));
     }
     let mut uncaptured = None;
     if options.capture.is_none() {
@@ -206,5 +221,34 @@ mod tests {
         assert!(!failed.disabled);
         assert!(failed.report().is_some_and(|r| r.contains("no JDK")));
         assert!(!serde_json::to_string(&failed).unwrap().contains("disabled"));
+    }
+
+    /// REQ-9519: a Bazel sync disables javac capture and removes any stale
+    /// `.vlie/captured.json` diagnostics left by an earlier Maven or Gradle
+    /// sync, while preserving an explicit disabled-capture preference.
+    #[test]
+    fn bazel_sync_removes_stale_captured_record() {
+        let root = tempfile::tempdir().unwrap();
+        let earlier = CapturedModel::without_plugin(Some("earlier".into()), "earlier maven".into());
+        capture::write_captured(root.path(), &earlier).unwrap();
+        assert!(capture::load_captured(root.path()).is_some());
+
+        let options = SyncOptions::new(root.path().to_path_buf());
+        let (prepared, uncaptured) = with_capture(&options, BuildSystem::Bazel).unwrap();
+        assert!(prepared.capture.is_none());
+        assert_eq!(uncaptured, Some(Uncaptured::NotSupported));
+
+        let config: ProjectConfig =
+            serde_json::from_str(r#"{"version": 4, "build_system": "bazel", "modules": []}"#)
+                .unwrap();
+        record(root.path(), &prepared, &config, uncaptured.unwrap());
+        assert_eq!(capture::load_captured(root.path()), None);
+
+        // An explicit disabled-capture preference carries no diagnostics and
+        // stays recorded so `last_capture_mode` keeps the user's choice.
+        let disabled = CapturedModel::disabled(Some("earlier".into()));
+        capture::write_captured(root.path(), &disabled).unwrap();
+        record(root.path(), &prepared, &config, Uncaptured::NotSupported);
+        assert_eq!(capture::load_captured(root.path()), Some(disabled));
     }
 }

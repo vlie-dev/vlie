@@ -63,8 +63,8 @@ extension host and cross-language bindings.
 
 - It is not a full UI IDE: no graphical debugger UI, layout designers,
   or project wizards.
-- It is not a build system: Gradle and Maven resolve dependency graphs
-  and Vlie consumes their synced project model.
+- It is not a build system: Gradle, Maven, and Bazel resolve dependency
+  graphs and Vlie consumes their synced project model.
 - It is not an LLM or autonomous agent: it equips coding agents with
   exact semantic facts, skills, auto-configuration, and verified edit
   transactions rather than deciding product intent.

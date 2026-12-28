@@ -52,13 +52,13 @@ Language names describe the source languages Vlie supports.
 
 ## Pre-alpha status
 
-| Area              | Available today                                                                                                                                                                                                                | In progress                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------- |
-| Java              | Analysis and formatting for Java 8–27, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                                 | Additional compiler parity                                              |
-| Kotlin            | Parsing and version checks through Kotlin 2.5, smart casts, opt-in checks on resolved calls and properties, and analysis of classpath declarations and extension defaults                                                      | Broader diagnostic and type-inference parity                            |
-| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                                                                                                                           | Additional build layouts, variants, and dependency resolution cases     |
-| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                                | Broader refactoring support and more verified installation environments |
-| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and transactional Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                           |
+| Area              | Available today                                                                                                                                                                                                                | In progress                                                                                      |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ |
+| Java              | Analysis and formatting for Java 8–27, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                                 | Additional compiler parity                                                                       |
+| Kotlin            | Parsing and version checks through Kotlin 2.5, smart casts, opt-in checks on resolved calls and properties, and analysis of classpath declarations and extension defaults                                                      | Broader diagnostic and type-inference parity                                                     |
+| Build integration | Trusted Maven, Gradle, and Bazel (Java targets on Bazel 7–9) sync, including mixed Maven/Gradle workspaces and Android debug variants                                                                                          | Additional Bazel rule families (Kotlin, Android), build layouts, and dependency resolution cases |
+| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                                | Broader refactoring support and more verified installation environments                          |
+| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and transactional Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                                    |
 
 Java, Kotlin, and Kotlin scripts offer **Extract to local variable** for
 eligible expressions. The action inserts a local binding before its
@@ -403,25 +403,25 @@ and run the verification with the signer named in the notes
 It fails unless the checksum matches and both executables have valid
 Authenticode signatures, trusted timestamps, and the expected signer.
 
-For a Maven or Gradle project with no synced model, `vlie check` prints
-a hint to run `vlie sync --trust` if the workspace is untrusted. Until a
-complete model is available for a compilation—including an unsynced
-workspace or a synced compilation view whose dependency resolution,
-source generation, or nested build did not complete—Vlie suppresses
-unresolved dependency, type, method, and import errors on that
-incomplete view while continuing to check syntax, local semantic errors,
-and complete sibling compilation views of the same file. Re-running
-`vlie sync` (or `vlie sync --resync` to discard an interrupted or
-partial sync) restores full unresolved-name checks once the build
-resolves cleanly. The classpath configuration warning counts affected
-files per workspace root. Vlie also reports one workspace warning when
-any compilation lacks its JDK or Kotlin standard library. In a trusted
-workspace, `vlie check` syncs automatically on the first check and after
-build-file changes. Use `--no-sync` to skip automatic sync and the
-missing-model hint. The configuration advisory still reports affected
-files. When build files changed since the last sync and no sync ran or
-it failed, `vlie check` and the language server report "Project model is
-stale. Run `vlie sync`." on a changed build file.
+For a Maven, Gradle, or Bazel project with no synced model, `vlie check`
+prints a hint to run `vlie sync --trust` if the workspace is untrusted.
+Until a complete model is available for a compilation—including an
+unsynced workspace or a synced compilation view whose dependency
+resolution, source generation, or nested build did not complete—Vlie
+suppresses unresolved dependency, type, method, and import errors on
+that incomplete view while continuing to check syntax, local semantic
+errors, and complete sibling compilation views of the same file.
+Re-running `vlie sync` (or `vlie sync --resync` to discard an
+interrupted or partial sync) restores full unresolved-name checks once
+the build resolves cleanly. The classpath configuration warning counts
+affected files per workspace root. Vlie also reports one workspace
+warning when any compilation lacks its JDK or Kotlin standard library.
+In a trusted workspace, `vlie check` syncs automatically on the first
+check and after build-file changes. Use `--no-sync` to skip automatic
+sync and the missing-model hint. The configuration advisory still
+reports affected files. When build files changed since the last sync and
+no sync ran or it failed, `vlie check` and the language server report
+"Project model is stale. Run `vlie sync`." on a changed build file.
 
 To sync a project you trust and then analyze the resulting model:
 
@@ -465,9 +465,9 @@ vlie check --all --no-sync --project /path/to/project
 Until trust is granted, diagnostics about generated members may be
 incorrect. Use `vlie trust --revoke /path/to/project` to revoke consent.
 
-When the language server opens a Maven or Gradle folder that was never
-synced, it asks to sync it. With `vlie.sync` set to `"automatic"`, a
-trusted folder syncs at once.
+When the language server opens a Maven, Gradle, or Bazel folder that was
+never synced, it asks to sync it. With `vlie.sync` set to `"automatic"`,
+a trusted folder syncs at once.
 
 `vlie check` checks working-tree changes relative to `HEAD` and their
 workspace dependents by default (falling back to the whole workspace
@@ -574,13 +574,14 @@ without running Maven or Gradle. A build that names its checkout in a
 way Vlie can't rewrite, or writes classes or generated sources outside
 it, is synced in each worktree. `vlie sync` always runs the build.
 
-Maven and Gradle still perform the build and code generation.
+Maven, Gradle, and Bazel still perform the build and code generation.
 `vlie sync` runs the trusted build tool to capture modules, compiler
 options, classpaths, and source roots, including generated sources
-exposed by the build. Gradle sync uses the project's wrapper when
-present and works with older releases such as Gradle 5.5 and 6.0 on a
-compatible JDK. Vlie then analyzes the model natively. Trust grants are
-per workspace and can be granted, listed, or revoked with `vlie trust`.
+exposed by the build (for Bazel, Java targets on Bazel 7–9 via a bundled
+Starlark aspect). Gradle sync uses the project's wrapper when present
+and works with older releases such as Gradle 5.5 and 6.0 on a compatible
+JDK. Vlie then analyzes the model natively. Trust grants are per
+workspace and can be granted, listed, or revoked with `vlie trust`.
 
 The sync also captures the diagnostics the build's own javac reports,
 such as an annotation processor's messages, into `.vlie/captured.json`.
@@ -656,8 +657,8 @@ Additional occurrences still count toward `--fail-on`.
 
 Run `vlie init` to write a commented default `.vlie.toml` in the current
 directory; `--java-version <N>` and `--kotlin` set those values,
-`--build-system gradle|maven` records the build system in a note, and an
-existing file is never overwritten.
+`--build-system gradle|maven|bazel` records the build system in a note,
+and an existing file is never overwritten.
 
 Output is plain when piped. Pass `--color always|never|auto` to
 override, or set `NO_COLOR` to turn `auto` off; no command prompts when

@@ -15,6 +15,7 @@ use thiserror::Error;
 pub enum BuildSystem {
     Gradle,
     Maven,
+    Bazel,
     Unknown,
 }
 
@@ -58,6 +59,9 @@ pub fn find_wrapper(root: &Path) -> Option<(PathBuf, WrapperKind)> {
     }
     if let Ok(mvn) = which::which("mvn") {
         return Some((mvn, WrapperKind::SystemTool));
+    }
+    if let Ok(bazel) = which::which("bazel").or_else(|_| which::which("bazelisk")) {
+        return Some((bazel, WrapperKind::SystemTool));
     }
 
     None

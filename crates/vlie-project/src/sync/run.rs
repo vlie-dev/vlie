@@ -106,6 +106,7 @@ impl SyncRequest {
     pub(super) fn of(build_system: crate::wrapper::BuildSystem, options: &SyncOptions) -> Self {
         let build_system = match build_system {
             crate::wrapper::BuildSystem::Maven => "maven",
+            crate::wrapper::BuildSystem::Bazel => "bazel",
             crate::wrapper::BuildSystem::Gradle | crate::wrapper::BuildSystem::Unknown => "gradle",
         };
         Self {

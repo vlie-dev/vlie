@@ -39,9 +39,10 @@ describe("client protocol negotiation (REQ-9968)", () => {
     expect(compatible(8)).toBe(true);
     expect(compatible(9)).toBe(true);
     expect(compatible(10)).toBe(true);
+    expect(compatible(11)).toBe(true);
   });
 
-  it.each([undefined, null, "2", 2.5, 0, 1, 11])(
+  it.each([undefined, null, "2", 2.5, 0, 1, 12])(
     "rejects malformed or unsupported protocol %s",
     (value) => {
       expect(compatible(value)).toBe(false);

@@ -395,7 +395,7 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 10`, `requests`,
+The `experimental.vlie` object declares `protocol: 11`, `requests`,
 `serverRequests` (`vlie/inputRequest`, which the server sends to a
 client that declares `experimental.vlieInputRequest`) and
 `notifications` by method name, `commands` from the execute-command
@@ -419,8 +419,8 @@ extension evaluation, and omission uses the per-user list in SPC-0160
 After `initialized`, the server requests the client's `vlie`
 configuration (`workspace/configuration`) and starts cancellable
 `Indexing` progress (`REQ-8264`, `REQ-9894`). The answer to the latest
-configuration request also offers each never-synced Maven or Gradle
-folder of the session its first sync (`REQ-9953`, `SPC-0264`). The
+configuration request also offers each never-synced Maven, Gradle, or
+Bazel folder of the session its first sync (`REQ-9953`, `SPC-0264`). The
 client's configuration is requested again on
 `workspace/didChangeConfiguration` from a client that supports
 `workspace/configuration`, and on `workspace/didChangeWorkspaceFolders`.

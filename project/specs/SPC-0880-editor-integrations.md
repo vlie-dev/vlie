@@ -200,7 +200,7 @@ compatible release pair. System and project discovery are disabled in
 untrusted roots.
 
 Candidates are inspected with `vlie version --json` and require the
-sibling engine. The client range is protocol 2 through 10 inclusive.
+sibling engine. The client range is protocol 2 through 11 inclusive.
 Missing, malformed or unsupported protocols are skipped, with an
 incompatibility notice identifying the candidate. A compatible different
 release is accepted. `vlie.daemon.address` (Neovim `daemon.address`),
@@ -289,11 +289,11 @@ with `vlie.sync` set to `"ask"`, a build-file change sends
 and `Not now` (`crates/vlie-lsp/src/window.rs`), and the server syncs
 only when the client replies with `Sync` (`REQ-9824`).
 
-A workspace folder that holds a Maven or Gradle descriptor and no
-`.vlie/project.json`, whether present at `initialized` or added later,
-is offered its first sync once per session (`REQ-9953`, `SPC-0264`). A
-trusted folder with `vlie.sync` set to `"automatic"` syncs at once.
-Every other such folder, an untrusted one included, gets
+A workspace folder that holds a Maven, Gradle, or Bazel descriptor and
+no `.vlie/project.json`, whether present at `initialized` or added
+later, is offered its first sync once per session (`REQ-9953`,
+`SPC-0264`). A trusted folder with `vlie.sync` set to `"automatic"`
+syncs at once. Every other such folder, an untrusted one included, gets
 `window/showMessageRequest` with message
 `<folder path> has not been synced; its dependencies are unknown.` and
 action items `Sync` and `Not now`; a reply of `Sync` behaves as
@@ -547,7 +547,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   ships (`REQ-9965`), verified against `serverInfo.version` and
   `vlie version`.
 - The server exposes the Vlie client protocol under
-  `capabilities.experimental.vlie.protocol` (currently 10). Features are
+  `capabilities.experimental.vlie.protocol` (currently 11). Features are
   identified by the advertised `requests`, `serverRequests`,
   `notifications`, `commands`, `settings`, `initializationOptions`, and
   `uriSchemes` lists. `vlie version --json` provides the local sibling's
