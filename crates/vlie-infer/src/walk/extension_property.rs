@@ -232,23 +232,9 @@ pub(super) fn infer_access<'db>(
     if super::flow::is_java(ctx) {
         return None;
     }
-    let receiver = match receiver.kind(ctx.db) {
-        TypeKind::Applied { base, .. } if ctx.in_progress.is_type_name(receiver_expr) => {
-            match vlie_def::companion_type_id_in(ctx.db, ctx.view, *base) {
-                Some(companion) => Type::new(
-                    ctx.db,
-                    TypeKind::Applied {
-                        base: companion,
-                        args: Box::default(),
-                        outer: None,
-                    },
-                    Nullability::NotNull,
-                ),
-                None if ctx.type_decl(*base).kind(ctx.db) == vlie_def::DeclKind::Object => receiver,
-                None => return None,
-            }
-        }
-        _ => receiver,
+    let receiver = match super::receivers::class_qualifier(ctx, receiver_expr) {
+        Some(class) => super::receivers::companion_value(ctx, class)?,
+        None => receiver,
     };
     let property = on_receiver(ctx, expr, name, receiver)?;
     property.check_dispatch(ctx, expr);

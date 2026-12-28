@@ -491,6 +491,81 @@ fn is_labeled<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, label: &str
     }
 }
 
+/// The class that the Kotlin receiver `receiver_expr` is the name of, where
+/// that name gives no instance of it. A class's name reaches the class's static
+/// members and its companion object ([`companion_value`]), never an instance
+/// member; an `object`'s name is its instance.
+pub(super) fn class_qualifier<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_expr: ExprId<'db>,
+) -> Option<TypeId<'db>> {
+    use vlie_def::DeclKind;
+    let class = ctx.in_progress.type_name(receiver_expr)?;
+    if super::flow::is_java(ctx) || class.is(ctx.db, vlie_salsa::WellKnownType::KotlinUnit) {
+        return None;
+    }
+    (!matches!(
+        ctx.type_decl(class).kind(ctx.db),
+        DeclKind::Object | DeclKind::CompanionObject
+    ))
+    .then_some(class)
+}
+
+/// `scope` as it applies to a receiver of type `receiver`: a Kotlin companion
+/// object is a value, also where a class's name stands for it, so it gives no
+/// static field.
+pub(super) fn narrow_field_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    scope: FieldScope,
+) -> FieldScope {
+    let companion = matches!(
+        receiver.kind(ctx.db),
+        TypeKind::Applied { base, .. }
+            if ctx.type_decl(*base).kind(ctx.db) == vlie_def::DeclKind::CompanionObject
+    );
+    if companion && !super::flow::is_java(ctx) {
+        FieldScope::InstanceOnly
+    } else {
+        scope
+    }
+}
+
+/// The class that the call `expr_id` is written through the name of, where
+/// `receiver`, the type of its receiver, is that class
+/// ([`class_qualifier`]).
+pub(super) fn call_class_qualifier<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+) -> Option<TypeId<'db>> {
+    let Expr::Call {
+        receiver: Some(written),
+        ..
+    } = ctx.bwsm.body.exprs[expr_id]
+    else {
+        return None;
+    };
+    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
+        return None;
+    };
+    class_qualifier(ctx, written).filter(|class| class == base)
+}
+
+/// The companion object that the name of `class` stands for as a receiver.
+pub(super) fn companion_value<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let companion = vlie_def::companion_type_id_in(ctx.db, ctx.view, class)?;
+    Some(crate::supertypes::erased_class_type(
+        ctx.db,
+        ctx.view,
+        companion,
+        Nullability::NotNull,
+    ))
+}
+
 /// The property `name` a receiver of type `receiver` has, its own or an
 /// inherited one, and its type there.
 pub(super) fn member_property<'db>(

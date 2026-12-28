@@ -548,6 +548,14 @@ impl<'db> InProgressResult<'db> {
         self.type_names.insert(id, TypeName::Type(tid));
     }
 
+    /// The type that `id` is the name of, if it is a static type reference.
+    pub(crate) fn type_name(&self, id: ExprId<'db>) -> Option<TypeId<'db>> {
+        match self.type_names.get(&id) {
+            Some(TypeName::Type(tid)) => Some(*tid),
+            _ => None,
+        }
+    }
+
     /// Whether `id` is a static type reference: a type's name, not a value.
     pub(crate) fn is_type_name(&self, id: ExprId<'db>) -> bool {
         matches!(self.type_names.get(&id), Some(TypeName::Type(_)))

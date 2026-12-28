@@ -165,6 +165,14 @@ pub(super) fn record_in_place_lambda_args<'db>(
             InferTy::Resolved(t) => Some(*t),
             _ => None,
         })
+        // A class's name calls into its companion object; no static function
+        // carries a contract.
+        .and_then(
+            |t| match super::receivers::call_class_qualifier(ctx, expr_id, t) {
+                Some(class) => super::receivers::companion_value(ctx, class),
+                None => Some(t),
+            },
+        )
         .map(|recv| receiver_member_candidates(ctx, recv, &shape))
         .unwrap_or_default();
 

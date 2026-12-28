@@ -36,6 +36,7 @@ pub(super) fn member_property_call<'db>(
     } else {
         super::resolve::FieldScope::InstanceOnly
     };
+    let field_scope = super::receivers::narrow_field_scope(ctx, receiver, field_scope);
     // The property of a Java getter, or else an extension in scope, answers
     // before a member the call can't reach.
     if !super::resolve::kotlin_property_hidden(ctx, receiver, call.method_name, field_scope)
@@ -60,7 +61,7 @@ pub(super) fn member_property_call<'db>(
         record_property(ctx, call, &property);
         return Some(result);
     }
-    if is_type_name {
+    if super::receivers::call_class_qualifier(ctx, call.expr_id, receiver).is_some() {
         return None;
     }
     java_property_call(ctx, call, receiver)

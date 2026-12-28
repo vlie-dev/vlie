@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-5851,
@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (277 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 125 firing `K06*` across 14
-  codes, 139 clean negatives and 13 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (283 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 128 firing `K06*` across 14
+  codes, 143 clean negatives and 12 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -244,9 +244,20 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   member or an extension through an implicit receiver that shares a
   `@DslMarker` annotation with a nearer one, in nested builder literals
   or a member extension. (REQ-2525)
-- A member access through a source class or interface name (`Foo.bar` or
-  Java `J.stat`) whose class has no companion object and whose static
-  scope holds no such member reports `K06004`, matching kotlinc 2.x.
+- The name of a class, interface or enum class as a receiver (`Foo.bar`,
+  `Foo.baz()`, Java `J.stat`) is no instance of it
+  (`walk/receivers.rs`). A read or a call selects the class's static
+  members and nested classifiers, and then has the class's own companion
+  object as its receiver, with what the companion inherits and the
+  extensions it takes. An instance member neither answers nor hides a
+  companion member. The companion is a receiver as any value is, with
+  its Java getters and with a property it hides yielding to another, and
+  a lambda argument takes its parameters from the same static scope and
+  then the companion. When nothing takes the name and the class and its
+  companion are fully known, the access reports an unresolved reference,
+  matching kotlinc 2.x. Beside a companion, a call of a static entry or
+  property that can't be invoked reports `K06007`, and a static function
+  keeps its argument diagnostics. An `object`'s name is its instance.
   (REQ-9948)
 - Resolved without a report: locals, parameters, loop and destructuring
   variables, implicit receivers, class members, extensions, top-level
