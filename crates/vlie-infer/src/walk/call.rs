@@ -4040,13 +4040,29 @@ fn is_kotlin_inner_class(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> bool 
     }
 }
 
-/// The accessible Kotlin constructors of `class`, with class parameters open
-/// for inference. A default constructor is represented even for a non-generic
-/// class so it can compete with functions of the same name.
+/// The constructor signatures of a Kotlin classifier, separated by whether a
+/// direct call may select them. Rejected signatures still type its arguments.
+pub(super) struct KotlinConstructorCandidates<'db> {
+    pub(super) available: Vec<super::candidate::Candidate<'db>>,
+    pub(super) rejected: Vec<super::candidate::Candidate<'db>>,
+}
+
+/// The accessible Kotlin constructors that can compete with functions and
+/// companion invocations for the classifier's name.
 pub(super) fn kotlin_constructors<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
 ) -> Vec<super::candidate::Candidate<'db>> {
+    kotlin_constructor_candidates(ctx, class).available
+}
+
+/// Read the declared constructors with their class parameters open for
+/// inference. Only selection filters inaccessible or non-instantiable
+/// declarations; argument attribution can use the rejected signatures.
+pub(super) fn kotlin_constructor_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+) -> KotlinConstructorCandidates<'db> {
     use super::candidate::{Candidate, CandidateResult, Site, TypeArgFit};
     let decl = ctx.type_decl(class);
     let local = vlie_hir::local_class_item(ctx.db, class);
@@ -4056,54 +4072,76 @@ pub(super) fn kotlin_constructors<'db>(
     let modifiers = local
         .as_ref()
         .map_or_else(|| decl.modifiers(ctx.db), |class| class.modifiers);
-    if !matches!(
+    let mut result = KotlinConstructorCandidates {
+        available: Vec::new(),
+        rejected: Vec::new(),
+    };
+    let constructible = matches!(
         kind,
         vlie_def::DeclKind::Class
             | vlie_def::DeclKind::ValueClass
             | vlie_def::DeclKind::Record
             | vlie_def::DeclKind::AnnotationDecl
-    ) || modifiers.is_sealed()
-    {
-        return Vec::new();
+    );
+    if !constructible && kind != vlie_def::DeclKind::Enum {
+        return result;
     }
     let Some(constructors) = creation_constructors(ctx, class, true) else {
-        return Vec::new();
+        return result;
     };
-    if let Some((_, mut candidates)) = diamond_constructor_candidates(ctx, class, true) {
-        candidates.retain(|candidate| {
-            matches!(candidate.name, ResolvedName::Type(_))
-                || constructors.candidates.contains(&candidate.name)
-        });
-        return candidates;
+    let candidates =
+        if let Some((_, mut candidates)) = diamond_constructor_candidates(ctx, class, true) {
+            candidates.retain(|candidate| {
+                matches!(candidate.name, ResolvedName::Type(_))
+                    || constructors.candidates.contains(&candidate.name)
+                    || constructors
+                        .hidden
+                        .iter()
+                        .any(|(name, _)| *name == candidate.name)
+            });
+            candidates
+        } else if constructors.default_only {
+            vec![Candidate {
+                name: ResolvedName::Type(class),
+                method_name: smol_str::SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME),
+                type_params: None,
+                params: Vec::new(),
+                kotlin_mapping: None,
+                result: CandidateResult::declared(super::resolve::identity_class_type(ctx, class)),
+                varargs: false,
+                polymorphic_signature: false,
+                throws: Vec::new(),
+                thrown: Vec::new(),
+                accessible: true,
+                is_abstract: false,
+                cls_subst: None,
+                type_arg_fit: TypeArgFit::Fits,
+                called_on: None,
+            }]
+        } else {
+            constructors
+                .candidates
+                .iter()
+                .chain(constructors.hidden.iter().map(|(name, _)| name))
+                .filter_map(|name| Candidate::of(ctx, name, Site::ImplicitSelf))
+                .collect()
+        };
+    let direct = constructible && !modifiers.is_sealed();
+    for candidate in candidates {
+        if direct
+            && (matches!(candidate.name, ResolvedName::Type(_))
+                || constructors.candidates.contains(&candidate.name))
+        {
+            result.available.push(candidate);
+        } else {
+            result.rejected.push(candidate);
+        }
     }
-    if constructors.default_only {
-        return vec![Candidate {
-            name: ResolvedName::Type(class),
-            method_name: smol_str::SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME),
-            type_params: None,
-            params: Vec::new(),
-            kotlin_mapping: None,
-            result: CandidateResult::declared(super::resolve::identity_class_type(ctx, class)),
-            varargs: false,
-            polymorphic_signature: false,
-            throws: Vec::new(),
-            thrown: Vec::new(),
-            accessible: true,
-            is_abstract: false,
-            cls_subst: None,
-            type_arg_fit: TypeArgFit::Fits,
-            called_on: None,
-        }];
-    }
-    constructors
-        .candidates
-        .iter()
-        .filter_map(|name| Candidate::of(ctx, name, Site::ImplicitSelf))
-        .collect()
+    result
 }
 
 /// The object or companion that can answer a call of a classifier's name.
-fn classifier_invoke_receiver<'db>(
+pub(super) fn classifier_invoke_receiver<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
 ) -> Option<Type<'db>> {

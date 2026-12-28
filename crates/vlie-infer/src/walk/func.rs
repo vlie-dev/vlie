@@ -3,7 +3,7 @@
 
 use vlie_def::TypeRef;
 use vlie_hir::{Expr, ExprId};
-use vlie_resolve::ResolvedName;
+use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
@@ -4280,16 +4280,9 @@ enum CallCandidates<'db> {
     /// A single-argument Kotlin SAM constructor (`Check { ... }`), which has
     /// one synthetic function target and no competing overloads.
     SamConstructor(Type<'db>),
-    /// Mapped constructor candidates of `class` with the explicit type
-    /// arguments written at the call.
-    Constructors {
-        class: TypeId<'db>,
-        written: Vec<Type<'db>>,
-        candidates: Vec<Candidate<'db>>,
-    },
     /// Mapped extension candidates for a receiver call carrying a callback.
     Extensions(Vec<Candidate<'db>>),
-    /// Mapped method or scope-resolved function candidates.
+    /// Mapped method, constructor, or scope-resolved function candidates.
     Functions(Vec<Candidate<'db>>),
 }
 
@@ -4302,6 +4295,7 @@ fn call_candidates<'db>(
     receiver_ty: Option<&InferTy<'db>>,
     method_name: &str,
     args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
 ) -> CallCandidates<'db> {
     // A Kotlin literal is an object of its default type: `1.let { .. }`.
     let receiver = receiver_ty
@@ -4317,7 +4311,7 @@ fn call_candidates<'db>(
         && let Some(class) =
             super::call::qualified_constructed_class(ctx, expr_id, outer, method_name)
     {
-        return constructor_candidates(ctx, expr_id, class, args);
+        return constructor_candidates(ctx, expr_id, class, args, known_arg_tys);
     }
     if let Some(recv) = receiver {
         let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
@@ -4373,7 +4367,7 @@ fn call_candidates<'db>(
     if let Some(class) =
         super::resolve::resolve_name_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
     {
-        return constructor_candidates(ctx, expr_id, class, args);
+        return constructor_candidates(ctx, expr_id, class, args, known_arg_tys);
     }
     if !super::flow::is_java(ctx)
         && let Some(java) = super::receivers::implicit_receivers(ctx, expr_id)
@@ -4419,28 +4413,12 @@ pub(super) fn resolve_call_targets<'db>(
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<super::kotlin_call::Targets<'db>> {
     crate::counters::record_call_site();
-    match call_candidates(ctx, expr_id, receiver_ty, method_name, args) {
+    match call_candidates(ctx, expr_id, receiver_ty, method_name, args, known_arg_tys) {
         CallCandidates::SamConstructor(function) => Some(super::kotlin_call::Targets::recovery(
             ctx,
             args,
             vec![Expected::Type(InferTy::Resolved(function))],
         )),
-        CallCandidates::Constructors {
-            class,
-            written,
-            candidates,
-        } => {
-            let candidates = filter_signature_candidates(ctx, args, known_arg_tys, candidates);
-            finish_constructor_signature(
-                ctx,
-                expr_id,
-                class,
-                &written,
-                args,
-                known_arg_tys,
-                &candidates,
-            )
-        }
         CallCandidates::Extensions(candidates) => {
             let candidates = narrow_by_known_args(ctx, args, known_arg_tys, candidates);
             extension_expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
@@ -4569,65 +4547,19 @@ pub(super) fn superclass_constructor_signature<'db>(
         .iter()
         .filter_map(super::call::type_arg_inner)
         .collect();
-    let known = vec![None; args.len()];
-    match class_constructor_candidates(ctx, expr_id, *base, written, args) {
-        CallCandidates::SamConstructor(function) => {
-            Some(vec![Expected::Type(InferTy::Resolved(function))])
-        }
-        CallCandidates::Constructors {
-            class,
-            written,
-            candidates,
-        } => {
-            let candidates = filter_signature_candidates(ctx, args, &known, candidates);
-            finish_constructor_signature(ctx, expr_id, class, &written, args, &known, &candidates)
-                .map(|target| target.types)
-        }
-        CallCandidates::Extensions(_) | CallCandidates::Functions(_) => None,
-    }
-}
-
-/// [`call_candidates`] for the constructors of the Kotlin class `class`,
-/// which the call `expr_id` names.
-fn constructor_candidates<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    class: TypeId<'db>,
-    args: &[ExprId<'db>],
-) -> CallCandidates<'db> {
-    let at = ctx.expr_position(expr_id);
-    let written: Vec<Type<'db>> = match &ctx.bwsm.body.exprs[expr_id] {
-        Expr::Call { type_args, .. } => type_args
-            .iter()
-            .map(|ty| super::resolve::resolve_type_ref_in_body_scope(ctx, ty, at))
-            .collect(),
-        _ => Vec::new(),
-    };
-    class_constructor_candidates(ctx, expr_id, class, written, args)
-}
-
-/// Mapped constructor candidates of `class`, whose type arguments the source
-/// writes as `written`.
-fn class_constructor_candidates<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    class: TypeId<'db>,
-    written: Vec<Type<'db>>,
-    args: &[ExprId<'db>],
-) -> CallCandidates<'db> {
     if let [_] = args
-        && let Some(function) = sam_constructor_parameter(ctx, class, &written)
+        && let Some(function) = sam_constructor_parameter(ctx, *base, &written)
     {
-        return CallCandidates::SamConstructor(function);
+        return Some(vec![Expected::Type(InferTy::Resolved(function))]);
     }
-    let candidates: Vec<Candidate<'db>> = ctx
-        .type_decl(class)
+    let candidates = ctx
+        .type_decl(*base)
         .members(ctx.db)
         .iter()
         .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::Constructor { .. }))
         .filter_map(|m| {
             let name = ResolvedName::Member {
-                owner: class,
+                owner: *base,
                 member_index: m.member_index,
             };
             let candidate = Candidate::of(ctx, &name, Site::ImplicitSelf)?;
@@ -4635,18 +4567,74 @@ fn class_constructor_candidates<'db>(
         })
         .filter(|c| c.takes_arity(args.len()))
         .collect();
-    CallCandidates::Constructors {
-        class,
-        written,
-        candidates,
-    }
+    let known = vec![None; args.len()];
+    let candidates = filter_signature_candidates(ctx, args, &known, candidates);
+    finish_constructor_signature(ctx, expr_id, *base, &written, args, &known, &candidates)
+        .map(|target| target.types)
 }
 
-/// Completes expected types for constructor `candidates` of `class`,
-/// substituting the source-written class type arguments `written`. The call
-/// doesn't say yet what a type parameter without one is, so a parameter that
-/// names it gives no type, or for a function type, one unknown there: a
-/// lambda still has the receiver and the parameters it declares.
+/// The same generic constructor candidates that compete in overload selection,
+/// mapped into call-site order so their result and ordinary arguments constrain
+/// the class parameters before callback attribution.
+fn constructor_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    class: TypeId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> CallCandidates<'db> {
+    if let [_] = args {
+        let written = super::overload::explicit_type_args_at(ctx, expr_id);
+        if let Some(function) = sam_constructor_parameter(ctx, class, &written) {
+            return CallCandidates::SamConstructor(function);
+        }
+    }
+    let constructors = super::call::kotlin_constructor_candidates(ctx, class);
+    let mapped = |candidates: Vec<Candidate<'db>>| {
+        candidates
+            .into_iter()
+            .filter_map(|candidate| map_kotlin_candidate(ctx, expr_id, args, candidate))
+            .filter(|candidate| candidate.takes_arity(args.len()))
+            .collect::<Vec<_>>()
+    };
+    let fits = |candidate: &Candidate<'db>| {
+        potentially_applicable(ctx, candidate, args)
+            && candidate_fits_known_args(ctx, candidate, args, known_arg_tys)
+    };
+    let available = mapped(constructors.available);
+    if available.iter().any(fits) {
+        return CallCandidates::Functions(available);
+    }
+    if let Some(receiver) = super::call::classifier_invoke_receiver(ctx, class)
+        && let TypeKind::Applied { base, .. } = receiver.kind(ctx.db)
+    {
+        let name = ConventionName::Invoke.as_str();
+        let members: Vec<_> = receiver_member_candidates(ctx, expr_id, receiver, name, args)
+            .into_iter()
+            .filter(|candidate| {
+                candidate.accessible
+                    && !matches!(candidate.name, ResolvedName::Member { owner, member_index }
+                        if super::resolve::kotlin_member_hidden(ctx, *base, owner, member_index))
+            })
+            .collect();
+        if members.iter().any(fits) {
+            return CallCandidates::Functions(members);
+        }
+        let extensions = extension_callback_candidates(ctx, expr_id, receiver, name, args);
+        if extensions.iter().any(fits) {
+            return CallCandidates::Extensions(extensions);
+        }
+    }
+    let rejected = mapped(constructors.rejected);
+    if rejected.iter().any(fits) || available.is_empty() {
+        return CallCandidates::Functions(rejected);
+    }
+    CallCandidates::Functions(available)
+}
+
+/// Completes expected types for a superclass creation with the class type
+/// arguments `written` in its base type reference. Unknown arguments leave
+/// the corresponding parameter types open.
 fn finish_constructor_signature<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -5148,12 +5136,13 @@ pub(super) fn positions_candidates_disagree_on<'db>(
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<bool> {
     let arg_count = args.len();
-    let active = match call_candidates(ctx, expr_id, receiver_ty, method_name, args) {
+    let active = match call_candidates(ctx, expr_id, receiver_ty, method_name, args, known_arg_tys)
+    {
         CallCandidates::SamConstructor(_) => return vec![false; arg_count],
         CallCandidates::Extensions(candidates) => {
             narrow_by_known_args(ctx, args, known_arg_tys, candidates)
         }
-        CallCandidates::Constructors { candidates, .. } | CallCandidates::Functions(candidates) => {
+        CallCandidates::Functions(candidates) => {
             let potential: Vec<Candidate<'db>> = candidates
                 .iter()
                 .filter(|candidate| potentially_applicable(ctx, candidate, args))

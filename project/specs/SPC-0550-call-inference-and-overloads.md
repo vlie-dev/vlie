@@ -381,10 +381,22 @@ types, and a `Double` beats a `Float`
   `diagnose_kt_mapping_errors` when no constructor is hidden by
   visibility. An implicit default construction of a source class records
   the class as the callee in `path_resolutions` and supplies the class
-  type. The class's type parameters are inferred from the arguments and
-  the expected type as a function's are. A constructor that would take
-  the arguments but isn't visible reports `K04002`, in a call, a
-  supertype's constructor call and `super(...)` alike.
+  type. Ordinary constructor calls, including qualified calls to nested
+  Java and Kotlin classes, use the same open class-type-parameter
+  candidates for argument targets and overload selection. Partial
+  completion constrains the constructed type against the expected result
+  and incorporates ordinary argument types before attributing callbacks.
+  The resulting class arguments instantiate functional and SAM parameter
+  types, including their return types. Written type arguments supply the
+  instantiation directly. A constructor that would take the arguments
+  but isn't visible reports `K04002`, in a call, a supertype's
+  constructor call and `super(...)` alike. Argument attribution retains
+  the open signatures of hidden constructors and constructors of sealed
+  or enum classes for recovery. A viable visible constructor supplies
+  the argument targets first, then an applicable companion or object
+  `invoke`, then the rejected constructor signatures. Recovery types
+  lambda inputs and bodies without making the rejected constructor
+  eligible for selection.
 
 ### Package-qualified calls
 
