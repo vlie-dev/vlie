@@ -415,7 +415,10 @@ The `spring-integration` baseline records reviewed Kotlin callback and
 overload inference discrepancies. The `assertj` baseline records
 reviewed Java generic navigation and Kotlin callback inference
 discrepancies. The `spring-ai` baseline records reviewed Java covariant
-clone resolution and unchecked generic inference discrepancies.
+clone resolution and unchecked generic inference discrepancies. The
+`calcite` baseline records 17 diagnostics covering Gradle Action
+receiver inference, a generic array class-token comparison, and an
+unbound Java method reference on a type-variable stream element.
 
 The committed baseline directories are the inventory of projects with
 baselines. A new or updated baseline requires a fresh measurement and a

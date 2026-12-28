@@ -64,7 +64,7 @@
   "excluded_paths": [],
   "environment": {
     "version": 1,
-    "machine": "bb4993f8267048099d9bbf43fcbaeea4",
-    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
   }
 }
