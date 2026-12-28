@@ -1799,8 +1799,9 @@ Java use leaves the mixed-language build broken after a rename.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/it/smoke.rs, tests/it/check_cli.rs,
-  crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-workspace/src/working_set.rs,
+  crates/vlie-workspace/src/attach.rs,
+  crates/vlie-lsp/src/server/working_set.rs,
   crates/vlie-lsp/tests/it/lifecycle.rs]
 
 When the project model names a working set of modules, the server MUST

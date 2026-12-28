@@ -18,6 +18,8 @@ use vlie_salsa::{
 use vlie_vfs::{FileLanguage, Vfs};
 use walkdir::WalkDir;
 
+use crate::working_set::{RootModules, WorkingSet};
+
 mod layout;
 
 pub use layout::SourceLayout;
@@ -186,71 +188,6 @@ fn convention_compilations(module: &str) -> BTreeMap<smol_str::SmolStr, vlie_sal
     ])
 }
 
-/// The working-set selection captured from one workspace root's validated
-/// `.vlie/project.json` (`REQ-9907`).
-///
-/// Distinguishes an unrestricted workspace (no model or an empty `working_set`
-/// list) from a restricted selection whose patterns match zero modules.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct WorkingSet {
-    patterns: Vec<String>,
-    /// `None` when unrestricted (`patterns.is_empty()`), or `Some(matched)`
-    /// holding every module ID from the validated model matched by `patterns`.
-    matched: Option<FxHashSet<smol_str::SmolStr>>,
-}
-
-impl WorkingSet {
-    /// An unrestricted working set that includes every file.
-    pub fn unrestricted() -> Self {
-        Self::default()
-    }
-
-    /// Capture the working-set patterns and matching module IDs from a
-    /// validated [`vlie_project::ProjectConfig`].
-    pub fn from_config(config: &vlie_project::ProjectConfig) -> Self {
-        if config.working_set.is_empty() {
-            return Self::unrestricted();
-        }
-        let matched = config
-            .modules
-            .iter()
-            .filter(|module| config.in_working_set(&module.id))
-            .map(|module| smol_str::SmolStr::new(&module.id))
-            .collect();
-        Self {
-            patterns: config.working_set.clone(),
-            matched: Some(matched),
-        }
-    }
-
-    /// Whether no working-set restriction is active.
-    pub fn is_unrestricted(&self) -> bool {
-        self.matched.is_none()
-    }
-
-    /// The active working-set patterns from `.vlie/project.json`, empty when
-    /// unrestricted.
-    pub fn patterns(&self) -> &[String] {
-        &self.patterns
-    }
-
-    /// The matched module IDs when restricted, or `None` when unrestricted.
-    pub fn matched_modules(&self) -> Option<impl Iterator<Item = &str>> {
-        self.matched
-            .as_ref()
-            .map(|set| set.iter().map(smol_str::SmolStr::as_str))
-    }
-
-    /// Whether a file assigned to `module` (`None` for an unclaimed catch-all
-    /// source outside any named module) belongs to this working set.
-    pub fn includes_module(&self, module: Option<&str>) -> bool {
-        match &self.matched {
-            None => true,
-            Some(matched) => module.is_some_and(|id| matched.contains(id)),
-        }
-    }
-}
-
 /// Result of an initial [`bootstrap_workspace`] call.
 #[derive(Debug, Clone)]
 pub struct BootstrapReport {
@@ -270,6 +207,10 @@ pub struct BootstrapReport {
     /// The working-set selection captured from this workspace root's validated
     /// project model (`REQ-9907`).
     pub working_set: WorkingSet,
+    /// Per-file module ownership recorded for this workspace root, preserving
+    /// explicit unclaimed catch-all membership (`None`) across overlapping
+    /// roots (`REQ-9907`).
+    pub file_modules: RootModules,
 }
 
 /// Detects the project, walks its source roots, interns every `.java`/`.kt` file into
@@ -1426,13 +1367,20 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         .module_assignments()
         .map(|ma| ma.by_file(db).clone())
         .unwrap_or_default();
+    let mut root_modules: FxHashMap<FileId, Option<smol_str::SmolStr>> = file_ids
+        .iter()
+        .copied()
+        .map(|file_id| (file_id, None))
+        .collect();
     for (path, id) in &path_modules {
         if let Some(file_id) = resolve_id(vfs, path) {
             assignments.insert(file_id, id.clone());
+            root_modules.insert(file_id, Some(id.clone()));
         }
     }
     for (view, compilation) in &view_compilations {
         assignments.insert(*view, compilation.module.clone());
+        root_modules.insert(*view, Some(compilation.module.clone()));
     }
 
     let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
@@ -1546,6 +1494,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
             model_warning,
             layout,
             working_set,
+            file_modules: RootModules::from_map(root_modules),
         },
         interned_by_id,
     )
@@ -6870,148 +6819,5 @@ mod tests {
                 .collect();
         assert_eq!(unresolved.len(), 1, "{unresolved:?}");
         assert!(unresolved[0].contains("Absent"), "{unresolved:?}");
-    }
-
-    /// REQ-9907: without a project model or with an empty `working_set`, the
-    /// captured selection is unrestricted and includes both named modules and
-    /// unclaimed catch-all sources.
-    #[test]
-    fn working_set_is_unrestricted_without_model_or_with_empty_patterns() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        write_java(tmp.path(), "core/src/A.java", "class A {}");
-        write_java(tmp.path(), "scratch/Extra.java", "class Extra {}");
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
-        assert!(report.working_set.is_unrestricted());
-        assert!(report.working_set.patterns().is_empty());
-        assert!(report.working_set.matched_modules().is_none());
-        assert!(report.working_set.includes_module(Some(":core")));
-        assert!(report.working_set.includes_module(None));
-
-        let config = project(vec![module_with_roots("core", &[("core/src", false)], &[])]);
-        vlie_project::write_project_config(tmp.path(), &config).unwrap();
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let scan = scan_workspace(tmp.path(), &vfs.disk_reader());
-        assert!(scan.working_set().is_unrestricted());
-        let report = apply_workspace_scan(&mut db, &mut vfs, scan);
-        assert!(report.working_set.is_unrestricted());
-        assert!(report.working_set.patterns().is_empty());
-        assert!(report.working_set.matched_modules().is_none());
-
-        let assignments = db.module_assignments().unwrap();
-        let extra = vfs.lookup(&tmp.path().join("scratch/Extra.java")).unwrap();
-        assert_eq!(assignments.module_of(&db, extra), None);
-        assert!(report.working_set.includes_module(None));
-    }
-
-    /// REQ-9907: a nonempty `working_set` captures its patterns and matched
-    /// module IDs through `WorkspaceScan` and `BootstrapReport`, including
-    /// matched modules while excluding unmatched modules and unclaimed
-    /// catch-all sources.
-    #[test]
-    fn working_set_captures_matching_patterns_and_excludes_unclaimed_sources() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        write_java(tmp.path(), "core-api/src/Api.java", "class Api {}");
-        write_java(tmp.path(), "core-impl/src/Impl.java", "class Impl {}");
-        write_java(tmp.path(), "web/src/Web.java", "class Web {}");
-        write_java(tmp.path(), "scratch/Extra.java", "class Extra {}");
-
-        let mut config = project(vec![
-            module_with_roots("core:api", &[("core-api/src", false)], &[]),
-            module_with_roots("core:impl", &[("core-impl/src", false)], &[]),
-            module_with_roots("web", &[("web/src", false)], &[]),
-        ]);
-        config.working_set = vec![":core:*".into()];
-        vlie_project::write_project_config(tmp.path(), &config).unwrap();
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let scan = scan_workspace(tmp.path(), &vfs.disk_reader());
-        assert!(!scan.working_set().is_unrestricted());
-        assert_eq!(scan.working_set().patterns(), &[":core:*".to_owned()]);
-        let report = apply_workspace_scan(&mut db, &mut vfs, scan);
-
-        assert!(!report.working_set.is_unrestricted());
-        assert_eq!(report.working_set.patterns(), &[":core:*".to_owned()]);
-        let mut matched: Vec<&str> = report.working_set.matched_modules().unwrap().collect();
-        matched.sort_unstable();
-        assert_eq!(matched, vec![":core:api", ":core:impl"]);
-
-        let assignments = db.module_assignments().unwrap();
-        let api = vfs
-            .lookup(&tmp.path().join("core-api/src/Api.java"))
-            .unwrap();
-        let impl_file = vfs
-            .lookup(&tmp.path().join("core-impl/src/Impl.java"))
-            .unwrap();
-        let web = vfs.lookup(&tmp.path().join("web/src/Web.java")).unwrap();
-        let extra = vfs.lookup(&tmp.path().join("scratch/Extra.java")).unwrap();
-
-        assert!(
-            report
-                .working_set
-                .includes_module(assignments.module_of(&db, api).as_deref())
-        );
-        assert!(
-            report
-                .working_set
-                .includes_module(assignments.module_of(&db, impl_file).as_deref())
-        );
-        assert!(
-            !report
-                .working_set
-                .includes_module(assignments.module_of(&db, web).as_deref())
-        );
-        assert_eq!(assignments.module_of(&db, extra), None);
-        assert!(
-            !report
-                .working_set
-                .includes_module(assignments.module_of(&db, extra).as_deref())
-        );
-    }
-
-    /// REQ-9907: a nonempty `working_set` whose patterns match no module stays
-    /// distinct from unrestricted and excludes every module and catch-all file.
-    #[test]
-    fn working_set_distinguishes_nonempty_unmatched_patterns_from_unrestricted() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        write_java(tmp.path(), "core/src/Core.java", "class Core {}");
-        write_java(tmp.path(), "scratch/Extra.java", "class Extra {}");
-
-        let mut config = project(vec![module_with_roots("core", &[("core/src", false)], &[])]);
-        config.working_set = vec![":missing:*".into()];
-        vlie_project::write_project_config(tmp.path(), &config).unwrap();
-
-        let mut db = VlieDatabase::new();
-        let mut vfs = Vfs::new();
-        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
-
-        assert!(!report.working_set.is_unrestricted());
-        assert_eq!(report.working_set.patterns(), &[":missing:*".to_owned()]);
-        assert_eq!(
-            report
-                .working_set
-                .matched_modules()
-                .unwrap()
-                .collect::<Vec<_>>(),
-            Vec::<&str>::new()
-        );
-        let assignments = db.module_assignments().unwrap();
-        let core = vfs.lookup(&tmp.path().join("core/src/Core.java")).unwrap();
-        let extra = vfs.lookup(&tmp.path().join("scratch/Extra.java")).unwrap();
-        assert!(
-            !report
-                .working_set
-                .includes_module(assignments.module_of(&db, core).as_deref())
-        );
-        assert!(
-            !report
-                .working_set
-                .includes_module(assignments.module_of(&db, extra).as_deref())
-        );
     }
 }

@@ -454,9 +454,11 @@ impl ServerState {
             }
             self.workspace.source_roots.extend(report.source_roots);
             self.workspace.layout.extend(report.layout);
-            self.workspace
-                .working_sets
-                .push(folder.clone(), report.working_set);
+            self.workspace.working_sets.push(
+                folder.clone(),
+                report.working_set,
+                report.file_modules,
+            );
             if let Some((store, presence)) = store {
                 let files: Vec<_> = report
                     .files_indexed

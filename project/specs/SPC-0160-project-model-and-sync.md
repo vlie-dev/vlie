@@ -1743,10 +1743,13 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   (REQ-9907). Workspace bootstrap captures each root's `WorkingSet`
   (active patterns and matched module IDs) from the validated model in
   `resolve_modules` and carries it as owned data through `WorkspaceScan`
-  and `BootstrapReport`, distinguishing unrestricted roots (no model or
-  empty `working_set`) from a nonempty pattern list that matches no
-  module; when restricted, unclaimed catch-all sources outside any named
-  module are excluded.
+  and `BootstrapReport` (on both ordinary scans and fast sibling
+  attaches), alongside `RootModules` (`BootstrapReport::file_modules`)
+  recording each indexed file's root-local module ownership or explicit
+  unclaimed catch-all status. `WorkingSet` distinguishes unrestricted
+  roots (no model or empty `working_set`) from a nonempty pattern list
+  that matches no module; when restricted, unclaimed catch-all sources
+  outside any named module are excluded.
 
 ### Integration with Salsa and availability levels
 

@@ -37,6 +37,7 @@ mod placement;
 mod ref_overlay;
 mod rules;
 mod scripts;
+mod working_set;
 pub mod write;
 
 pub use attach::{
@@ -46,9 +47,9 @@ pub use attach::{
 };
 pub use bootstrap::{
     BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, ReadFile, SourceLayout,
-    UnreadableToolchain, WorkingSet, WorkspaceScan, apply_classpath, apply_workspace_scan,
-    bootstrap_classpath, bootstrap_classpath_roots, bootstrap_without_sources, bootstrap_workspace,
-    discover_workspace, scan_classpath, scan_workspace,
+    UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,
+    bootstrap_classpath_roots, bootstrap_without_sources, bootstrap_workspace, discover_workspace,
+    scan_classpath, scan_workspace,
 };
 pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
@@ -68,6 +69,7 @@ pub use interner::{
     ContentInterner, InternedFile, InternerKey, InternerPartition, PartitionStats,
     SessionRetention, TenantId,
 };
+pub use working_set::{RootModules, WorkingSet};
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
 pub use git_scope::{GitChange, GitChangeKind, GitChangeScope, GitFallback, GitRefDelta, GitScope};

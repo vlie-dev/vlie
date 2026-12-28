@@ -18,11 +18,12 @@ use super::snapshot::{
 };
 use super::{AttachReport, SiblingBase};
 use crate::bootstrap::{
-    BootstrapReport, ModuleRoots, SourceLayout, WorkingSet, WorkspaceInputs,
-    install_workspace_inputs, intern_into_db_with_shared, map_language, resolve_modules,
+    BootstrapReport, ModuleRoots, SourceLayout, WorkspaceInputs, install_workspace_inputs,
+    intern_into_db_with_shared, map_language, resolve_modules,
 };
 use crate::delta::UnchangedFileStats;
 use crate::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
+use crate::working_set::{RootModules, WorkingSet};
 
 pub(super) struct FastAttachFile {
     pub(super) file_id: FileId,
@@ -267,6 +268,8 @@ pub(super) fn apply_fast_attach<D: Db>(
         .module_assignments()
         .map(|ma| ma.by_file(db).clone())
         .unwrap_or_default();
+    let mut root_modules: FxHashMap<FileId, Option<smol_str::SmolStr>> =
+        FxHashMap::with_capacity_and_hasher(files.len(), Default::default());
     let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
         .file_compilations()
         .map(|fc| fc.by_file(db).clone())
@@ -331,6 +334,7 @@ pub(super) fn apply_fast_attach<D: Db>(
         if let Some(module) = &file.module {
             assignments.insert(file_id, module.clone());
         }
+        root_modules.insert(file_id, file.module.clone());
         if let Some(compilation) = &file.compilation {
             by_file.insert(file_id, compilation.clone());
         }
@@ -415,6 +419,7 @@ pub(super) fn apply_fast_attach<D: Db>(
             model_warning,
             layout,
             working_set,
+            file_modules: RootModules::from_map(root_modules),
         },
         sibling_base,
         retention,

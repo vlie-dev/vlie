@@ -30,6 +30,7 @@ use vlie_vfs::Vfs;
 pub(crate) use self::indexing::Index;
 use self::indexing::{ClasspathResult, Scanned};
 pub use self::scan_hold::ScanHold;
+use self::working_set::WorkingSets;
 use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
 use crate::document::{file_language, language_of};
@@ -48,6 +49,7 @@ mod project_config;
 mod reload;
 mod scan_hold;
 mod teardown;
+mod working_set;
 
 /// One document the client has open.
 #[derive(Debug, Clone)]
@@ -130,58 +132,6 @@ impl UriMapper {
         let source = db.lookup_file(file)?;
         let path = vlie_common::path_from_logical(source.path(db).as_str());
         Some(self.uri(file, &path))
-    }
-}
-
-/// Per-workspace-root working-set selection installed from the accepted scan,
-/// kept outside Salsa so delivery and background jobs can consult it without
-/// mutating tracked inputs (`REQ-9907`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct WorkingSets {
-    roots: Vec<PathBuf>,
-    selections: Vec<vlie_workspace::WorkingSet>,
-}
-
-impl WorkingSets {
-    pub(crate) fn clear(&mut self) {
-        self.roots.clear();
-        self.selections.clear();
-    }
-
-    pub(crate) fn push(&mut self, root: PathBuf, selection: vlie_workspace::WorkingSet) {
-        self.roots.push(root);
-        self.selections.push(selection);
-    }
-
-    pub(crate) fn patterns(&self) -> Vec<String> {
-        self.selections
-            .iter()
-            .flat_map(|selection| selection.patterns().iter().cloned())
-            .collect()
-    }
-
-    pub(crate) fn contains_file(&self, db: &VlieDatabase, file: FileId, path: &Path) -> bool {
-        if self
-            .selections
-            .iter()
-            .all(vlie_workspace::WorkingSet::is_unrestricted)
-        {
-            return true;
-        }
-        let Some(owner) = crate::workspace::folder_holding(&self.roots, path) else {
-            return true;
-        };
-        let Some(index) = self.roots.iter().position(|root| *root == owner) else {
-            return true;
-        };
-        let selection = &self.selections[index];
-        if selection.is_unrestricted() {
-            return true;
-        }
-        let module = db
-            .module_assignments()
-            .and_then(|assignments| assignments.module_of(db, file));
-        selection.includes_module(module.as_deref())
     }
 }
 
