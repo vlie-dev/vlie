@@ -451,21 +451,26 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   wildcards (`REQ-5688`).
 - `upward_projection` (`walk/resolve.rs`) implements JLS §4.10.5 upward
   projection for Java `var` declarations. `project_captures` applies the
-  same projection to selected capture sites. A lower bound mentioning a
-  projected capture yields an unbounded wildcard. Java lambda results
-  and joined method reference returns retain captures throughout joint
-  constraint solving, including dependent bounds and containment.
-  `type_method_ref` and `finish_lambda` record the SAM type after
-  projecting its instantiated arguments with `project_callback_type`.
-  `finish_lambda` also applies `project_invocation_captures` to the
-  final lambda return target, so wrapped calls and structured result
-  targets can be checked without requiring a capture of the invocation
-  itself. Split conditional and switch arguments project their
-  instantiated formal before recording it. Method type arguments also
-  project invocation-local captures before recording, including when a
-  nested solve keeps the enclosing target's captures. Expression
-  captures retain their identity. `close` projects invocation-internal
-  captures leaving `Solution::types`.
+  same projection to selected capture sites, tracking each projected
+  F-bounded capture's `CAPTURE_SELF` placeholder so direct type-argument
+  self-references project to `?` (`TypeArg::Star`) and non-argument
+  self-references (such as an array element `B[]`) project to
+  `java.lang.Object` (yielding e.g. `? extends Object[]`), while
+  unprojected nested captures retain their own self-placeholders. A
+  lower bound mentioning a projected capture yields an unbounded
+  wildcard. Java lambda results and joined method reference returns
+  retain captures throughout joint constraint solving, including
+  dependent bounds and containment. `type_method_ref` and
+  `finish_lambda` record the SAM type after projecting its instantiated
+  arguments with `project_callback_type`. `finish_lambda` also applies
+  `project_invocation_captures` to the final lambda return target, so
+  wrapped calls and structured result targets can be checked without
+  requiring a capture of the invocation itself. Split conditional and
+  switch arguments project their instantiated formal before recording
+  it. Method type arguments also project invocation-local captures
+  before recording, including when a nested solve keeps the enclosing
+  target's captures. Expression captures retain their identity. `close`
+  projects invocation-internal captures leaving `Solution::types`.
 - Capture conversion inside Kotlin typing follows Kotlin's own variance
   and projection rules rather than JLS §5.1.10.
 

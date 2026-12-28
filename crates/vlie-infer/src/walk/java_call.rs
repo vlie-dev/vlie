@@ -916,11 +916,13 @@ pub(super) fn type_method_ref<'db>(
         super::func::infer_method_ref_combine(ctx, arg, receiver, type_ref.as_ref(), &method_name);
     ctx.pop_expected();
     if let Some(target) = ctx.functional_targets.get_mut(&arg) {
-        *target = super::resolve::project_callback_type(ctx.db, *target);
+        *target = super::resolve::project_callback_type(ctx.db, ctx.view, *target);
     }
     // Return the live type to the solver, but record its projected SAM type.
     let recorded = match ty {
-        InferTy::Resolved(t) => InferTy::Resolved(super::resolve::project_callback_type(ctx.db, t)),
+        InferTy::Resolved(t) => {
+            InferTy::Resolved(super::resolve::project_callback_type(ctx.db, ctx.view, t))
+        }
         _ => ty.clone(),
     };
     ctx.in_progress.record_expr(arg, recorded);
@@ -1295,7 +1297,7 @@ pub(super) fn infer_generic_invocation<'db>(
     if !sol.inconsistent && mode != crate::infer::CompletionMode::Applicability && !diamond {
         let recorded = solved
             .iter()
-            .map(|&ty| super::resolve::project_invocation_captures(db, ty))
+            .map(|&ty| super::resolve::project_invocation_captures(db, ctx.view, ty))
             .collect();
         ctx.in_progress
             .method_type_args
@@ -1461,7 +1463,7 @@ fn record_split_arguments<'db>(
         if let Some(formal) = formal_of(ctx, k)
             && !formal.has_error(ctx.db)
         {
-            let recorded = super::resolve::project_callback_type(ctx.db, formal);
+            let recorded = super::resolve::project_callback_type(ctx.db, ctx.view, formal);
             ctx.in_progress
                 .record_expr(arg, InferTy::Resolved(recorded));
         }
@@ -1559,8 +1561,8 @@ fn finish_lambda<'db>(
             return;
         }
     }
-    let ret = super::resolve::project_invocation_captures(ctx.db, ret);
-    let formal = super::resolve::project_callback_type(ctx.db, formal);
+    let ret = super::resolve::project_invocation_captures(ctx.db, ctx.view, ret);
+    let formal = super::resolve::project_callback_type(ctx.db, ctx.view, formal);
     ctx.lambda_targets.insert(lambda, ret);
     ctx.functional_targets.insert(lambda, formal);
     if implicit {
@@ -1590,7 +1592,7 @@ fn finish_lambda<'db>(
             }
             _ => ty,
         };
-        let ty = super::resolve::project_callback_type(ctx.db, ty);
+        let ty = super::resolve::project_callback_type(ctx.db, ctx.view, ty);
         ctx.in_progress.record_expr(lambda, InferTy::Resolved(ty));
     }
     if generic {
@@ -1824,7 +1826,7 @@ pub(super) fn check_arguments<'db>(
             check_against_formal(ctx, call, leaf, formal, false);
         }
         if split && super::overload::met_by_form(ctx, arg) && !formal.has_error(ctx.db) {
-            let recorded = super::resolve::project_callback_type(ctx.db, formal);
+            let recorded = super::resolve::project_callback_type(ctx.db, ctx.view, formal);
             ctx.in_progress
                 .record_expr(arg, InferTy::Resolved(recorded));
         }

@@ -6116,3 +6116,80 @@ fn bounded_late_t_charges_enclosing_call() {
         "expected lateT to stay clean, got: {summary:?}"
     );
 }
+
+#[test]
+fn unprojected_nested_capture_preserves_same_key_self_placeholder() {
+    let (mut db, sf) =
+        TestDb::single_java("interface Box<A, B> {}\ninterface Self<T extends Self<T>> {}");
+    db.seal_workspace();
+    let db = db.db();
+    let file_id = sf.file_id(db);
+    let view = vlie_def::ClassViewKey::of_file(db, file_id);
+    let box_tid = vlie_def::resolve_type_id_from(db, file_id, "", "Box").expect("Box");
+    let self_tid = vlie_def::resolve_type_id_from(db, file_id, "", "Self").expect("Self");
+
+    // Both the outer projected capture and the inner unprojected expression
+    // capture share the same `(owner, index) = (Self, 0)`.
+    let self_ph = Type::capture_self_placeholder(db, self_tid, 0);
+    let inner_upper = Type::new(
+        db,
+        TypeKind::Applied {
+            base: self_tid,
+            args: Box::new([TypeArg::Invariant(self_ph)]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let inner_capture = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: self_tid,
+            index: 0,
+            upper: inner_upper,
+            lower: None,
+            site: vlie_types::CaptureSite::Expression(1),
+        },
+        Nullability::NotNull,
+    );
+    // Outer projected capture has upper `Box<CAP_SELF, inner_capture>`.
+    let outer_upper = Type::new(
+        db,
+        TypeKind::Applied {
+            base: box_tid,
+            args: Box::new([
+                TypeArg::Invariant(self_ph),
+                TypeArg::Invariant(inner_capture),
+            ]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let outer_capture = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: self_tid,
+            index: 0,
+            upper: outer_upper,
+            lower: None,
+            site: vlie_types::CaptureSite::Argument(0),
+        },
+        Nullability::NotNull,
+    );
+
+    let projected = super::resolve::project_invocation_captures(db, view, outer_capture);
+    let TypeKind::Applied { base, args, .. } = projected.kind(db) else {
+        panic!("expected projected Applied Box, got {projected:?}");
+    };
+    assert_eq!(*base, box_tid);
+    assert_eq!(args.len(), 2);
+    assert_eq!(
+        args[0],
+        TypeArg::Star,
+        "outer capture's own self-placeholder must project to `?`"
+    );
+    assert_eq!(
+        args[1],
+        TypeArg::Invariant(inner_capture),
+        "unprojected inner capture with the same (owner, index) must keep its own self-placeholder"
+    );
+}
