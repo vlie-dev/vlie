@@ -66,7 +66,7 @@ pub(crate) fn ensure_synced(
     //
     // Each of those syncs again as `vlie sync --resync` does, so the
     // interrupted output of an earlier run can't stand in for a new one.
-    let plain = sync_options(repo_dir);
+    let plain = sync_options(project, repo_dir);
     let from_scratch = plain.clone().resync();
     let synced = |options| sync_and_stamp(project, options).map(|()| None);
     if resync {
@@ -78,7 +78,7 @@ pub(crate) fn ensure_synced(
             println!("{}'s model doesn't load ({e}); syncing again", project.name);
             synced(&from_scratch)
         }
-        Ok(Some(_)) if !synced_by(repo_dir, SYNC_FINGERPRINT) => {
+        Ok(Some(_)) if !synced_by(repo_dir, &project_stamp(project)) => {
             println!(
                 "{} was synced by an older sync; syncing again",
                 project.name
@@ -104,10 +104,26 @@ pub(crate) fn ensure_synced(
 /// The options every corpus sync of `repo_dir` runs with. The harness
 /// downloaded the project at a pinned commit to build it, so it vouches for
 /// the root itself and needs no entry in the user's trust list.
-fn sync_options(repo_dir: &Path) -> vlie_project::SyncOptions {
-    vlie_project::SyncOptions::new(repo_dir.to_path_buf())
+fn sync_options(project: &Project, repo_dir: &Path) -> vlie_project::SyncOptions {
+    let mut options = vlie_project::SyncOptions::new(repo_dir.to_path_buf())
         .with_trust_policy(vlie_project::TrustPolicy::ClientTrusted)
-        .with_progress(log_line)
+        .with_progress(log_line);
+    for property in project.build_properties {
+        let properties = options.settings.properties_mut(property.tool);
+        properties.insert(property.name.to_owned(), property.value.to_owned());
+    }
+    options
+}
+
+/// Catalog settings are part of the model's identity, including on an
+/// unchanged checkout. Keep existing stamps for projects with no properties.
+fn project_stamp(project: &Project) -> String {
+    if project.build_properties.is_empty() {
+        return SYNC_FINGERPRINT.to_owned();
+    }
+    let properties = format!("{:?}", project.build_properties);
+    let digest = xxhash_rust::xxh3::xxh3_128(properties.as_bytes());
+    format!("{SYNC_FINGERPRINT}:{digest:032x}")
 }
 
 /// Syncs `repo_dir` again when a build file changed since the model there
@@ -124,7 +140,7 @@ fn refresh_if_stale(project: &Project, repo_dir: &Path) -> Option<String> {
 
     let outcome = vlie_project::ensure_model_current(
         repo_dir,
-        &sync_options(repo_dir),
+        &sync_options(project, repo_dir),
         vlie_project::SyncCheckMode::AutoSync,
     );
     let outcome = match outcome {
@@ -176,7 +192,7 @@ pub(super) fn model_status(config: &vlie_project::ProjectConfig) -> &'static str
 }
 
 /// Runs the sync `options` describe and stamps the model it writes with
-/// [`SYNC_FINGERPRINT`]. The stamp is removed first, and a resync discards
+/// `project_stamp(project)`. The stamp is removed first, and a resync discards
 /// the stale model itself, so a failed sync leaves neither behind for the
 /// check run to misread as a current synced model. The sync prints nothing
 /// itself; each build run, build phase and partial-sync warning it reports
@@ -187,9 +203,15 @@ fn sync_and_stamp(
 ) -> Result<(), vlie_project::SyncError> {
     let repo_dir = options.project_dir.as_path();
     let _ = std::fs::remove_file(stamp_path(repo_dir));
+    for property in project.build_properties {
+        log_line(&format!(
+            "{:?} {}={} ({})",
+            property.tool, property.name, property.value, property.reason
+        ));
+    }
     match vlie_project::sync(repo_dir, options) {
         Ok(config) => {
-            if let Err(e) = std::fs::write(stamp_path(repo_dir), SYNC_FINGERPRINT) {
+            if let Err(e) = std::fs::write(stamp_path(repo_dir), project_stamp(project)) {
                 eprintln!(
                     "Warning: couldn't stamp {}'s model, so it will sync again next time: {e}",
                     project.name
@@ -224,7 +246,7 @@ fn sync_and_stamp(
 /// The file beside the model that names the sync that wrote it. It is the
 /// corpus harness's own record, so the product's `project.json` format
 /// carries nothing of it.
-fn stamp_path(repo_dir: &Path) -> PathBuf {
+pub(super) fn stamp_path(repo_dir: &Path) -> PathBuf {
     repo_dir.join(".vlie/corpus-sync.stamp")
 }
 
@@ -363,6 +385,85 @@ mod tests {
         assert!(synced_by(&root, SYNC_FINGERPRINT));
     }
 
+    #[test]
+    fn catalog_properties_are_routed_to_their_own_tools() {
+        let project = Project::sync(
+            "fixture",
+            "owner/fixture",
+            "main",
+            "0",
+            projects::Language::Java,
+        )
+        .with_build_properties(&[
+            projects::BuildProperty {
+                tool: vlie_project::BuildPropertyTool::Maven,
+                name: "example.mode",
+                value: "maven",
+                reason: "Exercise Maven user properties.",
+            },
+            projects::BuildProperty {
+                tool: vlie_project::BuildPropertyTool::Gradle,
+                name: "example.mode",
+                value: "gradle",
+                reason: "Exercise Gradle project properties.",
+            },
+        ]);
+        let settings = sync_options(&project, Path::new(".")).settings;
+        assert_eq!(settings.maven.properties["example.mode"], "maven");
+        assert_eq!(settings.gradle.properties["example.mode"], "gradle");
+        assert!(settings.bazel.targets.is_empty());
+        settings.validate().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn catalog_properties_reach_gradle_and_invalidate_the_model() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
+        let wrapper = root.join("gradlew");
+        std::fs::write(
+            &wrapper,
+            r#"#!/bin/sh
+case "$*" in *vlieProjectModel*) ;; *) exit 0;; esac
+printf '%s\n' "$*" >> runs.txt
+mkdir -p .vlie
+printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-output.json
+"#,
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let project = projects::all().find(|p| p.name == "grpc-java").unwrap();
+        ensure_synced(project, &root, false).unwrap();
+        ensure_synced(project, &root, false).unwrap();
+        std::fs::write(
+            root.join("build.gradle"),
+            "plugins { id 'java' }\n// changed\n",
+        )
+        .unwrap();
+        ensure_synced(project, &root, false).unwrap();
+        let ordinary = Project::sync(
+            "fixture",
+            "owner/fixture",
+            "main",
+            "0",
+            projects::Language::Java,
+        );
+        ensure_synced(&ordinary, &root, false).unwrap();
+        let runs = std::fs::read_to_string(root.join("runs.txt")).unwrap();
+        let runs: Vec<_> = runs.lines().collect();
+        assert_eq!(runs.len(), 3);
+        assert!(runs[0].contains("-PskipCodegen=true"));
+        assert!(runs[1].contains("-PskipCodegen=true"));
+        assert!(runs[0].contains("-PskipAndroid=true"));
+        assert!(runs[1].contains("-PskipAndroid=true"));
+        assert!(!runs[2].contains("-PskipCodegen"));
+        assert!(!runs[2].contains("-PskipAndroid"));
+        assert!(synced_by(&root, &project_stamp(&ordinary)));
+    }
+
     /// REQ-7925: a stale model whose refresh fails stays in use, and every
     /// preparation gives the failure, the cached one included.
     #[cfg(unix)]
@@ -437,6 +538,7 @@ mod tests {
             commit: "0000000000000000000000000000000000000000",
             language: projects::Language::Java,
             model: projects::Model::Sync,
+            build_properties: &[],
         };
         let result = ensure_synced(&project, root, true);
         assert!(matches!(result, Err(vlie_project::SyncError::NoBuild)));
@@ -474,6 +576,7 @@ mod tests {
         std::fs::write(
             &script,
             "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
+             printf '%s\\n' \"$*\" >> \"$here/runs.txt\"\n\
              case \"$*\" in *dependency:list*) mkdir -p .vlie; \
              echo none > .vlie/dependencies.txt;; esac\n\
              case \"$1\" in help:effective-pom) mkdir -p .vlie; \
@@ -491,13 +594,25 @@ mod tests {
     #[test]
     fn a_sync_reports_its_build_runs_to_the_sink() {
         let dir = fake_maven_project();
-        let project = projects::all().next().unwrap();
+        let project = Project::sync(
+            "fixture",
+            "owner/fixture",
+            "main",
+            "0",
+            projects::Language::Java,
+        )
+        .with_build_properties(&[projects::BuildProperty {
+            tool: vlie_project::BuildPropertyTool::Maven,
+            name: "example.mode",
+            value: "enabled",
+            reason: "Exercise Maven user properties in the fixture.",
+        }]);
         let (sent, received) = std::sync::mpsc::channel();
 
-        let options = sync_options(dir.path()).with_progress(move |line| {
+        let options = sync_options(&project, dir.path()).with_progress(move |line| {
             let _ = sent.send(line.to_owned());
         });
-        sync_and_stamp(project, &options).unwrap();
+        sync_and_stamp(&project, &options).unwrap();
 
         let lines: Vec<String> = received.try_iter().collect();
         let runs: Vec<&String> = lines
@@ -515,6 +630,13 @@ mod tests {
                 .any(|line| line.starts_with("Maven build phase: ")),
             "{lines:?}"
         );
-        assert!(synced_by(dir.path(), SYNC_FINGERPRINT));
+        let arguments = std::fs::read_to_string(dir.path().join("runs.txt")).unwrap();
+        assert!(!arguments.is_empty());
+        assert!(
+            arguments
+                .lines()
+                .all(|line| line.contains("-Dexample.mode=enabled"))
+        );
+        assert!(synced_by(dir.path(), &project_stamp(&project)));
     }
 }

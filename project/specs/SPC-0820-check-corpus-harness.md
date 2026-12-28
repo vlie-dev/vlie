@@ -67,7 +67,7 @@ states:
 
 | Property             | Value                                                                                                                                                  |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Partially implemented** — 300-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                 |
+| Implementation state | **Partially implemented** — 299-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                 |
 | Owning crate         | `vlie-corpus` (`crates/vlie-corpus/src/check_corpus/*`, `crates/vlie-corpus/src/corpus/toolchains.rs`, `crates/vlie-corpus/src/rusage.rs`, `build.rs`) |
 | CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                            |
 
@@ -128,7 +128,7 @@ vlie-corpus check-corpus-report --artifacts <dir> --out <dir> [--projects a,b] [
 
 ```mermaid
 flowchart LR
- Projects["300 pinned projects (java / kotlin / mixed)"] --> Prepare["Sequential download + model (git checkout, vlie sync or OpenJDK model)"]
+ Projects["299 pinned projects (java / kotlin / mixed)"] --> Prepare["Sequential download + model (git checkout, vlie sync or OpenJDK model)"]
  Prepare --> Build["Build vlie (--profile release) or use --vlie"]
  Build --> Pool["LPT-ordered Rayon pool (memory-bounded --jobs)"]
  Pool --> Cache["Result cache (tests/.cache/check-corpus/.results/)"]
@@ -139,7 +139,7 @@ flowchart LR
  Out --> Merge["CI: vlie-corpus check-corpus-report -> report.json, report.md, summary.md"]
 ```
 
-### Project catalog (`300` projects)
+### Project catalog (`299` projects)
 
 Projects are declared in
 `crates/vlie-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
@@ -160,11 +160,16 @@ remain free of Kotlin interop noise. Every `Model::Sync` and
 (no Ant-only projects such as `lombok`), ensuring `vlie sync` produces a
 build-tool-vouched model for corpus and oracle checks. Any project on
 which `vlie check` panics stays out of the active project list until
-fixed because it cannot hold a stable baseline (`REQ-3759`).
+fixed because it cannot hold a stable baseline (`REQ-3759`). The Java
+catalog excludes `derive4j` because its release tags require Fugue 2.6.1
+or 2.7.0 in examples and processor tests. Neither is available in Maven
+Central, and the declared JCenter repository is retired. Its latest
+release still requires 2.7.0. The catalog records the reason when no
+buildable pin is available (`REQ-7078`).
 
 | Category (`--language`) | Count | Contents                                                                                                     | Model kind                                                           |
 | ----------------------- | ----: | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `java`                  |   100 | 95 pure-Java Maven/Gradle projects (no `.kt`) + 5 OpenJDK LTS trees (`openjdk-8`, `11`, `17`, `21`, `25`)    | `Model::Sync` (95) and `Model::OpenJdk { feature }` (5)              |
+| `java`                  |    99 | 94 pure-Java Maven/Gradle projects (no `.kt`) + 5 OpenJDK LTS trees (`openjdk-8`, `11`, `17`, `21`, `25`)    | `Model::Sync` (94) and `Model::OpenJdk { feature }` (5)              |
 | `kotlin`                |   100 | 100 pure-Kotlin Maven/Gradle projects (no `.java`), including JVM/Multiplatform, Compose, and Android Kotlin | `Model::Sync`                                                        |
 | `mixed`                 |   100 | 100 mixed `.java` + `.kt` projects, including the Kotlin compiler, `compose-multiplatform-core`, Gradle      | `Model::Sync` (99) and `Model::SyncExcluding(&["**/testData/"])` (1) |
 
@@ -211,19 +216,31 @@ they mutate shared Git, Maven, and Gradle caches:
   `--resync`, when it doesn't load, when its stamp differs from the
   current fingerprint, or when any external archive or class directory
   in `jar_pool` or `modules[*].dependencies` is absent from disk
-  (`REQ-7057`). Each of those removes the stamp and runs
-  `vlie_project::sync` with `SyncOptions::resync`, as
-  `vlie sync --resync` does, which discards the stale
-  `.vlie/project.json` before it runs the build, so a failed resync
-  leaves neither behind and an earlier run's leftover output can't stand
-  in for the new sync; a project with no model syncs plainly. A refresh
-  of a stale model that fails, or whose failure `.vlie/sync-run.json`
-  already records, keeps the last model in use and is that project's
-  preparation error; the project still has a model, so `--prepare`
-  doesn't name it. A model that doesn't load counts as unsynced in the
-  check run. `check_one` takes the project's preparation error and keeps
-  the `ProjectConfigError`; the preparation error takes precedence, and
-  either one opens the project's console report as
+  (`REQ-7057`). A catalog entry can declare Maven user properties or
+  Gradle project properties, each with a name, value, and reason. The
+  `BuildPropertyTool` type covers these two property destinations; Bazel
+  sync settings use target patterns. The harness passes properties
+  through validated `SyncOptions` for initial sync, explicit resync, and
+  refresh of stale build files. The corpus sync stamp includes the
+  catalog properties when present, so adding, changing, or removing them
+  also forces a resync of an otherwise unchanged checkout (`REQ-3751`).
+  `grpc-java` sets Gradle's `skipCodegen=true` to consume its checked-in
+  generated protobuf sources without a native generator, and
+  `skipAndroid=true` to select the non-Android build declared in its
+  settings. `poi` sets `jdkVersion=17` to select its Java 17 compilation
+  toolchain for javac capture. Each of those staleness conditions
+  removes the stamp and runs `vlie_project::sync` with
+  `SyncOptions::resync`, as `vlie sync --resync` does, which discards
+  the stale `.vlie/project.json` before it runs the build, so a failed
+  resync leaves neither behind and an earlier run's leftover output
+  can't stand in for the new sync; a project with no model syncs
+  plainly. A refresh of a stale model that fails, or whose failure
+  `.vlie/sync-run.json` already records, keeps the last model in use and
+  is that project's preparation error; the project still has a model, so
+  `--prepare` doesn't name it. A model that doesn't load counts as
+  unsynced in the check run. `check_one` takes the project's preparation
+  error and keeps the `ProjectConfigError`; the preparation error takes
+  precedence, and either one opens the project's console report as
   `sync or model load failed: <error>`, whether the check completes,
   crashes, compares for determinism or updates the baseline, and is
   recorded in the artifact's `sync_error`, so the report page for the
@@ -365,11 +382,12 @@ they mutate shared Git, Maven, and Gradle caches:
 - **Result cache (`cache.rs`, `REQ-7031`, `REQ-3761`).** Unless
   `--no-cache` or `--verify-determinism` is set, raw `CheckRun` outputs
   cache under `tests/.cache/check-corpus/.results/<key>.json`, keyed by
-  `SALT` (`"v3"`), project name, the measuring environment's digest, the
+  `SALT` (`"v4"`), project name, the measuring environment's digest, the
   bytes of `vlie` and of the `vlied` beside it, baseline bytes,
-  `.vlie-corpus-ref`, and `.vlie/project.json` file length. A machine
-  with no environment identity has no key, so it never reuses a result.
-  Any change to what a run measures requires bumping `SALT` in
+  `.vlie-corpus-ref`, `.vlie/project.json` contents, and the corpus sync
+  stamp (including catalog build properties). A machine with no
+  environment identity has no key, so it never reuses a result. Any
+  change to what a run measures requires bumping `SALT` in
   `crates/vlie-corpus/src/check_corpus/cache.rs`.
 - **Baseline schema and comparison (`baseline.rs`, `REQ-0312`,
   `REQ-3753`–`3758`, `REQ-9708`).** Each baseline lives at
@@ -569,11 +587,11 @@ corpus downloads or checks (`REQ-9401`).
 2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per
    project):** for `java` runs other than projects whose sync runs an
    Android Gradle subproject or nested build (`commonmark-java`,
-   `grpc-java`, `nullaway`), frees the runner's preinstalled Android SDK
-   (~10 GB) for extra disk space while keeping it for `kotlin`, `mixed`,
-   and those Android-bearing Java projects (`REQ-7079`); installs `mise`
-   tools (`java`, `gradle`, `maven`, plus `kotlin` for Kotlin and
-   Mixed), runs `vlie-corpus corpus toolchains`, runs
+   `nullaway`), frees the runner's preinstalled Android SDK (~10 GB) for
+   extra disk space while keeping it for `kotlin`, `mixed`, and those
+   Android-bearing Java projects (`REQ-7079`); installs `mise` tools
+   (`java`, `gradle`, `maven`, plus `kotlin` for Kotlin and Mixed), runs
+   `vlie-corpus corpus toolchains`, runs
    `check-corpus --project <p> --vlie target/release/vlie --no-cache`,
    and uploads the run artifact and log.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`

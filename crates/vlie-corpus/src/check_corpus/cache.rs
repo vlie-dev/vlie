@@ -27,7 +27,7 @@ use super::environment::Environment;
 /// floor, a different set of counted diagnostics, a different relativization.
 /// Without this, a semantics change would silently serve results computed under
 /// the old rules.
-const SALT: &str = "v3";
+const SALT: &str = "v4";
 
 const CACHE_DIR: &str = "tests/.cache/check-corpus/.results";
 
@@ -79,13 +79,19 @@ pub(crate) fn key(
     std::fs::read_to_string(project_dir.join(super::download::REVISION_FILE))
         .unwrap_or_default()
         .hash(&mut hasher);
-    // Sync state changes the classpath and therefore the diagnostics.
-    project_dir
-        .join(".vlie/project.json")
-        .metadata()
-        .map(|m| m.len())
-        .unwrap_or(0)
-        .hash(&mut hasher);
+    // Sync state and catalog build properties can change the classpath or
+    // generated sources even when the model has the same byte length.
+    for input in [
+        project_dir.join(".vlie/project.json"),
+        super::sync::stamp_path(project_dir),
+    ] {
+        let content = match std::fs::read(input) {
+            Ok(content) => Some(content),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return None,
+        };
+        content.hash(&mut hasher);
+    }
 
     Some(format!("{:016x}", hasher.finish()))
 }
@@ -165,6 +171,28 @@ mod tests {
         assert_eq!(key(Some(&a)), key(Some(&a.clone())));
         assert_ne!(key(Some(&a)), key(Some(&b)));
         assert_eq!(key(None), None, "unknown identity never reuses a result");
+    }
+
+    /// A changed classpath or catalog build configuration invalidates an
+    /// earlier result, even if the serialized model length does not change.
+    #[test]
+    fn the_key_follows_the_model_and_build_properties() {
+        let (dir, binary, baseline) = inputs();
+        let a = env("m1", "jdk21");
+        let key = || key(&binary, dir.path(), &baseline, "p", Some(&a));
+        let model = dir.path().join(".vlie/project.json");
+        let stamp = super::super::sync::stamp_path(dir.path());
+        std::fs::create_dir_all(model.parent().unwrap()).unwrap();
+        std::fs::write(&model, "model-a").unwrap();
+        std::fs::write(&stamp, "properties-a").unwrap();
+        let before = key();
+        assert!(before.is_some());
+        std::fs::write(&model, "model-b").unwrap();
+        assert_ne!(key(), before);
+        std::fs::write(&model, "model-a").unwrap();
+        assert_eq!(key(), before);
+        std::fs::write(&stamp, "properties-b").unwrap();
+        assert_ne!(key(), before);
     }
 
     /// The same inputs under different cache roots measure the same thing.
