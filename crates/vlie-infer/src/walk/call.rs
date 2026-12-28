@@ -6568,17 +6568,23 @@ pub(super) fn retype_poly_argument<'db>(
 
 /// [`retype_poly_argument`] for the invocation the check phase chose, whose
 /// argument `arg_id` then has the type its final inference gives it, which
-/// is recorded (REQ-5831): a type holding a capture of the invocation
-/// outlives it nowhere, so the argument keeps what it had (ADR-0541). Returns
-/// the type the check gave the argument, recorded or not.
+/// is recorded (REQ-5831), with invocation-local Java captures projected
+/// out of the selected type. Returns the type the check gave the argument
+/// with captures intact for the rest of the invocation's checking.
 pub(super) fn retype_and_record_poly_argument<'db>(
     ctx: &mut InferenceContext<'db>,
     arg_id: ExprId<'db>,
     target: Type<'db>,
 ) -> Option<Type<'db>> {
     let t = retype_poly_argument(ctx, arg_id, target)?;
-    if !t.has_transient_capture(ctx.db) && !matches!(ctx.bwsm.body.exprs[arg_id], Expr::If { .. }) {
-        ctx.in_progress.record_expr(arg_id, InferTy::Resolved(t));
+    if !matches!(ctx.bwsm.body.exprs[arg_id], Expr::If { .. }) {
+        if super::flow::is_java(ctx) {
+            let recorded = super::resolve::project_invocation_captures(ctx.db, t);
+            ctx.in_progress
+                .record_expr(arg_id, InferTy::Resolved(recorded));
+        } else if !t.has_transient_capture(ctx.db) {
+            ctx.in_progress.record_expr(arg_id, InferTy::Resolved(t));
+        }
     }
     Some(t)
 }

@@ -409,7 +409,12 @@ it against the other sources needs one.
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java,
   tests/diagnostics/java/10-type-inference/CaptureResultProjection_stream_map_lambda.java,
-  tests/diagnostics/java/10-type-inference/CaptureResultProjection_supplier_lambda.java]
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_supplier_lambda.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_flat_map.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_bound.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_dependent_bound.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_wrapped_lambda.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_structured_target.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
 javac 25 compiles without an error at the project's language level.

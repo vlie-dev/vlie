@@ -1229,7 +1229,6 @@ fn join_argument<'db>(
             }
             if !crate::kotlin_view::is_unit(db, ret) {
                 for result in &lambda.results {
-                    let mut capture_site = argument_capture_site(source);
                     let lhs = match result {
                         // A generic call among the results whose return
                         // variable JLS 18.5.2.1 resolves first meets the
@@ -1249,20 +1248,12 @@ fn join_argument<'db>(
                             if super::flow::is_java(ctx)
                                 && let Some(eager) = eager_return(ctx, policy, sess, joined, ret)
                             {
-                                if let Some(var) = sess.var_of(db, joined) {
-                                    capture_site = CaptureSite::Resolution(var);
-                                }
                                 eager
                             } else {
                                 joined
                             }
                         }
                         LambdaResult::Type(t) => *t,
-                    };
-                    let lhs = if super::flow::is_java(ctx) {
-                        callback_result_bound(db, sess, lhs, ret, capture_site)
-                    } else {
-                        lhs
                     };
                     constraints.push(compatible(lhs, ret, source));
                 }
@@ -1320,7 +1311,6 @@ fn join_argument<'db>(
             if !crate::kotlin_view::is_unit(db, sam_ret) {
                 let site = argument_capture_site(source);
                 let ret = super::resolve::capture_java_type(ctx, to_ref_vars(method.ret), site);
-                let ret = callback_result_bound(db, sess, ret, sam_ret, site);
                 outputs.extend(sess.vars_in(db, ret));
                 constraints.push(compatible(ret, sam_ret, source));
             }
@@ -1341,24 +1331,6 @@ fn argument_capture_site(source: BoundSource) -> CaptureSite {
         BoundSource::Argument(k) => CaptureSite::Argument(k),
         _ => CaptureSite::Argument(u16::MAX),
     }
-}
-
-/// When a Java callback contributes its result type as a lower bound of
-/// its result variable, project the captures introduced by its return
-/// conversion (JLS 4.10.5). In a structured target such as `List<T>` the
-/// capture still has to participate in argument containment; captures
-/// supplied by other arguments or an expression also retain their identity.
-fn callback_result_bound<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    sess: &InferenceSession<'db>,
-    result: Type<'db>,
-    target: Type<'db>,
-    capture_site: CaptureSite,
-) -> Type<'db> {
-    if sess.var_of(db, target).is_none() || !result.has_transient_capture(db) {
-        return result;
-    }
-    super::resolve::project_captures(db, result, &|site| site == capture_site)
 }
 
 /// `‹lhs → rhs›` (JLS 18.2.2), attributed to `source`.

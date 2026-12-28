@@ -1,0 +1,21 @@
+## Source
+import java.util.*;
+import java.util.function.*;
+
+abstract class A {
+    abstract <K> Map<K, ?> f();
+    abstract <R> void g(Supplier<R> s);
+    void m() { g(this::f); }
+}
+
+## Inference: A.f
+  (no expressions)
+
+## Inference: A.g
+  (no expressions)
+
+## Inference: A.m
+  158..162    "this"                This                A
+  158..165    "this::f"             MethodRef           Supplier<Map<Object!, *>!>!
+  155..166    " g(this::f)"         Call                Unit
+  153..169    " { g(this::f); }"    Block               Unit

@@ -1,0 +1,20 @@
+## Source
+import java.util.*;
+import java.util.stream.*;
+
+abstract class A {
+    abstract <T> Map<?, T> f(T t);
+    void m(Stream<A> s) { s.map(a -> a.f("x")); }
+}
+
+## Inference: A.f
+  (no expressions)
+
+## Inference: A.m
+  127..129    " s"                  Path                Stream<A!>!
+  138..140    " a"                  Path                A!
+  143..146    "\"x\""               Literal             String
+  138..147    " a.f(\"x\")"         Call                Map<capture of Object!!, String!>!
+  134..147    "a -> a.f(\"x\")"     Lambda              Function<in A!, out Map<*, String!>!>!
+  127..148    " s.map(a -> a.f(\"x\"))"  Call                Stream<Map<*, String!>!>!
+  125..151    " { s.map(a -> a.f(\"x\")); }"  Block               Unit
