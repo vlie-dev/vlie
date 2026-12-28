@@ -1,6 +1,10 @@
 # Builds, checks and tests `vlie`, `vlied` and the rest of the Rust workspace.
 # `ci.yml` and `nightly.yml` call it. `ci.yml` turns the memory budgets and the fuzzing on or off.
 #
+# `full` runs every test. Without it, as on a pull request, Clippy and the API
+# documentation still cover the workspace, and `selected-tests` runs the tests
+# `cargo xtask verify --fast` picks for the change.
+#
 # Stable Rust comes from `rust-toolchain.toml`. This workflow pins the additional
 # fuzzing nightly and mise, which installs tools from `mise.toml`. Only `main`
 # saves the Rust cache, so manual runs on feature branches cannot evict the
@@ -14,6 +18,10 @@ name: Build and test
 on:
   workflow_call:
     inputs:
+      full:
+        description: "Run every test, not only the ones picked for the change"
+        required: true
+        type: boolean
       memory:
         description: "Check the memory budgets"
         required: true
@@ -24,6 +32,10 @@ on:
         type: boolean
   workflow_dispatch:
     inputs:
+      full:
+        description: "Run every test, not only the ones picked for the change"
+        type: boolean
+        default: true
       memory:
         description: "Check the memory budgets"
         type: boolean
@@ -92,6 +104,7 @@ jobs:
 
   msrv:
     name: Minimum Rust version
+    if: inputs.full
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -123,12 +136,14 @@ jobs:
   # `xtask` once on one runner.
   build:
     name: Build test binaries
+    if: inputs.full
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - *checkout
       - *toolchain
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - &build-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: ci-build
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -137,7 +152,8 @@ jobs:
         with:
           version: 2026.12.5
           install: false
-      - name: Restore the Kotlin libraries
+      - &restore-kotlin-libraries
+        name: Restore the Kotlin libraries
         id: kotlin-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -147,7 +163,8 @@ jobs:
       # JARs. Maven Central rate-limits shared runner addresses, so a failed
       # download is retried on its Google-hosted mirror; the checksum holds
       # both to the same bytes.
-      - name: Download and verify the Kotlin libraries
+      - &fetch-kotlin-libraries
+        name: Download and verify the Kotlin libraries
         run: |
           mkdir -p "$RUNNER_TEMP/kotlin"
           fetch() {
@@ -260,7 +277,8 @@ jobs:
       # The jimage reader's test reads a real JDK 27 runtime image, in format
       # 1.1, which no other JDK writes (REQ-9470); the test fails where
       # `VLIE_TEST_JDK_27` names no JDK 27 home on CI.
-      - name: Install JDK 27 for the jimage test
+      - &jdk-27
+        name: Install JDK 27 for the jimage test
         run: |
           mise install java@temurin-27.0.1.1+4
           echo "VLIE_TEST_JDK_27=$(mise where java@temurin-27.0.1.1+4)" >> "$GITHUB_ENV"
@@ -279,16 +297,19 @@ jobs:
           } >> "$GITHUB_ENV"
       # The sync tests run real Gradle and Maven builds and fail when either is
       # missing.
-      - name: Install Gradle, Maven and nextest
+      - &test-tools
+        name: Install Gradle, Maven and nextest
         run: mise install gradle maven github:nextest-rs/nextest
       # The API-change scenario compiles its result with javac and kotlinc
       # (REQ-1416).
-      - name: Install kotlinc
+      - &kotlinc
+        name: Install kotlinc
         run: |
           mise install kotlin
           echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
       # Gradle 5 needs an older JVM to compile the bundled model init script.
-      - name: Install the Gradle 5 sync test toolchain
+      - &gradle-5
+        name: Install the Gradle 5 sync test toolchain
         run: |
           mise install gradle@5.5.1 java@temurin-11.0.33.1+1
           echo "VLIE_TEST_GRADLE_5=$(mise exec gradle@5.5.1 -- which gradle)" >> "$GITHUB_ENV"
@@ -296,7 +317,8 @@ jobs:
       # The Maven sync test runs its build offline and downloads the plugins
       # only when they are missing, so a run with this cache doesn't depend on
       # Maven Central. An older cache still holds most of them.
-      - name: Restore the Maven repository of the sync tests
+      - &maven-repository
+        name: Restore the Maven repository of the sync tests
         id: maven-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -325,6 +347,40 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+
+  # The tests of the changed crates and the gold fixtures the change can
+  # affect, so a pull request that breaks them doesn't reach the merge queue,
+  # where its failure restarts the groups behind it.
+  selected-tests:
+    name: Selected tests
+    if: ${{ !inputs.full }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      # The change is what the merge commit adds to its first parent.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - *toolchain
+      - *build-cache
+      - *mise
+      - *jdk
+      - *jdk-27
+      - *restore-kotlin-libraries
+      - *fetch-kotlin-libraries
+      - *set-kotlin-stdlib
+      - *test-tools
+      - *kotlinc
+      - *gradle-5
+      - *maven-repository
+      # Clippy has its own job, for the whole workspace. The `ci` profile runs
+      # every selected test, so one failure doesn't hide the others.
+      - name: Test the change
+        run: cargo xtask verify --fast --no-clippy --jobs "$(nproc)" --base "$BASE"
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || 'origin/main' }}
+          NEXTEST_PROFILE: ci
 
   # Runs the prebuilt `layers` and `diagnostics` gold binaries across 2
   # lightweight shards with zero Rust compilation, finishing alongside

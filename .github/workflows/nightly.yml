@@ -61,6 +61,7 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/build-and-test.yml
     with:
+      full: true
       memory: true
       fuzz: true
 
