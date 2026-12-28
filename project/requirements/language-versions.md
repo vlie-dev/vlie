@@ -93,8 +93,10 @@ version.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-resolve/src/constant/kotlin/tests.rs,
+  tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt]
 
 Vlie MUST support target language levels up to Java 27 and Kotlin 2.5
 across lexing, parsing, version gates, semantic analysis, type

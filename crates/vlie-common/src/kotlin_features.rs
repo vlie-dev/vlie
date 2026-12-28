@@ -121,6 +121,12 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::BugFix,
         opt_in_flag: None,
     },
+    KotlinFeature {
+        name: "IntrinsicConstEvaluation",
+        since: Some(KotlinVersion::V2_5),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: None,
+    },
 ];
 
 const _: () = assert!(KOTLIN_FEATURES.len() <= u64::BITS as usize);
@@ -307,5 +313,15 @@ mod tests {
         let receivers = KotlinFeatures::from_compiler_args(&["-Xcontext-receivers"]);
         assert!(receivers.explicitly_enabled("ContextReceivers"));
         assert!(!receivers.enabled("ContextParameters", at_2_1));
+        assert!(
+            !KotlinFeatures::default().enabled("IntrinsicConstEvaluation", KotlinVersion::V2_4)
+        );
+        assert!(KotlinFeatures::default().enabled("IntrinsicConstEvaluation", KotlinVersion::V2_5));
+        let intrinsic =
+            KotlinFeatures::from_compiler_args(&["-XXLanguage:+IntrinsicConstEvaluation"]);
+        assert!(intrinsic.enabled("IntrinsicConstEvaluation", KotlinVersion::V2_4));
+        let disabled =
+            KotlinFeatures::from_compiler_args(&["-XXLanguage:-IntrinsicConstEvaluation"]);
+        assert!(!disabled.enabled("IntrinsicConstEvaluation", KotlinVersion::V2_5));
     }
 }

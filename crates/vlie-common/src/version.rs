@@ -435,6 +435,7 @@ impl KotlinVersion {
     pub const V2_2: KotlinVersion = KotlinVersion::new(2, 2);
     pub const V2_3: KotlinVersion = KotlinVersion::new(2, 3);
     pub const V2_4: KotlinVersion = KotlinVersion::new(2, 4);
+    pub const V2_5: KotlinVersion = KotlinVersion::new(2, 5);
     /// Latest stable release (2.4, June 2026) — the default target.
     pub const LATEST: KotlinVersion = Self::V2_4;
 }
