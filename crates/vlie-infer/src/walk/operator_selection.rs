@@ -289,8 +289,6 @@ impl<'a, 'db> Search<'a, 'db> {
             &lookup.supers,
             self.call.method_name,
         );
-        // A member extension takes another receiver.
-        members.retain(|member| !super::call::is_extension_function(ctx, &member.candidate.name));
         let mut operators = Vec::new();
         for member in &mut members {
             let mapped = self.map_arguments(&mut member.candidate);

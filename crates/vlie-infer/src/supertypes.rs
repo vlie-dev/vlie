@@ -2132,6 +2132,98 @@ fn type_arg_from_supertype_arg<'db>(
                 other => other,
             }
         }
+        vlie_def::SupertypeTypeArg::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => {
+            let resolve_part =
+                |part: &vlie_def::SupertypeTypeArg<'db>| match type_arg_from_supertype_arg(
+                    db,
+                    view,
+                    class,
+                    current_args,
+                    part,
+                ) {
+                    TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => t,
+                    TypeArg::Star => Type::new_error(db),
+                };
+            let receiver_ty = receiver.as_deref().map(resolve_part);
+            let param_tys: Box<[Type<'db>]> = params.iter().map(resolve_part).collect();
+            let ret_ty = resolve_part(ret);
+            if view.source_view() != vlie_def::SourceView::Declared {
+                let arity =
+                    usize::from(receiver_ty.is_some()) + param_tys.len() + usize::from(*suspend);
+                let fn_name = format!("Function{arity}");
+                if let Some(fn_tid) =
+                    vlie_def::resolve_type_id_in_view(db, view, "kotlin.jvm.functions", &fn_name)
+                {
+                    let mut jvm_args: Vec<TypeArg<'db>> = receiver_ty
+                        .into_iter()
+                        .chain(param_tys.iter().copied())
+                        .map(TypeArg::Contravariant)
+                        .collect();
+                    if *suspend {
+                        let cont = vlie_def::resolve_type_id_in_view(
+                            db,
+                            view,
+                            "kotlin.coroutines",
+                            "Continuation",
+                        )
+                        .map(|cont_tid| {
+                            Type::new(
+                                db,
+                                TypeKind::Applied {
+                                    base: cont_tid,
+                                    args: Box::new([TypeArg::Contravariant(ret_ty)]),
+                                    outer: None,
+                                },
+                                vlie_types::Nullability::Unknown,
+                            )
+                        })
+                        .unwrap_or_else(|| Type::new_error(db));
+                        let object =
+                            vlie_def::resolve_type_id_in_view(db, view, "java.lang", "Object")
+                                .map(|obj_tid| {
+                                    Type::new(
+                                        db,
+                                        TypeKind::Applied {
+                                            base: obj_tid,
+                                            args: Box::new([]),
+                                            outer: None,
+                                        },
+                                        vlie_types::Nullability::Unknown,
+                                    )
+                                })
+                                .unwrap_or_else(|| Type::new_error(db));
+                        jvm_args.push(TypeArg::Contravariant(cont));
+                        jvm_args.push(TypeArg::Covariant(object));
+                    } else {
+                        jvm_args.push(TypeArg::Covariant(ret_ty));
+                    }
+                    return TypeArg::Invariant(Type::new(
+                        db,
+                        TypeKind::Applied {
+                            base: fn_tid,
+                            args: jvm_args.into_boxed_slice(),
+                            outer: None,
+                        },
+                        vlie_types::Nullability::Unknown,
+                    ));
+                }
+            }
+            TypeArg::Invariant(Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: receiver_ty,
+                    params: param_tys,
+                    ret: ret_ty,
+                    suspend: *suspend,
+                },
+                vlie_types::Nullability::Unknown,
+            ))
+        }
         vlie_def::SupertypeTypeArg::Wildcard => TypeArg::Star,
         // A type the provider couldn't resolve is one unknown type, which every
         // argument check accepts, unlike a `?`, which meets no invariant

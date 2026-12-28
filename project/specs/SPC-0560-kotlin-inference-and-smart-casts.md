@@ -50,9 +50,10 @@ states:
 | Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/writes.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
-context-driven and single-call source builder inference, suspend-lambda
-CPS decoding, trailing-lambda alignment, delegated-property/convention
-checks, and forward-walk smart casts are implemented.
+context-driven and single-call source builder inference, bytecode
+suspend function types, trailing-lambda alignment,
+delegated-property/convention checks, and forward-walk smart casts are
+implemented.
 
 ## Scope
 
@@ -60,11 +61,11 @@ This specification owns the Kotlin-specific parts of body type inference
 (extension-function calls, SAM conversion, builder inference, lambda
 typing cases, scope functions, operator conventions, callable
 references, index reads, throw-contract narrowing, suspend functions and
-JVM CPS suspend lambdas, platform-type coercions, delegated-property and
-loop/destructuring operator conventions) and the forward-walk smart-cast
-engine (`TypeRefinementMap`) shared by Java and Kotlin. It is a child of
-`SPC-0540` and delegates constraint-engine mechanics to `SPC-0570` and
-`SPC-0580`.
+bytecode suspend lambdas, platform-type coercions, delegated-property
+and loop/destructuring operator conventions) and the forward-walk
+smart-cast engine (`TypeRefinementMap`) shared by Java and Kotlin. It is
+a child of `SPC-0540` and delegates constraint-engine mechanics to
+`SPC-0570` and `SPC-0580`.
 
 ## Boundary
 
@@ -537,10 +538,10 @@ return the property's type with receiver arguments substituted.
   `checkNotNull(x)`, `requireNotNull(x)`, or `requireNonNull(x)` returns
   normally, `maybe_narrow_throw_contract` records `NotNull` for the
   first argument through the same facts as `!!` (`REQ-2257`).
-- **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source
-  `suspend fun` types carry `TypeKind::Function { suspend: true, .. }`,
-  and `Expr::SuspendPoint` transparently delegates to its inner
-  expression.
+- **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source and
+  bytecode `suspend` function types carry
+  `TypeKind::Function { suspend: true, .. }`, and `Expr::SuspendPoint`
+  transparently delegates to its inner expression.
 - **Platform-type coercions (`walk/entry.rs`)**: Flowing a `T!`
   (`Nullability::Unknown`) value into a Kotlin non-null return position
   emits `K46001` (`maybe_emit_return_platform_coercion`).
@@ -599,28 +600,37 @@ return the property's type with receiver arguments substituted.
 ### Suspend lambdas across the classpath boundary
 
 Kotlin compiles `suspend` lambdas via CPS transform, turning
-`suspend CoroutineScope. -> T` into:
+`suspend CoroutineScope.() -> T` into
+`kotlin.jvm.functions.Function2<CoroutineScope, Continuation<? super T>, Object>`
+in JVM bytecode while preserving the `suspend` flag and
+`kotlin.ExtensionFunctionType` annotation in `@kotlin.Metadata`.
 
-```text
-kotlin.jvm.functions.Function2<
- -kotlinx.coroutines.CoroutineScope,
- -kotlin.coroutines.Continuation<-T>,
- +java.lang.Object
->
-```
-
-- **CPS recognition (`walk/func.rs`, `walk/functional.rs`)**: For Kotlin
-  calls, `functional::kotlin_descriptor` invokes
-  `suspend_sam_signature`. When a parameter is
-  `kotlin.jvm.functions.FunctionN` whose penultimate type argument is
-  `kotlin.coroutines.Continuation<R>`, it strips the continuation and
-  trailing `Object` return and yields `(params = A1..An-1, ret = R)`,
-  allowing the lambda body to constrain `R` (`REQ-2263`). Keying on the
-  structural CPS encoding rather than hardcoding
-  `kotlinx.coroutines.runBlocking`/`launch`/`async`/`withContext`/`flow`
-  by name covers user-written classpath suspend builders uniformly. Java
-  callers see the raw JVM `FunctionN` signature with `Continuation` as
-  an ordinary parameter.
+- **Metadata-backed suspend function types (`vlie-stubs`, `vlie-def`,
+  `vlie-infer`)**: `KotlinType::function_arguments`
+  (`vlie-stubs/src/kotlin_model.rs`) unwraps any CPS `Continuation<R>`
+  and `Any?` tail on a `suspend` function type, and
+  `kotlin_types::declared`
+  (`vlie-def/src/decl_provider/kotlin_types.rs`) lowers it to
+  `TypeRef::Function` with `suspend: true` and any extension receiver
+  (marked by `kotlin.ExtensionFunctionType`) separated from positional
+  parameters. For bytecode supertype type arguments, `state_nullness`
+  (`vlie-def/src/decl_provider/kotlin_types.rs`) lowers function types
+  from `KotlinClassInfo::supertypes` into `SupertypeTypeArg::Function`
+  with the same `suspend` and receiver separation, and
+  `supertypes::type_arg_from_supertype_arg` surfaces them as
+  `TypeKind::Function` in Kotlin mode while projecting back to JVM
+  `FunctionN` for Java callers. In Kotlin mode (`SourceView::Declared`),
+  `vlie-infer` reads bytecode parameter types through
+  `TypeDecl::kotlin_value_parameters` for functions, methods, generic
+  constructors (`diamond_constructor_candidates`), callable references,
+  and parameter nullability checks, surfacing classpath `suspend` lambda
+  parameters — including those substituted through supertype type
+  arguments — as
+  `TypeKind::Function { receiver, params, ret, suspend: true }`
+  (`REQ-2263`, `REQ-2264`). That keeps the extension receiver apart from
+  positional parameters so lambda bodies resolve implicit `this` members
+  and constrain `R` directly. Java callers continue to read the raw JVM
+  `FunctionN` descriptor with `Continuation` as an ordinary parameter.
 - **Trailing-lambda alignment and Phase 1 argument mapping
   (`walk/kotlin_call/mapping.rs`, `walk/func.rs`,
   `walk/bare_call.rs`)**: Both `resolve_call_signature` and

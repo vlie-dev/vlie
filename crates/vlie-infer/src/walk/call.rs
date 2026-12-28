@@ -7436,10 +7436,14 @@ fn diamond_constructor_candidates<'db>(
                             .collect()
                     })
                     .unwrap_or_default();
+                let params = (!super::flow::is_java(ctx))
+                    .then(|| decl.kotlin_value_parameters(m.member_index))
+                    .flatten()
+                    .unwrap_or_else(|| decl.member_param_type_refs(db, m.member_index).to_vec());
                 (
                     m.member_index,
                     ctor_tps,
-                    decl.member_param_type_refs(db, m.member_index).to_vec(),
+                    params,
                     m.modifiers.contains(vlie_def::Modifiers::VARARG),
                 )
             })

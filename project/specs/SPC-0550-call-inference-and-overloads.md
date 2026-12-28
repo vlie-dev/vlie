@@ -809,13 +809,14 @@ compiled declarations.
   zero-argument constructor of an annotation without an explicit primary
   constructor.
 - An explicit receiver's own and inherited members form one level
-  (`receiver_members`), which drops an overridden supertype method
-  whatever nullness either writes. A parameter of a primitive and one of
-  its box are two methods where Java declares both, and so are Kotlin's
-  `Int` and `Int?`. Extensions in scope supply successive levels;
-  `extensions_in_scope_matching` filters by actual receiver and argument
-  applicability before accepting a level. When no extension applies but
-  the applicability search encountered a receiver-compatible
+  (`receiver_members`), excluding member extensions (which require an
+  extension receiver of their own) and dropping an overridden supertype
+  method whatever nullness either writes. A parameter of a primitive and
+  one of its box are two methods where Java declares both, and so are
+  Kotlin's `Int` and `Int?`. Extensions in scope supply successive
+  levels; `extensions_in_scope_matching` filters by actual receiver and
+  argument applicability before accepting a level. When no extension
+  applies but the applicability search encountered a receiver-compatible
   declaration, `extension::call_names` can recover from the nearest
   receiver-compatible scope. A search with no receiver-compatible
   declaration does not repeat the visible extension lookup for recovery.

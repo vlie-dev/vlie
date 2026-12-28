@@ -592,6 +592,15 @@ pub enum SupertypeTypeArg<'db> {
     /// in, or a shape not modeled here. Unlike [`Self::Wildcard`] it stands
     /// for one unknown type, so a consumer reads it as unknown, not as `?`.
     Unresolved,
+    /// A Kotlin function type written as a supertype type argument, such as
+    /// `suspend () -> Int` or `suspend Scope.(Int) -> String` in
+    /// `abstract class S : Handler<suspend Scope.(Int) -> String>`.
+    Function {
+        receiver: Option<Arc<SupertypeTypeArg<'db>>>,
+        params: Arc<[SupertypeTypeArg<'db>]>,
+        ret: Arc<SupertypeTypeArg<'db>>,
+        suspend: bool,
+    },
     /// A type a Kotlin clause writes, at any depth, which says whether it
     /// holds `null`: `String?` in `: Supplier<String?>`. One outside it is a
     /// Java clause's, whose nullness is unknown.
@@ -610,7 +619,8 @@ impl SupertypeTypeArg<'_> {
             Self::OwnTypeParam(_)
             | Self::EnclosingTypeParam { .. }
             | Self::Concrete(..)
-            | Self::Array(_) => Self::Stated {
+            | Self::Array(_)
+            | Self::Function { .. } => Self::Stated {
                 nullable,
                 ty: Arc::new(self),
             },
@@ -1568,6 +1578,42 @@ fn resolve_supertype_type_arg<'db>(
             return match direction {
                 crate::item_tree::WildcardBound::Extends => SupertypeTypeArg::Extends(bound),
                 crate::item_tree::WildcardBound::Super => SupertypeTypeArg::Super(bound),
+            };
+        }
+        TypeRef::Function {
+            context,
+            receiver,
+            params,
+            ret,
+            suspend,
+            ..
+        } => {
+            let receiver = receiver.as_deref().map(|r| {
+                Arc::new(supertype_type_arg_from_ref(
+                    db,
+                    owner,
+                    own_param_names,
+                    enclosing,
+                    r,
+                ))
+            });
+            let params: Arc<[SupertypeTypeArg<'db>]> = context
+                .iter()
+                .chain(params.iter())
+                .map(|p| supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, p))
+                .collect();
+            let ret = Arc::new(supertype_type_arg_from_ref(
+                db,
+                owner,
+                own_param_names,
+                enclosing,
+                ret,
+            ));
+            return SupertypeTypeArg::Function {
+                receiver,
+                params,
+                ret,
+                suspend: *suspend,
             };
         }
         _ => {}
@@ -3667,12 +3713,13 @@ impl DeclProvider for BytecodeTypeDecl {
         let arguments = args
             .iter()
             .map(|arg| self.resolve_supertype_stub_type_arg(db, &own_param_names, arg));
-        // The class file's signature says nothing of nullness, which the
+        // The class file's signature says nothing of nullness or Kotlin
+        // function types (`suspend`, `ExtensionFunctionType`), which the
         // Kotlin metadata's own list of the supertypes does.
         match kotlin_types::declared_supertype(&self.stub, base, args.len()) {
             Some(written) => arguments
                 .zip(written)
-                .map(|(argument, written)| kotlin_types::state_nullness(argument, written))
+                .map(|(argument, written)| kotlin_types::state_nullness(db, argument, written))
                 .collect(),
             None => arguments.collect(),
         }

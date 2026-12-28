@@ -2323,7 +2323,10 @@ fn constructor_ref_signature<'db>(
             }
             (
                 ctx.file_import_map.clone(),
-                decl.member_param_type_refs(db, member_idx).to_vec(),
+                (!super::flow::is_java(ctx))
+                    .then(|| decl.kotlin_value_parameters(member_idx))
+                    .flatten()
+                    .unwrap_or_else(|| decl.member_param_type_refs(db, member_idx).to_vec()),
                 decl.type_params(db)
                     .iter()
                     .map(|tp| tp.bounds.to_vec())
@@ -2605,11 +2608,11 @@ fn member_signature_direct<'db>(
             .iter()
             .find(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))?
             .clone();
-        let params: Vec<Type<'db>> = decl
-            .member_param_type_refs(ctx.db, m.member_index)
-            .iter()
-            .map(resolve_ref)
-            .collect();
+        let param_refs = (!super::flow::is_java(ctx))
+            .then(|| decl.kotlin_value_parameters(m.member_index))
+            .flatten()
+            .unwrap_or_else(|| decl.member_param_type_refs(ctx.db, m.member_index).to_vec());
+        let params: Vec<Type<'db>> = param_refs.iter().map(resolve_ref).collect();
         return Some((
             params,
             CandidateResult::declared(constructor_ref_result(ctx, tid)),
@@ -2626,14 +2629,16 @@ fn member_signature_direct<'db>(
         .iter()
         .find(|m| matches!(m.kind, MemberDeclKind::Method { .. }))?
         .clone();
-    let params: Vec<Type<'db>> = decl
-        .member_param_type_refs(ctx.db, m.member_index)
-        .iter()
-        .map(resolve_ref)
-        .collect();
-    let ret = bytecode_member_result(ctx.db, decl.member_type_ref(ctx.db, m.member_index), |r| {
-        resolve_ref(&r)
-    });
+    let param_refs = (!super::flow::is_java(ctx))
+        .then(|| decl.kotlin_value_parameters(m.member_index))
+        .flatten()
+        .unwrap_or_else(|| decl.member_param_type_refs(ctx.db, m.member_index).to_vec());
+    let params: Vec<Type<'db>> = param_refs.iter().map(resolve_ref).collect();
+    let ret_ref = (!super::flow::is_java(ctx))
+        .then(|| decl.kotlin_return_type(m.member_index))
+        .flatten()
+        .or_else(|| decl.member_type_ref(ctx.db, m.member_index));
+    let ret = bytecode_member_result(ctx.db, ret_ref, |r| resolve_ref(&r));
     let is_static = m.modifiers.contains(vlie_def::Modifiers::STATIC);
     let result = CandidateResult::declared(ret);
     Some((params, result, is_static, Some(m.member_index)))
@@ -5809,74 +5814,6 @@ pub(super) fn refine_sam_return_type_arg<'db>(
 ///
 /// Returns `Some((params, ret))` if the type is a functional interface
 /// with exactly one abstract method. Returns `None` otherwise.
-/// The Kotlin-level `(params, return)` of a `suspend` function type, read
-/// back out of its JVM encoding.
-///
-/// Kotlin compiles `suspend (A) -> R` to
-/// `Function2<A, Continuation<? super R>, Object>` — arity `n` where the
-/// last-but-one argument is a `Continuation` carrying the real return type
-/// and the last is the erased `Object`. Recognizing that shape is what lets
-/// a lambda body constrain `R`; nothing else in the signature mentions it.
-///
-/// Keyed on the structure (a `kotlin.jvm.functions.FunctionN` whose
-/// penultimate argument is a `kotlin.coroutines.Continuation`), never on a
-/// library or function name — `launch`, `async`, `withContext`, `flow` and
-/// every user-written suspend-lambda-taking function share this encoding.
-pub(super) fn suspend_sam_signature<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    tid: TypeId<'db>,
-    args: &[TypeArg<'db>],
-) -> Option<(Vec<Type<'db>>, Type<'db>)> {
-    if args.len() < 2 {
-        return None;
-    }
-    let fqn = tid.fqn(db);
-    let is_function_n = fqn.package.as_str() == "kotlin.jvm.functions"
-        && fqn
-            .class_path
-            .last()
-            .is_some_and(|n| n.as_str().starts_with("Function"));
-    if !is_function_n {
-        return None;
-    }
-
-    let continuation = type_arg_inner_ty(&args[args.len() - 2])?;
-    let TypeKind::Applied {
-        base: cont_base,
-        args: cont_args,
-        ..
-    } = continuation.kind(db)
-    else {
-        return None;
-    };
-    let cont_fqn = cont_base.fqn(db);
-    if cont_fqn.package.as_str() != "kotlin.coroutines"
-        || cont_fqn.class_path.last().map(|n| n.as_str()) != Some("Continuation")
-    {
-        return None;
-    }
-
-    // `Continuation<? super R>` — its single argument is the Kotlin return.
-    let ret = cont_args.first().and_then(type_arg_inner_ty)?;
-    // Everything before the continuation is a Kotlin-level parameter. The
-    // JVM encoding does not distinguish an extension receiver from a first
-    // parameter, so an extension suspend lambda's receiver arrives here as
-    // one; `this`-typing inside such a lambda stays out of scope.
-    let params: Vec<Type<'db>> = args[..args.len() - 2]
-        .iter()
-        .filter_map(type_arg_inner_ty)
-        .collect();
-    Some((params, ret))
-}
-
-/// The type inside a `TypeArg`, ignoring variance; `None` for `Star`.
-fn type_arg_inner_ty<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {
-    match arg {
-        TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => Some(*t),
-        TypeArg::Star => None,
-    }
-}
-
 pub(crate) use super::functional::function_type;
 
 /// [`function_type`]'s parameter and return types.
@@ -5885,93 +5822,6 @@ pub(crate) fn extract_sam_signature<'db>(
     ctx: &InferenceContext<'db>,
 ) -> Option<(Vec<Type<'db>>, Type<'db>)> {
     function_type(ty, ctx).map(|f| (f.params, f.ret))
-}
-
-#[cfg(test)]
-mod suspend_sam_tests {
-    use super::suspend_sam_signature;
-    use vlie_salsa::{Db, DeclOrigin, FqName, TestDb, TypeId};
-    use vlie_types::{Nullability, Type, TypeArg, TypeKind};
-
-    fn tid<'db>(db: &'db dyn Db, package: &str, name: &str) -> TypeId<'db> {
-        TypeId::new(
-            db,
-            DeclOrigin::Bytecode,
-            FqName::from_segments(package, &[name]),
-        )
-    }
-
-    fn applied<'db>(db: &'db dyn Db, base: TypeId<'db>, args: Vec<TypeArg<'db>>) -> Type<'db> {
-        Type::new(
-            db,
-            TypeKind::Applied {
-                base,
-                args: args.into_boxed_slice(),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )
-    }
-
-    /// Kotlin compiles `suspend Scope.() -> R` to
-    /// `Function2<Scope, Continuation<? super R>, Object>`. The Kotlin-level
-    /// return lives only inside the `Continuation`, so reading the SAM
-    /// literally yields `Object` and leaves a caller's type parameter
-    /// unconstrained — which is how `runBlocking { 42 }` typed as `Object!`.
-    #[test]
-    fn reads_the_kotlin_return_out_of_the_continuation_argument() {
-        let h = TestDb::new();
-        let db = h.db();
-        let scope = applied(db, tid(db, "kotlinx.coroutines", "CoroutineScope"), vec![]);
-        let ret = applied(db, tid(db, "kotlin", "Int"), vec![]);
-        let object = applied(db, tid(db, "java.lang", "Object"), vec![]);
-        let continuation = applied(
-            db,
-            tid(db, "kotlin.coroutines", "Continuation"),
-            vec![TypeArg::Contravariant(ret)],
-        );
-
-        let (params, found_ret) = suspend_sam_signature(
-            db,
-            tid(db, "kotlin.jvm.functions", "Function2"),
-            &[
-                TypeArg::Contravariant(scope),
-                TypeArg::Contravariant(continuation),
-                TypeArg::Covariant(object),
-            ],
-        )
-        .expect("a Function2 whose penultimate argument is a Continuation is a suspend type");
-
-        assert_eq!(found_ret, ret, "the return must come from the Continuation");
-        assert_eq!(
-            params,
-            vec![scope],
-            "the continuation and the erased Object tail are not Kotlin-level params"
-        );
-    }
-
-    /// An ordinary functional interface must be left to the normal SAM path
-    /// — the rule keys on the encoding, not on arity alone.
-    #[test]
-    fn leaves_a_plain_function_type_alone() {
-        let h = TestDb::new();
-        let db = h.db();
-        let a = applied(db, tid(db, "kotlin", "Int"), vec![]);
-        let b = applied(db, tid(db, "kotlin", "String"), vec![]);
-        assert!(
-            suspend_sam_signature(
-                db,
-                tid(db, "kotlin.jvm.functions", "Function2"),
-                &[
-                    TypeArg::Invariant(a),
-                    TypeArg::Invariant(a),
-                    TypeArg::Invariant(b)
-                ],
-            )
-            .is_none(),
-            "no Continuation argument means this is not a suspend function type"
-        );
-    }
 }
 
 #[cfg(test)]
