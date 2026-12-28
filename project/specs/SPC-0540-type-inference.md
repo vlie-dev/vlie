@@ -355,10 +355,12 @@ fail silently).
   otherwise defer to Phase 2 (REQ-8382).
 - **Branch and loop inference** uses the forward smart-cast walk in
   `SPC-0560`. It intersects facts at joins, propagates facts from a sole
-  continuing branch and treats only non-null `Never` as divergence. Java
-  `if (x instanceof String s)` binds `s: String` in the true branch
-  without narrowing `x` (REQ-8480). Record patterns populate
-  `record_component_types`.
+  continuing branch and treats only non-null `Never` as divergence.
+  Kotlin loops join facts on reachable exits, including the conditional
+  break that lowering supplies and jumps through inline-transparent
+  lambda arguments. Java `if (x instanceof String s)` binds `s: String`
+  in the true branch without narrowing `x` (REQ-8480). Record patterns
+  populate `record_component_types`.
 - **Safe calls and elvis**: Propagate nullability, type a safe call's
   receiver without its null (REQ-6939), and suppress `K12004` on
   `safe_call_inner` expressions.

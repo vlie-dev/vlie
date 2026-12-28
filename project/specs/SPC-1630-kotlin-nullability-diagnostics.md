@@ -154,13 +154,14 @@ and nullable-declaration fixes (REQ-7709).
 
 - **Trigger**: A source member call or field access uses `.` on a local
   or parameter receiver (`receiver_is_local`) whose effective
-  flow-narrowed type remains `Nullability::Nullable`. Safe calls and
-  synthetic calls are excluded. A local initialized from a Java call
-  uses the return type classified in the Java declaration view,
-  including resolved type-parameter bounds (SPC-0500). A member
-  extension-property read or call also reports an implicit nullable
-  dispatch receiver when no safe declaration applies. A safe outer
-  dispatch receiver takes precedence. (REQ-6154, REQ-9717)
+  flow-narrowed type remains `Nullability::Nullable`. After a loop, the
+  receiver's type includes smart casts common to its reachable exits
+  (`SPC-0560`). Safe calls and synthetic calls are excluded. A local
+  initialized from a Java call uses the return type classified in the
+  Java declaration view, including resolved type-parameter bounds
+  (SPC-0500). A member extension-property read or call also reports an
+  implicit nullable dispatch receiver when no safe declaration applies.
+  A safe outer dispatch receiver takes precedence. (REQ-6154, REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.

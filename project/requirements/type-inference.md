@@ -196,7 +196,14 @@ narrow the binding to `T` in the `then` branch and record that it is not
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
   crates/vlie-infer/tests/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
@@ -229,16 +236,30 @@ recorded for that binding and for every property read through it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
   crates/vlie-infer/src/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
 
 On loop entry, inference MUST clear narrowings only for bindings
 assigned somewhere in the loop body, so a binding the loop never writes
 keeps its narrowing across iterations.
+
+Kotlin inference MUST join facts common to the reachable exits of a
+loop. A pre-test loop can execute zero times, whereas a `do`-`while`
+executes its body before testing the condition. Continues that target a
+`do`-`while` MUST join with normal body completion before its condition.
+Non-local loop jumps MUST participate when every crossed lambda argument
+is inline-transparent and the language feature is enabled.
 
 ## REQ-2254
 
@@ -250,7 +271,8 @@ keeps its narrowing across iterations.
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
   crates/vlie-infer/src/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -262,7 +284,8 @@ common to the continuing paths. If one branch diverges with non-null
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
 MUST narrow both `a` and `b` to non-null in the fall-through

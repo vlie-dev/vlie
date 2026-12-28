@@ -27,6 +27,7 @@ mod declared_bounds;
 mod delegates;
 pub mod identity;
 mod infer;
+mod inline_argument;
 mod java_body_class_signature;
 pub(crate) mod java_nullability;
 mod java_view;
@@ -55,6 +56,7 @@ pub use castability::{
 pub use context::resolve_type_ref_with_owner;
 pub use declared_bounds::{bound_is_erroneous, declared_bounds_as_written};
 pub use delegates::{DelegatedMethod, delegated_methods};
+pub use inline_argument::inline_argument_is_transparent;
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,

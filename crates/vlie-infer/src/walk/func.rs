@@ -2841,7 +2841,11 @@ pub(super) fn begin_lambda_body<'db>(
     in_place: Option<vlie_def::InvocationKind>,
     target: Expected<'db>,
 ) {
-    if in_place == Some(vlie_def::InvocationKind::AtLeastOnce) {
+    if in_place == Some(vlie_def::InvocationKind::AtLeastOnce)
+        || (ctx.refinements.has_active_loop()
+            && ctx.in_place_closures.contains(&lambda)
+            && in_place.is_none())
+    {
         super::flow::clear_assigned_narrowings(ctx, body);
     }
     ctx.refinements.save_top();
@@ -3016,7 +3020,8 @@ fn infer_lambda_body<'db>(
 ) -> InferTy<'db> {
     ctx.lambda_depth += 1;
     let target = ctx.return_target();
-    begin_lambda_body(ctx, lambda, body, None, target.into());
+    let in_place = ctx.in_place_lambdas.get(&lambda).copied();
+    begin_lambda_body(ctx, lambda, body, in_place, target.into());
     let raw_ty = infer_expr(ctx, body);
     let ty = finish_lambda_body(ctx, lambda, raw_ty);
     ctx.lambda_depth -= 1;

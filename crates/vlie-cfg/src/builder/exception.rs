@@ -15,6 +15,7 @@ pub(super) struct FinallyRoute<'db> {
     target_depth: usize,
     /// Whether the jump is a `return` out of the lambda's enclosing function.
     nonlocal: bool,
+    external_loop: Option<ExprId<'db>>,
     suspended: SuspendedFrames<'db>,
 }
 
@@ -95,13 +96,18 @@ pub(super) struct TryState<'a, 'db> {
 }
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
-    pub(super) fn lower_jump(&mut self, jump: Jump) {
+    pub(super) fn lower_jump(&mut self, jump: Jump<'db>) {
         let Some(block) = self.current else {
             return;
         };
         let nonlocal = matches!(jump, Jump::Return { nonlocal: true });
+        let external_loop = match jump {
+            Jump::ExternalLoop(source) => Some(source),
+            _ => None,
+        };
         let (target, target_depth) = match jump {
             Jump::Return { .. } => (Terminator::Return { exit: self.exit }, 0),
+            Jump::ExternalLoop(_) => (Terminator::Goto(self.exit), 0),
             Jump::Throw => {
                 self.throw_to_handler(block);
                 self.current = self.after_jump(block);
@@ -125,10 +131,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 target,
                 target_depth,
                 nonlocal,
+                external_loop,
                 suspended: SuspendedFrames::default(),
             }));
         } else {
-            self.finish_jump(block, target, nonlocal);
+            self.finish_jump(block, target, nonlocal, external_loop);
         }
     }
 
@@ -152,18 +159,28 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 jump,
                 target,
                 nonlocal,
+                external_loop,
                 ..
             } = *route;
             suspended.restore(self);
-            self.finish_jump(jump, target, nonlocal);
+            self.finish_jump(jump, target, nonlocal, external_loop);
         }
     }
 
-    fn finish_jump(&mut self, jump: BasicBlockId<'db>, target: Terminator<'db>, nonlocal: bool) {
+    fn finish_jump(
+        &mut self,
+        jump: BasicBlockId<'db>,
+        target: Terminator<'db>,
+        nonlocal: bool,
+        external_loop: Option<ExprId<'db>>,
+    ) {
         if let Some(end) = self.current {
             self.set_terminator(end, target);
             if nonlocal {
                 self.nonlocal_returns.push(end);
+            }
+            if let Some(source) = external_loop {
+                self.nonlocal_loop_exits.push((source, end));
             }
         }
         self.current = self.after_jump(jump);

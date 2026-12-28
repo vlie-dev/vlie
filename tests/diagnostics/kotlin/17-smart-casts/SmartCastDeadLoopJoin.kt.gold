@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0adfa07dcbc33e0f UNSAFE_CALL@5:17
+fun deadJoin(value: String?, choose: Boolean): Int {
+    while (true) { }
+    if (choose) { } else { value!! } //~ K20003
+    return value.length //~ K12004 dead-join
+}
+
+## Diagnostics
+  (count: 2)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  4:5..4:37     "if (choose) { } else { value!! }"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  5:12..5:17    "value"

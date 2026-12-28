@@ -34,7 +34,8 @@ revised: 2026-12-27
   crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every
 path, the flow analysis MUST report K21001 UninitializedVariable. A read

@@ -207,6 +207,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     pub(super) fn lower_loop(
         &mut self,
+        expr: ExprId<'db>,
         body: ExprId<'db>,
         step: Option<ExprId<'db>>,
         label: Option<LabelId>,
@@ -219,6 +220,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         let break_target = self.new_block();
         let seq = self.alloc_break_seq();
         self.loop_stack.push(LoopFrame {
+            expr,
             label,
             continue_target: next,
             break_target,

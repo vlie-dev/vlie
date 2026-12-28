@@ -458,7 +458,10 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LocalAndInvokeMappingIsClean.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and

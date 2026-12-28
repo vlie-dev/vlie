@@ -38,6 +38,8 @@ pub(super) enum PostStep<'db> {
     Expr(ExprId<'db>),
     /// Join a safe call's exit with the paths that skipped a link of it.
     JoinSafeCall(ExprId<'db>),
+    /// Join normal body completion and continues before a Kotlin loop step.
+    LoopAfterBody(ExprId<'db>),
     /// Record a `try` body's completion and switch to exceptional catch entry.
     TryAfterBody(ExprId<'db>),
     /// Fold a `catch` handler's completion and restore sibling catch entry.
@@ -124,6 +126,8 @@ pub(super) enum Step<'db> {
     /// Evaluate an expression: record its inferred type, scheduling its children
     /// and a [`Step::Post`] for its post-child logic.
     Eval(ExprId<'db>),
+    /// A Nothing-typed expression cannot reach the next expression in a loop.
+    CheckLoopReachability(ExprId<'db>),
     /// Evaluate a statement: bind its pattern / drive its initializer, scheduling
     /// its child expressions.
     EvalStmt(StmtId<'db>),
@@ -189,8 +193,17 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             // its type recorded" already holds from the first visit.
             Step::Eval(id) if ctx.in_progress.expr_tys.get(id).is_some() => {}
             Step::Eval(id) => {
+                if ctx.refinements.has_active_loop() {
+                    stack.push(Step::CheckLoopReachability(id));
+                }
                 super::expr::eval_one(ctx, id, &mut stack);
                 super::integer_literal::record_contextual_type(ctx, id);
+            }
+            Step::CheckLoopReachability(id) => {
+                super::loops::resolve_lambda_args(ctx, id);
+                if super::flow::is_never(ctx, &ctx.expr_ty(id)) {
+                    ctx.refinements.mark_unreachable();
+                }
             }
             Step::EvalStmt(id) => super::flow::eval_stmt_one(ctx, id, &mut stack),
         }
@@ -201,6 +214,9 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
 fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &mut Vec<Step<'db>>) {
     match post {
         PostStep::JoinSafeCall(call) => ctx.refinements.join_safe_call(call),
+        PostStep::LoopAfterBody(id) => ctx
+            .refinements
+            .finish_loop_body(id, &ctx.inline_loop_lambdas),
         PostStep::TryAfterBody(body) => {
             let diverges = super::flow::is_never(ctx, &ctx.expr_ty(body));
             let writes = crate::refinements::collect_assigned_targets(ctx, body);

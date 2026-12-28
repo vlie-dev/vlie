@@ -761,6 +761,13 @@ pub(crate) struct InferenceContext<'db> {
     /// `inline` function that is neither `noinline` nor `crossinline`. A
     /// smart cast in one stays as stable as around the call (K17005).
     pub(crate) in_place_closures: FxHashSet<ExprId<'db>>,
+    /// Direct lambda arguments visited inside a Kotlin loop. Their calls
+    /// resolve after the lambda bodies, so a non-local jump records the
+    /// crossed literals and checks them once the call completes.
+    pub(crate) loop_lambda_args: FxHashSet<ExprId<'db>>,
+    /// The loop lambda arguments whose resolved parameters allow non-local
+    /// jumps at the file's language level.
+    pub(crate) inline_loop_lambdas: FxHashSet<ExprId<'db>>,
     /// The smart-cast facts in force where each Kotlin call with arguments
     /// reads its callee: after its receiver, before its arguments, whose own
     /// casts and writes don't reach the callee.
@@ -1119,6 +1126,8 @@ impl<'db> InferenceContext<'db> {
             open_calls: FxHashSet::default(),
             in_place_lambdas: FxHashMap::default(),
             in_place_closures: FxHashSet::default(),
+            loop_lambda_args: FxHashSet::default(),
+            inline_loop_lambdas: FxHashSet::default(),
             callee_facts: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
@@ -1952,6 +1961,7 @@ impl<'db> InferenceContext<'db> {
                     .map(|(lambda, _)| lambda)
                     .collect(),
             ),
+            nonlocal_loop_jumps: self.refinements.into_nonlocal_loop_jumps(),
             record_component_types: SparseMap::from_entries(
                 self.record_component_types
                     .into_iter()

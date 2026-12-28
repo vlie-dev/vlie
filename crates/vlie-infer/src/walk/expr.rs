@@ -155,16 +155,24 @@ fn eval_one_counted<'db>(
             sched_child(stack, *target);
         }
 
-        Expr::Loop { body, step, .. } => {
-            // The cleared entry also describes a loop that ran zero times.
+        Expr::Loop { body, step, label } => {
             super::flow::clear_assigned_narrowings(ctx, *body);
             if let Some(step) = *step {
                 super::flow::clear_assigned_narrowings(ctx, step);
             }
-            ctx.refinements.save_top();
+            let java = super::flow::is_java(ctx);
+            if java {
+                ctx.refinements.save_top();
+            } else {
+                ctx.refinements
+                    .begin_loop(expr_id, *label, ctx.lambda_return_frames.len());
+            }
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(step) = *step {
                 sched_child(stack, step);
+                if !java {
+                    push_post(stack, PostStep::LoopAfterBody(expr_id));
+                }
             }
             sched_child(stack, *body);
         }
@@ -851,7 +859,12 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, ty);
         }
         Expr::Loop { .. } => {
-            ctx.refinements.restore_saved();
+            if super::flow::is_java(ctx) {
+                ctx.refinements.restore_saved();
+            } else {
+                ctx.refinements
+                    .finish_loop(expr_id, &ctx.inline_loop_lambdas);
+            }
             let ty = if super::loops::can_exit(ctx, expr_id) {
                 ctx.unit_type()
             } else {
@@ -860,6 +873,14 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
         Expr::Break { .. } | Expr::Yield { .. } => {
+            if let Expr::Break { label, .. } = &hir.body.exprs[expr_id] {
+                super::loops::record_jump(
+                    ctx,
+                    expr_id,
+                    *label,
+                    crate::refinements::LoopJump::Break,
+                );
+            }
             ctx.in_progress.record_expr(
                 expr_id,
                 InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)),
@@ -1830,7 +1851,8 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         Expr::ClassRef(ClassRefTarget::Type(type_ref)) => {
             super::class_ref::infer_class_ref_type(ctx, expr_id, type_ref);
         }
-        Expr::Continue { .. } => {
+        Expr::Continue { label } => {
+            super::loops::record_jump(ctx, expr_id, *label, crate::refinements::LoopJump::Continue);
             let ty = InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull));
             ctx.in_progress.record_expr(expr_id, ty);
         }
