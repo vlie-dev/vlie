@@ -91,9 +91,10 @@ impl KotlinPolicy {
 
         let is_ground = sess.is_ground(db, c.lhs) && sess.is_ground(db, c.rhs);
 
-        // Kotlin has no primitive/boxed split at the type level, so
-        // compatibility is plain subtyping for non-ground constraints.
-        let c = if c.rel == Rel::Compatible && !is_ground {
+        // Kotlin has no primitive/boxed split or raw types at the type level,
+        // so compatibility and incorporation subtyping are plain subtyping for
+        // non-ground constraints.
+        let c = if matches!(c.rel, Rel::Compatible | Rel::SubtypeUnchecked) && !is_ground {
             Constraint {
                 rel: Rel::Subtype,
                 ..c
@@ -160,7 +161,8 @@ impl KotlinPolicy {
             return true;
         }
 
-        reduce_structural(self, db, sess, c, KOTLIN_REDUCTION, out)
+        let mut unchecked = false;
+        reduce_structural(self, db, sess, c, KOTLIN_REDUCTION, out, &mut unchecked)
     }
 }
 
@@ -373,7 +375,7 @@ fn reduce_nullable_variable<'db>(
             a,
             match c.rel {
                 Rel::Equal => Bound::equal(b, c.source),
-                Rel::Subtype | Rel::Compatible => Bound::upper(b, c.source),
+                Rel::Subtype | Rel::SubtypeUnchecked | Rel::Compatible => Bound::upper(b, c.source),
             },
         );
         return Some(true);
@@ -574,7 +576,7 @@ fn reduce_ground_kotlin<'db>(
     };
     let mut is_subtype = |sub: Type<'db>, sup: Type<'db>| checker.is_subtype(lower(sub), sup);
     match c.rel {
-        Rel::Subtype => is_subtype(c.lhs, c.rhs),
+        Rel::Subtype | Rel::SubtypeUnchecked => is_subtype(c.lhs, c.rhs),
         Rel::Equal => is_subtype(c.lhs, c.rhs) && is_subtype(c.rhs, c.lhs),
         Rel::Compatible => checker.is_assignable(c.lhs, c.rhs),
     }

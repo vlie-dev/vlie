@@ -1269,7 +1269,8 @@ fn record_invocation<'db>(
     let unchecked_bound = generics.as_ref().is_some_and(|(owner, bounds)| {
         invocation_pairs(db, &sig.params, sig.varargs, arg_types, phase)
             .is_some_and(|pairs| super::call::bound_met_only_unchecked(ctx, *owner, pairs, bounds))
-    }) || witness_meets_bound_only_unchecked(ctx, sig, witnesses);
+    }) || witness_meets_bound_only_unchecked(ctx, sig, witnesses)
+        || ctx.unchecked_reduction_invocations.contains(&expr_id);
     let method_type_params = generics.map(|(owner, _)| owner);
     // A lambda result or poly argument the invocation's check phase found
     // unchecked makes it unchecked as an argument does (JLS 15.12.2.6).
@@ -1344,74 +1345,7 @@ pub(super) fn permits_unchecked_conversion<'db>(
     from: Type<'db>,
     to: Type<'db>,
 ) -> bool {
-    let db = ctx.db;
-    match (from.kind(db), to.kind(db)) {
-        (TypeKind::Array(from), TypeKind::Array(to)) => {
-            permits_unchecked_conversion(ctx, *from, *to)
-        }
-        (TypeKind::Applied { .. }, TypeKind::Applied { base, .. }) if parameterized(db, to) => {
-            reaches_through_raw_type(ctx, from, *base)
-        }
-        (TypeKind::TypeParam { .. }, TypeKind::Applied { .. }) => {
-            !SubtypeChecker::new(db, ctx.view)
-                .strict()
-                .is_subtype(from, to)
-                && variable_bound_permits_unchecked_conversion(ctx, from, to)
-        }
-        (TypeKind::Captured { upper, .. }, TypeKind::Applied { .. }) => {
-            !SubtypeChecker::new(db, ctx.view)
-                .strict()
-                .is_subtype(from, to)
-                && permits_unchecked_conversion(ctx, *upper, to)
-        }
-        _ => false,
-    }
-}
-
-/// Whether a class or interface bound of the type variable `var`, or of a
-/// type variable its bounds name in turn, converts to `to` unchecked: a
-/// `D` for `<C extends Comparable, D extends C>` reaches `Comparable<?>`
-/// through `C`'s raw bound (JLS 4.4, 5.1.9). Each variable is read once, so
-/// a cyclic declaration ends the walk.
-fn variable_bound_permits_unchecked_conversion<'db>(
-    ctx: &InferenceContext<'db>,
-    var: Type<'db>,
-    to: Type<'db>,
-) -> bool {
-    let db = ctx.db;
-    let mut seen = rustc_hash::FxHashSet::default();
-    let mut work = vec![var];
-    while let Some(bound) = work.pop() {
-        match bound.kind(db) {
-            TypeKind::TypeParam { owner, index } => {
-                if seen.insert((*owner, *index))
-                    && let Some(bounds) = crate::declared_bounds::declared_bounds_as_written(
-                        db, ctx.view, *owner, *index,
-                    )
-                {
-                    work.extend(bounds);
-                }
-            }
-            TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
-            TypeKind::Applied { .. } if permits_unchecked_conversion(ctx, bound, to) => {
-                return true;
-            }
-            _ => {}
-        }
-    }
-    false
-}
-
-/// A member of a parameterized enclosing class is itself parameterized (JLS 4.5).
-fn parameterized<'db>(db: &'db dyn vlie_salsa::Db, mut ty: Type<'db>) -> bool {
-    while let TypeKind::Applied { args, outer, .. } = ty.kind(db) {
-        if !args.is_empty() {
-            return true;
-        }
-        let Some(enclosing) = outer else { break };
-        ty = *enclosing;
-    }
-    false
+    crate::infer::java::raw_unchecked_conversion(ctx.db, ctx.view, from, to)
 }
 
 /// Whether a member of the class `owner`, reached from a value of type
@@ -1426,31 +1360,7 @@ pub(super) fn member_of_raw_type<'db>(
     site: Type<'db>,
 ) -> bool {
     crate::supertypes::is_generic_class(ctx.db, ctx.view, owner)
-        && reaches_through_raw_type(ctx, site, owner)
-}
-
-/// Whether the class type `ty` reaches the class `target` only through a raw
-/// type: `ty` itself is raw, or one of the supertypes on its way to
-/// `target` is named raw in an `extends` or `implements` clause (JLS 4.8).
-fn reaches_through_raw_type<'db>(
-    ctx: &InferenceContext<'db>,
-    ty: Type<'db>,
-    target: TypeId<'db>,
-) -> bool {
-    let db = ctx.db;
-    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
-        return false;
-    };
-    if crate::supertypes::is_raw_class_type(db, ctx.view, ty) {
-        let erased = |id: TypeId<'db>| {
-            crate::supertypes::erased_class_type(db, ctx.view, id, Nullability::NotNull)
-        };
-        return *base == target
-            || SubtypeChecker::new(db, ctx.view).is_subtype(erased(*base), erased(target));
-    }
-    *base != target
-        && crate::supertypes::supertype_view(db, ctx.view, *base, args, target)
-            == Some(crate::supertypes::SupertypeView::Raw)
+        && crate::infer::java::reaches_through_raw_type(ctx.db, ctx.view, site, owner)
 }
 
 /// Whether the diagnosis of a Java call reported that no method applies to
@@ -1694,15 +1604,20 @@ pub(super) fn diagnose_call_application<'db>(
         } else {
             None
         };
-        // A lambda or method reference argument is no input selection reads
-        // (JLS 15.12.2.2), so its placeholder type leaves what selection
-        // decided known when one candidate alone applies.
+        // A lambda, method reference, or open nested generic invocation (or a
+        // poly conditional/switch whose leaves are such or known) is no
+        // standalone input selection reads by type alone (JLS 15.12.2.2), so
+        // its placeholder `Error` type leaves what selection decided known
+        // when one candidate alone applies.
         let not_pertinent = |i: usize| {
             args.get(i).is_some_and(|&a| {
-                matches!(
-                    ctx.bwsm.body.exprs[a],
-                    vlie_hir::Expr::Lambda { .. } | vlie_hir::Expr::MethodRef { .. }
-                )
+                result_leaves(ctx, a).into_iter().all(|leaf| {
+                    matches!(
+                        ctx.bwsm.body.exprs[leaf],
+                        vlie_hir::Expr::Lambda { .. } | vlie_hir::Expr::MethodRef { .. }
+                    ) || ctx.nested_calls.contains_key(&leaf)
+                        || !arg_type(ctx, &ctx.expr_ty(leaf)).has_error(ctx.db)
+                })
             })
         };
         let unknown_selection = judged

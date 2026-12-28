@@ -490,3 +490,112 @@ fn initial_bounds_filters_nullable_any_and_keeps_non_null_any() {
         Resolution::NoBound
     ));
 }
+
+/// Shared structural reduction changes (`Rel::SubtypeUnchecked` and same-base
+/// mismatched arity) preserve Kotlin semantics on both pure Kotlin and mixed
+/// Java-declaration types: `Rel::SubtypeUnchecked` acts identically to
+/// `Rel::Subtype`, `G<α> <: G` holds, and `G <: G<α>` / `G = G<α>` reduce to
+/// `false` without setting any Java unchecked flag.
+#[test]
+fn kotlin_policy_handles_subtype_unchecked_and_mixed_java_raw_arity() {
+    use super::super::InferencePolicy;
+
+    let mut db = TestDb::new();
+    db.add_java(
+        "public class JList<E> {}
+         public class JArrayList<E> extends JList<E> {}
+         public class JRawSub extends JArrayList {}
+         public class JItem {}",
+    );
+    db.add_kotlin("class KtBox<T>");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let id = |n: &str| vlie_def::resolve_type_id(db, "", n).expect("declared above");
+    let jlist_id = id("JList");
+    let jarr_id = id("JArrayList");
+    let jitem = applied(db, id("JItem"), vec![], Nullability::NotNull);
+    let raw_jlist = applied(db, jlist_id, vec![], Nullability::NotNull);
+    let jarr_of_item = applied(
+        db,
+        jarr_id,
+        vec![TypeArg::Invariant(jitem)],
+        Nullability::NotNull,
+    );
+
+    let mut sess = InferenceSession::new(view);
+    sess.nullable_occurrences = true;
+    let v = sess.new_var(InferVarFlavour::Invocation);
+    let var_ty = sess.var_type(db, v);
+    let jlist_of_v = applied(
+        db,
+        jlist_id,
+        vec![TypeArg::Invariant(var_ty)],
+        Nullability::NotNull,
+    );
+
+    // `Rel::SubtypeUnchecked` matches `Rel::Subtype` for Kotlin on mixed Java types.
+    for rel in [Rel::Subtype, Rel::SubtypeUnchecked] {
+        let mut out = crate::infer::Reduced::default();
+        let mut unchecked = false;
+        assert!(KotlinPolicy.reduce_with(
+            db,
+            &sess,
+            Constraint {
+                lhs: jarr_of_item,
+                rhs: jlist_of_v,
+                rel,
+                source: BoundSource::Argument(0),
+            },
+            &mut out,
+            &mut unchecked,
+        ));
+        assert!(!unchecked);
+        assert_eq!(
+            out.bounds,
+            vec![(v, Bound::equal(jitem, BoundSource::Argument(0)))]
+        );
+    }
+
+    // Parameterized-to-raw `JList<α> <: JList` holds under `Rel::Subtype`, while
+    // raw-to-parameterized `JList <: JList<α>` and arity-mismatched equality
+    // reduce to `false`.
+    let mut out = crate::infer::Reduced::default();
+    let mut unchecked = false;
+    assert!(KotlinPolicy.reduce_with(
+        db,
+        &sess,
+        Constraint {
+            lhs: jlist_of_v,
+            rhs: raw_jlist,
+            rel: Rel::Subtype,
+            source: BoundSource::Argument(0),
+        },
+        &mut out,
+        &mut unchecked,
+    ));
+    assert!(!unchecked);
+    assert!(out.bounds.is_empty());
+
+    for (lhs, rhs, rel) in [
+        (raw_jlist, jlist_of_v, Rel::Subtype),
+        (raw_jlist, jlist_of_v, Rel::Equal),
+        (jlist_of_v, raw_jlist, Rel::Equal),
+    ] {
+        let mut out = crate::infer::Reduced::default();
+        let mut unchecked = false;
+        assert!(!KotlinPolicy.reduce_with(
+            db,
+            &sess,
+            Constraint {
+                lhs,
+                rhs,
+                rel,
+                source: BoundSource::Argument(0),
+            },
+            &mut out,
+            &mut unchecked,
+        ));
+        assert!(!unchecked);
+    }
+}

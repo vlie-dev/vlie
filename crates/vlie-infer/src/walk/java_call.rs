@@ -383,6 +383,11 @@ pub(super) fn attribute_in_order<'db>(
         if sol.unsettled {
             return;
         }
+        if !sol.nested_unchecked.is_empty()
+            && complete_unchecked_nested_calls(ctx, arguments, &sol.nested_unchecked)
+        {
+            continue;
+        }
         let owners: Vec<Owner<'db>> = waiting
             .iter()
             .map(|w| owner_of(arguments, w, owner, count, &sol))
@@ -426,9 +431,14 @@ pub(super) fn attribute_in_order<'db>(
         let next = if cycle {
             0
         } else {
+            // Prioritize callbacks with no input inference variables first,
+            // matching javac's `argumentsAcceptable` attributing non-stuck
+            // callbacks in B2 before stuck callbacks whose inputs depend on
+            // return-target incorporation (B3).
             let Some(&next) = ready
                 .iter()
-                .find(|&&i| !decided_by_another(i))
+                .find(|&&i| inputs[i].is_empty() && !decided_by_another(i))
+                .or_else(|| ready.iter().find(|&&i| !decided_by_another(i)))
                 .or_else(|| ready.first())
             else {
                 return;
@@ -1008,7 +1018,10 @@ pub(super) fn infer_generic_invocation<'db>(
     // call returning a ground type such as `boolean` or `long` is standalone
     // and completes immediately so enclosing overload resolution sees its
     // concrete type directly (BUG-1014).
-    let mode = if non_diamond_ctor || !ret.mentions_type_param_of(db, owner) {
+    let mode = if non_diamond_ctor
+        || !ret.mentions_type_param_of(db, owner)
+        || super::call::invocation_is_unchecked(ctx, expr_id)
+    {
         crate::infer::CompletionMode::Full
     } else {
         super::solve::completion_mode(ctx, expr_id, target)
@@ -1045,12 +1058,97 @@ pub(super) fn infer_generic_invocation<'db>(
         throws: candidate.throws.clone(),
         callbacks: super::solve::callback_exceptions(ctx, &params, args),
     };
-    let sol = super::solve::solve_joint(
+    let mut mode = mode;
+    let mut sol = super::solve::solve_joint(
         ctx,
         &problem(&arguments, mode, exceptions),
         &arguments.joined,
         super::solve::retry_for(ctx, expr_id),
     );
+    while !sol.nested_unchecked.is_empty() && !sol.unsettled {
+        if !complete_unchecked_nested_calls(ctx, &mut arguments, &sol.nested_unchecked) {
+            break;
+        }
+        let exceptions = super::solve::Exceptions {
+            throws: candidate.throws.clone(),
+            callbacks: super::solve::callback_exceptions(ctx, &params, args),
+        };
+        sol = super::solve::solve_joint(
+            ctx,
+            &problem(&arguments, mode, exceptions),
+            &arguments.joined,
+            super::solve::retry_for(ctx, expr_id),
+        );
+    }
+    if sol.unchecked_conversion && !ctx.propagated_invocations.contains(&expr_id) {
+        mark_invocation_unchecked(ctx, expr_id);
+        if mode == crate::infer::CompletionMode::Applicability {
+            // An invocation applicable only by unchecked conversion is no poly
+            // expression (JLS §18.5.2.1): complete it in Full mode without a
+            // target so its erased result meets the enclosing call.
+            mode = crate::infer::CompletionMode::Full;
+            ctx.nested_calls.remove(&expr_id);
+            let throws = candidate.throws.clone();
+            attribute_in_order(ctx, owner, count, &mut arguments, &|arguments| {
+                super::solve::Problem {
+                    owner,
+                    declared_bounds: declared_bounds.clone(),
+                    pairs: arguments.pairs.clone(),
+                    return_target: None,
+                    lower: Vec::new(),
+                    exact: arguments.exact.clone(),
+                    mode: crate::infer::CompletionMode::Full,
+                    exceptions: super::solve::Exceptions {
+                        throws: throws.clone(),
+                        callbacks: Vec::new(),
+                    },
+                }
+            });
+            let exceptions = super::solve::Exceptions {
+                throws: candidate.throws.clone(),
+                callbacks: super::solve::callback_exceptions(ctx, &params, args),
+            };
+            sol = super::solve::solve_joint(
+                ctx,
+                &super::solve::Problem {
+                    owner,
+                    declared_bounds: declared_bounds.clone(),
+                    pairs: arguments.pairs.clone(),
+                    return_target: None,
+                    lower: Vec::new(),
+                    exact: arguments.exact.clone(),
+                    mode: crate::infer::CompletionMode::Full,
+                    exceptions,
+                },
+                &arguments.joined,
+                super::solve::Retry::WithoutTarget,
+            );
+            while !sol.nested_unchecked.is_empty() && !sol.unsettled {
+                if !complete_unchecked_nested_calls(ctx, &mut arguments, &sol.nested_unchecked) {
+                    break;
+                }
+                let exceptions = super::solve::Exceptions {
+                    throws: candidate.throws.clone(),
+                    callbacks: super::solve::callback_exceptions(ctx, &params, args),
+                };
+                sol = super::solve::solve_joint(
+                    ctx,
+                    &super::solve::Problem {
+                        owner,
+                        declared_bounds: declared_bounds.clone(),
+                        pairs: arguments.pairs.clone(),
+                        return_target: None,
+                        lower: Vec::new(),
+                        exact: arguments.exact.clone(),
+                        mode: crate::infer::CompletionMode::Full,
+                        exceptions,
+                    },
+                    &arguments.joined,
+                    super::solve::Retry::WithoutTarget,
+                );
+            }
+        }
+    }
     let first_bounds: Vec<Option<Type<'db>>> = declared_bounds
         .iter()
         .map(|bounds| bounds.first().copied())
@@ -1101,6 +1199,9 @@ pub(super) fn infer_generic_invocation<'db>(
             ctx.nested_calls.remove(&expr_id);
         }
         if !sol.inconsistent {
+            for &(nested_call, _) in &sol.nested {
+                ctx.propagated_invocations.insert(nested_call);
+            }
             // The arguments are checked against the instantiation that
             // keeps each argument's capture, which a lambda's input variables
             // were fixed to (REQ-5835).
@@ -1385,6 +1486,15 @@ fn check_against_formal<'db>(
         Expr::Lambda { .. } => finish_lambda(ctx, call, leaf, formal, generic),
         Expr::MethodRef { .. } if proper => {
             type_method_ref(ctx, leaf, formal);
+            if !ctx.propagated_invocations.contains(&call)
+                && let Some((_, ret)) = super::func::extract_sam_signature(formal, ctx)
+                && !crate::kotlin_view::is_unit(ctx.db, ctx.view, ret)
+                && let Some(own) = super::func::exact_method_ref_function_type(ctx, leaf)
+                && let TypeKind::Function { ret: mref_ret, .. } = own.kind(ctx.db)
+                && super::overload::unchecked_conversion(ctx, *mref_ret, ret)
+            {
+                mark_invocation_unchecked(ctx, call);
+            }
         }
         _ if proper && is_poly(ctx, leaf) => {
             // The type the check gives the argument, read even where a capture
@@ -1494,7 +1604,9 @@ fn finish_lambda<'db>(
     }
     let results = super::func::lambda_result_expressions(ctx, body).unwrap_or_default();
     for result in results {
+        ctx.invocation_lambda_results.insert(result, call);
         for leaf in super::overload::result_leaves(ctx, result) {
+            ctx.invocation_lambda_results.insert(leaf, call);
             // A result is in an assignment context whose target is the
             // function type's result (JLS 15.27.3): a lambda or method
             // reference there takes that type as its target, and a generic
@@ -1506,16 +1618,37 @@ fn finish_lambda<'db>(
                 }
                 Expr::MethodRef { .. } => {
                     type_method_ref(ctx, leaf, ret);
+                    if !ctx.propagated_invocations.contains(&call)
+                        && let Some((_, inner_ret)) = super::func::extract_sam_signature(ret, ctx)
+                        && !crate::kotlin_view::is_unit(ctx.db, ctx.view, inner_ret)
+                        && let Some(own) = super::func::exact_method_ref_function_type(ctx, leaf)
+                        && let TypeKind::Function { ret: mref_ret, .. } = own.kind(ctx.db)
+                        && super::overload::unchecked_conversion(ctx, *mref_ret, inner_ret)
+                    {
+                        mark_invocation_unchecked(ctx, call);
+                    }
                     continue;
                 }
                 _ => {}
             }
             if is_poly(ctx, leaf) {
-                super::call::retype_and_record_poly_argument(ctx, leaf, ret);
+                if let Some(t) = super::call::retype_and_record_poly_argument(ctx, leaf, ret)
+                    && !ctx.propagated_invocations.contains(&call)
+                    && super::overload::unchecked_conversion(ctx, t, ret)
+                {
+                    mark_invocation_unchecked(ctx, call);
+                }
                 continue;
             }
-            if let InferTy::Resolved(t) = ctx.expr_ty(leaf) {
-                mark_if_unchecked(ctx, call, leaf, t, ret);
+            if let InferTy::Resolved(t) = ctx.expr_ty(leaf)
+                && !ctx.propagated_invocations.contains(&call)
+                && super::overload::unchecked_conversion(ctx, t, ret)
+            {
+                // A lambda argument's result that converts only via unchecked
+                // conversion makes the enclosing invocation unchecked
+                // (`J09017`, JLS §15.12.2.6) rather than reporting `J09011` on
+                // the result expression inside the lambda.
+                mark_invocation_unchecked(ctx, call);
             }
         }
         // A reference conditional or switch expression in the lambda's
@@ -1532,6 +1665,101 @@ fn finish_lambda<'db>(
         if poly_result {
             ctx.in_progress.record_expr(result, InferTy::Resolved(ret));
         }
+    }
+}
+
+/// Completes each joined nested invocation that turned unchecked before
+/// propagating on its own from its arguments without a target (JLS §18.5.2.1,
+/// §15.12.2.6), passing its instantiated return type through
+/// `walk/call.rs::erased_invocation_type` and replacing its joined context in
+/// `arguments` with that erased result.
+fn complete_unchecked_nested_calls<'db>(
+    ctx: &mut InferenceContext<'db>,
+    arguments: &mut Arguments<'db>,
+    nested_unchecked: &[ExprId<'db>],
+) -> bool {
+    let db = ctx.db;
+    let mut replaced = false;
+    for &nested_call in nested_unchecked {
+        mark_invocation_unchecked(ctx, nested_call);
+        ctx.nested_calls.remove(&nested_call);
+        if let Some(erased) =
+            super::call::retype_and_record_poly_argument(ctx, nested_call, Type::new_error(db))
+            && replace_nested_call_in_joined(
+                &mut arguments.joined,
+                &mut arguments.pairs,
+                nested_call,
+                erased,
+            )
+        {
+            replaced = true;
+        }
+    }
+    replaced
+}
+
+/// Replaces `target_call` inside `joined` (at any nesting depth, including
+/// inside lambda results) with its concrete erased result `replacement`.
+fn replace_nested_call_in_joined<'db>(
+    joined: &mut Vec<Joined<'db>>,
+    pairs: &mut [(Type<'db>, Type<'db>)],
+    target_call: ExprId<'db>,
+    replacement: Type<'db>,
+) -> bool {
+    if let Some(pos) = joined
+        .iter()
+        .position(|j| matches!(&j.kind, JoinedKind::Call(call) if call.call == target_call))
+    {
+        let pair = joined.remove(pos).pair;
+        if let Some(slot) = pairs.get_mut(pair) {
+            slot.1 = replacement;
+        }
+        return true;
+    }
+    let mut replaced = false;
+    for j in joined.iter_mut() {
+        match &mut j.kind {
+            JoinedKind::Call(call) => {
+                if replace_nested_call_in_joined(
+                    &mut call.joined,
+                    &mut call.pairs,
+                    target_call,
+                    replacement,
+                ) {
+                    replaced = true;
+                }
+            }
+            JoinedKind::Lambda(lambda) => {
+                for result in &mut lambda.results {
+                    if let LambdaResult::Call(call) = result {
+                        if call.call == target_call {
+                            *result = LambdaResult::Type(replacement);
+                            replaced = true;
+                        } else if replace_nested_call_in_joined(
+                            &mut call.joined,
+                            &mut call.pairs,
+                            target_call,
+                            replacement,
+                        ) {
+                            replaced = true;
+                        }
+                    }
+                }
+            }
+            JoinedKind::MethodRef(_) => {}
+        }
+    }
+    replaced
+}
+
+/// Marks the invocation `call` unchecked (JLS §15.12.2.6, §18.5.2.1) without
+/// attaching a per-argument `J09011` site: used for unchecked conversion
+/// discovered during constraint reduction, incorporation, or callback return
+/// checking.
+fn mark_invocation_unchecked<'db>(ctx: &mut InferenceContext<'db>, call: ExprId<'db>) {
+    ctx.unchecked_reduction_invocations.insert(call);
+    if let Some(invocation) = ctx.in_progress.invocations.get_mut(&call) {
+        invocation.unchecked_bound = true;
     }
 }
 

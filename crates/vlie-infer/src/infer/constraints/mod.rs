@@ -45,7 +45,7 @@ pub(crate) fn reduce_var_bound<'db>(
         // α REL T  →  α <: T (or α = T)
         let bound = match c.rel {
             Rel::Equal => Bound::equal(c.rhs, c.source),
-            Rel::Subtype | Rel::Compatible => Bound::upper(c.rhs, c.source),
+            Rel::Subtype | Rel::SubtypeUnchecked | Rel::Compatible => Bound::upper(c.rhs, c.source),
         };
         out.push_bound(id, bound);
         return true;
@@ -54,7 +54,7 @@ pub(crate) fn reduce_var_bound<'db>(
         // S REL α  →  S <: α (or α = S)
         let bound = match c.rel {
             Rel::Equal => Bound::equal(c.lhs, c.source),
-            Rel::Subtype | Rel::Compatible => Bound::lower(c.lhs, c.source),
+            Rel::Subtype | Rel::SubtypeUnchecked | Rel::Compatible => Bound::lower(c.lhs, c.source),
         };
         out.push_bound(id, bound);
         return true;
@@ -62,14 +62,32 @@ pub(crate) fn reduce_var_bound<'db>(
     false
 }
 
+/// Bundled state for structural constraint reduction so recursive helpers avoid
+/// wide parameter lists.
+struct ReduceCtx<'a, 'db> {
+    policy: &'a dyn InferencePolicy<'db>,
+    db: &'db dyn Db,
+    sess: &'a InferenceSession<'db>,
+    options: ReductionOptions,
+    out: &'a mut Reduced<'db>,
+    unchecked: &'a mut bool,
+}
+
+impl<'db> ReduceCtx<'_, 'db> {
+    fn reduce(&mut self, c: Constraint<'db>) -> bool {
+        self.policy
+            .reduce_with(self.db, self.sess, c, self.out, self.unchecked)
+    }
+}
+
 /// Decompose a non-ground, non-variable constraint structurally, recursing
-/// through `policy.reduce` so the calling policy sees every derived
+/// through `policy.reduce_with` so the calling policy sees every derived
 /// constraint.
 ///
-/// Covers rigid type variables and captures, raw-to-parameterized unchecked
-/// conversion, supertype projection and argument-wise containment for
-/// parameterized types (§18.2.3), element-wise array reduction, parameter- and
-/// return-wise function reduction, and intersection decomposition.
+/// Covers rigid type variables and captures, supertype projection and
+/// argument-wise containment for parameterized types (§18.2.3), element-wise
+/// array reduction, parameter- and return-wise function reduction, and
+/// intersection decomposition.
 pub(crate) fn reduce_structural<'db>(
     policy: &dyn InferencePolicy<'db>,
     db: &'db dyn Db,
@@ -77,7 +95,24 @@ pub(crate) fn reduce_structural<'db>(
     c: Constraint<'db>,
     options: ReductionOptions,
     out: &mut Reduced<'db>,
+    unchecked: &mut bool,
 ) -> bool {
+    let mut ctx = ReduceCtx {
+        policy,
+        db,
+        sess,
+        options,
+        out,
+        unchecked,
+    };
+    reduce_structural_inner(&mut ctx, c)
+}
+
+fn reduce_structural_inner<'db>(ctx: &mut ReduceCtx<'_, 'db>, c: Constraint<'db>) -> bool {
+    let db = ctx.db;
+    let sess = ctx.sess;
+    let options = ctx.options;
+
     // §18.2.4: a rigid type variable or capture is never equal to a class,
     // interface or array type.
     if c.rel == Rel::Equal
@@ -104,7 +139,7 @@ pub(crate) fn reduce_structural<'db>(
             TypeKind::Applied { .. } | TypeKind::Array(_)
         )
     {
-        return reduce_type_variable(policy, db, sess, *owner, *index, c, out);
+        return reduce_type_variable(ctx, *owner, *index, c);
     }
 
     // §18.2.3: no class, interface, or array type is a subtype of a declared
@@ -125,29 +160,14 @@ pub(crate) fn reduce_structural<'db>(
     if c.rel == Rel::Subtype {
         if let TypeKind::Captured { upper, .. } = c.lhs.kind(db) {
             let upper = c.lhs.captured_upper(db).unwrap_or(*upper);
-            return policy.reduce(db, sess, Constraint { lhs: upper, ..c }, out);
+            return ctx.reduce(Constraint { lhs: upper, ..c });
         }
         if let TypeKind::Captured { lower, .. } = c.rhs.kind(db) {
             return match lower {
-                Some(lower) => policy.reduce(db, sess, Constraint { rhs: *lower, ..c }, out),
+                Some(lower) => ctx.reduce(Constraint { rhs: *lower, ..c }),
                 None => false,
             };
         }
-    }
-
-    // A raw type's supertypes are erased (JLS 4.8), so it meets a
-    // parameterization of one of their classes only by an unchecked
-    // conversion, which javac's incorporation allows (`isSubtypeUnchecked`
-    // under `IS_SUBTYPE`) and which bounds no variable: e.g.
-    // `getDescriptorList(JobProperty.class)` with a raw `JobProperty` meets
-    // `T extends Describable<T>`.
-    if c.rel == Rel::Subtype
-        && let (TypeKind::Applied { base: lb, .. }, TypeKind::Applied { base: rb, args, .. }) =
-            (c.lhs.kind(db), c.rhs.kind(db))
-        && !args.is_empty()
-        && crate::supertypes::is_raw_class_type(db, sess.view, c.lhs)
-    {
-        return SubtypeChecker::new(db, sess.view).is_subtype(raw(db, *lb), raw(db, *rb));
     }
 
     match (c.lhs.kind(db), c.rhs.kind(db)) {
@@ -171,20 +191,10 @@ pub(crate) fn reduce_structural<'db>(
             // `MutableList<Dog> <: List<α>` reduces at `List<out E>`'s
             // parameter, the class the subtype checker's comparison reads.
             let owner = variance_owner(db, sess.view.target_platform(db), *lb, *rb);
-            la.iter().zip(ra.iter()).enumerate().all(|(i, (l, r))| {
-                reduce_type_argument(
-                    policy,
-                    db,
-                    sess,
-                    (owner, i),
-                    l,
-                    r,
-                    c.rel,
-                    c.source,
-                    options,
-                    out,
-                )
-            })
+            la.iter()
+                .zip(ra.iter())
+                .enumerate()
+                .all(|(i, (l, r))| reduce_type_argument(ctx, (owner, i), l, r, c.rel, c.source))
         }
         // §18.2.3: `S <: G<T1..Tn>`, where `S` is not itself a
         // parameterization of `G`, reduces against the supertype of `S` that
@@ -206,7 +216,7 @@ pub(crate) fn reduce_structural<'db>(
             let projected = of_class(&|base| base == *rb)
                 .or_else(|| of_class(&|base| vlie_def::same_mapped_type(db, platform, base, *rb)));
             match projected {
-                Some(lhs) => policy.reduce(db, sess, Constraint { lhs, ..c }, out),
+                Some(lhs) => ctx.reduce(Constraint { lhs, ..c }),
                 // No parameterization of `T`'s class among `S`'s supertypes:
                 // JLS reduces to `false`. Whether that class is a supertype at
                 // all is the subtype checker's nominal answer — the one a
@@ -250,33 +260,31 @@ pub(crate) fn reduce_structural<'db>(
         ) if lb == rb && la.len() == ra.len() => {
             // `Outer<A>.Inner<X>` against `Outer<B>.Inner<Y>` relates both
             // levels: the inner class's own arguments and the enclosing type's.
-            la.iter().zip(ra.iter()).enumerate().all(|(i, (l, r))| {
-                reduce_type_argument(
-                    policy,
-                    db,
-                    sess,
-                    (*lb, i),
-                    l,
-                    r,
-                    c.rel,
-                    c.source,
-                    options,
-                    out,
-                )
-            }) && match (lo, ro) {
-                (Some(lo), Some(ro)) => policy.reduce(
-                    db,
-                    sess,
-                    Constraint {
+            la.iter()
+                .zip(ra.iter())
+                .enumerate()
+                .all(|(i, (l, r))| reduce_type_argument(ctx, (*lb, i), l, r, c.rel, c.source))
+                && match (lo, ro) {
+                    (Some(lo), Some(ro)) => ctx.reduce(Constraint {
                         lhs: *lo,
                         rhs: *ro,
                         ..c
-                    },
-                    out,
-                ),
-                _ => true,
-            }
+                    }),
+                    _ => true,
+                }
         }
+        // Same generic declaration with mismatched arities: parameterized-to-raw
+        // `G<T1..Tn> <: G` holds (JLS §4.10.2), while raw-to-parameterized
+        // `G <: G<T1..Tn>` and any arity mismatch under equality (`G = G<T1..Tn>`,
+        // JLS §18.2.4) reduce to `false`.
+        (
+            TypeKind::Applied {
+                base: lb, args: la, ..
+            },
+            TypeKind::Applied {
+                base: rb, args: ra, ..
+            },
+        ) if lb == rb && la.len() != ra.len() => c.rel == Rel::Subtype && ra.is_empty(),
         // JLS §4.10.3 & §18.2.3: array covariance applies only to reference
         // element types. A primitive array (`double[]`, `int[]`, …) is never a
         // subtype of or equal to `T[]` or a different primitive array.
@@ -286,16 +294,11 @@ pub(crate) fn reduce_structural<'db>(
             {
                 le.kind(db) == re.kind(db)
             } else {
-                policy.reduce(
-                    db,
-                    sess,
-                    Constraint {
-                        lhs: *le,
-                        rhs: *re,
-                        ..c
-                    },
-                    out,
-                )
+                ctx.reduce(Constraint {
+                    lhs: *le,
+                    rhs: *re,
+                    ..c
+                })
             }
         }
         // §4.10.3: an array type's direct JVM class/interface supertypes are
@@ -325,12 +328,13 @@ pub(crate) fn reduce_structural<'db>(
         // one are unrelated: Kotlin converts only an argument, before it is
         // constrained.
         //
-        // Under equality, as between two invariant type arguments, every part
-        // is equal. Under subtyping this is §18.2.1 for a lambda that is
-        // already typed: contravariant in the inputs, covariant (by
-        // compatibility, so boxing) in the result. This is how a lambda's
-        // return type reaches a variable in the callee's return position
-        // (`<R> map(Function<T, R>)`'s `R`).
+        // Each relation preserves its own strength: under `Rel::Compatible`
+        // (JLS §18.2.1/§18.2.2 lambda/method-reference compatibility), inputs
+        // and results relate by `Rel::Compatible` (boxing and raw unchecked
+        // conversion allowed); under `Rel::Subtype` (strict subtyping) inputs
+        // and results relate strictly by `Rel::Subtype`; under
+        // `Rel::SubtypeUnchecked` they relate by `Rel::SubtypeUnchecked`; and
+        // under `Rel::Equal` every part is equal.
         (
             TypeKind::Function {
                 receiver: lr,
@@ -344,44 +348,26 @@ pub(crate) fn reduce_structural<'db>(
                 ret: rret,
                 suspend: rs,
             },
-        ) if matches!(c.rel, Rel::Subtype | Rel::Equal)
-            && lr.iter().count() + lp.len() == rr.iter().count() + rp.len() =>
-        {
+        ) if lr.iter().count() + lp.len() == rr.iter().count() + rp.len() => {
             if ls != rs {
                 return false;
             }
             let source = c.source;
             let equal = c.rel == Rel::Equal;
-            let input_rel = if equal { Rel::Equal } else { Rel::Compatible };
+            let part_rel = c.rel;
             let mut pairs: Vec<(Type<'db>, Type<'db>, Rel)> = Vec::with_capacity(lp.len() + 2);
-            // §15.27.3: an explicitly-typed lambda parameter (and, by the
-            // same rule, a method reference's own declared parameter) is
-            // compatible with the function type's corresponding parameter
-            // when one of the two is primitive and the other its boxed
-            // wrapper — `(int x) -> …` implements `Function<Integer, R>`,
-            // and a `long` parameter implements `Function<? super Integer, R>`
-            // via unboxing and widening. Plain subtyping rejected
-            // `Integer <: int` outright and failed the constraint system
-            // before it ever reached the return position.
             pairs.extend(
                 rr.iter()
                     .chain(rp)
                     .copied()
                     .zip(lr.iter().chain(lp).copied())
-                    .map(|(r, l)| (r, l, input_rel)),
+                    .map(|(r, l)| (r, l, part_rel)),
             );
             // A `Unit`/`void` result accepts any lambda body: Kotlin coerces
             // the lambda's last expression to `Unit`, and a Java expression
             // lambda is void-compatible when its body is a statement
             // expression (§15.27.3). Neither says anything about the body's
             // type.
-            //
-            // §18.2.1: an explicit lambda's own body is compatible with the
-            // function type's return, not merely a subtype of it — boxing
-            // allowed, as an assignment context would. Plain subtyping here
-            // recorded a `boolean` body's return as an unboxed lower bound,
-            // which javac never does, and a primitive lower bound then fails
-            // resolution outright.
             //
             // When `skip_nested_functional_return` is set (Java), a lambda or
             // method reference returned by a lambda has no type of its own:
@@ -394,20 +380,15 @@ pub(crate) fn reduce_structural<'db>(
             if equal {
                 pairs.push((*lret, *rret, Rel::Equal));
             } else if !matches!(rret.kind(db), TypeKind::Unit) && !nested_functional {
-                pairs.push((*lret, *rret, Rel::Compatible));
+                pairs.push((*lret, *rret, part_rel));
             }
             pairs.into_iter().all(|(lhs, rhs, rel)| {
-                policy.reduce(
-                    db,
-                    sess,
-                    Constraint {
-                        lhs,
-                        rhs,
-                        rel,
-                        source,
-                    },
-                    out,
-                )
+                ctx.reduce(Constraint {
+                    lhs,
+                    rhs,
+                    rel,
+                    source,
+                })
             })
         }
         // §18.2.3: `I1 & .. & In <: T` holds through a component that is a
@@ -424,7 +405,7 @@ pub(crate) fn reduce_structural<'db>(
                 _ => false,
             });
             match through {
-                Some(lhs) => policy.reduce(db, sess, Constraint { lhs, ..c }, out),
+                Some(lhs) => ctx.reduce(Constraint { lhs, ..c }),
                 // A component that isn't a class type, a type variable say,
                 // may still reach `T`; only an all-class intersection is
                 // decided here.
@@ -436,7 +417,7 @@ pub(crate) fn reduce_structural<'db>(
         // §18.2.3: `S <: I1 & .. & In` reduces to `S <: Ii` for every `i`.
         (_, TypeKind::Intersection(parts)) if c.rel == Rel::Subtype => parts
             .iter()
-            .all(|part| policy.reduce(db, sess, Constraint { rhs: *part, ..c }, out)),
+            .all(|part| ctx.reduce(Constraint { rhs: *part, ..c })),
         // Mentions an unfixed variable but does not decompose: it is revisited
         // once incorporation or fixing has made it ground.
         _ => true,
@@ -453,28 +434,23 @@ pub(crate) fn reduce_structural<'db>(
 /// When `declaration_site_variance` is `true`, a bare argument under subtyping
 /// first takes its parameter's declaration-site variance from
 /// `vlie_hir::class_type_params` via `promote_by_declared_variance`, as the
-/// subtype checker's nominal comparison does: with `class Producer<out T>`,
-/// `Producer<Cat> <: Producer<α>` gives `Cat <: α`, and with
-/// `class Consumer<in T>`, `Consumer<Animal> <: Consumer<α>` gives
+/// subtype checker's nominal comparison applies (`SPC-0510`): with
+/// `class Producer<out T>`, `Producer<Cat> <: Producer<α>` gives `Cat <: α`,
+/// and with `class Consumer<in T>`, `Consumer<Animal> <: Consumer<α>` gives
 /// `α <: Animal`. Under equality, for an invariant parameter, or when
 /// `declaration_site_variance` is `false` (Java has no declaration-site
 /// variance), a bare pair stays an equality, as JLS 18.2.3 states.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameters not yet grouped; #865"
-)]
 fn reduce_type_argument<'db>(
-    policy: &dyn InferencePolicy<'db>,
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
+    ctx: &mut ReduceCtx<'_, 'db>,
     param: (TypeId<'db>, usize),
     l: &TypeArg<'db>,
     r: &TypeArg<'db>,
     rel: Rel,
     source: BoundSource,
-    options: ReductionOptions,
-    out: &mut Reduced<'db>,
 ) -> bool {
+    let db = ctx.db;
+    let sess = ctx.sess;
+    let options = ctx.options;
     use TypeArg::{Contravariant, Covariant, Invariant, Star};
     let promoted;
     let (l, r) = if options.declaration_site_variance
@@ -564,17 +540,12 @@ fn reduce_type_argument<'db>(
         // containments at all; neither may invent a bound.
         _ => return true,
     };
-    policy.reduce(
-        db,
-        sess,
-        Constraint {
-            lhs,
-            rhs,
-            rel,
-            source,
-        },
-        out,
-    )
+    ctx.reduce(Constraint {
+        lhs,
+        rhs,
+        rel,
+        source,
+    })
 }
 
 /// §18.2.3 with a type variable `S` — a declared type parameter, not a
@@ -591,14 +562,13 @@ fn reduce_type_argument<'db>(
 /// Nothing is decided by an owner whose bounds cannot be read, or by a bound
 /// the declaration could not resolve (invariant 1).
 fn reduce_type_variable<'db>(
-    policy: &dyn InferencePolicy<'db>,
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
+    ctx: &mut ReduceCtx<'_, 'db>,
     owner: TypeId<'db>,
     mut index: u16,
     c: Constraint<'db>,
-    out: &mut Reduced<'db>,
 ) -> bool {
+    let db = ctx.db;
+    let sess = ctx.sess;
     if matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error) {
         return true;
     }
@@ -650,7 +620,7 @@ fn reduce_type_variable<'db>(
                 .any(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if base == target))
     });
     match reaching {
-        Some(bound) => policy.reduce(db, sess, Constraint { lhs: bound, ..c }, out),
+        Some(bound) => ctx.reduce(Constraint { lhs: bound, ..c }),
         // No bound is a parameterization of `T`'s class: whether any of them
         // is a subtype of it at all is the subtype checker's nominal answer,
         // the one a proper pair gets. Answering "no information" instead made
