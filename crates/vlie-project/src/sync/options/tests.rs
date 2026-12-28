@@ -215,3 +215,14 @@ fn a_timeout_names_the_tool_and_its_duration() {
     .to_string();
     assert_eq!(message, "Maven did not finish within 90 s and was killed");
 }
+
+#[test]
+fn invalid_settings_given_by_the_caller_name_no_file() {
+    let root = tempfile::TempDir::new().unwrap();
+    std::fs::write(root.path().join(".vlie.toml"), "[sync]\noffline = true\n").unwrap();
+    let mut options = SyncOptions::new(root.path().to_path_buf());
+    options.settings.timeout_secs = Some(0);
+    let error = options.configured(root.path()).unwrap_err();
+    assert!(matches!(error, SyncError::InvalidSettings(_)), "{error}");
+    assert!(!error.to_string().contains(".vlie.toml"), "{error}");
+}

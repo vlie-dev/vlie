@@ -112,21 +112,10 @@ pub struct ProjectSection {
     pub kotlin_version: Option<KotlinVersion>,
 }
 
-/// A malformed configuration: unreadable file, invalid TOML syntax, or a
-/// `[lint.*]`/`[project.*]` value that doesn't match its expected shape.
+/// A configuration file that can't be used. Every variant names the file.
 /// Unknown keys are not an error — see the module docs.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
-    #[error("invalid [sync].{key}: {reason}")]
-    InvalidSync {
-        key: &'static str,
-        reason: &'static str,
-    },
-    #[error("invalid [sync].bazel.targets pattern {pattern:?}: {reason}")]
-    InvalidBazelTarget {
-        pattern: String,
-        reason: &'static str,
-    },
     #[error("failed to read {path}: {source}")]
     Io {
         path: PathBuf,
@@ -138,6 +127,39 @@ pub enum ConfigError {
         path: PathBuf,
         #[source]
         source: Box<toml::de::Error>,
+    },
+    /// The file is well-formed TOML, but Vlie rejects one of its values.
+    #[error("{path}: {setting}")]
+    Invalid {
+        path: PathBuf,
+        #[source]
+        setting: InvalidSetting,
+    },
+}
+
+impl ConfigError {
+    fn invalid(path: &Path, setting: InvalidSetting) -> Self {
+        Self::Invalid {
+            path: path.to_path_buf(),
+            setting,
+        }
+    }
+}
+
+/// A rejected `[project.*]`, `[lint.*]` or other value, apart from where it
+/// was written: a `.vlie.toml` (see [`ConfigError::Invalid`]) or the caller's
+/// own sync settings.
+#[derive(Debug, thiserror::Error)]
+pub enum InvalidSetting {
+    #[error("invalid [sync].{key}: {reason}")]
+    InvalidSync {
+        key: &'static str,
+        reason: &'static str,
+    },
+    #[error("invalid [sync].bazel.targets pattern {pattern:?}: {reason}")]
+    InvalidBazelTarget {
+        pattern: String,
+        reason: &'static str,
     },
     #[error(
         "unsupported schema_version {found}: this Vlie reads schema version {supported} and older; upgrade Vlie to use this file"
@@ -264,16 +286,19 @@ fn read_schema_version(content: &str, path: &Path) -> Result<Option<u32>, Config
     if let Some(found) = schema_version
         && found > SUPPORTED_SCHEMA_VERSION
     {
-        return Err(ConfigError::UnsupportedSchemaVersion {
-            found,
-            supported: SUPPORTED_SCHEMA_VERSION,
-        });
+        return Err(ConfigError::invalid(
+            path,
+            InvalidSetting::UnsupportedSchemaVersion {
+                found,
+                supported: SUPPORTED_SCHEMA_VERSION,
+            },
+        ));
     }
     Ok(schema_version)
 }
 
 /// Parses and validates the text of a `.vlie.toml` file. `path` is used only
-/// to build error messages.
+/// to name the file in errors.
 pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
     parse_with_schema(content, path, |code| {
         DiagnosticKind::from_code(code).map(DiagnosticKind::params)
@@ -285,23 +310,32 @@ fn parse_with_schema(
     path: &Path,
     schema_lookup: impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
 ) -> Result<Config, ConfigError> {
-    let toml_error = |source| ConfigError::Toml {
+    let schema_version = read_schema_version(content, path)?;
+    let raw: RawConfig = toml::from_str(content).map_err(|source| ConfigError::Toml {
         path: path.to_path_buf(),
         source: Box::new(source),
-    };
-    let schema_version = read_schema_version(content, path)?;
-    let raw: RawConfig = toml::from_str(content).map_err(toml_error)?;
+    })?;
+    interpret(schema_version, raw, &schema_lookup)
+        .map_err(|setting| ConfigError::invalid(path, setting))
+}
 
+/// Validates the values of a well-formed file. It does not know the file, so
+/// that `parse_with_schema` names it for every rejection.
+fn interpret(
+    schema_version: Option<u32>,
+    raw: RawConfig,
+    schema_lookup: &impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
+) -> Result<Config, InvalidSetting> {
     let kotlin_version = raw
         .project
         .kotlin_version
         .map(|raw| {
             raw.parse::<KotlinVersion>()
-                .map_err(|source| ConfigError::InvalidKotlinVersion { raw, source })
+                .map_err(|source| InvalidSetting::InvalidKotlinVersion { raw, source })
         })
         .transpose()?;
 
-    let lint = lint::parse_section(raw.lint, &schema_lookup)?;
+    let lint = lint::parse_section(raw.lint, schema_lookup)?;
 
     if let Some(id) = raw
         .extensions
@@ -310,7 +344,7 @@ fn parse_with_schema(
         .chain(&raw.extensions.disable)
         .find(|id| !is_extension_id(id))
     {
-        return Err(ConfigError::InvalidExtensionId { id: id.clone() });
+        return Err(InvalidSetting::InvalidExtensionId { id: id.clone() });
     }
 
     let starlark = starlark::parse_section(raw.starlark)?;
@@ -482,9 +516,12 @@ mod tests {
         let err = parse_str("schema_version = 2\n[project]\njava_version = 21\n").unwrap_err();
         assert!(matches!(
             err,
-            ConfigError::UnsupportedSchemaVersion {
-                found: 2,
-                supported: 1
+            ConfigError::Invalid {
+                setting: InvalidSetting::UnsupportedSchemaVersion {
+                    found: 2,
+                    supported: 1
+                },
+                ..
             }
         ));
     }
@@ -495,9 +532,12 @@ mod tests {
             .unwrap_err();
         assert!(matches!(
             err,
-            ConfigError::UnsupportedSchemaVersion {
-                found: 2,
-                supported: 1
+            ConfigError::Invalid {
+                setting: InvalidSetting::UnsupportedSchemaVersion {
+                    found: 2,
+                    supported: 1
+                },
+                ..
             }
         ));
     }
@@ -548,7 +588,13 @@ mod tests {
             "#,
         )
         .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidKotlinVersion { .. }));
+        assert!(matches!(
+            err,
+            ConfigError::Invalid {
+                setting: InvalidSetting::InvalidKotlinVersion { .. },
+                ..
+            }
+        ));
     }
 
     #[test]
@@ -570,6 +616,70 @@ mod tests {
     fn malformed_toml_is_an_error() {
         let err = parse_str("this is not valid toml [[[").unwrap_err();
         assert!(matches!(err, ConfigError::Toml { .. }));
+    }
+
+    #[test]
+    fn every_config_error_names_its_file() {
+        let path = Path::new("repo/nested-module/.vlie.toml");
+        let mut unnamed = Vec::new();
+        for content in [
+            "schema_version = 2",
+            "[project]\nkotlin_version = 'bad'",
+            "[lint]\nseverity = 'bad'",
+            "[lint.groups]\nstyle = 'bad'",
+            "[lint.categories]\nnosuch = 'warning'",
+            "[lint.categories]\nnullability = 'bad'",
+            "[lint.rules]\n'J50001' = 'bad'",
+            "[lint.rules.'J50001']\nlevel = 'bad'",
+            "[lint.rules.'J50001']\nunknown = true",
+            "[extensions]\nenable = ['Bad Id']",
+            "[starlark]\nscript_ticks = 0",
+            "[starlark]\nrule_dirs = ['../outside']",
+            "[format]\nindent_width = 0",
+            "[sync]\ntimeout_secs = 0",
+            "[sync.bazel]\ntargets = ['//bad/*']",
+        ] {
+            let message = parse(content, path).unwrap_err().to_string();
+            if !message.contains(&path.display().to_string()) {
+                unnamed.push(message);
+            }
+        }
+        assert!(
+            unnamed.is_empty(),
+            "errors without their file: {unnamed:#?}"
+        );
+    }
+
+    #[test]
+    fn a_rejected_value_keeps_its_source_chain() {
+        use std::error::Error as _;
+
+        let error = parse_str("[project]\nkotlin_version = 'bad'").unwrap_err();
+        let setting = error.source().unwrap();
+        assert!(setting.is::<InvalidSetting>(), "{setting:?}");
+        assert!(setting.source().unwrap().is::<ParseKotlinVersionError>());
+    }
+
+    #[test]
+    fn a_sync_only_load_error_names_its_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let path = tmp.path().join(CONFIG_FILE_NAME);
+        let mut unnamed = Vec::new();
+        for content in [
+            "schema_version = 2",
+            "[sync]\ntimeout_secs = 0",
+            "[sync.bazel]\ntargets = ['//bad/*']",
+        ] {
+            fs::write(&path, content).unwrap();
+            let message = load_sync(&path).unwrap_err().to_string();
+            if !message.contains(&path.display().to_string()) {
+                unnamed.push(message);
+            }
+        }
+        assert!(
+            unnamed.is_empty(),
+            "errors without their file: {unnamed:#?}"
+        );
     }
 
     #[test]

@@ -157,8 +157,8 @@ nullability = "off"
   (`DiagnosticKind::params`), and a built-in rule accepts only the
   parameters its descriptor declares (no built-in descriptor declares
   any parameters). `vlie_project::config::parse` validates built-in rule
-  parameters against that schema (`ConfigError::InvalidRuleParam`) while
-  passing extension-rule parameters through unchecked.
+  parameters against that schema (`InvalidSetting::InvalidRuleParam`)
+  while passing extension-rule parameters through unchecked.
   `vlie-workspace::config::diagnostics_config` copies rule parameters
   into `DiagnosticsConfig::rule_params`
   (`BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>`). On live

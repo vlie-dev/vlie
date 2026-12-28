@@ -79,6 +79,9 @@ pub enum SyncError {
     /// Invalid workspace settings.
     #[error(transparent)]
     WorkspaceConfig(#[from] crate::config::ConfigError),
+    /// The sync settings the caller gave are invalid; no file is at fault.
+    #[error(transparent)]
+    InvalidSettings(#[from] crate::config::InvalidSetting),
     /// An existing project model could not be loaded.
     #[error(transparent)]
     ProjectConfig(#[from] super::model_file::ProjectConfigError),

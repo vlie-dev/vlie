@@ -5,7 +5,7 @@
 
 use super::editorconfig::section_regex;
 use super::*;
-use crate::config::parse;
+use crate::config::{InvalidSetting, parse};
 
 fn section(toml: &str) -> FormatSection {
     parse(toml, Path::new(".vlie.toml")).unwrap().format
@@ -13,7 +13,10 @@ fn section(toml: &str) -> FormatSection {
 
 fn error(toml: &str) -> String {
     match parse(toml, Path::new(".vlie.toml")) {
-        Err(ConfigError::Format(e)) => e.to_string(),
+        Err(ConfigError::Invalid {
+            setting: InvalidSetting::Format(e),
+            ..
+        }) => e.to_string(),
         other => panic!("expected a format error, got {other:?}"),
     }
 }

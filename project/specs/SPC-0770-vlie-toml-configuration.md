@@ -213,12 +213,12 @@ likewise accepted and ignored during loading while collected in
 `StarlarkSection::unknown_keys` so `vlie check` and `vlie lsp` warn
 about them. Dynamic map sections apply their own entry rules rather than
 ignoring keys: `[lint.categories]` validates slugs against
-`Category::from_slug` (`ConfigError::UnknownCategory`), built-in
+`Category::from_slug` (`InvalidSetting::UnknownCategory`), built-in
 `[lint.rules."<code>"]` tables validate parameter keys against
-`DiagnosticKind::params` (`ConfigError::InvalidRuleParam`), and
+`DiagnosticKind::params` (`InvalidSetting::InvalidRuleParam`), and
 extension `[lint.rules."<code>"]` tables retain arbitrary parameter keys
 whose values map to `RuleParamValue` while rejecting unsupported TOML
-value types (`ConfigError::InvalidRuleParam`).
+value types (`InvalidSetting::InvalidRuleParam`).
 
 #### Top level
 
@@ -308,23 +308,24 @@ fails configuration loading naming the rejected pattern.
   (`DiagnosticKind::from_code`), `vlie_project::config::parse` validates
   every parameter key and value type against the descriptor's
   `DiagnosticKind::params` schema and rejects unknown keys or mismatched
-  types with `ConfigError::InvalidRuleParam`. For extension rules (codes
-  not in `DiagnosticKind::from_code`), parameter names and types pass
-  through unchecked as long as each value maps to `RuleParamValue`
+  types with `InvalidSetting::InvalidRuleParam`. For extension rules
+  (codes not in `DiagnosticKind::from_code`), parameter names and types
+  pass through unchecked as long as each value maps to `RuleParamValue`
   (unsupported TOML types such as floats, datetimes, nested tables, or
-  non-string array elements fail with `ConfigError::InvalidRuleParam`).
-  Omitting `level` in a table entry leaves the rule's severity and
-  enabled state at its inherited or default level while still applying
-  its parameters. Keys use `DiagnosticKind::code` rather than friendly
-  kebab-case names because `DiagnosticsConfig.severity_overrides` and
-  `disabled_rules` are keyed by code while `DiagnosticKind::name`
-  returns the raw PascalCase Rust variant identifier with no reverse
-  registry; a hand-maintained friendly-name table would drift, and
-  mechanical PascalCase-to-kebab-case derivation would require collision
-  checking across hundreds of codes. Hand-authored `.vlie.toml` files
-  therefore rely on inline comments for readability; revisit friendly
-  kebab-case rule names only when hand-authored `.vlie.toml` usage
-  justifies maintaining a derived, collision-checked name registry.
+  non-string array elements fail with
+  `InvalidSetting::InvalidRuleParam`). Omitting `level` in a table entry
+  leaves the rule's severity and enabled state at its inherited or
+  default level while still applying its parameters. Keys use
+  `DiagnosticKind::code` rather than friendly kebab-case names because
+  `DiagnosticsConfig.severity_overrides` and `disabled_rules` are keyed
+  by code while `DiagnosticKind::name` returns the raw PascalCase Rust
+  variant identifier with no reverse registry; a hand-maintained
+  friendly-name table would drift, and mechanical
+  PascalCase-to-kebab-case derivation would require collision checking
+  across hundreds of codes. Hand-authored `.vlie.toml` files therefore
+  rely on inline comments for readability; revisit friendly kebab-case
+  rule names only when hand-authored `.vlie.toml` usage justifies
+  maintaining a derived, collision-checked name registry.
 
 The four severity words match LSP's `DiagnosticSeverity` levels
 (`SPC-0230`). `"suggestion"` is rejected.
@@ -347,7 +348,7 @@ The four severity words match LSP's `DiagnosticSeverity` levels
 
 Each ID in `enable` and `disable` must be 1–64 ASCII characters
 consisting only of lowercase letters, digits, `-`, and `_`, or loading
-fails with `ConfigError::InvalidExtensionId`.
+fails with `InvalidSetting::InvalidExtensionId`.
 
 #### `[starlark]`
 
@@ -364,8 +365,8 @@ budgets are fixed.
 
 Each entry in `rule_dirs` must be a non-empty relative path inside the
 project root (no leading `/`, `\`, Windows drive prefix, NUL byte, or
-`..` segment), or loading fails with `ConfigError::InvalidRuleDir`. An
-explicit empty list (`rule_dirs = []`) disables repository rule
+`..` segment), or loading fails with `InvalidSetting::InvalidRuleDir`.
+An explicit empty list (`rule_dirs = []`) disables repository rule
 directory discovery. Unknown keys in `[starlark]` are accepted and
 ignored (`REQ-3303`) and recorded in `StarlarkSection::unknown_keys` so
 `vlie check` and `vlie lsp` warn about them. Each script budget value is
@@ -417,7 +418,7 @@ override, and none is limited to one language; the import keys each
 apply to one language's imports, so a value in `[format]` reaches only
 that language. An import key with a value outside its type or range, or
 that sits in the other language's table, fails loading with
-`ConfigError::Format`. Brace placement, continuation indentation,
+`InvalidSetting::Format`. Brace placement, continuation indentation,
 wrapping style, annotation placement, call-chain wrapping, lambda
 layout, `trim_trailing_whitespace`, and `insert_final_newline` are fixed
 by the canonical layout, because the formatter has one output for each
@@ -539,38 +540,44 @@ running configurable checks alongside the compilation's `-Xlint`,
 ## Failure paths
 
 `vlie_project::config::parse` rejects the following with a `ConfigError`
-naming the offending file, key, or value (`REQ-3302`):
+that names the file (`REQ-3302`). `ConfigError::Io` and
+`ConfigError::Toml` report a file that can't be read or parsed. Every
+rejected value is a `ConfigError::Invalid`, whose message is the file's
+path followed by the `InvalidSetting` naming the key or value; the
+sync-only loader reports it the same way. Invalid sync settings given on
+the command line come from no file, so sync reports them as
+`SyncError::InvalidSettings`.
 
 - Unreadable explicit config path (`ConfigError::Io`) or malformed TOML
   syntax (`ConfigError::Toml`).
 - A top-level `schema_version` above the supported version `1`
-  (`ConfigError::UnsupportedSchemaVersion`). The version is read before
-  any other key is deserialized, so a newer file whose known keys
+  (`InvalidSetting::UnsupportedSchemaVersion`). The version is read
+  before any other key is deserialized, so a newer file whose known keys
   changed shape still reports its version instead of a type error.
 - Malformed `[project].kotlin_version` (must parse as `"major.minor"`,
-  `ConfigError::InvalidKotlinVersion`).
+  `InvalidSetting::InvalidKotlinVersion`).
 - Invalid `[sync]` timeout, profile, property, or init script path
-  (`ConfigError::InvalidSync`).
+  (`InvalidSetting::InvalidSync`).
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,
   `"information"`, `"hint"`; `"off"` is rejected,
-  `ConfigError::InvalidGlobalSeverity`).
-- Invalid value in `[lint.groups]` (`ConfigError::InvalidGroupSetting`).
-  Unknown group names in `[lint.groups]` are not errors: they produce a
-  configuration warning with the closest valid group suggestion and are
-  ignored.
+  `InvalidSetting::InvalidGlobalSeverity`).
+- Invalid value in `[lint.groups]`
+  (`InvalidSetting::InvalidGroupSetting`). Unknown group names in
+  `[lint.groups]` are not errors: they produce a configuration warning
+  with the closest valid group suggestion and are ignored.
 - Unknown category slug in `[lint.categories]`
-  (`ConfigError::UnknownCategory`) or invalid category setting
-  (`ConfigError::InvalidCategorySetting`).
-- Invalid value in `[lint.rules]` (`ConfigError::InvalidRuleSetting`),
-  invalid `level` key inside a `[lint.rules."<code>"]` table
-  (`ConfigError::InvalidRuleLevel`), or an unknown parameter name, wrong
-  parameter type for a built-in rule's `DiagnosticKind::params` schema,
-  or unsupported TOML parameter value type
-  (`ConfigError::InvalidRuleParam`).
+  (`InvalidSetting::UnknownCategory`) or invalid category setting
+  (`InvalidSetting::InvalidCategorySetting`).
+- Invalid value in `[lint.rules]`
+  (`InvalidSetting::InvalidRuleSetting`), invalid `level` key inside a
+  `[lint.rules."<code>"]` table (`InvalidSetting::InvalidRuleLevel`), or
+  an unknown parameter name, wrong parameter type for a built-in rule's
+  `DiagnosticKind::params` schema, or unsupported TOML parameter value
+  type (`InvalidSetting::InvalidRuleParam`).
 - Invalid extension ID in `[extensions].enable` or
-  `[extensions].disable` (`ConfigError::InvalidExtensionId`).
+  `[extensions].disable` (`InvalidSetting::InvalidExtensionId`).
 - A `[starlark]` budget of zero or above its maximum
-  (`ConfigError::InvalidScriptBudget`).
+  (`InvalidSetting::InvalidScriptBudget`).
 - Invalid `[format]`, `[format.java]`, or `[format.kotlin]` value (an
   `indent_style` other than `"space"` or `"tab"`, or an integer outside
   its range, `FormatConfigError::InvalidValue`) and `use_editorconfig`
@@ -587,13 +594,13 @@ tables and unrecognized structural fields are silently ignored
 table or fixed-schema key (such as `[formt]` or `memo-scale`) is
 silently ignored. Dynamic map sections apply their own entry rules:
 `[lint.categories]` rejects unknown category slugs
-(`ConfigError::UnknownCategory`), built-in `[lint.rules."<code>"]`
+(`InvalidSetting::UnknownCategory`), built-in `[lint.rules."<code>"]`
 tables validate parameter keys and types against
 `DiagnosticKind::params` through `toml::Value` and reject unknown or
-mistyped keys (`ConfigError::InvalidRuleParam`), and extension
+mistyped keys (`InvalidSetting::InvalidRuleParam`), and extension
 `[lint.rules."<code>"]` tables retain arbitrary parameter keys as typed
 `RuleParamValue` entries while rejecting unsupported TOML value types
-(`ConfigError::InvalidRuleParam`). Separately, a top-level
+(`InvalidSetting::InvalidRuleParam`). Separately, a top-level
 `schema_version` above the supported version `1` fails loading with
-`ConfigError::UnsupportedSchemaVersion` before any other key is read, so
-an older Vlie reports a newer file instead of misreading it.
+`InvalidSetting::UnsupportedSchemaVersion` before any other key is read,
+so an older Vlie reports a newer file instead of misreading it.
