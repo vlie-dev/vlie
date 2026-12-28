@@ -65,6 +65,8 @@ bazel = "8.9.0"
 # The workflow lint, and the shell checker it runs on `run:` scripts.
 actionlint = "1.7.12"
 shellcheck = "0.11.0"
+# Builds the release's `.deb` and `.rpm` from the published glibc binaries.
+nfpm = "2.49.0"
 # The prebuilt release, which the Dependencies workflow runs too.
 "github:EmbarkStudios/cargo-about" = "0.8.4"
 "github:EmbarkStudios/cargo-deny" = "0.22.2"

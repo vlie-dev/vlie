@@ -162,6 +162,41 @@ jobs:
           VLIE_XTASK: ${{ runner.temp }}\xtask\xtask.exe
         run: ./tools/release-smoke.ps1 -Binary (Join-Path $env:RUNNER_TEMP 'extracted/vlie.exe')
 
+  # Each architecture's packages install, upgrade and remove in the current
+  # Debian, Ubuntu and Fedora, and an older glibc refuses them (REQ-0967).
+  verify-linux-packages:
+    name: Linux packages (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact }}
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages-previous
+          path: previous
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-linux-${{ matrix.arch }}-glibc
+          path: ${{ runner.temp }}/xtask
+      - env:
+          VERSION: ${{ inputs.version }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
+          VLIE_XTASK="$RUNNER_TEMP/xtask/xtask" tools/verify-linux-packages.sh "$ARCH" "$VERSION" dist previous
+
   acceptance:
     name: Acceptance tests
     needs: [verify]

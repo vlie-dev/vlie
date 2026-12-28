@@ -410,3 +410,28 @@ Allowing unsigned builds when signing secrets are absent keeps dry runs
 and fork builds functional before signing certificates are configured,
 while the explicit per-platform warning prevents an unsigned release
 from shipping unnoticed.
+
+## REQ-0967
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: static
+- tests: [crates/vlie-xtask/tests/it/linux_packages.rs,
+  crates/vlie-xtask/tests/it/release_workflow.rs,
+  .github/workflows/release-verify.yml]
+
+Each release MUST publish a `.deb` and an `.rpm` for x64 and arm64,
+holding the binaries of that architecture's published glibc archive, not
+a second compile. A package MUST install `vlie` and `vlied` in
+`/usr/bin` with the license, declare the minimum glibc version as a
+dependency, and be covered by `SHA256SUMS`, a CycloneDX SBOM and signed
+attestations. Before publication, the release workflow MUST install,
+upgrade, and remove both architectures' packages in current Debian,
+Ubuntu and Fedora containers, with `vlie version` matching the tag, and
+MUST check that a system with an older glibc refuses them and names the
+required version.
+
+Debian, Ubuntu, Fedora and RHEL users expect a native package, which
+records its files and removes them cleanly, and a refusal at install
+time is clearer than a binary that fails to start.

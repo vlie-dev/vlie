@@ -105,7 +105,7 @@ fn notes(changelog: &str, version: &str) -> Result<String> {
 
 fn verification(tag: &str, repo: &str, run_url: &str) -> String {
     format!(
-        "### Verify this release\n\nEvery archive and VSIX has a CycloneDX SBOM (`.cdx.json`) and signed attestations from [this workflow run]({run_url}), listed at https://github.com/{repo}/attestations.\n\nVerify one download (GitHub CLI 2.68 or later):\n\n\x60\x60\x60sh\ngh attestation verify <asset> --repo {repo} --source-ref refs/tags/{tag}\n\x60\x60\x60\n\nVerify every asset, its checksum and its SBOM from a directory holding all of them and `SHA256SUMS`:\n\n\x60\x60\x60sh\ntools/verify-release.sh {tag} <directory> {repo}\n\x60\x60\x60"
+        "### Verify this release\n\nEvery archive, VSIX and Linux package has a CycloneDX SBOM (`.cdx.json`; a `.deb` or `.rpm` shares its glibc archive's) and signed attestations from [this workflow run]({run_url}), listed at https://github.com/{repo}/attestations.\n\nVerify one download (GitHub CLI 2.68 or later):\n\n\x60\x60\x60sh\ngh attestation verify <asset> --repo {repo} --source-ref refs/tags/{tag}\n\x60\x60\x60\n\nVerify every asset, its checksum and its SBOM from a directory holding all of them and `SHA256SUMS`:\n\n\x60\x60\x60sh\ntools/verify-release.sh {tag} <directory> {repo}\n\x60\x60\x60"
     )
 }
 

@@ -723,9 +723,58 @@ jobs:
             ${{ runner.temp }}/vsix/*.cdx.json
           if-no-files-found: error
 
+  # The `.deb` and `.rpm` hold the glibc archive's binaries, so nothing
+  # compiles for them. The 0.0.0 pair is what verification upgrades from.
+  linux-packages:
+    name: Linux packages
+    needs: [checksums]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install nfpm
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: server-archives
+          path: ${{ runner.temp }}/server-archives
+      - name: Package
+        run: |
+          set -euo pipefail
+          archives="$RUNNER_TEMP/server-archives"
+          previous="$RUNNER_TEMP/previous-archives"
+          mkdir "$previous"
+          for arch in x64 arm64; do
+            mise exec nfpm -- tools/package-linux.sh "$arch" "$VERSION" "$archives" packages
+            old="vlie-0.0.0-linux-$arch-glibc.tar.gz"
+            cp "$archives/vlie-$VERSION-linux-$arch-glibc.tar.gz" "$previous/$old"
+            (cd "$previous" && sha256sum "$old" > "$old.sha256")
+            mise exec nfpm -- tools/package-linux.sh "$arch" 0.0.0 "$previous" previous-packages
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages
+          path: packages/*
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-packages-previous
+          path: previous-packages/*
+          if-no-files-found: error
+
   bundle:
     name: Distribution
-    needs: [checksums, vscode]
+    needs: [checksums, vscode, linux-packages]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -742,6 +791,10 @@ jobs:
         with:
           name: vscode-packages
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-packages
+          path: dist
       - run: cp install.sh install.ps1 dist/
       - id: bundle
         working-directory: dist
@@ -753,10 +806,15 @@ jobs:
           shopt -s nullglob
           archives=(*.tar.gz *.zip)
           extensions=(*.vsix)
+          packages=(*.deb *.rpm)
           signatures=(*.signing)
           inventories=(*.cdx.json)
           if [ "${#archives[@]}" -ne 8 ] || [ "${#extensions[@]}" -ne 8 ] || [ "${#signatures[@]}" -ne 8 ]; then
             echo "::error::expected 8 server archives, 8 VSIX files, and 8 signing records"
+            exit 1
+          fi
+          if [ "${#packages[@]}" -ne 4 ]; then
+            echo "::error::expected a .deb and an .rpm for x64 and arm64, found ${#packages[@]}"
             exit 1
           fi
           if [ "${#inventories[@]}" -ne 16 ]; then
@@ -764,7 +822,7 @@ jobs:
             exit 1
           fi
           sha256sum --check SHA256SUMS
-          sha256sum "${extensions[@]}" >> SHA256SUMS
+          sha256sum "${extensions[@]}" "${packages[@]}" >> SHA256SUMS
           signing=$(
             for record in "${signatures[@]}"; do
               IFS= read -r status < "$record"
