@@ -8113,26 +8113,25 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
                 owner,
                 member_index,
             };
-            match super::kotlin_call::kt_argument_mapping(
-                ctx,
-                expr_id,
-                &candidate,
-                &arg_names,
+            let Some(parameters) = super::kotlin_call::kt_candidate_params(ctx, &candidate) else {
+                return;
+            };
+            let Some(mapping) = vlie_def::map_kotlin_call_args(
+                &parameters,
                 args.len(),
-            ) {
-                Some(Some(mapping)) => {
-                    let Some(mapped) = mapping
-                        .into_iter()
-                        .map(|index| params.get(index?).cloned())
-                        .collect::<Option<Vec<_>>>()
-                    else {
-                        return;
-                    };
-                    lists.push(mapped.into_boxed_slice());
-                }
-                Some(None) => continue,
-                None => return,
-            }
+                &arg_names,
+                last_argument_of(ctx, expr_id),
+            ) else {
+                continue;
+            };
+            let Some(mapped) = mapping
+                .into_iter()
+                .map(|index| params.get(index?).cloned())
+                .collect::<Option<Vec<_>>>()
+            else {
+                return;
+            };
+            lists.push(mapped.into_boxed_slice());
         } else if params.len() == args.len() {
             lists.push(params);
         }
