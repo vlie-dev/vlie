@@ -397,7 +397,13 @@ tracked resolution defect covers the residual diagnostics. The
 Native source sets, two nested generic call inference errors, and six
 nullable-receiver diagnostics after guarded assignments. The Native
 declaration support, nested-call inference, and smart-cast defects each
-have tracked attribution.
+have tracked attribution. The `hamkrest` baseline records 12 diagnostics
+on recursive-bound call applicability, nullable extension selection,
+test assertion ambiguity, generic calls shadowed by a same-named member,
+and unbound callable reference attribution. The `svg-to-compose`
+baseline records two extension property diagnostics on Java flexible
+receiver types. The reference compiler accepts the source locations in
+both projects, and each residual cause has tracked attribution.
 
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the
