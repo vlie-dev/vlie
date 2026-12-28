@@ -191,11 +191,15 @@ they mutate shared Git, Maven, and Gradle caches:
   checkout rather than via baseline `excluded_paths` because its 28,000+
   intentionally invalid compiler diagnostic tests would otherwise still
   be parsed and analyzed, exhausting runner RAM and time; OpenJDK trees
-  keep only `src/` (JDK 9+) or `<component>/src/` (JDK 8) because jtreg
-  `test/` (compiled individually with intentional failures) and `make/`
-  are not module sources and more than double peak memory (25 GB with
-  jtreg versus ~9.8 GB source-only on `jdk25u`, exceeding 16 GB CI
-  runners).
+  keep only `src/` (JDK 9+) or `<component>/src/` (JDK 8), plus the make
+  files that hold the modules' javac options and exclusions:
+  `make/CompileJavaModules.gmk` for JDK 9–16 and
+  `make/modules/*/Java.gmk` from JDK 17. jtreg `test/` (compiled
+  individually with intentional failures) and the rest of `make/` (build
+  tools) are not module sources and more than double peak memory (25 GB
+  with jtreg versus ~9.8 GB source-only on `jdk25u`, exceeding 16 GB CI
+  runners). A cached sparse checkout of other paths than its model asks
+  for is replaced, as one of another commit is.
 - **Build-tool sync and staleness (`sync.rs`, `build.rs`, `REQ-3750`,
   `REQ-7057`).** For `Model::Sync` and `Model::SyncExcluding`, the
   corpus binary sends sync warnings to stderr at `warn` level.
@@ -258,12 +262,33 @@ they mutate shared Git, Maven, and Gradle caches:
   JDK's `release` `MODULES`, ordered `<os>/classes` (`linux` or
   `macosx`), `unix/classes`, `share/classes`, excluding
   `module-info.java`, `**/snippet-files/**`, and earlier-root duplicate
-  relative paths. `jdk.internal.vm.compiler` also excludes `*.test/**`,
-  `*.jtt/**`, and `*.microbenchmarks/**`; `jdk.incubator.vector` at Java
-  21+ passes `--enable-preview`. On macOS (`Os::Macos`),
-  `java.desktop`'s `unix/classes` includes X11 sources omitted by the
-  macOS JDK build, causing `javac` errors on macOS that do not occur on
-  Linux CI.
+  relative paths. `openjdk/make.rs` reads each module's settings from
+  the tree's make files: `<module>_ADD_JAVAC_FLAGS`,
+  `<module>_EXCLUDES`, and `<module>_EXCLUDE_FILES` in
+  `CompileJavaModules.gmk`, or `JAVAC_FLAGS`, `EXCLUDES`, and
+  `EXCLUDE_FILES` in `make/modules/<module>/Java.gmk`. `--add-exports`,
+  `--add-reads`, and `--enable-preview` join the module's compiler
+  arguments; other options, such as warnings, `-Xlint`, and doclint, are
+  ignored. An excluded directory leaves `<dir>/**` out of every root,
+  and an excluded file leaves out each path that ends with it, or only
+  the file the make file names under `$(TOPDIR)`; a `$(wildcard …)`
+  there leaves out what its pattern matches in that directory. A file
+  the build leaves out of one root hides no file of a later root. The
+  reader is not a make evaluator: it handles assignments, `+=`, line
+  continuations, comments, and conditionals, answering `isTargetOs` and
+  `isTargetOsType` for the host and reading other unassigned variables
+  in a condition as empty. It skips, with a note naming the module, an
+  exclusion or option value that only make can expand, the whole `$(…)`
+  expression with its arguments. A tree has no model when it is JDK 9–16
+  without `make/CompileJavaModules.gmk`, or JDK 17+ without any
+  `make/modules/*/Java.gmk`, or when a make file it holds can't be read.
+  `jdk.incubator.vector` at Java 21+ also passes `--enable-preview`,
+  which no make file states. A full evaluation would need a configured
+  build; the reader covers the pinned trees at the cost of missing a
+  setting that depends on the build configuration. The exclusions follow
+  the host: on macOS the make files leave the X11 directories of
+  `java.desktop` out of every root, and on Linux they leave out single
+  X11 files.
 - **JDK 8:** six unpatched component units (`corba`, `jaxp`, `jaxws`,
   `jdk`, `langtools`, `nashorn`) compile at `-source 8` against the
   matching JDK. The model puts each available archive from
