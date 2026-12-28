@@ -1,6 +1,6 @@
 //! release: 8
 //! compilation: J33005 J33006 J33007
-//! verdict: javac 25.0.5 reject h=f581fa8bbba9541f compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.method.does.not.override.superclass@76:9
+//! verdict: javac 25.0.5 reject h=9762ed4b51ec9c45 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.method.does.not.override.superclass@83:9
 // ===== file: classfiles/okhttp3/Response.class =====
 cafebabe0000003400160100106f6b68747470332f526573706f6e7365070001
 0100106a6176612f6c616e672f4f626a6563740700030100114c6b6f746c696e
@@ -49,6 +49,13 @@ cafebabe00000034001a0100196f6b68747470332f496e746572636570746f72
 1800000002001600190000003100010005000500065b00034900074900084900
 09000a49000b000c49000d000e5b000173000f00105b0002730011730012
 // ===== file: Use.java =====
+// Class files compiled by kotlinc from:
+//   package okhttp3
+//   interface Response
+//   fun interface Interceptor {
+//       fun intercept(chain: Chain): Response
+//       interface Chain
+//   }
 import okhttp3.Interceptor;
 import okhttp3.Response;
 
@@ -73,7 +80,7 @@ class Use {
             throw new RuntimeException();
         }
 
-        @Override //~ J13012
+        @Override //~ J13012 kotlin-fun-interface-class-file
         public Response intercept(String other) {
             throw new RuntimeException();
         }
