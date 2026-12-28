@@ -63,7 +63,7 @@ fn apply_generation_outcome_preserves_one_line_per_module_root_report() {
 }
 
 #[test]
-fn is_compile_task_distinguishes_compilers_from_generators() {
+fn is_compile_task_distinguishes_java_and_kotlin_from_generators_and_other_compilers() {
     for task in [
         ":compileJava",
         ":app:compileJava",
@@ -73,10 +73,11 @@ fn is_compile_task_distinguishes_compilers_from_generators() {
         ":app:compileTestKotlin",
         ":app:compileKotlinJvm",
         ":app:compileCommonMainKotlinMetadata",
-        ":app:compileGroovy",
-        ":app:compileScala",
     ] {
-        assert!(is_compile_task(task), "expected compile task: {task}");
+        assert!(
+            is_compile_task(task),
+            "expected Java/Kotlin compile task: {task}"
+        );
     }
     for task in [
         ":vlieGenerate",
@@ -88,8 +89,13 @@ fn is_compile_task_distinguishes_compilers_from_generators() {
         ":app:generateProto",
         ":app:generateTestFixtures",
         ":app:compilerPlugin",
+        ":app:compileGroovy",
+        ":app:compileScala",
     ] {
-        assert!(!is_compile_task(task), "expected generator task: {task}");
+        assert!(
+            !is_compile_task(task),
+            "expected non-ignored generator or non-analyzed compiler task: {task}"
+        );
     }
 }
 
@@ -116,20 +122,26 @@ fn collect_failed_generator_tasks_classifies_compile_vs_processor_failures() {
         vec![(":user".into(), "main".into())],
     );
     owners.insert(
-        ":kt:compileKotlin".into(),
-        vec![(":kt".into(), "main".into())],
+        ":groovy:compileGroovy".into(),
+        vec![(":groovy".into(), "main".into())],
     );
+    owners.insert(
+        ":scala:compileScala".into(),
+        vec![(":scala".into(), "main".into())],
+    );
+    let no_deps: FxHashMap<String, Vec<String>> = FxHashMap::default();
 
     // 1. User Java compile error is ignored even when registered as processor owner.
     let mut outcome = GenerationOutcome::default();
     let out = fake_output(
         "> Task :user:compileJava FAILED\n",
-        "Execution failed for task ':user:compileJava'.\n\
+        "* What went wrong:\n\
+         Execution failed for task ':user:compileJava'.\n\
          > Compilation failed; see the compiler output below.\n\
            /p/user/src/main/java/App.java:2: error: incompatible types\n\
          ==============================================================================\n",
     );
-    let summary = collect_failed_generator_tasks(&out, &owners, &mut outcome);
+    let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
     assert_eq!(summary.generator_failures, 0);
     assert_eq!(summary.ignored_compile_failures, 1);
     assert!(outcome.is_empty());
@@ -138,12 +150,13 @@ fn collect_failed_generator_tasks_classifies_compile_vs_processor_failures() {
     let mut outcome = GenerationOutcome::default();
     let out = fake_output(
         "",
-        "Execution failed for task ':ap:compileJava'.\n\
+        "* What went wrong:\n\
+         Execution failed for task ':ap:compileJava'.\n\
          > Compilation failed; see the compiler output below.\n\
            An annotation processor threw an uncaught exception.\n\
            java.lang.RuntimeException: processor boom\n",
     );
-    let summary = collect_failed_generator_tasks(&out, &owners, &mut outcome);
+    let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
     assert_eq!(summary.generator_failures, 1);
     assert_eq!(summary.ignored_compile_failures, 0);
     assert_eq!(
@@ -151,15 +164,33 @@ fn collect_failed_generator_tasks_classifies_compile_vs_processor_failures() {
         vec![(":ap".into(), "main".into())]
     );
 
-    // 3. Annotation processor unlocated Messager error marks :ap main incomplete.
+    // 3. Annotation processor located Messager error (raw diagnostics) marks :ap main incomplete.
     let mut outcome = GenerationOutcome::default();
     let out = fake_output(
         "",
-        "Execution failed for task ':ap:compileJava'.\n\
+        "* What went wrong:\n\
+         Execution failed for task ':ap:compileJava'.\n\
+         > Compilation failed; see the compiler output below.\n\
+           Bad.java:1:8: compiler.err.proc.messager: [Dagger/MissingBinding] missing Foo\n",
+    );
+    let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
+    assert_eq!(summary.generator_failures, 1);
+    assert_eq!(summary.ignored_compile_failures, 0);
+    assert_eq!(
+        outcome.failed_compilations,
+        vec![(":ap".into(), "main".into())]
+    );
+
+    // 4. Annotation processor unlocated Messager error marks :ap main incomplete.
+    let mut outcome = GenerationOutcome::default();
+    let out = fake_output(
+        "",
+        "* What went wrong:\n\
+         Execution failed for task ':ap:compileJava'.\n\
          > Compilation failed; see the compiler output below.\n\
            error: missing required processor configuration\n",
     );
-    let summary = collect_failed_generator_tasks(&out, &owners, &mut outcome);
+    let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
     assert_eq!(summary.generator_failures, 1);
     assert_eq!(summary.ignored_compile_failures, 0);
     assert_eq!(
@@ -167,14 +198,38 @@ fn collect_failed_generator_tasks_classifies_compile_vs_processor_failures() {
         vec![(":ap".into(), "main".into())]
     );
 
-    // 4. Non-compilation failure on compileJava (e.g. unresolved classpath) is attributed.
+    // 5. -Werror failure with a working processor is ignored (both raw and non-raw javac output).
+    for err_block in [
+        "Warn.java:2:21: compiler.warn.raw.class.use: java.util.List, java.util.List<E>\n\
+         - compiler.err.warnings.and.werror\n",
+        "Warn.java:2: warning: [rawtypes] found raw type: List\n\
+         error: warnings found and -Werror specified\n",
+    ] {
+        let mut outcome = GenerationOutcome::default();
+        let out = fake_output(
+            "",
+            &format!(
+                "* What went wrong:\n\
+                 Execution failed for task ':user:compileJava'.\n\
+                 > Compilation failed; see the compiler output below.\n\
+                   {err_block}"
+            ),
+        );
+        let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
+        assert_eq!(summary.generator_failures, 0, "{err_block}");
+        assert_eq!(summary.ignored_compile_failures, 1, "{err_block}");
+        assert!(outcome.is_empty(), "{err_block}");
+    }
+
+    // 6. Non-compilation failure on compileJava (e.g. unresolved classpath) is attributed.
     let mut outcome = GenerationOutcome::default();
     let out = fake_output(
         "",
-        "Execution failed for task ':ap:compileJava'.\n\
+        "* What went wrong:\n\
+         Execution failed for task ':ap:compileJava'.\n\
          > Could not resolve all files for configuration ':ap:annotationProcessor'.\n",
     );
-    let summary = collect_failed_generator_tasks(&out, &owners, &mut outcome);
+    let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
     assert_eq!(summary.generator_failures, 1);
     assert_eq!(summary.ignored_compile_failures, 0);
     assert_eq!(
@@ -182,7 +237,8 @@ fn collect_failed_generator_tasks_classifies_compile_vs_processor_failures() {
         vec![(":ap".into(), "main".into())]
     );
 
-    // 5. Older Gradle format without embedded compiler lines falls back to full stderr.
+    // 7. Older Gradle format without embedded compiler lines falls back to pre-FAILURE stderr
+    // when only one Java compile task failed.
     let mut outcome = GenerationOutcome::default();
     let out = fake_output(
         "",
@@ -191,7 +247,7 @@ fn collect_failed_generator_tasks_classifies_compile_vs_processor_failures() {
          Execution failed for task ':ap:compileJava'.\n\
          > Compilation failed; see the compiler error output for details.\n",
     );
-    let summary = collect_failed_generator_tasks(&out, &owners, &mut outcome);
+    let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
     assert_eq!(summary.generator_failures, 1);
     assert_eq!(summary.ignored_compile_failures, 0);
     assert_eq!(
@@ -199,16 +255,115 @@ fn collect_failed_generator_tasks_classifies_compile_vs_processor_failures() {
         vec![(":ap".into(), "main".into())]
     );
 
-    // 6. User Kotlin compile error is ignored.
+    // 8. Kotlin user compile error beside an annotation processor crash in another module:
+    // only :ap is attributed; :kt is ignored.
     let mut outcome = GenerationOutcome::default();
     let out = fake_output(
-        "> Task :kt:compileKotlin FAILED\n",
-        "e: file:///p/kt/App.kt:3:14 Initializer type mismatch\n\
+        "> Task :ap:compileJava FAILED\n> Task :kt:compileKotlin FAILED\n",
+        "1: Task failed with an exception.\n\
+         -----------\n\
+         * What went wrong:\n\
+         Execution failed for task ':ap:compileJava'.\n\
+         > Compilation failed; see the compiler output below.\n\
+           An annotation processor threw an uncaught exception.\n\
+           java.lang.RuntimeException: processor boom\n\
+         ==============================================================================\n\
+         2: Task failed with an exception.\n\
+         -----------\n\
+         * What went wrong:\n\
          Execution failed for task ':kt:compileKotlin'.\n\
-         > Compilation error. See log for more details\n",
+         > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction\n\
+            > Compilation error. See log for more details\n\
+         ==============================================================================\n",
     );
-    let summary = collect_failed_generator_tasks(&out, &owners, &mut outcome);
-    assert_eq!(summary.generator_failures, 0);
+    let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
+    assert_eq!(summary.generator_failures, 1);
     assert_eq!(summary.ignored_compile_failures, 1);
-    assert!(outcome.is_empty());
+    assert_eq!(
+        outcome.failed_compilations,
+        vec![(":ap".into(), "main".into())]
+    );
+    assert!(outcome.failed_modules.is_empty());
+
+    // 9. Groovy and Scala compile failures are NOT ignored because Vlie reads their bytecode.
+    for (task, module) in [
+        (":groovy:compileGroovy", ":groovy"),
+        (":scala:compileScala", ":scala"),
+    ] {
+        let mut outcome = GenerationOutcome::default();
+        let out = fake_output(
+            "",
+            &format!(
+                "* What went wrong:\n\
+                 Execution failed for task '{task}'.\n\
+                 > Compilation failed; see the compiler error output for details.\n"
+            ),
+        );
+        let summary = collect_failed_generator_tasks(&out, &owners, &no_deps, &mut outcome);
+        assert_eq!(summary.generator_failures, 1, "{task}");
+        assert_eq!(summary.ignored_compile_failures, 0, "{task}");
+        assert_eq!(
+            outcome.failed_compilations,
+            vec![(module.into(), "main".into())]
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn ignored_compile_failure_attributes_blocked_downstream_generators() {
+    let mut owners: FxHashMap<String, Vec<(String, String)>> = FxHashMap::default();
+    owners.insert(
+        ":app:compileJava".into(),
+        vec![(":app".into(), "main".into())],
+    );
+    owners.insert(
+        ":mix:compileJava".into(),
+        vec![(":mix".into(), "main".into())],
+    );
+
+    // (a) :proc:compileJava user error blocks :app:compileJava (annotationProcessor project(':proc')).
+    let mut deps: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    collect_generator_deps(
+        "vlie-generator-dep: :app:compileJava :proc:compileJava\n",
+        &mut deps,
+    );
+    let mut outcome = GenerationOutcome::default();
+    let out = fake_output(
+        "",
+        "* What went wrong:\n\
+         Execution failed for task ':proc:compileJava'.\n\
+         > Compilation failed; see the compiler output below.\n\
+           /p/proc/src/main/java/Proc.java:2: error: incompatible types\n",
+    );
+    let summary = collect_failed_generator_tasks(&out, &owners, &deps, &mut outcome);
+    assert_eq!(summary.ignored_compile_failures, 1);
+    assert_eq!(summary.generator_failures, 1);
+    assert_eq!(
+        outcome.failed_compilations,
+        vec![(":app".into(), "main".into())]
+    );
+    assert!(outcome.failed_modules.is_empty());
+
+    // (b) :mix:compileKotlin user error blocks :mix:compileJava (which has an annotation processor).
+    let mut deps: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    collect_generator_deps(
+        "vlie-generator-dep: :mix:compileJava :mix:compileKotlin\n",
+        &mut deps,
+    );
+    let mut outcome = GenerationOutcome::default();
+    let out = fake_output(
+        "",
+        "* What went wrong:\n\
+         Execution failed for task ':mix:compileKotlin'.\n\
+         > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction\n\
+            > Compilation error. See log for more details\n",
+    );
+    let summary = collect_failed_generator_tasks(&out, &owners, &deps, &mut outcome);
+    assert_eq!(summary.ignored_compile_failures, 1);
+    assert_eq!(summary.generator_failures, 1);
+    assert_eq!(
+        outcome.failed_compilations,
+        vec![(":mix".into(), "main".into())]
+    );
 }

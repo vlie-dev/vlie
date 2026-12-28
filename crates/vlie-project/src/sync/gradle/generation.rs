@@ -15,6 +15,13 @@ use super::super::config::{FailedBuild, ProjectConfig};
 use super::super::options::{SyncError, SyncOptions};
 use super::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
 
+#[path = "generation_tasks.rs"]
+mod tasks;
+
+use tasks::collect_failed_generator_tasks;
+#[cfg(test)]
+use tasks::is_compile_task;
+
 /// The most tasks one generation run leaves out before it gives up.
 const MAX_EXCLUDED_TASKS: usize = 16;
 
@@ -176,6 +183,7 @@ pub(super) fn run_generation(
         .chain(std::iter::once(PathBuf::from("--continue")))
         .collect();
     let mut task_owners: FxHashMap<String, Vec<(String, String)>> = FxHashMap::default();
+    let mut generator_deps: FxHashMap<String, Vec<String>> = FxHashMap::default();
     match plan_generation(
         gradle,
         &mut args,
@@ -183,6 +191,7 @@ pub(super) fn run_generation(
         java_home,
         options,
         &mut task_owners,
+        &mut generator_deps,
         state,
     ) {
         Ok(output) => {
@@ -209,6 +218,7 @@ pub(super) fn run_generation(
                         java_home,
                         options,
                         &mut task_owners,
+                        &mut generator_deps,
                         state,
                     ) {
                         Ok(retry) if retry.status.success() => {
@@ -222,6 +232,7 @@ pub(super) fn run_generation(
                             let retry_summary = collect_failed_generator_tasks(
                                 &retry,
                                 &task_owners,
+                                &generator_deps,
                                 &mut state.outcome,
                             );
                             if retry_summary.generator_failures == 0
@@ -241,8 +252,12 @@ pub(super) fn run_generation(
                     }
                 }
                 let before = state.outcome.has_attribution();
-                let summary =
-                    collect_failed_generator_tasks(&output, &task_owners, &mut state.outcome);
+                let summary = collect_failed_generator_tasks(
+                    &output,
+                    &task_owners,
+                    &generator_deps,
+                    &mut state.outcome,
+                );
                 let only_user_compile_errors = !before
                     && summary.generator_failures == 0
                     && summary.ignored_compile_failures > 0;
@@ -287,6 +302,7 @@ fn plan_generation(
     java_home: &str,
     options: &SyncOptions,
     task_owners: &mut FxHashMap<String, Vec<(String, String)>>,
+    generator_deps: &mut FxHashMap<String, Vec<String>>,
     state: &mut GenerationState,
 ) -> Result<std::process::Output, SyncError> {
     let mut excluded = 0;
@@ -294,6 +310,7 @@ fn plan_generation(
         let output = invoke_gradle(gradle, args, root, java_home, options)?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         collect_task_owners(&stderr, task_owners);
+        collect_generator_deps(&stderr, generator_deps);
         collect_skipped_generators(
             &stderr,
             task_owners,
@@ -348,6 +365,19 @@ fn collect_task_owners(stderr: &str, owners: &mut FxHashMap<String, Vec<(String,
         let pair = (module.to_owned(), source_set.to_owned());
         if !entry.contains(&pair) {
             entry.push(pair);
+        }
+    }
+}
+
+fn collect_generator_deps(stderr: &str, deps: &mut FxHashMap<String, Vec<String>>) {
+    for line in prefixed_lines(stderr, "vlie-generator-dep: ") {
+        let mut parts = line.split_whitespace();
+        let (Some(owner), Some(dep)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let entry = deps.entry(dep.to_owned()).or_default();
+        if !entry.iter().any(|existing| existing == owner) {
+            entry.push(owner.to_owned());
         }
     }
 }
@@ -480,177 +510,6 @@ fn record_generator_warning(
         outcome.record_compilation(proj.to_owned(), ss.to_owned());
         outcome.record_reason(warning.to_owned());
     }
-}
-
-#[derive(Default)]
-struct FailedTaskSummary {
-    generator_failures: usize,
-    ignored_compile_failures: usize,
-}
-
-/// Returns `true` when `task` is a JVM language compile task rather than a
-/// dedicated source generator (`ksp*`, `kapt*`, `generate*`).
-fn is_compile_task(task: &str) -> bool {
-    let name = task.rsplit(':').next().unwrap_or(task);
-    name.strip_prefix("compile").is_some_and(|rest| {
-        rest.chars().next().is_some_and(char::is_uppercase)
-            && ["Java", "Kotlin", "Groovy", "Scala"]
-                .iter()
-                .any(|lang| rest.contains(lang))
-    })
-}
-
-fn is_java_compile_task(task: &str) -> bool {
-    let name = task.rsplit(':').next().unwrap_or(task);
-    name.strip_prefix("compile").is_some_and(|rest| {
-        rest.chars().next().is_some_and(char::is_uppercase) && rest.contains("Java")
-    })
-}
-
-fn is_gradle_section_boundary(trimmed: &str) -> bool {
-    trimmed.starts_with("Execution failed for task '")
-        || trimmed.starts_with("* What went wrong:")
-        || trimmed.starts_with("* Try:")
-        || trimmed.starts_with("* Get more help")
-        || trimmed.starts_with("* Exception is:")
-        || trimmed.starts_with("BUILD FAILED")
-        || trimmed.starts_with("Deprecated Gradle features")
-        || (trimmed.len() >= 5 && trimmed.bytes().all(|b| b == b'='))
-}
-
-/// Collects the lines belonging to each `Execution failed for task '<task>'.`
-/// block in Gradle's failure report.
-fn parse_task_failure_blocks(stderr: &str) -> FxHashMap<String, Vec<String>> {
-    let mut blocks: FxHashMap<String, Vec<String>> = FxHashMap::default();
-    let mut current_task: Option<String> = None;
-    for line in stderr.lines() {
-        let trimmed = line.trim();
-        if let Some(task) = trimmed
-            .strip_prefix("Execution failed for task '")
-            .and_then(|rest| rest.split_once('\''))
-            .map(|(task, _)| task)
-        {
-            current_task = Some(task.to_owned());
-            blocks.entry(task.to_owned()).or_default();
-            continue;
-        }
-        if is_gradle_section_boundary(trimmed) {
-            current_task = None;
-            continue;
-        }
-        if let Some(task) = &current_task
-            && let Some(lines) = blocks.get_mut(task)
-        {
-            lines.push(line.to_owned());
-        }
-    }
-    blocks
-}
-
-fn line_indicates_annotation_processor_failure(line: &str, is_java_with_owner: bool) -> bool {
-    let trimmed = line.trim();
-    trimmed.contains("An annotation processor threw an uncaught exception")
-        || trimmed.contains("javax.annotation.processing.Processor")
-        || trimmed.contains("Bad service configuration file")
-        || trimmed.contains("Annotation processor '")
-        || trimmed.contains("Could not instantiate an instance of processor")
-        || trimmed.contains("Annotation processing failed")
-        || (is_java_with_owner && trimmed.starts_with("error: "))
-}
-
-fn is_user_source_compile_failure(
-    task: &str,
-    block_lines: Option<&[String]>,
-    full_stderr: &str,
-    has_registered_owner: bool,
-) -> bool {
-    if !is_compile_task(task) {
-        return false;
-    }
-    let Some(lines) = block_lines else {
-        return false;
-    };
-    let is_compilation_cause = lines.iter().any(|line| {
-        let cause = line.trim().trim_start_matches(['>', ' ']);
-        cause.starts_with("Compilation failed")
-            || cause.starts_with("Compilation error")
-            || cause.starts_with("Kotlin compilation failed")
-    });
-    if !is_compilation_cause {
-        return false;
-    }
-    let is_java_with_owner = has_registered_owner && is_java_compile_task(task);
-    let detail_lines: Vec<&str> = lines
-        .iter()
-        .map(String::as_str)
-        .map(str::trim)
-        .filter(|l| {
-            !l.is_empty()
-                && !l.starts_with("> Compilation failed")
-                && !l.starts_with("> Compilation error")
-                && !l.starts_with("> Kotlin compilation failed")
-                && !l.starts_with("> A failure occurred while executing")
-        })
-        .collect();
-    let has_ap_failure = if detail_lines.is_empty() {
-        full_stderr
-            .lines()
-            .any(|line| line_indicates_annotation_processor_failure(line, is_java_with_owner))
-    } else {
-        detail_lines
-            .iter()
-            .any(|line| line_indicates_annotation_processor_failure(line, is_java_with_owner))
-    };
-    !has_ap_failure
-}
-
-fn collect_failed_generator_tasks(
-    output: &std::process::Output,
-    task_owners: &FxHashMap<String, Vec<(String, String)>>,
-    outcome: &mut GenerationOutcome,
-) -> FailedTaskSummary {
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let failure_blocks = parse_task_failure_blocks(&stderr);
-    let mut seen: FxHashSet<String> = FxHashSet::default();
-    let mut summary = FailedTaskSummary::default();
-    for line in stdout.lines().chain(stderr.lines()) {
-        let trimmed = line.trim();
-        let task = trimmed
-            .strip_prefix("> Task ")
-            .and_then(|rest| rest.strip_suffix(" FAILED"))
-            .or_else(|| {
-                trimmed
-                    .strip_prefix("Execution failed for task '")
-                    .and_then(|rest| rest.split_once('\''))
-                    .map(|(task, _)| task)
-            });
-        let Some(task) = task else {
-            continue;
-        };
-        if !seen.insert(task.to_owned()) {
-            continue;
-        }
-        if task == ":vlieGenerate" || task.ends_with(":vlieGenerate") {
-            record_vlie_generate_failure(task, outcome);
-            summary.generator_failures += 1;
-            continue;
-        }
-        let has_registered_owner = task_owners.contains_key(task);
-        if is_user_source_compile_failure(
-            task,
-            failure_blocks.get(task).map(Vec::as_slice),
-            &stderr,
-            has_registered_owner,
-        ) {
-            summary.ignored_compile_failures += 1;
-            continue;
-        }
-        attribute_task_failure(task, task_owners, outcome);
-        outcome.record_reason(format!("source generator task {task} failed"));
-        summary.generator_failures += 1;
-    }
-    summary
 }
 
 /// Apply `outcome` to `config`: mark affected compilations

@@ -616,6 +616,8 @@ if (vlieIncluded != null && gradle.parent == null) {
     return
 }
 
+def vlieGeneratorOwnerTasks = [] as LinkedHashSet
+
 // The protoc plugins are read once every project is evaluated, because a
 // build such as grpc-java adds them in `generateProtoTasks`, which the
 // protobuf plugin runs in its own `afterEvaluate`, after any hook this
@@ -663,6 +665,7 @@ gradle.projectsEvaluated {
             if (!rootProject.hasProperty('vlieSkipNativeCodegen')) {
                 if (ssName) {
                     System.err.println("vlie-generator-owner: ${t.path} ${p.path} ${ssName}")
+                    vlieGeneratorOwnerTasks.add(t.path)
                 }
                 System.err.println("vlie-native-codegen: ${t.path} ${missing.keySet().join(',')}")
                 return
@@ -708,7 +711,65 @@ gradle.projectsEvaluated {
     }
 }
 
+def vlieIsJavaOrKotlinCompile = { org.gradle.api.Task t ->
+    def name = t?.name
+    if (!name || !name.startsWith('compile') || name.length() <= 7) {
+        return false
+    }
+    if (!Character.isUpperCase(name.charAt(7))) {
+        return false
+    }
+    name.contains('Java') || name.contains('Kotlin')
+}
+def vlieIsGeneratingRun = gradle.startParameter.taskNames.any {
+    it == 'vlieGenerate' || it.endsWith(':vlieGenerate')
+}
+if (vlieIsGeneratingRun) {
+    gradle.taskGraph.whenReady { graph ->
+        def byPath = [:]
+        graph.allTasks.each { t -> byPath[t.path] = t }
+        vlieGeneratorOwnerTasks.each { ownerPath ->
+            def ownerTask = byPath[ownerPath]
+            if (ownerTask == null) return
+            def seen = [] as Set
+            def stack = new ArrayDeque()
+            try {
+                graph.getDependencies(ownerTask).each { stack.push(it) }
+            } catch (Exception ignored) {
+                return
+            }
+            while (!stack.isEmpty()) {
+                def dep = stack.pop()
+                if (!seen.add(dep.path)) continue
+                if (dep.path != ownerPath && vlieIsJavaOrKotlinCompile(dep)) {
+                    System.err.println("vlie-generator-dep: ${ownerPath} ${dep.path}")
+                }
+                try {
+                    graph.getDependencies(dep).each { stack.push(it) }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+}
+
 allprojects {
+    if (vlieIsGeneratingRun) {
+        tasks.withType(JavaCompile).configureEach { compile ->
+            compile.doFirst {
+                try {
+                    def path = compile.options.annotationProcessorPath
+                    if (path != null && !path.isEmpty() &&
+                        !(compile.options.compilerArgs ?: []).contains('-XDrawDiagnostics')) {
+                        compile.options.compilerArgs =
+                            new ArrayList(compile.options.compilerArgs ?: []) + ['-XDrawDiagnostics']
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
     def vlieCaptureHome = System.getenv('VLIE_CAPTURE_HOME')
     def vlieCaptureDir = System.getenv('VLIE_CAPTURE_DIR')
     if (vlieCaptureHome && vlieCaptureDir) {
@@ -757,6 +818,7 @@ allprojects {
                 def key = "${path}|${project.path}|${ownerSet}".toString()
                 if (emittedOwners.add(key)) {
                     System.err.println("vlie-generator-owner: ${path} ${project.path} ${ownerSet}")
+                    vlieGeneratorOwnerTasks.add(path)
                 }
             }
             def variantName = 'debug'
@@ -912,7 +974,9 @@ allprojects {
                 try {
                     ss.output.classesDirs.buildDependencies.getDependencies(null).each { task ->
                         if (task.name != ss.compileJavaTaskName) {
-                            noteGeneratorOwner(task, ss.name)
+                            if (!vlieIsJavaOrKotlinCompile(task)) {
+                                noteGeneratorOwner(task, ss.name)
+                            }
                             tasks << task
                         }
                     }
