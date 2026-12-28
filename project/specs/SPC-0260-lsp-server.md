@@ -1066,14 +1066,16 @@ The server advertises
   and `phaseTimesMs` (`null` unless `VLIE_PHASES` is set). `workingSet`
   lists the active working-set patterns across workspace folders in
   workspace-folder order (`[]` when unrestricted, `REQ-9907`). The
-  server installs each root's `WorkingSet` and `RootModules` with the
-  accepted scan, replaces them on reload and workspace-folder changes,
-  and resolves file membership outside tracked Salsa queries through the
-  deepest owning workspace root (`folder_holding`), consulting that
-  root's own recorded module assignment (including explicit unclaimed
-  catch-all membership) and falling back to
-  `ModuleAssignments::module_of` for files created after bootstrap,
-  keeping duplicate module IDs and overlapping restricted roots
+  server installs each root's `WorkingSet`, `RootModules`, and
+  `SourceLayout` claims header with the accepted scan, replaces them on
+  reload and workspace-folder changes, and resolves file membership
+  outside tracked Salsa queries through the deepest owning workspace
+  root (`folder_holding`), consulting that root's own recorded
+  `RootModules` assignment for bootstrapped files and its own
+  `SourceLayout::module_at` claims for files created after bootstrap
+  (including explicit unclaimed catch-all membership, falling back to
+  `ModuleAssignments::module_of` only when no root claim covers the
+  path), keeping duplicate module IDs and overlapping restricted roots
   independent regardless of workspace-folder order. Protocol 2 reports
   availability, files, working-set patterns, and query memory from the
   shared workspace actor for attached editors. Open-document,

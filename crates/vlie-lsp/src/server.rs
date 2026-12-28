@@ -541,9 +541,10 @@ impl ServerState {
     /// unrestricted or when the file lies outside every indexed root.
     pub fn file_in_working_set(&self, file: FileId) -> bool {
         let path = self.workspace.vfs.file_path(file);
+        let language = self.workspace.vfs.language(file);
         self.workspace
             .working_sets
-            .contains_file(&self.workspace.db, file, path)
+            .contains_file(&self.workspace.db, file, path, language)
     }
 
     /// The URI of `file` in the client's own form.

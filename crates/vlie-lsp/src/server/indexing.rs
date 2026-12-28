@@ -452,12 +452,14 @@ impl ServerState {
                 tracing::warn!("{warning}");
                 self.workspace.workspace_warnings.push(warning);
             }
+            let root_layout = report.layout.clone_header();
             self.workspace.source_roots.extend(report.source_roots);
             self.workspace.layout.extend(report.layout);
             self.workspace.working_sets.push(
                 folder.clone(),
                 report.working_set,
                 report.file_modules,
+                root_layout,
             );
             if let Some((store, presence)) = store {
                 let files: Vec<_> = report
