@@ -119,11 +119,11 @@ function found(source: string, daemon = "none") {
     features: new Features({ protocol: 2 }),
   };
 }
-function context() {
+function context(subscriptions: { dispose(): void }[] = []) {
   return {
     extension: { packageJSON: { vlieVersion: "0.0.2" } },
     extensionPath: "/extension",
-    subscriptions: [],
+    subscriptions,
     workspaceState: { get: () => false },
   } as never;
 }
@@ -144,9 +144,13 @@ beforeEach(async () => {
 describe("initialize lifecycle", () => {
   it("disposes retired clients' state subscriptions on restart (REQ-0928)", async () => {
     state.lookup.mockResolvedValue({ found: found("bundled"), tried: [] });
-    await activate(context());
+    const subscriptions: { dispose(): void }[] = [];
+    await activate(context(subscriptions));
+    const initialSubscriptions = [...subscriptions];
     await state.commands.get("vlie.restartServer")?.();
     await state.commands.get("vlie.restartServer")?.();
+
+    expect(subscriptions).toEqual(initialSubscriptions);
 
     expect(state.clients).toHaveLength(3);
     expect(state.clients[0]?.dispose).toHaveBeenCalledOnce();
@@ -154,6 +158,16 @@ describe("initialize lifecycle", () => {
     expect(state.clients[0]?.disposeStateSubscription).toHaveBeenCalledOnce();
     expect(state.clients[1]?.disposeStateSubscription).toHaveBeenCalledOnce();
     expect(state.clients[2]?.disposeStateSubscription).not.toHaveBeenCalled();
+  });
+  it("releases the state subscription when client retirement fails", async () => {
+    state.lookup.mockResolvedValue({ found: found("bundled"), tried: [] });
+    await activate(context());
+    state.clients[0]?.stop.mockRejectedValueOnce(new Error("shutdown timed out"));
+    state.clients[0]?.dispose.mockRejectedValueOnce(new Error("dispose failed"));
+    await state.commands.get("vlie.restartServer")?.();
+    expect(state.clients).toHaveLength(2);
+    expect(state.clients[0]?.disposeStateSubscription).toHaveBeenCalledOnce();
+    expect(state.clients[1]?.disposeStateSubscription).not.toHaveBeenCalled();
   });
   it("falls back after incompatible local initialize and warns only once on repeated discovery", async () => {
     state.protocols.push(1, 2, 1, 2);
@@ -164,10 +178,23 @@ describe("initialize lifecycle", () => {
     expect(state.lookup).toHaveBeenCalledTimes(2);
     expect(state.clients[0]?.stop).toHaveBeenCalledOnce();
     expect(state.clients[0]?.dispose).toHaveBeenCalledOnce();
+    expect(state.clients[0]?.disposeStateSubscription).toHaveBeenCalledOnce();
+    expect(state.clients[1]?.disposeStateSubscription).not.toHaveBeenCalled();
     expect(state.warn).toHaveBeenCalledOnce();
     await state.commands.get("vlie.restartServer")?.();
     expect(state.lookup).toHaveBeenCalledTimes(4);
+    expect(state.clients[1]?.disposeStateSubscription).toHaveBeenCalledOnce();
+    expect(state.clients[2]?.disposeStateSubscription).toHaveBeenCalledOnce();
+    expect(state.clients[3]?.disposeStateSubscription).not.toHaveBeenCalled();
     expect(state.warn).toHaveBeenCalledOnce();
+  });
+  it("disposes the state subscription even if deactivation cannot stop the client", async () => {
+    state.lookup.mockResolvedValue({ found: found("bundled"), tried: [] });
+    await activate(context());
+    const failed = new Error("shutdown failed");
+    state.clients[0]?.stop.mockRejectedValueOnce(failed);
+    await expect(deactivate()).rejects.toThrow(failed);
+    expect(state.clients[0]?.disposeStateSubscription).toHaveBeenCalledOnce();
   });
   it("declares vlie/inputRequest and answers or dismisses it", async () => {
     state.lookup.mockResolvedValue({ found: found("bundled"), tried: [] });
