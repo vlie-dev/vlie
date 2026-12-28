@@ -5676,13 +5676,16 @@ fn generic_param_types<'db>(
 }
 
 /// Partial completion of a Kotlin candidate: instantiate its type parameters
-/// from the bounds accumulated so far (ordinary arguments, joined partially
-/// completed nested calls and attributed atoms, and target) in K2's
-/// `UntilFirstLambda` completion mode before attributing the next postponed
-/// atom. Each variable resolves unless it is unconstrained or is exclusively a
-/// callback output bounded only by a non-function upper bound. A Java call
-/// types no argument against a candidate before selection and has no such
-/// phase (ADR-0707).
+/// from the bounds accumulated so far (ordinary arguments, joined nested
+/// calls, attributed atoms, and target) in K2's `UntilFirstLambda` completion
+/// mode:
+/// each variable's type, or `None` for one left to the callbacks, whose
+/// parameter types identify the needed inputs. A Java call types no argument
+/// against a candidate before selection and has no such phase (ADR-0707).
+///
+/// Variables with no proper call-site bound stay open, and a variable that is
+/// exclusively a callback output bounded only by a non-function upper bound
+/// stays open so the callback body can still narrow it.
 fn partial_instantiation<'db>(
     ctx: &InferenceContext<'db>,
     problem: &super::solve::Problem<'db>,
