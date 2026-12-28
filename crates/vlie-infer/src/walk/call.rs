@@ -4706,6 +4706,9 @@ fn resolve_generic_method<'db>(
                 exceptions: Default::default(),
             },
         );
+        if let Some(ty) = finish_unsettled_generic_call(ctx, expr_id, tp_owner, ret_ty, &sol) {
+            return Some(ty);
+        }
         // With every type argument written, only the declared bounds can
         // contradict them, whichever variable a conflict surfaces on. A
         // Java call's selection already found so and made the method
@@ -4830,6 +4833,9 @@ fn resolve_generic_method<'db>(
             exceptions,
         },
     );
+    if let Some(ty) = finish_unsettled_generic_call(ctx, expr_id, tp_owner, ret_ty, &sol) {
+        return Some(ty);
+    }
     let mut solved = sol.types_or_error(ctx.db);
     super::nullable_inference::widen_to_type_variables(ctx, own, ret_ty, &given, &mut solved);
 
@@ -5282,16 +5288,40 @@ fn inference_failure<'db>(
     vlie_common::Diagnostic::new(kind, ctx.expr_diagnostic_range(expr_id))
 }
 
-/// J90001 at the Java invocation `expr_id` whose incorporation didn't settle
-/// (`Solution::unsettled`): a fixpoint over a finite bound set that never
-/// settles is a defect of the engine, reported once for the invocation
+/// Handles `Solution::unsettled` for a generic invocation: reports
+/// `J90001`/`K90001` once at `expr_id` and returns the return type substituted
+/// with unresolved (`Error`) type arguments without recording `method_type_args`.
+pub(super) fn finish_unsettled_generic_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    tp_owner: vlie_salsa::TypeId<'db>,
+    ret_ty: Type<'db>,
+    sol: &super::solve::Solution<'db>,
+) -> Option<InferTy<'db>> {
+    if !sol.unsettled {
+        return None;
+    }
+    report_unsettled_inference(ctx, expr_id);
+    let solved = sol.types_or_error(ctx.db);
+    Some(InferTy::Resolved(substitute_type_params(
+        ctx, tp_owner, ret_ty, &solved,
+    )))
+}
+
+/// J90001 / K90001 at the invocation `expr_id` whose incorporation didn't
+/// settle (`Solution::unsettled`): a fixpoint over a finite bound set that
+/// never settles is a defect of the engine, reported once for the invocation
 /// however often its inference runs.
 pub(super) fn report_unsettled_inference<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
 ) {
     let range = ctx.expr_diagnostic_range(expr_id);
-    let kind = vlie_common::DiagnosticKind::JInternalError;
+    let kind = if super::flow::is_java(ctx) {
+        vlie_common::DiagnosticKind::JInternalError
+    } else {
+        vlie_common::DiagnosticKind::KInternalError
+    };
     if ctx
         .in_progress
         .diagnostics

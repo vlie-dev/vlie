@@ -72,6 +72,8 @@ pub struct TypeParamDecl {
     /// Upper bounds (`extends`/`:` clause), unresolved.
     pub bounds: Box<[TypeRef]>,
     pub variance: crate::Variance,
+    /// Kotlin `reified` (only valid on `inline fun` type parameters).
+    pub is_reified: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1026,6 +1028,7 @@ impl DeclProvider for SourceTypeDecl {
                 name: tp.name.clone(),
                 bounds: tp.bounds.clone(),
                 variance: tp.variance,
+                is_reified: tp.is_reified,
             })
             .collect();
         Arc::from(params)
@@ -2454,6 +2457,7 @@ impl DeclProvider for MethodTypeParamsDecl {
                 name: Name::new(tp.name.as_str()),
                 bounds: tp.bounds.iter().cloned().collect(),
                 variance: crate::Variance::Invariant,
+                is_reified: tp.is_reified,
             })
             .collect::<Vec<_>>()
             .into()
@@ -2570,6 +2574,18 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
         Modifiers::EMPTY
     }
     fn type_params(&self, _db: &dyn Db) -> Arc<[TypeParamDecl]> {
+        let kotlin = self
+            .member()
+            .and_then(|m| match m.kotlin_info.as_ref()? {
+                vlie_stubs::kotlin_model::KotlinMemberInfo::Function(f) => {
+                    Some(f.type_parameters.as_slice())
+                }
+                vlie_stubs::kotlin_model::KotlinMemberInfo::Property(p) => {
+                    Some(p.type_parameters.as_slice())
+                }
+                _ => None,
+            })
+            .unwrap_or_default();
         self.stub_type_params()
             .iter()
             .map(|tp| TypeParamDecl {
@@ -2580,6 +2596,10 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
                     .map(stub_type_ref_to_def_type_ref)
                     .collect(),
                 variance: crate::Variance::Invariant,
+                is_reified: kotlin
+                    .iter()
+                    .find(|k| k.name == tp.name)
+                    .is_some_and(|k| k.reified),
             })
             .collect::<Vec<_>>()
             .into()
@@ -3581,6 +3601,7 @@ impl DeclProvider for BytecodeTypeDecl {
                     .map_or(crate::Variance::Invariant, |k| {
                         map_kotlin_variance(k.variance)
                     }),
+                is_reified: false,
             })
             .collect();
         Arc::from(params)
@@ -3901,6 +3922,7 @@ impl DeclProvider for BytecodeTypeDecl {
                     .map(stub_type_ref_to_def_type_ref)
                     .collect(),
                 variance: crate::item_tree::Variance::Invariant,
+                is_reified: false,
             })
             .collect();
         let params: Box<[TypeRef]> = member

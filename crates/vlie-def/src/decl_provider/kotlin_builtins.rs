@@ -356,6 +356,7 @@ impl DeclProvider for KotlinBuiltinDecl {
                 name: Name::new(format!("T{i}")),
                 bounds: Box::new([]),
                 variance,
+                is_reified: false,
             })
             .collect()
     }

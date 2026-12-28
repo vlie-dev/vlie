@@ -46,6 +46,22 @@ pub(crate) enum BoundSource {
     Explicit,
     /// Derived by incorporation from two existing bounds.
     Incorporated,
+    /// Derived by incorporation from a declared bound and call-site
+    /// information. Keeps declared-bound attribution for bound-violation
+    /// diagnostics (`J10003` / `K10005`) while still counting as information
+    /// from the call (`informed` and K2 readiness).
+    IncorporatedFromDeclaredBound,
+}
+
+impl BoundSource {
+    /// Whether this bound is a declared bound or was derived by incorporating
+    /// one with call-site information.
+    pub(crate) fn is_from_declared_bound(self) -> bool {
+        matches!(
+            self,
+            Self::DeclaredBound | Self::IncorporatedFromDeclaredBound
+        )
+    }
 }
 
 /// One bound on one variable.

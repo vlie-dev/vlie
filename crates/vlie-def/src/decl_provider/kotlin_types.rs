@@ -272,6 +272,7 @@ pub(super) fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {
         name: Name::new(p.name.clone()),
         bounds: p.upper_bounds.iter().map(declared).collect(),
         variance: map_kotlin_variance(p.variance),
+        is_reified: p.reified,
     }
 }
 

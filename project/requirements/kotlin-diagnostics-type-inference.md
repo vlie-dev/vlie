@@ -92,7 +92,12 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/ExplicitCallTypeArgumentsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundHasNoInformationFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundInformedByArgumentIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BoundRewrittenFromInformedVariableIsClean.kt,
+  crates/vlie-infer/src/infer/kotlin/tests.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
 When a Kotlin generic call with no expected-type context, whose
 arguments all have known types, leaves a type parameter with no binding
@@ -103,8 +108,19 @@ inference MUST report K10003 NoInformationForTypeParameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/ChainedBoundsContradictionFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/ChainedBoundsConsistentIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableChainedBoundsContradictionFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableChainedBoundsConsistentIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBoundsIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceContradictionIsFlagged.kt,
+  crates/vlie-infer/src/infer/kotlin/tests.rs,
+  crates/vlie-infer/src/infer/kotlin/readiness.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
 When the bounds on a Kotlin inference variable for a call with only
 concrete argument types have no consistent instantiation, the type
