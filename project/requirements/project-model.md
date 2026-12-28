@@ -646,12 +646,15 @@ per-module jar sets once references are resolved.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-project/src/sync/gradle/output_tests.rs]
 
-Gradle sync SHOULD skip classpath resolution for modules with no source
-roots, recomputing the skip on every sync and never skipping a module
-other modules depend on through project dependency edges.
+Gradle sync SHOULD skip classpath resolution for modules with neither
+source roots nor an existing class directory from a compiler whose
+sources Vlie does not analyze, recomputing the skip on every sync and
+never skipping a module other modules depend on through project
+dependency edges.
 
 ## REQ-8704
 

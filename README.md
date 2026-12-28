@@ -599,7 +599,10 @@ options, classpaths, and source roots, including generated sources
 exposed by the build (for Bazel, Java targets on Bazel 7–9 via a bundled
 Starlark aspect). Gradle sync uses the project's wrapper when present
 and works with older releases such as Gradle 5.5 and 6.0 on a compatible
-JDK. Vlie then analyzes the model natively. Trust grants are per
+JDK. Gradle sync also exposes compiled Scala, Groovy, and other JVM
+compiler outputs whose sources Vlie does not analyze to dependent Java
+and Kotlin compilations, including modules with no Java or Kotlin
+sources. Vlie then analyzes the model natively. Trust grants are per
 workspace and can be granted, listed, or revoked with `vlie trust`.
 
 The sync also captures the diagnostics the build's own javac reports,

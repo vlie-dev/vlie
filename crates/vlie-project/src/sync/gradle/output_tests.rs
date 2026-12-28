@@ -266,20 +266,23 @@ fn scala_only_output_reaches_kotlin_compilation() {
     };
     write(
         "settings.gradle",
-        "rootProject.name = 'scala-output'\ninclude 'scala', 'kotlin'\n",
+        "rootProject.name = 'scala-output'\ninclude 'scala', 'kotlin', 'groovy', 'java'\n",
     );
     // The sync test needs the declared output directory, so no Scala compiler
     // download is needed. The Scala/Kotlin sources are the compiler-verified
     // reduction recorded in #3040.
     write(
         "scala/build.gradle",
-        "plugins { id 'scala' }\n tasks.named('compileScala') { enabled = false }\n",
+        "plugins { id 'scala'; id 'java-library' }\n\
+         tasks.named('compileScala') { enabled = false }\n\
+         dependencies { api files('libs/api.jar') }\n",
     );
     write(
         "scala/src/main/scala/probe/partner/Helper.scala",
         "package probe.partner\ncase class DemoCaseClass(number: Int)\n\
          object Helper { def value(): Int = 7 }\n",
     );
+    write("scala/libs/api.jar", "");
     let scala_output = root.join("scala/build/classes/scala/main");
     std::fs::create_dir_all(&scala_output).unwrap();
     // Model the Kotlin plugin's source set and compiler libraries without
@@ -308,6 +311,33 @@ fn scala_only_output_reaches_kotlin_compilation() {
          import probe.partner.Helper\nfun use() = DemoCaseClass(Helper.value())\n",
     );
 
+    // A companion compiler's main and test outputs are separate
+    // compilations even without Java or Kotlin source roots.
+    write("groovy/build.gradle", "plugins { id 'groovy' }\n");
+    write("groovy/src/main/groovy/Helper.groovy", "class Helper {}\n");
+    write("groovy/src/test/groovy/TestOnly.groovy", "class TestOnly {}\n");
+    let groovy_main = root.join("groovy/build/classes/groovy/main");
+    let groovy_test = root.join("groovy/build/classes/groovy/test");
+    std::fs::create_dir_all(&groovy_main).unwrap();
+    std::fs::create_dir_all(&groovy_test).unwrap();
+    write(
+        "java/build.gradle",
+        r#"
+        plugins { id 'java' }
+        def groovyTestOutput = project(':groovy').layout.buildDirectory.dir('classes/groovy/test')
+        dependencies {
+            implementation project(':scala')
+            implementation project(':groovy')
+            testImplementation files(groovyTestOutput)
+        }
+        configurations.compileClasspath.attributes.attribute(
+            LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+            objects.named(LibraryElements, LibraryElements.JAR))
+        "#,
+    );
+    write("java/src/main/java/Consumer.java", "class Consumer {}\n");
+    write("java/src/test/java/ConsumerTest.java", "class ConsumerTest {}\n");
+
     let script = bundled_gradle_init_script().unwrap();
     let output = Command::new(gradle)
         .current_dir(&root)
@@ -323,15 +353,35 @@ fn scala_only_output_reaches_kotlin_compilation() {
     let model: ProjectConfig =
         serde_json::from_slice(&std::fs::read(root.join(SYNC_OUTPUT)).unwrap()).unwrap();
     assert!(model.failed_builds.is_empty(), "{:?}", model.failed_builds);
-    let kotlin = model.modules.iter().find(|m| m.id == ":kotlin").unwrap();
-    let main = kotlin
-        .compilations
-        .iter()
-        .find(|c| c.name == "main")
-        .unwrap();
+    let module = |id: &str| model.modules.iter().find(|m| m.id == id).unwrap();
+    let compilation = |id: &str, name: &str| {
+        module(id)
+            .compilations
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| panic!("missing compilation {id}:{name}"))
+    };
+    let scala = module(":scala");
+    assert!(scala.source_roots.is_empty());
+    assert_eq!(scala.compilations.len(), 1, "absent Scala test output");
+    assert!(compilation(":scala", "main").other_outputs.iter().any(|o| {
+        o.compiler == "scalac" && Path::new(&o.path) == scala_output
+    }));
+    assert!(matches!(
+        scala.exported_classpath.first(),
+        Some(crate::ClasspathItem::Compilation { module, compilation })
+            if module == ":scala" && compilation == "main"
+    ));
+    assert!(scala.exported_classpath.iter().any(|entry| matches!(
+        entry,
+        crate::ClasspathItem::Archive { index }
+            if Path::new(&model.jar_pool[*index].path) == root.join("scala/libs/api.jar")
+    )));
+    let kotlin = module(":kotlin");
+    let main = compilation(":kotlin", "main");
     assert!(main.classpath.iter().any(|entry| matches!(
         entry,
-        super::super::config::ClasspathItem::Compilation { module, compilation }
+        crate::ClasspathItem::Compilation { module, compilation }
             if module == ":scala" && compilation == "main"
     )));
     assert!(
@@ -340,4 +390,23 @@ fn scala_only_output_reaches_kotlin_compilation() {
             .contains(&scala_output),
         "Kotlin main must read the Scala class directory through its project dependency"
     );
+    let groovy = module(":groovy");
+    assert!(groovy.source_roots.is_empty());
+    let test = compilation(":groovy", "test");
+    assert_eq!(test.depends_on, ["main"]);
+    assert!(test.other_outputs.iter().any(|o| {
+        o.compiler == "groovyc" && Path::new(&o.path) == groovy_test
+    }));
+    let java = module(":java");
+    let main_outputs = java.unanalyzed_outputs(&model, compilation(":java", "main"));
+    assert!(main_outputs.contains(&scala_output));
+    assert!(main_outputs.contains(&groovy_main));
+    assert!(!main_outputs.contains(&groovy_test));
+    let test_outputs = java.unanalyzed_outputs(&model, compilation(":java", "test"));
+    assert!(test_outputs.contains(&groovy_main));
+    assert!(test_outputs.contains(&groovy_test));
+    let classpath = crate::resolve_classpath(&model);
+    for directory in [&scala_output, &groovy_main, &groovy_test] {
+        assert!(classpath.jars.iter().any(|jar| &jar.path == directory));
+    }
 }
