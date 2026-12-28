@@ -189,6 +189,16 @@ pub(in crate::walk) fn apply_expected_argument_mapping<'db>(
     call: ExprId<'db>,
     args: &[ExprId<'db>],
 ) -> bool {
+    // Constructor calls supply class type arguments, which are handled by
+    // constructor attribution. Function candidates use their own parameters.
+    if candidate.method_name != vlie_def::CONSTRUCTOR_NAME
+        && !super::explicit_type_arg_count_fits(
+            candidate,
+            crate::walk::overload::written_type_args(ctx, call).len(),
+        )
+    {
+        return false;
+    }
     let last_argument = crate::walk::call::last_argument_of(ctx, call);
     map_arguments_with_mode(
         ctx,
@@ -521,7 +531,7 @@ fn expand_kotlin_slots<'db>(
 
 /// Whether `name` is declared in Java (source file or bytecode class without
 /// `@kotlin.Metadata`), where Kotlin forbids named arguments (`K11006`).
-pub(super) fn candidate_is_java<'db>(
+pub(in crate::walk) fn candidate_is_java<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> bool {

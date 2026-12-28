@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (283 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 128 firing `K06*` across 14
-  codes, 143 clean negatives and 12 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (295 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 131 firing `K06*` across 14
+  codes, 146 clean negatives and 18 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -217,7 +217,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   carries the root-cause diagnostic and its unknown type can't show the
   callee is missing, as kotlinc reports the receiver alone. A `for`
   loop's synthetic `hasNext()` and `next()` (`SPC-0610`) each report
-  when the iterator's type lacks them.
+  when the iterator's type lacks them. A Java generic call with explicit
+  type arguments supplies the substituted result type of the applicable
+  method to the following member and extension lookups (`SPC-0550`).
+  Nullable extension receivers remain available after this substitution;
+  a missing extension on a known receiver still reports `K06004`.
+  (REQ-7341, REQ-9716)
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
   after the resolution guards. A bare `when` condition also resolves

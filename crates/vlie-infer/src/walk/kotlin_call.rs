@@ -22,7 +22,9 @@ pub(super) use diagnostics::{
     kotlin_overload_ambiguity, kt_arguments_are_judged, mentions_function_type,
     report_kotlin_overload,
 };
-pub(super) use mapping::{apply_expected_argument_mapping, kt_candidate_params, map_arguments};
+pub(super) use mapping::{
+    apply_expected_argument_mapping, candidate_is_java, kt_candidate_params, map_arguments,
+};
 pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
 
 use vlie_hir::ExprId;
@@ -32,7 +34,7 @@ use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
 
-use super::candidate::{Candidate, Receiver, Site};
+use super::candidate::{Candidate, Receiver, Site, TypeArgFit};
 
 /// One method of a Kotlin call through a receiver, as a member of the
 /// receiver's type, with the enclosing type the supertype clause that
@@ -617,12 +619,21 @@ pub(super) fn classpath_parameters<'db>(
         .member_kotlin_value_params(ctx.db, member_index)
 }
 
-/// The candidates of a Kotlin call with the explicit type arguments
-/// `witnesses`, each generic one that declares as many type parameters as
-/// those arguments make it ([`super::overload::with_type_args_applied`]):
-/// one that declares another number drops out, unless none declares this
-/// many, when the list stays as it is. A function that isn't generic
-/// ignores them.
+/// Explicit type arguments restrict Kotlin function candidates before
+/// argument attribution as well as during overload selection.
+pub(super) fn explicit_type_arg_count_fits(candidate: &Candidate<'_>, count: usize) -> bool {
+    count == 0
+        || candidate
+            .type_params
+            .as_ref()
+            .is_some_and(|own| own.names.len() == count)
+}
+
+/// The candidates of a Kotlin call with explicit type arguments `witnesses`.
+/// Kotlin's `MapTypeArguments` resolution stage requires the count to match,
+/// including non-generic declarations. Substitute the witnesses before
+/// testing applicability and specificity; if no count matches, retain the
+/// declarations for recovery but mark them inapplicable.
 pub(super) fn with_explicit_type_args<'db>(
     ctx: &InferenceContext<'db>,
     lists: Vec<Candidate<'db>>,
@@ -633,27 +644,31 @@ pub(super) fn with_explicit_type_args<'db>(
     }
     let applied: Vec<Candidate<'db>> = lists
         .iter()
-        .filter_map(|sig| match sig.type_params.as_ref() {
-            None => Some(sig.clone()),
-            Some(own) if own.names.len() == witnesses.len() => {
-                let callee_is_java = match &sig.name {
-                    ResolvedName::Member { owner, .. }
-                    | ResolvedName::Extension {
-                        receiver: owner, ..
-                    } => super::call::owner_is_java(ctx, *owner),
-                    _ => false,
-                };
-                let adapted = crate::java_nullability::adapt_explicit_java_type_args(
-                    ctx,
-                    callee_is_java,
-                    witnesses,
-                );
-                Some(super::overload::with_type_args_applied(
-                    ctx, sig, own, &adapted,
-                ))
+        .filter_map(|sig| {
+            if !explicit_type_arg_count_fits(sig, witnesses.len()) {
+                return None;
             }
-            Some(_) => None,
+            let own = sig.type_params.as_ref()?;
+            let callee_is_java = candidate_is_java(ctx, &sig.name);
+            let adapted = crate::java_nullability::adapt_explicit_java_type_args(
+                ctx,
+                callee_is_java,
+                witnesses,
+            );
+            Some(super::overload::with_type_args_applied(
+                ctx, sig, own, &adapted,
+            ))
         })
         .collect();
-    if applied.is_empty() { lists } else { applied }
+    if applied.is_empty() {
+        lists
+            .into_iter()
+            .map(|mut candidate| {
+                candidate.type_arg_fit = TypeArgFit::WrongCount;
+                candidate
+            })
+            .collect()
+    } else {
+        applied
+    }
 }

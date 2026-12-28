@@ -1,0 +1,19 @@
+## Source
+//! expect: none
+//! verdict: kotlinc 2.4.20 accept h=80d7b72495146cf7
+//! language-version: 2.0
+import java.util.concurrent.Executors
+
+@Suppress("K46001")
+fun readMap(): Map<String, String> {
+    val executor = Executors.newSingleThreadExecutor()
+    val result = try {
+        executor.submit<Map<String, String>?> { null }.get()
+    } finally {
+        executor.shutdown()
+    }
+    return result.orEmpty()
+}
+
+## Diagnostics
+  (count: 0)
