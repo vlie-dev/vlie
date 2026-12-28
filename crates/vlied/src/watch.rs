@@ -17,6 +17,9 @@ use crate::{Loaded, WatchOptions, emit_watch_output, load, stale_model_diagnosti
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum WatchError {
+    /// A strict check failed structural verification.
+    #[error(transparent)]
+    Strict(#[from] crate::CheckError),
     /// A source file or directory could not be read during discovery.
     #[error("could not read workspace source or directory: {0}")]
     IncompleteSources(PathBuf),
@@ -118,6 +121,9 @@ pub fn run_check_watch(
 
     let (initial_files, initial_scope_report) =
         session.initial_targets(&files_indexed, options.synced);
+    if options.strict && !session.validate_structure(&initial_files, &interrupted)? {
+        return Ok(());
+    }
     let Some(mut initial) = session.check(&initial_files, &interrupted)? else {
         return Ok(());
     };
@@ -191,6 +197,9 @@ pub fn run_check_watch(
         // A batch that only removes or reverts files still renders, so a consumer
         // reading each batch's report, as SARIF ones do, sees the removed
         // files' diagnostics gone.
+        if options.strict && !session.validate_structure(&batch.affected, &interrupted)? {
+            break;
+        }
         let Some(mut diagnostics) = session.check(&batch.affected, &interrupted)? else {
             break;
         };
@@ -356,6 +365,7 @@ mod tests {
         std::fs::write(tmp.path().join(".vlie.toml"), "[analysis]\njobs = 3\n").unwrap();
         let threads = |jobs| {
             let options = WatchOptions {
+                strict: false,
                 baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],

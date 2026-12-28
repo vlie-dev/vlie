@@ -679,3 +679,39 @@ fn overlay_checks_source_excluded_from_discovery() {
     );
     assert!(!root.join(".hidden/T.java").exists());
 }
+
+#[test]
+fn strict_check_clean_project_and_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("A.java"),
+        "class A { int f() { return 1; } }",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("B.kt"), "fun f(): Int = 1").unwrap();
+    for strict in [false, true] {
+        let mut command = crate::vlie_command();
+        command
+            .current_dir(dir.path())
+            .args(["check", "--all", "--no-sync"]);
+        if strict {
+            command.arg("--strict");
+        }
+        let output = command.output().unwrap();
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+    }
+    for strict in [false, true] {
+        let mut args = vec!["--language", "java", "--no-sync"];
+        if strict {
+            args.push("--strict");
+        }
+        let output = check_stdin(dir.path(), &args, "class C { int f() { return \"bad\"; } }");
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+    }
+    let output = check_stdin(
+        dir.path(),
+        &["--strict", "--language", "java", "--no-sync"],
+        "class C { int f() { return 1; } }",
+    );
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+}

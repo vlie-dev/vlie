@@ -293,7 +293,8 @@ pub struct Body<'db> {
 Arena indices (`ExprId`, `PatId`, `StmtId`, `BindingId`, `LabelId`,
 `MatchArmId`, `CatchClauseId`) are 32-bit `la_arena::Idx` handles.
 Arenas grow monotonically during lowering. `validate_body` verifies that
-every referenced arena index lies in bounds (`REQ-2601`).
+every referenced arena index lies in bounds (`REQ-2601`). The corpus and
+`vlie check --strict` (`SPC-0750`) use this structural validator.
 `body_expr: None` stays distinct from `Some(Expr::Missing)` so consumers
 and corpus checks distinguish bodyless declarations from CST error
 recovery.

@@ -948,7 +948,7 @@ pub fn body_sites<'db>(db: &'db dyn vlie_salsa::Db, func: FunctionLoc<'db>) -> A
 /// referenced from any node must resolve within the corresponding arena, and every
 /// `Expr::SafeCall::call` must have one of the shapes of [`SafeSelector`].
 ///
-/// Intended for `cargo xtask corpus check` — not called in the real engine.
+/// Used by corpus verification and strict CLI checks.
 /// Returns a list of human-readable violation strings; empty means the body is consistent.
 pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     let mut violations: Vec<String> = Vec::new();

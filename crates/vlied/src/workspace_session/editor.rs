@@ -116,6 +116,9 @@ impl WorkspaceSession {
             text: None,
         };
         let answer: Result<_, crate::CheckError> = stop.scoped(|| {
+            if request.reporting.strict {
+                crate::strict::validate_files(&db, &vfs, &project_dir, &analyzed)?;
+            }
             if private.is_some() {
                 Ok(crate::collect_with_timings_sweeping(
                     &mut db,

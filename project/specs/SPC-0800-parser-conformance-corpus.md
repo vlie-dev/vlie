@@ -2,7 +2,7 @@
 id: SPC-0800
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-28
 states:
   [
     REQ-3700,
@@ -317,10 +317,10 @@ sequentially:
   byte offset in `roundtrip_failure` on mismatch. Every token of a
   Kotlin corpus unit stays in the tree, so a Kotlin unit's text
   round-trips (`REQ-8016`).
-- **Structural checks (`structural.rs`):** Verifies CST range contiguity
-  (`check_contiguity`), token monotonicity (`check_monotonicity`), and
-  trivia-node hierarchy (`check_hierarchy`, rejecting trivia kinds as
-  composite nodes).
+- **Structural checks (`vlie_parser::structural::validate_cst`):**
+  Verifies CST range contiguity (`check_contiguity`), token monotonicity
+  (`check_monotonicity`), and trivia-node hierarchy (`check_hierarchy`,
+  rejecting trivia kinds as composite nodes).
 - Merges HIR diagnostics into the unit's `diagnostics` list, then
   partitions out any diagnostic suppressed by the allowlist
   (`"diagnostics"` or code-specific `"diagnostics:<CODE>"`) and records

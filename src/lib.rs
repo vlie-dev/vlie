@@ -10,6 +10,7 @@
 //!
 //! | Category | Requirement | Invariant | Test |
 //! | --- | --- | --- | --- |
+//! | configuration, project-model or command-line parsing | `REQ-8408` | Strict and ordinary checks preserve clean and diagnostic exit codes | `tests/it/check_cli.rs::strict_check_clean_project_and_stdin` |
 //! | command line | `REQ-0731` | `--quiet` and `--verbose` conflict across subcommands | `cli::tests::quiet_and_verbose_conflict_across_subcommand_boundaries` |
 //! | configuration, project-model or command-line parsing | `REQ-0735` | Proposed-text stdin is refused at a terminal or when named twice | `cli::tests::overlay_stdin_terminal_and_duplicate_input_are_usage_errors` |
 //! | a pure data structure or algorithm | `REQ-0762` | A call keeps paths and variables that aren't Unicode | `daemon::tests::a_call_keeps_bytes_that_are_not_unicode` |

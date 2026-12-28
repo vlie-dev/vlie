@@ -394,6 +394,7 @@ fn check_beside(turn: impl FnOnce(&Arc<SessionEndpoint>, &Path)) {
             scope: CheckScope::WorkingSet,
             min_severity: None,
             reporting: CheckReporting {
+                strict: false,
                 measure: Measure::default(),
                 format: OutputFormat::Compact,
             },

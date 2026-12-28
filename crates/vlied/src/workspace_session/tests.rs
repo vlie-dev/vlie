@@ -339,6 +339,7 @@ fn warm_workspace_detects_disk_changes_without_watcher() {
                     scope: crate::CheckScope::WorkingSet,
                     min_severity: None,
                     reporting: crate::CheckReporting {
+                        strict: false,
                         measure: crate::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
@@ -422,6 +423,7 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
                     scope: crate::CheckScope::WorkingSet,
                     min_severity: None,
                     reporting: crate::CheckReporting {
+                        strict: false,
                         measure: crate::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
@@ -525,6 +527,7 @@ fn a_hibernated_session_loads_the_changed_configuration_and_model() {
                     scope: crate::CheckScope::WorkingSet,
                     min_severity: None,
                     reporting: crate::CheckReporting {
+                        strict: false,
                         measure: crate::Measure::default(),
                         format: vlie::cli::OutputFormat::Text,
                     },
@@ -582,6 +585,7 @@ fn check(
                 scope,
                 min_severity: None,
                 reporting: crate::CheckReporting {
+                    strict: false,
                     measure: crate::Measure::default(),
                     format: vlie::cli::OutputFormat::Text,
                 },

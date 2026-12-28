@@ -907,6 +907,7 @@ fn watch_sarif_framing_preserves_provenance() {
     use vlie_lsp::session::TextSource;
     let sources = [(PathBuf::from("src/A.java"), TextSource::Disk)];
     let mut options = WatchOptions {
+        strict: false,
         baseline: None,
         daemon_process: None,
         stale_build_files: &[],
@@ -958,6 +959,7 @@ fn watch_gitlab_framing_preserves_provenance() {
         (PathBuf::from("src/A.java"), TextSource::Overlay),
     ];
     let mut options = WatchOptions {
+        strict: false,
         baseline: None,
         daemon_process: None,
         stale_build_files: &[],

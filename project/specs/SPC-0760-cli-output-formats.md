@@ -127,7 +127,10 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   diagnostics, and JSON also renders the skipped-extension notice, with
   the selected format’s payload alone going to stdout (or `--output`).
   Redirecting stdout to a file under the default `text` format omits the
-  summary line, which callers read from stderr.
+  summary line, which callers read from stderr. Structural violations
+  under `--strict` (`SPC-0750`) are emitted on stderr with the checked
+  file and, for HIR, the body identity, including under `--quiet`. The
+  failed check exits `2`.
 - **Report publication (`REQ-9501`, `REQ-3227`, `REQ-0768`)**:
   `--output` writes the complete rendered report to a temporary file in
   the destination directory, then atomically renames it over the

@@ -501,6 +501,11 @@ workspace source file or directory, the check reports its path on stderr
 and exits with code `2`, including with `--quiet`. A path that
 disappears during discovery counts as absent.
 
+Pass `--strict` to validate the CST and HIR structure of every checked
+file. Structural violations are reported on stderr and exit with code
+`2`, regardless of `--fail-on`. Watch mode stops with the same exit code
+on a structural violation.
+
 To check a snippet without writing a file, pipe it in:
 
 ```console
