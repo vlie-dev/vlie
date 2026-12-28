@@ -43,6 +43,7 @@ pub fn kotlin_inherited_name(jvm: &str) -> Option<&'static str> {
         "java.util.List" => "kotlin.collections.MutableList",
         "java.util.Set" => "kotlin.collections.MutableSet",
         "java.util.Map" => "kotlin.collections.MutableMap",
+        "java.util.Map.Entry" => "kotlin.collections.MutableMap.MutableEntry",
         "java.util.Iterator" => "kotlin.collections.MutableIterator",
         "java.util.ListIterator" => "kotlin.collections.MutableListIterator",
         other => return kotlin_mapped_name(other),

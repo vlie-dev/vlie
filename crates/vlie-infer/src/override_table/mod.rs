@@ -439,7 +439,7 @@ fn kotlin_supertypes<'db>(
             above.extend(written);
         }
         pending.extend(above);
-        pending.extend(crate::kotlin_view::kotlin_side(db, view, next));
+        pending.extend(vlie_resolve::kotlin_side(db, view, next));
     }
     seen
 }

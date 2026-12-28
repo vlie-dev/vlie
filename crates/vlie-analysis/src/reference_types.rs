@@ -26,11 +26,35 @@ pub fn all_supertypes<'db>(
     view: vlie_def::ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> Vec<TypeId<'db>> {
+    closure(tid, |class| vlie_infer::direct_supertypes(db, view, class))
+}
+
+/// Every class `tid` takes members from, at any depth: [`all_supertypes`],
+/// and for a Kotlin `view` the mapped Kotlin class of each Java class as well
+/// ([`vlie_resolve::kotlin_side`]), which no clause states.
+pub fn member_supertypes<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
+    closure(tid, |class| {
+        let mut above = vlie_infer::direct_supertypes(db, view, class);
+        above.extend(vlie_resolve::kotlin_side(db, view, class));
+        above
+    })
+}
+
+/// Every class reached from `tid` through `direct`, `tid` itself left out
+/// unless a cycle reaches it.
+fn closure<'db>(
+    tid: TypeId<'db>,
+    direct: impl Fn(TypeId<'db>) -> Vec<TypeId<'db>>,
+) -> Vec<TypeId<'db>> {
     let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
     let mut queue = vec![tid];
     let mut out = Vec::new();
     while let Some(next) = queue.pop() {
-        for sup in vlie_infer::direct_supertypes(db, view, next) {
+        for sup in direct(next) {
             if seen.insert(sup) {
                 out.push(sup);
                 queue.push(sup);

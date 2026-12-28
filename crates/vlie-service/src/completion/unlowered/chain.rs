@@ -25,7 +25,7 @@ use vlie_types::{Nullability, Type, TypeKind};
 
 use super::{Receiver, named_type, unlowered_super_type, unlowered_this_type};
 use crate::completion::declared_class;
-use crate::implementation::{all_supertypes, class_of};
+use crate::implementation::{class_of, member_supertypes};
 use crate::navigation::type_decl;
 
 /// What the names of a chain read so far stand for.
@@ -355,7 +355,7 @@ fn named_field<'db>(
     let view = crate::navigation::view_of(db, file);
     let member_name = Name::new(name);
     std::iter::once(owner)
-        .chain(all_supertypes(db, view, owner))
+        .chain(member_supertypes(db, view, owner))
         .find_map(|tid| {
             let index = if matches!(
                 tid.origin(db),

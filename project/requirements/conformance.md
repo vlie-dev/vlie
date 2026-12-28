@@ -468,6 +468,11 @@ compiler-internal diagnostics are out of scope.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt,
+  tests/diagnostics/kotlin/06-resolution/MappedMembersThroughKotlinExceptionClass.kt,
+  tests/diagnostics/kotlin/06-resolution/MappedPropertiesInJavaSubclassBodies.kt,
+  tests/diagnostics/kotlin/06-resolution/MappedMembersInNestedJavaSubclass.kt,
+  crates/vlie-service/tests/mapped_member_completion.rs,
+  crates/vlie-analysis/tests/inherited_mapped_members.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitImportExtensionFallsBackToDefaultImportIsClean.kt,

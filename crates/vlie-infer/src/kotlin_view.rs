@@ -216,13 +216,9 @@ fn written_class<'db>(
         return vlie_def::kotlin_builtin_type_id_in_view(db, view, name);
     }
     let mapped = vlie_def::kotlin_inherited_name(&dotted)?;
-    if let Some(map) = mapped.strip_suffix(".Entry") {
-        let (_, map) = map.rsplit_once('.')?;
-        let map = vlie_def::kotlin_builtin_type_id_in_view(db, view, map)?;
-        return vlie_def::declared_nested_type_id(db, map, "Entry");
-    }
-    let (_, name) = mapped.rsplit_once('.')?;
-    vlie_def::kotlin_builtin_type_id_in_view(db, view, name)
+    vlie_resolve::mapped_kotlin_class(db, view, mapped, |_, name| {
+        vlie_def::kotlin_builtin_type_id_in_view(db, view, name)
+    })
 }
 
 /// The simple name of the one class of the package `kotlin` that the class
@@ -242,27 +238,6 @@ fn mapped_class<'db>(db: &'db dyn Db, java: vlie_salsa::TypeId<'db>) -> Option<&
     vlie_def::kotlin_mapped_name(&name)?
         .strip_prefix("kotlin.")
         .filter(|simple| !simple.contains('.'))
-}
-
-/// The Kotlin class that the class `java` is as well to `view`'s reader when
-/// that is Kotlin and `java` is a mapped type it reads by its members: a
-/// `java.util.List` is a `MutableList`. `None` when no library declares it.
-/// `java.lang.Object` has none, since every type is an `Any`.
-pub(crate) fn kotlin_side<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    java: vlie_salsa::TypeId<'db>,
-) -> Option<vlie_salsa::TypeId<'db>> {
-    let fqn = java.fqn_ref(db);
-    let [name] = &fqn.class_path[..] else {
-        return None;
-    };
-    if !is_kotlin(view) || !fqn.package.starts_with("java.") || name == "Object" {
-        return None;
-    }
-    let mapped = vlie_def::kotlin_inherited_name(&format!("{}.{name}", fqn.package))?;
-    let (package, name) = mapped.rsplit_once('.')?;
-    vlie_def::resolve_type_id_in_view(db, view, package, name)
 }
 
 /// The array a Kotlin function reads its `vararg` parameter as, whose

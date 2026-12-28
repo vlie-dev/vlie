@@ -16,7 +16,7 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Type, TypeKind};
 
-pub(crate) use vlie_analysis::reference_types::{all_supertypes, class_of};
+pub(crate) use vlie_analysis::reference_types::{all_supertypes, class_of, member_supertypes};
 
 use crate::expression_types::{expression_type, inferred_property_type};
 use crate::hierarchy::subtypes;

@@ -2002,8 +2002,10 @@ impl MemberNamespace {
 }
 
 /// Direct super-types (superclass + interfaces) of `tid`, as the
-/// compilation of `from` reads it (ADR-0571). Local and anonymous classes
-/// read the tracked hierarchy queries.
+/// compilation of `from` reads it (ADR-0571): for a Kotlin reader, a mapped
+/// Java class has its Kotlin class first ([`crate::kotlin_side`]), whose
+/// members it inherits. Local and anonymous classes read the tracked
+/// hierarchy queries.
 fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     if matches!(
         tid.origin(db),
@@ -2013,7 +2015,8 @@ fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<Ty
     }
     let view = vlie_def::ClassViewKey::of_file(db, from);
     let supertypes = crate::direct_supertypes_in(db, view, tid);
-    let mut v = supertypes.interfaces.to_vec();
+    let mut v: Vec<_> = crate::kotlin_side(db, view, tid).into_iter().collect();
+    v.extend(supertypes.interfaces.iter().copied());
     v.extend(supertypes.superclass);
     v
 }
@@ -2041,9 +2044,16 @@ fn supertype_edges_of<'db>(
     subst: &Substitution,
 ) -> Vec<(TypeId<'db>, Substitution)> {
     let decl = vlie_def::type_decl_from(db, from, tid);
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let kotlin_side = crate::kotlin_side(db, view, tid);
     supertypes_of(db, from, tid)
         .into_iter()
         .map(|next| {
+            // A mapped class takes the type arguments of its Java class,
+            // position for position, and no clause states them.
+            if kotlin_side == Some(next) {
+                return (next, subst.clone());
+            }
             let mut next_subst = Substitution::default();
             for (i, arg) in decl.supertype_type_args(db, next).iter().enumerate() {
                 if let Some(key) = erase_supertype_arg(db, arg, keys, subst) {
