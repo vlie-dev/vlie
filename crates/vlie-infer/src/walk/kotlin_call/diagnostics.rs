@@ -638,12 +638,16 @@ pub(in crate::walk) fn kt_arguments_are_judged<'db>(
     let arg_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
     // An argument that is already `Error` can never soundly be judged
     // inapplicable — its "true" type is unknowable, so applicability against it
-    // can't be decided. Skip rather than pile a second diagnostic onto an
-    // already-erroneous argument.
-    if arg_types
-        .iter()
-        .any(|t| matches!(t.kind(ctx.db), TypeKind::Error))
-    {
+    // can't be decided. A partially completed nested call held in
+    // `ctx.nested_calls` is NOT erroneous (its constraints are joined directly
+    // during overload applicability); its own child arguments are still
+    // checked below by `arg_subtree_has_error_expr`.
+    if arg_types.iter().enumerate().any(|(i, t)| {
+        matches!(t.kind(ctx.db), TypeKind::Error)
+            && !args
+                .get(i)
+                .is_some_and(|a| ctx.nested_calls.contains_key(a))
+    }) {
         return false;
     }
     // A function-typed argument (a lambda or anonymous function), or one
@@ -713,7 +717,13 @@ fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>
             if !range.contains_range(ptr.range) {
                 continue;
             }
-            if matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db)) {
+            // A partially completed nested call still held in
+            // `ctx.nested_calls` carries placeholder `Error` type arguments
+            // until the enclosing call completes it; keep inspecting its own
+            // subexpressions instead of treating the call itself as erroneous.
+            if !ctx.nested_calls.contains_key(&id)
+                && matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db))
+            {
                 return true;
             }
             if let Some(binding) = ctx.resolve_local(id)

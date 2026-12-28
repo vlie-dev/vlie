@@ -23,6 +23,16 @@
 //!   inter-variable bounds on both sides and substitutes proper equalities
 //!   into all bounds mentioning them.
 //!
+//! - **Fork-point resolution.** When a Kotlin constraint can hold in more than
+//!   one way (such as an intersection type `A<T> & B <: A<F>` or a
+//!   multi-bounded declared type parameter), reduction records a
+//!   [`super::ForkPoint`] and the solver commits the first consistent branch
+//!   by bounded backtracking after incorporating non-fork constraints.
+//! - **K2 completion modes.** Supports K2's `Full`, `Partial`,
+//!   `UntilFirstLambda`, and `PclaPostponedCall` completion modes, with
+//!   `completion::compute_completion_mode` deciding `Full` vs `Partial` for
+//!   nested argument calls.
+//!
 //! Scheduling follows K2's `VariableReadinessCalculator` lexicographic
 //! readiness qualities (`FixationReadiness`), breaking ties by declaration
 //! order. Resolution prefers equality, then the least upper bound of lower
@@ -40,11 +50,15 @@ use crate::subtype_checker::integer_literal::{default_type, is_integer_type};
 
 use super::bounds::{Bound, BoundSource};
 use super::constraints::{
-    ReductionOptions, captured_type, has_unreadable_bounds, preferring_proper, reduce_structural,
-    reduce_var_bound, resolve_lower_lub,
+    ReductionOptions, captured_type, collect_type_variable_owners, has_unreadable_bounds,
+    preferring_proper, raw, reduce_structural, reduce_var_bound, resolve_lower_lub,
 };
-use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolution, StepSet};
+use super::{
+    Constraint, ForkPoint, InferVar, InferencePolicy, InferenceSession, Reduced, Rel, Resolution,
+    StepSet,
+};
 
+pub(crate) mod completion;
 mod readiness;
 
 const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
@@ -64,7 +78,7 @@ impl KotlinPolicy {
         db: &'db dyn Db,
         sess: &InferenceSession<'db>,
         c: Constraint<'db>,
-        out: &mut Vec<(InferVarId, Bound<'db>)>,
+        out: &mut Reduced<'db>,
     ) -> bool {
         // `Error` carries no information; constraining on it would let a
         // missing fact masquerade as a bound.
@@ -100,6 +114,43 @@ impl KotlinPolicy {
             return reduce_ground_kotlin(db, sess.view, c);
         }
 
+        // Decompose a right-hand intersection first (conjunction: `lhs <: Ri`
+        // for every component `Ri`) before forking on a left-hand intersection
+        // or multi-bounded type parameter.
+        if c.rel == Rel::Subtype
+            && let TypeKind::Intersection(parts) = c.rhs.kind(db)
+        {
+            return parts
+                .iter()
+                .all(|part| self.reduce(db, sess, Constraint { rhs: *part, ..c }, out));
+        }
+
+        // K2 fork point on an intersection LHS (`I1 & ... & In <: rhs`):
+        // flatten nested intersections and order right-to-left so smart-cast
+        // components added after the declared type (`[declared, narrowed]`)
+        // are tried first, matching K2.
+        if c.rel == Rel::Subtype && matches!(c.lhs.kind(db), TypeKind::Intersection(_)) {
+            let mut parts = flatten_intersection(db, c.lhs);
+            parts.reverse();
+            return reduce_fork_candidates(self, db, sess, c, parts, out);
+        }
+
+        // K2 fork point on a declared type parameter LHS with sibling or
+        // multiple upper bounds (`S <: rhs`): collect transitive class bounds
+        // iteratively with a cycle guard and fork when two or more satisfy
+        // `rhs`.
+        if c.rel == Rel::Subtype
+            && let TypeKind::TypeParam { owner, index } = c.lhs.kind(db)
+            && matches!(
+                c.rhs.kind(db),
+                TypeKind::Applied { .. } | TypeKind::Array(_) | TypeKind::Function { .. }
+            )
+            && let Some(holds) =
+                reduce_multi_bound_type_param(self, db, sess, *owner, *index, c, out)
+        {
+            return holds;
+        }
+
         // In Kotlin, `Array<T>` is a subtype of `kotlin.Any`.
         if c.rel == Rel::Subtype
             && matches!(c.lhs.kind(db), TypeKind::Array(_))
@@ -132,7 +183,7 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         db: &'db dyn Db,
         sess: &InferenceSession<'db>,
         c: Constraint<'db>,
-        out: &mut Vec<(InferVarId, Bound<'db>)>,
+        out: &mut Reduced<'db>,
     ) -> bool {
         // An untyped constant is comparable with whatever it turns out to be,
         // so `T : Comparable<T>` leaves `mx(1, 2)` a `Long` where one is
@@ -191,18 +242,20 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         db: &'db dyn Db,
         sess: &InferenceSession<'db>,
     ) -> Option<(InferVarId, StepSet)> {
-        let any_proper = sess
+        let scored: Vec<(usize, &InferVar<'db>, readiness::FixationReadiness)> = sess
             .open_vars()
-            .any(|v| readiness::fixation_readiness(db, sess, v).has_proper_constraints);
-        sess.open_vars()
             .enumerate()
-            .max_by_key(|(i, v)| {
-                let r = readiness::fixation_readiness(db, sess, v);
+            .map(|(i, v)| (i, v, readiness::fixation_readiness(db, sess, v)))
+            .collect();
+        let any_proper = scored.iter().any(|(_, _, r)| r.has_proper_constraints);
+        scored
+            .into_iter()
+            .max_by_key(|(i, v, r)| {
                 let declared_fallback =
                     !any_proper && readiness::has_proper_declared_upper_bound(db, sess, v);
-                (r, declared_fallback, Reverse(*i))
+                (*r, declared_fallback, Reverse(*i))
             })
-            .map(|(_, v)| (v.id, StepSet::Eq))
+            .map(|(_, v, _)| (v.id, StepSet::Eq))
     }
 
     fn resolve(
@@ -296,7 +349,7 @@ fn reduce_nullable_variable<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
     c: Constraint<'db>,
-    out: &mut Vec<(InferVarId, Bound<'db>)>,
+    out: &mut Reduced<'db>,
 ) -> Option<bool> {
     let (lhs, rhs) = (
         sess.nullable_var_of(db, c.lhs),
@@ -316,13 +369,13 @@ fn reduce_nullable_variable<'db>(
     // Two nullable variables relate as the variables do.
     if let (Some(a), Some(b)) = (lhs, rhs) {
         let b = sess.var_type(db, b);
-        out.push((
+        out.push_bound(
             a,
             match c.rel {
                 Rel::Equal => Bound::equal(b, c.source),
                 Rel::Subtype | Rel::Compatible => Bound::upper(b, c.source),
             },
-        ));
+        );
         return Some(true);
     }
     if let Some(var) = lhs {
@@ -330,11 +383,11 @@ fn reduce_nullable_variable<'db>(
             return Some(false);
         }
         match sess.var_of(db, c.rhs) {
-            Some(above) => out.push((above, Bound::lower(c.lhs, c.source))),
-            None => out.push((var, Bound::upper(c.rhs, c.source))),
+            Some(above) => out.push_bound(above, Bound::lower(c.lhs, c.source)),
+            None => out.push_bound(var, Bound::upper(c.rhs, c.source)),
         }
         if c.rel == Rel::Equal {
-            out.push((var, Bound::lower(non_null(c.rhs), c.source)));
+            out.push_bound(var, Bound::lower(non_null(c.rhs), c.source));
         }
     }
     if let Some(var) = rhs {
@@ -343,17 +396,161 @@ fn reduce_nullable_variable<'db>(
                 return Some(false);
             }
             match sess.var_of(db, c.lhs) {
-                Some(above) => out.push((above, Bound::lower(c.rhs, c.source))),
-                None => out.push((var, Bound::upper(c.lhs, c.source))),
+                Some(above) => out.push_bound(above, Bound::lower(c.rhs, c.source)),
+                None => out.push_bound(var, Bound::upper(c.lhs, c.source)),
             }
         }
-        out.push((var, Bound::lower(non_null(c.lhs), c.source)));
+        out.push_bound(var, Bound::lower(non_null(c.lhs), c.source));
     }
     Some(true)
 }
 
+/// Flatten nested `TypeKind::Intersection` components in left-to-right order
+/// using an explicit stack so deeply nested intersections stay stack-safe.
+fn flatten_intersection<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Type<'db>> {
+    let mut parts = Vec::new();
+    let mut stack = vec![ty];
+    while let Some(current) = stack.pop() {
+        if let TypeKind::Intersection(inner) = current.kind(db) {
+            for part in inner.iter().rev() {
+                stack.push(*part);
+            }
+        } else {
+            parts.push(current);
+        }
+    }
+    parts
+}
+
+/// Dry-run each candidate `lhs` for `c`: if 0 succeed return `false`; if 1
+/// succeeds emit its reduced bounds and forks directly; if 2 or more succeed
+/// record a [`ForkPoint`] so the solver commits the first consistent branch
+/// once non-fork constraints are incorporated.
+fn reduce_fork_candidates<'db>(
+    policy: &KotlinPolicy,
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    c: Constraint<'db>,
+    candidates: Vec<Type<'db>>,
+    out: &mut Reduced<'db>,
+) -> bool {
+    let mut viable: Vec<(Constraint<'db>, Reduced<'db>)> = Vec::new();
+    for lhs in candidates {
+        let branch = Constraint { lhs, ..c };
+        let mut local = Reduced::default();
+        if policy.reduce(db, sess, branch, &mut local) {
+            viable.push((branch, local));
+        }
+    }
+    match viable.len() {
+        0 => false,
+        1 => {
+            if let Some((_, local)) = viable.into_iter().next() {
+                out.extend(local);
+            }
+            true
+        }
+        _ => {
+            let branches = viable.into_iter().map(|(branch, _)| branch).collect();
+            out.push_fork(ForkPoint {
+                origin: c,
+                branches,
+            });
+            true
+        }
+    }
+}
+
+/// Cycle-safe transitive bound reduction for a declared type parameter
+/// `owner[index]` carrying sibling bounds or two or more upper bounds
+/// (`where S : A<Int>, S : SubA` or cyclic `where S : T, S : U, U : S`).
+/// Collects all transitive class bounds iteratively with a visited set over
+/// `(owner, index)` so cyclic sibling chains cannot overflow the stack
+/// (`REQ-9889`). Returns `None` when the parameter has a single direct
+/// non-sibling bound so normal single-bound reduction applies.
+fn reduce_multi_bound_type_param<'db>(
+    policy: &KotlinPolicy,
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    owner: TypeId<'db>,
+    index: u16,
+    c: Constraint<'db>,
+    out: &mut Reduced<'db>,
+) -> Option<bool> {
+    if matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error) {
+        return None;
+    }
+    let declared = vlie_hir::class_type_params(db, sess.view, owner)
+        .get(usize::from(index))
+        .map(|tp| tp.bounds.len())?;
+    let initial_vars =
+        crate::declared_bounds::type_param_bound_siblings(db, sess.view, owner, index);
+    if declared < 2 && initial_vars.is_empty() {
+        return None;
+    }
+
+    let mut work = vec![(owner, index)];
+    let mut visited = rustc_hash::FxHashSet::default();
+    let mut class_bounds: Vec<Type<'db>> = Vec::new();
+    let mut seen_bounds = rustc_hash::FxHashSet::default();
+
+    while let Some((cur_owner, cur_idx)) = work.pop() {
+        if !visited.insert((cur_owner, cur_idx)) {
+            continue;
+        }
+        if matches!(cur_owner.origin(db), vlie_salsa::DeclOrigin::Error) {
+            return Some(true);
+        }
+        let Some(cur_declared) = vlie_hir::class_type_params(db, sess.view, cur_owner)
+            .get(usize::from(cur_idx))
+            .map(|tp| tp.bounds.len())
+        else {
+            return Some(true);
+        };
+        let ids =
+            crate::declared_bounds::type_param_bound_classes(db, sess.view, cur_owner, cur_idx);
+        let vars =
+            crate::declared_bounds::type_param_bound_siblings(db, sess.view, cur_owner, cur_idx);
+        if ids.len() + vars.len() < cur_declared {
+            return Some(true);
+        }
+        for &sibling in vars.iter().rev() {
+            if !visited.contains(&(cur_owner, sibling)) {
+                work.push((cur_owner, sibling));
+            }
+        }
+        let typed_bounds: Vec<Type<'db>> =
+            crate::declared_bounds::declared_bound_types(db, sess.view, cur_owner, cur_idx)
+                .filter(|typed| typed.len() == ids.len())
+                .unwrap_or_else(|| ids.iter().map(|b| raw(db, *b)).collect());
+        for bound in typed_bounds {
+            if seen_bounds.insert(bound) {
+                class_bounds.push(bound);
+            }
+        }
+    }
+
+    if class_bounds.is_empty() {
+        return Some(match c.rhs.kind(db) {
+            TypeKind::Applied { base, .. } => {
+                is_kotlin_any(db, *base) || base.is(db, WellKnownType::JavaLangObject)
+            }
+            _ => false,
+        });
+    }
+    Some(reduce_fork_candidates(
+        policy,
+        db,
+        sess,
+        c,
+        class_bounds,
+        out,
+    ))
+}
+
 /// Decide a ground constraint under Kotlin's rules: nullability is part of the
-/// question, so both sides are compared as they are.
+/// question, so both sides are compared as they are, with every declared type
+/// parameter held rigid and distinct.
 fn reduce_ground_kotlin<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -362,7 +559,10 @@ fn reduce_ground_kotlin<'db>(
     if has_unreadable_bounds(db, c.lhs) || has_unreadable_bounds(db, c.rhs) {
         return true;
     }
-    let mut checker = SubtypeChecker::new(db, view);
+    let mut owners = rustc_hash::FxHashSet::default();
+    collect_type_variable_owners(db, c.lhs, &mut owners);
+    collect_type_variable_owners(db, c.rhs, &mut owners);
+    let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
     // A platform type `T!` is any type from `T` to `T?`, so it is a subtype
     // of what its lower bound `T` is one of.
     let lower = |t: Type<'db>| {

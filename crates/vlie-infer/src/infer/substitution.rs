@@ -9,6 +9,126 @@ use vlie_types::{InferVarId, Nullability, Type, TypeArg, TypeKind};
 use super::InferenceSession;
 
 impl<'db> InferenceSession<'db> {
+    /// Whether `t` mentions any unfixed variable of `self` — single-pass O(|t|)
+    /// with O(1) short-circuit via `Type::has_infer_var`.
+    pub(crate) fn is_ground(&self, db: &'db dyn Db, t: Type<'db>) -> bool {
+        if !t.has_infer_var(db) {
+            return true;
+        }
+        let mut work = vec![t];
+        while let Some(cur) = work.pop() {
+            if !cur.has_infer_var(db) {
+                continue;
+            }
+            match cur.kind(db) {
+                TypeKind::InferVar { id, .. } => {
+                    if self.var(*id).is_some_and(|v| v.instantiation.is_none()) {
+                        return false;
+                    }
+                }
+                TypeKind::Applied { args, outer, .. } => {
+                    for arg in args.iter() {
+                        if let Some(inner) = arg.inner() {
+                            work.push(inner);
+                        }
+                    }
+                    if let Some(outer) = outer {
+                        work.push(*outer);
+                    }
+                }
+                TypeKind::Array(elem) => work.push(*elem),
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    ret,
+                    ..
+                } => {
+                    if let Some(receiver) = receiver {
+                        work.push(*receiver);
+                    }
+                    work.extend(params.iter().copied());
+                    work.push(*ret);
+                }
+                TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
+                TypeKind::Captured { upper, lower, .. } => {
+                    work.push(*upper);
+                    if let Some(lower) = lower {
+                        work.push(*lower);
+                    }
+                }
+                TypeKind::Flexible { lower, upper } => {
+                    work.push(*lower);
+                    work.push(*upper);
+                }
+                TypeKind::Alias { expansion, .. } => work.push(*expansion),
+                _ => {}
+            }
+        }
+        true
+    }
+
+    /// This session's variables `t` mentions, in declaration order — single-pass
+    /// O(|t|) with O(1) short-circuit via `Type::has_infer_var`.
+    pub(crate) fn vars_in(&self, db: &'db dyn Db, t: Type<'db>) -> Vec<InferVarId> {
+        if !t.has_infer_var(db) {
+            return Vec::new();
+        }
+        let mut found: Vec<(usize, InferVarId)> = Vec::new();
+        let mut work = vec![t];
+        while let Some(cur) = work.pop() {
+            if !cur.has_infer_var(db) {
+                continue;
+            }
+            match cur.kind(db) {
+                TypeKind::InferVar { id, .. } => {
+                    if let Some(&idx) = self.index_of.get(id)
+                        && !found.iter().any(|(_, existing)| existing == id)
+                    {
+                        found.push((idx, *id));
+                    }
+                }
+                TypeKind::Applied { args, outer, .. } => {
+                    for arg in args.iter() {
+                        if let Some(inner) = arg.inner() {
+                            work.push(inner);
+                        }
+                    }
+                    if let Some(outer) = outer {
+                        work.push(*outer);
+                    }
+                }
+                TypeKind::Array(elem) => work.push(*elem),
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    ret,
+                    ..
+                } => {
+                    if let Some(receiver) = receiver {
+                        work.push(*receiver);
+                    }
+                    work.extend(params.iter().copied());
+                    work.push(*ret);
+                }
+                TypeKind::Intersection(parts) => work.extend(parts.iter().copied()),
+                TypeKind::Captured { upper, lower, .. } => {
+                    work.push(*upper);
+                    if let Some(lower) = lower {
+                        work.push(*lower);
+                    }
+                }
+                TypeKind::Flexible { lower, upper } => {
+                    work.push(*lower);
+                    work.push(*upper);
+                }
+                TypeKind::Alias { expansion, .. } => work.push(*expansion),
+                _ => {}
+            }
+        }
+        found.sort_unstable_by_key(|(idx, _)| *idx);
+        found.into_iter().map(|(_, id)| id).collect()
+    }
+
     /// Whether `t` mentions `id` anywhere in its structure — javac's occurs
     /// check, and the test that makes a bound "non-ground".
     pub(crate) fn mentions(&self, db: &'db dyn Db, t: Type<'db>, id: InferVarId) -> bool {

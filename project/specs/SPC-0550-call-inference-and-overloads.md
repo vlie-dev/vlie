@@ -801,9 +801,12 @@ compiled declarations.
 
 - `KotlinSelection` tests a single level's candidates by mapping
   supplied arguments to their effective parameter types and checking
-  assignability or solving the candidate's generic constraints. A Kotlin
-  call uses one applicability rule for fixed and variable arity. Java's
-  phase functions assert that their caller is Java.
+  assignability or solving the candidate's generic constraints;
+  partially completed nested call arguments recorded in
+  `ctx.nested_calls` are joined into the candidate's constraint session
+  for both generic and non-generic overloads. A Kotlin call uses one
+  applicability rule for fixed and variable arity. Java's phase
+  functions assert that their caller is Java.
 - `bare_call::callees` searches lexical declarations (local functions of
   a lexical block, callable values and local classifiers) and implicit
   receiver levels, then named imports, the same package, written star

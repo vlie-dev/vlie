@@ -86,7 +86,7 @@ fn reduce_against<'db>(
     } else {
         (arg_side, var_side)
     };
-    let mut out = Vec::new();
+    let mut out = crate::infer::Reduced::default();
     assert!(policy.reduce(
         db,
         &sess,
@@ -98,8 +98,11 @@ fn reduce_against<'db>(
         },
         &mut out,
     ));
-    assert!(out.iter().all(|(id, _)| *id == a), "{out:?}");
-    out.into_iter().map(|(_, b)| (b.kind, b.ty)).collect()
+    assert!(out.bounds.iter().all(|(id, _)| *id == a), "{out:?}");
+    out.bounds
+        .into_iter()
+        .map(|(_, b)| (b.kind, b.ty))
+        .collect()
 }
 
 #[test]

@@ -82,7 +82,9 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/SpreadArrayCompatibilityIsChecked.kt,
   tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/MixedJavaAndKotlinNamedArgumentPrecedence.kt]
+  tests/diagnostics/kotlin/11-call-application/MixedJavaAndKotlinNamedArgumentPrecedence.kt,
+  tests/diagnostics/kotlin/11-call-application/NestedPartialCallOverloadMismatchFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/PartialCompletionNestedCallIsClean.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
 on the mapped argument types, type inference MUST report K11003

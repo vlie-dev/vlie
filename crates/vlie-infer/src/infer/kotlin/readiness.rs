@@ -11,7 +11,7 @@
 use vlie_salsa::{Db, WellKnownType};
 use vlie_types::{InferVarId, Nullability, Type, TypeKind};
 
-use super::super::bounds::{Bound, BoundKind, BoundSource};
+use super::super::bounds::{BoundKind, BoundSource};
 use super::super::{InferVar, InferenceSession};
 
 /// Lexicographic readiness of a Kotlin inference variable, following K2's
@@ -62,53 +62,83 @@ pub(super) fn fixation_readiness<'db>(
     sess: &InferenceSession<'db>,
     var: &InferVar<'db>,
 ) -> FixationReadiness {
-    let is_proper_arg =
-        |b: &Bound<'db>| sess.is_ground(db, b.ty) && b.source != BoundSource::DeclaredBound;
-    let is_not_interesting =
-        |b: &Bound<'db>| b.kind == BoundKind::Lower && is_nothing_type(db, b.ty);
-    let is_trivial_for_declared_upper = |b: &Bound<'db>| {
-        (b.kind == BoundKind::Lower && b.ty.is_nothing(db))
-            || (b.kind == BoundKind::Upper && is_nullable_any(db, b.ty))
-    };
+    let mut has_proper_arg = false;
+    let mut has_dep = false;
+    let mut has_proper_non_trivial = false;
+    let mut has_proper_non_trivial_other_than_declared_upper = false;
+    let mut has_proper_flexible_lower = false;
+    let mut has_proper_non_ilt = false;
+    let mut has_explicit_lower_nothing = false;
+    let mut has_proper_equality = false;
+    let mut has_proper_non_nothing_non_upper = false;
 
-    let has_proper_arg = var.bounds.all().any(is_proper_arg);
+    for b in var.bounds.all() {
+        let is_lower = b.kind == BoundKind::Lower;
+        if is_lower && !has_explicit_lower_nothing && is_nothing_type(db, b.ty) {
+            has_explicit_lower_nothing = true;
+        }
+        let is_ground = sess.is_ground(db, b.ty);
+        if !is_ground {
+            if !has_dep
+                && !matches!(b.ty.kind(db), TypeKind::InferVar { .. })
+                && mentions_other_open_var(db, sess, b.ty, var.id)
+            {
+                has_dep = true;
+            }
+            continue;
+        }
+        if b.source == BoundSource::DeclaredBound {
+            continue;
+        }
+        has_proper_arg = true;
+        let is_nothing = if !has_proper_non_trivial
+            || (!has_proper_non_nothing_non_upper
+                && matches!(b.kind, BoundKind::Lower | BoundKind::Equal))
+        {
+            is_nothing_type(db, b.ty)
+        } else {
+            false
+        };
+        if !has_proper_non_trivial && !(is_lower && is_nothing) {
+            has_proper_non_trivial = true;
+        }
+        if !has_proper_non_trivial_other_than_declared_upper
+            && b.source != BoundSource::IncorporatedFromDeclaredBound
+            && !(is_lower && b.ty.is_nothing(db))
+            && !(b.kind == BoundKind::Upper && is_nullable_any(db, b.ty))
+        {
+            has_proper_non_trivial_other_than_declared_upper = true;
+        }
+        if is_lower && !has_proper_flexible_lower && is_flexible(db, b.ty) {
+            has_proper_flexible_lower = true;
+        }
+        if !has_proper_non_ilt && !contains_integer_literal(db, b.ty) {
+            has_proper_non_ilt = true;
+        }
+        if b.kind == BoundKind::Equal {
+            has_proper_equality = true;
+            if !has_proper_non_nothing_non_upper && !is_nothing {
+                has_proper_non_nothing_non_upper = true;
+            }
+        } else if is_lower && !has_proper_non_nothing_non_upper && !is_nothing {
+            has_proper_non_nothing_non_upper = true;
+        }
+    }
+
     let all_proper_self_type_based = !has_proper_arg && has_self_type_declared_bound(db, sess, var);
 
     FixationReadiness {
         has_proper_constraints: has_proper_arg || all_proper_self_type_based,
         has_proper_non_self_type_based: has_proper_arg,
-        has_no_dependencies_to_other_variables: !has_dependency_to_other_var(db, sess, var),
-        has_proper_non_trivial_constraints: var
-            .bounds
-            .all()
-            .any(|b| is_proper_arg(b) && !is_not_interesting(b)),
-        has_proper_non_trivial_other_than_declared_upper: var.bounds.all().any(|b| {
-            is_proper_arg(b)
-                && !is_trivial_for_declared_upper(b)
-                && b.source != BoundSource::IncorporatedFromDeclaredBound
-        }),
+        has_no_dependencies_to_other_variables: !has_dep,
+        has_proper_non_trivial_constraints: has_proper_non_trivial,
+        has_proper_non_trivial_other_than_declared_upper,
         reified: var.reified,
-        has_proper_flexible_lower_constraint: var
-            .bounds
-            .lower
-            .iter()
-            .any(|b| is_proper_arg(b) && is_flexible(db, b.ty)),
-        has_proper_non_ilt_constraint: var
-            .bounds
-            .all()
-            .any(|b| is_proper_arg(b) && !contains_integer_literal(db, b.ty)),
-        has_no_explicit_lower_nothing_constraint: !var
-            .bounds
-            .lower
-            .iter()
-            .any(|b| is_nothing_type(db, b.ty)),
-        has_proper_equality_constraint: var.bounds.equal.iter().any(is_proper_arg),
-        has_proper_non_nothing_non_upper_constraint: var
-            .bounds
-            .equal
-            .iter()
-            .chain(&var.bounds.lower)
-            .any(|b| is_proper_arg(b) && !is_nothing_type(db, b.ty)),
+        has_proper_flexible_lower_constraint: has_proper_flexible_lower,
+        has_proper_non_ilt_constraint: has_proper_non_ilt,
+        has_no_explicit_lower_nothing_constraint: !has_explicit_lower_nothing,
+        has_proper_equality_constraint: has_proper_equality,
+        has_proper_non_nothing_non_upper_constraint: has_proper_non_nothing_non_upper,
     }
 }
 
@@ -132,7 +162,7 @@ fn is_nullable_any<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
 }
 
 /// Whether `ty`'s type constructor is `kotlin.Nothing` (`Nothing` or `Nothing?`).
-fn is_nothing_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+pub(super) fn is_nothing_type<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
     matches!(ty.kind(db), TypeKind::Never) || ty.is_bare(db, WellKnownType::KotlinNothing)
 }
 
@@ -142,7 +172,21 @@ fn is_flexible<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
 }
 
 /// Whether `ty` is or contains an [`TypeKind::IntegerLiteral`].
-fn contains_integer_literal<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+pub(super) fn contains_integer_literal<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    match ty.kind(db) {
+        TypeKind::IntegerLiteral(_) => return true,
+        TypeKind::Applied { args, outer, .. } if args.is_empty() && outer.is_none() => {
+            return false;
+        }
+        TypeKind::Applied { .. }
+        | TypeKind::Array(_)
+        | TypeKind::Function { .. }
+        | TypeKind::Intersection(_)
+        | TypeKind::Flexible { .. }
+        | TypeKind::Alias { .. }
+        | TypeKind::Captured { .. } => {}
+        _ => return false,
+    }
     let mut work = vec![ty];
     while let Some(current) = work.pop() {
         match current.kind(db) {
@@ -186,20 +230,6 @@ fn contains_integer_literal<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
         }
     }
     false
-}
-
-/// Whether `var` has a compound bound (one with type arguments or nested
-/// structure, not a bare inference variable) mentioning another open variable,
-/// matching K2's `hasDependencyToOtherTypeVariables`.
-fn has_dependency_to_other_var<'db>(
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    var: &InferVar<'db>,
-) -> bool {
-    var.bounds.all().any(|b| {
-        !matches!(b.ty.kind(db), TypeKind::InferVar { .. })
-            && mentions_other_open_var(db, sess, b.ty, var.id)
-    })
 }
 
 /// Whether `var` has a declared upper bound whose class declares a recursive

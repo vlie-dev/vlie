@@ -5530,7 +5530,9 @@ fn generic_param_types<'db>(
         {
             actual = element;
         }
-        if let Some(kind) = super::kotlin_call::joint_argument(ctx, arg, param) {
+        if !super::flow::is_java(ctx)
+            && let Some(kind) = super::kotlin_call::joint_argument(ctx, arg, param)
+        {
             joined.push(super::solve::Joined {
                 pair: pairs.len(),
                 kind,
@@ -5552,15 +5554,15 @@ fn generic_param_types<'db>(
         _ => None,
     };
     let exact = explicit_witnesses(ctx, expr_id, own.names.len());
-    let (pairs, return_target) = if exact.is_empty() {
-        (pairs, return_target)
+    let (pairs, joined, return_target) = if exact.is_empty() {
+        (pairs, joined, return_target)
     } else {
-        (Vec::new(), None)
+        (Vec::new(), Vec::new(), None)
     };
-    let problem = |mode| super::solve::Problem {
+    let problem = super::solve::Problem {
         owner: tp_owner,
-        declared_bounds: declared_bounds.clone(),
-        pairs: pairs.clone(),
+        declared_bounds,
+        pairs,
         return_target,
         lower: (0..own.names.len() as u16)
             .flat_map(|i| {
@@ -5572,7 +5574,9 @@ fn generic_param_types<'db>(
             })
             .collect(),
         exact: exact.clone(),
-        mode,
+        mode: crate::infer::CompletionMode::Kotlin(
+            crate::infer::KotlinCompletionMode::UntilFirstLambda,
+        ),
         exceptions: Default::default(),
     };
     let callback = |a: ExprId<'db>| {
@@ -5588,7 +5592,7 @@ fn generic_param_types<'db>(
         .collect();
     // Written type arguments are the instantiation, so nothing is left to find.
     let resolved = if exact.is_empty() {
-        partial_instantiation(ctx, problem, &callbacks, &joined)
+        partial_instantiation(ctx, &problem, &callbacks, &joined)
     } else {
         exact.iter().map(|(_, ty)| Some(*ty)).collect()
     };
@@ -5672,29 +5676,24 @@ fn generic_param_types<'db>(
 }
 
 /// Partial completion of a Kotlin candidate: instantiate its type parameters
-/// from the bounds accumulated so far, including its joined nested calls:
+/// from the bounds accumulated so far (ordinary arguments, joined nested
+/// calls, attributed atoms, and target) in K2's `UntilFirstLambda` completion
+/// mode:
 /// each variable's type, or `None` for one left to the callbacks, whose
 /// parameter types identify the needed inputs. A Java call types no argument
-/// against a candidate before selection
-/// and has no such phase (ADR-0707).
+/// against a candidate before selection and has no such phase (ADR-0707).
 ///
-/// A variable bounded from below or by an equality resolves as the plain
-/// arguments say. One bounded from above alone resolves from those upper
-/// bounds unless it is a callback's output and none's input, because the
-/// callback's result may still narrow it; a function type is taken all the
-/// same. A variable nothing informed is
-/// left too.
+/// Variables with no proper call-site bound stay open, and a variable that is
+/// exclusively a callback output bounded only by a non-function upper bound
+/// stays open so the callback body can still narrow it.
 fn partial_instantiation<'db>(
     ctx: &InferenceContext<'db>,
-    problem: impl Fn(crate::infer::CompletionMode) -> super::solve::Problem<'db>,
+    problem: &super::solve::Problem<'db>,
     callbacks: &[Callback<'db>],
     joined: &[super::solve::Joined<'db>],
 ) -> Vec<Option<Type<'db>>> {
-    let first = problem(crate::infer::CompletionMode::Applicability);
-    let owner = first.owner;
-    let count = first.declared_bounds.len();
-    let applicability =
-        super::solve::solve_joint(ctx, &first, joined, super::solve::Retry::WithoutTarget);
+    let owner = problem.owner;
+    let count = problem.declared_bounds.len();
     // Each callback's input and output variables: those its function type
     // takes as parameters, and those its result mentions.
     let vars_of = |t: Type<'db>| -> Vec<usize> {
@@ -5728,35 +5727,22 @@ fn partial_instantiation<'db>(
             (inputs, outputs)
         })
         .collect();
-    let mut full: Option<super::solve::Solution<'db>> = None;
-    let mut resolve_full = |i: usize| {
-        full.get_or_insert_with(|| {
-            super::solve::solve_joint(
-                ctx,
-                &problem(crate::infer::CompletionMode::Full),
-                joined,
-                super::solve::Retry::WithoutTarget,
-            )
+    let postponed_outputs: Vec<u16> = (0..count)
+        .filter(|i| {
+            let input = shapes.iter().any(|(inputs, _)| inputs.contains(i));
+            let output = shapes.iter().any(|(_, outputs)| outputs.contains(i));
+            output && !input
         })
-        .types[i]
-    };
+        .filter_map(|i| u16::try_from(i).ok())
+        .collect();
+    let sol = super::solve::solve_until_first_lambda(ctx, problem, joined, &postponed_outputs);
     (0..count)
         .map(|i| {
-            let input = shapes.iter().any(|(inputs, _)| inputs.contains(&i));
-            let output = shapes.iter().any(|(_, outputs)| outputs.contains(&i));
-            if !applicability.informed[i] && applicability.types[i].is_none() {
-                return None;
+            if sol.informed[i] || sol.types[i].is_some() {
+                sol.types[i]
+            } else {
+                None
             }
-            if let Some(ty) = applicability.types[i] {
-                return Some(ty);
-            }
-            // A function type bounding the callback's result from above is
-            // what a lambda the callback returns takes its parameters from.
-            if output && !input {
-                return resolve_full(i)
-                    .filter(|ty| matches!(ty.kind(ctx.db), TypeKind::Function { .. }));
-            }
-            resolve_full(i)
         })
         .collect()
 }

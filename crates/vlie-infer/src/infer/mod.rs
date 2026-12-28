@@ -31,12 +31,14 @@ use vlie_types::{InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKi
 
 pub(crate) mod bounds;
 pub(crate) mod constraints;
+mod forks;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 
 mod substitution;
 
 pub(crate) use bounds::{Bound, BoundKind, BoundSource, VarBounds};
+pub(crate) use forks::{ForkPoint, Reduced};
 
 /// One inference variable owned by a session.
 #[derive(Clone, Debug)]
@@ -162,13 +164,14 @@ pub(crate) trait InferencePolicy<'db> {
     ) -> Vec<Bound<'db>>;
 
     /// §18.2 reduction / K2 `ConstraintInjector`: decompose one constraint into
-    /// bounds. Returns `false` when the constraint is unsatisfiable.
+    /// bounds and fork points. Returns `false` when the constraint is
+    /// unsatisfiable.
     fn reduce(
         &self,
         db: &'db dyn Db,
         sess: &InferenceSession<'db>,
         c: Constraint<'db>,
-        out: &mut Vec<(InferVarId, Bound<'db>)>,
+        out: &mut Reduced<'db>,
     ) -> bool;
 
     /// Which variable to fix next, and under which step set.
@@ -246,20 +249,65 @@ pub(crate) trait InferencePolicy<'db> {
     }
 }
 
+/// K2's `ConstraintSystemCompletionMode` for Kotlin constraint systems.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum KotlinCompletionMode {
+    /// K2 `FULL`: resolve fork points, fix all ready variables, and pin
+    /// remaining uninferred variables to `Error`.
+    Full,
+    /// K2 `PARTIAL`: probe fork-point satisfiability without committing,
+    /// leave variables related to the call's return type open for the
+    /// enclosing call, fix unrelated variables only when they carry proper
+    /// non-declared constraints, and leave remaining variables open.
+    Partial,
+    /// K2 `UNTIL_FIRST_LAMBDA`: resolve fork points so lambda input types are
+    /// known, fix ready variables except postponed-output-only variables
+    /// bounded only by a non-function upper bound, and leave uninferred
+    /// variables open.
+    UntilFirstLambda,
+    /// K2 `PCLA_POSTPONED_CALL`: resolve fork points and fix ready variables
+    /// with proper constraints inside a builder-inference (PCLA) lambda,
+    /// leaving uninferred variables open instead of pinning them to `Error`.
+    PclaPostponedCall,
+}
+
 /// How much of the system a solve must complete.
 ///
-/// Mirrors K2's `ConstraintSystemCompletionMode`, whose own source warns that
-/// `PARTIAL` "can't be treated as a plain optimization, because it affects the
-/// overload resolution in some cases". Java uses the `Applicability` and `Full`
-/// shapes: §18.5.1 applicability and §18.5.2 invocation typing are precisely a
-/// partial and a full completion of the same system.
+/// Java uses [`Self::Full`] (§18.5.2) and [`Self::Applicability`] (§18.5.1);
+/// Kotlin uses K2's [`KotlinCompletionMode`] via [`Self::Kotlin`].
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum CompletionMode {
-    /// Analyze every postponed atom; fix leftovers to the unresolved type.
+    /// Java §18.5.2 full completion: analyze every postponed atom and fix
+    /// leftovers to the unresolved type.
     Full,
-    /// Enough to decide applicability; do not pin variables related to the
-    /// return type.
+    /// Java §18.5.1 applicability completion: stop before `StepSet::All`,
+    /// leaving upper-bound-only variables open for the enclosing call.
     Applicability,
+    /// Kotlin K2 completion mode (`ConstraintSystemCompletionMode`).
+    Kotlin(KotlinCompletionMode),
+}
+
+impl CompletionMode {
+    /// Whether this mode leaves return-type / applicability variables open for
+    /// an enclosing call.
+    pub(crate) fn is_partial(self) -> bool {
+        matches!(
+            self,
+            Self::Applicability | Self::Kotlin(KotlinCompletionMode::Partial)
+        )
+    }
+
+    /// Whether pending fork points should be resolved and committed rather
+    /// than merely checked for satisfiability.
+    pub(crate) fn should_resolve_fork_points(self) -> bool {
+        !matches!(self, Self::Kotlin(KotlinCompletionMode::Partial))
+    }
+
+    /// Whether variables that cannot be resolved are fixed to `on_unresolved`
+    /// (`Error`) instead of staying open.
+    pub(crate) fn fix_uninferred_to_error(self) -> bool {
+        matches!(self, Self::Full | Self::Kotlin(KotlinCompletionMode::Full))
+    }
 }
 
 /// The constraints of one lambda or method reference whose reduction waits
@@ -325,6 +373,20 @@ pub(crate) struct InferenceSession<'db> {
     /// The class view the inferred code reads its library classes through,
     /// which every subtype check of a reduction takes (ADR-0620).
     pub view: vlie_def::ClassViewKey<'db>,
+    /// Pending fork points recorded by constraint reduction (K2
+    /// `ForkPointData`). Resolved before fixation in `Full`,
+    /// `UntilFirstLambda`, and `PclaPostponedCall`; probed for satisfiability
+    /// without committing in `Partial`.
+    fork_points: Vec<ForkPoint<'db>>,
+    /// The call's return type with placeholders substituted to this session's
+    /// variables, read by K2's `Partial` completion mode to keep return-type
+    /// variables open for an enclosing call.
+    return_type: Option<Type<'db>>,
+    /// Variables that occur only in postponed callback return positions (and
+    /// not in any callback input position), held open in K2's
+    /// `UntilFirstLambda` mode unless bounded from below, by equality, or by a
+    /// function upper bound.
+    postponed_outputs: rustc_hash::FxHashSet<InferVarId>,
     /// Incorporation didn't reach a fixpoint within its step limit. A fixpoint
     /// over a finite set of bounds that never settles is a defect of the
     /// engine, so the session gives no answer and the call reports an internal
@@ -350,6 +412,9 @@ impl<'db> InferenceSession<'db> {
             capture_star_arguments: false,
             nullable_occurrences: false,
             uncaptured_wildcards: false,
+            fork_points: Vec::new(),
+            return_type: None,
+            postponed_outputs: rustc_hash::FxHashSet::default(),
             unsettled: false,
         }
     }
@@ -386,6 +451,24 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
+    /// Sets the call's return type (with this session's variables) for K2's
+    /// `Partial` completion mode.
+    pub(crate) fn set_return_type(&mut self, ty: Type<'db>) {
+        self.return_type = Some(ty);
+    }
+
+    /// Marks `id` as a postponed callback output-only variable for K2's
+    /// `UntilFirstLambda` completion mode.
+    pub(crate) fn mark_postponed_output(&mut self, id: InferVarId) {
+        self.postponed_outputs.insert(id);
+    }
+
+    /// Whether the session still holds unresolved fork points.
+    #[cfg(test)]
+    pub(crate) fn has_pending_forks(&self) -> bool {
+        !self.fork_points.is_empty()
+    }
+
     /// Records the capture bound on `id` (JLS 18.1.3).
     pub(crate) fn mark_captured(&mut self, id: InferVarId, capture: CaptureOf<'db>) {
         if let Some(var) = self.var_mut(id) {
@@ -415,15 +498,6 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
-    /// Whether `t` is *ground* — mentions no unfixed variable of this session.
-    /// javac's `BoundFilter`; only ground bounds may be used to resolve.
-    pub(crate) fn is_ground(&self, db: &'db dyn Db, t: Type<'db>) -> bool {
-        !self
-            .vars
-            .iter()
-            .any(|v| v.instantiation.is_none() && self.mentions(db, t, v.id))
-    }
-
     /// Queue a bound for incorporation.
     pub(crate) fn push_bound(&mut self, id: InferVarId, bound: Bound<'db>) {
         let key = (id, bound.kind, bound.ty);
@@ -449,15 +523,36 @@ impl<'db> InferenceSession<'db> {
         policy: &dyn InferencePolicy<'db>,
         c: Constraint<'db>,
     ) -> bool {
-        let mut derived = Vec::new();
+        if c.lhs == c.rhs {
+            return true;
+        }
+        // Fast path for already-recorded open-variable pairs (`α <: β` or
+        // `α = β`): avoids repeating `policy.reduce` during transitive
+        // incorporation over deep chains of nested generic calls.
+        if let (Some(a), Some(b)) = (self.var_of(db, c.lhs), self.var_of(db, c.rhs))
+            && self.var(a).is_some_and(|v| v.instantiation.is_none())
+            && self.var(b).is_some_and(|v| v.instantiation.is_none())
+        {
+            let (ka, kb) = match c.rel {
+                Rel::Equal => (bounds::BoundKind::Equal, bounds::BoundKind::Equal),
+                Rel::Subtype | Rel::Compatible => {
+                    (bounds::BoundKind::Upper, bounds::BoundKind::Lower)
+                }
+            };
+            if self.seen.contains(&(a, ka, c.rhs)) && self.seen.contains(&(b, kb, c.lhs)) {
+                return true;
+            }
+        }
+        let mut derived = Reduced::default();
         if !policy.reduce(db, self, c, &mut derived) {
             self.inconsistent = true;
             self.failure.get_or_insert(c);
             return false;
         }
-        for (id, b) in derived {
+        for (id, b) in derived.bounds {
             self.push_bound(id, b);
         }
+        self.fork_points.extend(derived.forks);
         true
     }
 
@@ -804,36 +899,31 @@ impl<'db> InferenceSession<'db> {
         // variable resolved from its lower bounds would take its lub with
         // the variable standing in for the instantiation, which every type
         // argument contains (`Set<S>` beside `PSet<Annot>` and `Set<Value>`).
-        let pending: Vec<(InferVarId, Bound<'db>)> = self
-            .vars
-            .iter()
-            .flat_map(|v| {
-                let vid = v.id;
-                v.bounds
-                    .all()
-                    .filter(|b| self.mentions(db, b.ty, id))
-                    .map(move |b| {
-                        (
-                            vid,
-                            Bound {
-                                kind: b.kind,
-                                ty: b.ty,
-                                source: b.source,
-                            },
-                        )
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        for v in &mut self.vars {
-            let stale = |b: &Bound<'db>| {
-                pending
-                    .iter()
-                    .any(|(vid, p)| *vid == v.id && p.kind == b.kind && p.ty == b.ty)
-            };
-            v.bounds.lower.retain(|b| !stale(b));
-            v.bounds.upper.retain(|b| !stale(b));
-            v.bounds.equal.retain(|b| !stale(b));
+        let mut pending: Vec<(InferVarId, Bound<'db>)> = Vec::new();
+        for v in &self.vars {
+            let vid = v.id;
+            for b in v.bounds.all() {
+                if self.mentions(db, b.ty, id) {
+                    pending.push((vid, *b));
+                }
+            }
+        }
+        if !pending.is_empty() {
+            let mut touched: Vec<InferVarId> = pending.iter().map(|(vid, _)| *vid).collect();
+            touched.sort_unstable();
+            touched.dedup();
+            for vid in touched {
+                if let Some(v) = self.var_mut(vid) {
+                    let stale = |b: &Bound<'db>| {
+                        pending
+                            .iter()
+                            .any(|(pvid, p)| *pvid == vid && p.kind == b.kind && p.ty == b.ty)
+                    };
+                    v.bounds.lower.retain(|b| !stale(b));
+                    v.bounds.upper.retain(|b| !stale(b));
+                    v.bounds.equal.retain(|b| !stale(b));
+                }
+            }
         }
         for (vid, b) in pending {
             let source = if b.source == BoundSource::DeclaredBound && fixed_informed {
@@ -1003,6 +1093,18 @@ impl<'db> InferenceSession<'db> {
                         .any(|c| names_dropped(self, c.lhs) || names_dropped(self, c.rhs))
             })
             .collect();
+        let fork_points = std::mem::take(&mut self.fork_points);
+        self.fork_points = fork_points
+            .into_iter()
+            .filter(|fp| {
+                !names_dropped(self, fp.origin.lhs)
+                    && !names_dropped(self, fp.origin.rhs)
+                    && !fp
+                        .branches
+                        .iter()
+                        .any(|b| names_dropped(self, b.lhs) || names_dropped(self, b.rhs))
+            })
+            .collect();
         self.vars.retain(|v| !dropped.contains(&v.id));
         self.index_of = self
             .vars
@@ -1011,12 +1113,21 @@ impl<'db> InferenceSession<'db> {
             .map(|(i, v)| (v.id, i))
             .collect();
         self.left_open.retain(|id| !dropped.contains(id));
+        self.postponed_outputs.retain(|id| !dropped.contains(id));
     }
 
     /// How many variables the session holds, so a caller can tell the ones
     /// it adds next apart ([`Self::minimize`]).
     pub(crate) fn var_count(&self) -> usize {
         self.vars.len()
+    }
+
+    /// Whether the slice of variables from `first` onward contains any
+    /// variable not listed in `roots`.
+    pub(crate) fn has_var_outside(&self, first: usize, roots: &[InferVarId]) -> bool {
+        self.vars
+            .get(first..)
+            .is_some_and(|slice| slice.iter().any(|v| !roots.contains(&v.id)))
     }
 
     /// The variables each of `from` reaches through its bounds, itself
@@ -1059,15 +1170,6 @@ impl<'db> InferenceSession<'db> {
                     .map(|(i, _)| i)
                     .collect()
             })
-            .collect()
-    }
-
-    /// This session's variables `t` mentions.
-    pub(crate) fn vars_in(&self, db: &'db dyn Db, t: Type<'db>) -> Vec<InferVarId> {
-        self.vars
-            .iter()
-            .map(|v| v.id)
-            .filter(|id| self.mentions(db, t, *id))
             .collect()
     }
 
@@ -1121,16 +1223,87 @@ impl<'db> InferenceSession<'db> {
         true
     }
 
+    /// All open variables reachable from [`Self::return_type`] through
+    /// undirected bound edges (including direct mentions in `return_type`),
+    /// which K2's `Partial` completion mode leaves open for an enclosing call.
+    pub(crate) fn return_type_related_vars(
+        &self,
+        db: &'db dyn Db,
+    ) -> rustc_hash::FxHashSet<InferVarId> {
+        let Some(ret) = self.return_type else {
+            return rustc_hash::FxHashSet::default();
+        };
+        let mut related: rustc_hash::FxHashSet<InferVarId> = rustc_hash::FxHashSet::default();
+        let mut work: Vec<InferVarId> = self.vars_in(db, ret);
+        let mut neighbors: FxHashMap<InferVarId, Vec<InferVarId>> = FxHashMap::default();
+        for var in &self.vars {
+            if var.instantiation.is_some() {
+                continue;
+            }
+            for bound in var.bounds.all() {
+                for other in self.vars_in(db, bound.ty) {
+                    if other != var.id && self.var(other).is_some_and(|v| v.instantiation.is_none())
+                    {
+                        neighbors.entry(var.id).or_default().push(other);
+                        neighbors.entry(other).or_default().push(var.id);
+                    }
+                }
+            }
+        }
+        while let Some(id) = work.pop() {
+            if !related.insert(id) {
+                continue;
+            }
+            if let Some(adj) = neighbors.get(&id) {
+                work.extend(adj.iter().copied());
+            }
+        }
+        related
+    }
+
+    /// Whether `id` currently holds at least one proper (ground) non-declared
+    /// bound (from call arguments, target, receiver, explicit argument, or
+    /// incorporation with call-site information).
+    fn has_proper_call_bound(&self, db: &'db dyn Db, id: InferVarId) -> bool {
+        self.var(id).is_some_and(|v| {
+            v.bounds
+                .all()
+                .any(|b| b.source != BoundSource::DeclaredBound && self.is_ground(db, b.ty))
+        })
+    }
+
     pub(crate) fn solve(
         &mut self,
         db: &'db dyn Db,
         policy: &dyn InferencePolicy<'db>,
         mode: CompletionMode,
     ) {
+        if matches!(
+            mode,
+            CompletionMode::Full | CompletionMode::Kotlin(KotlinCompletionMode::Full)
+        ) {
+            self.left_open.clear();
+        }
         self.incorporate(db, policy);
+        let mut refresh_partial_open =
+            mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial);
         loop {
             if self.unsettled {
                 return;
+            }
+            if mode.should_resolve_fork_points() {
+                forks::resolve_fork_points(self, db, policy);
+            } else {
+                forks::check_fork_satisfiability(self, db, policy);
+            }
+            if self.unsettled {
+                return;
+            }
+            if refresh_partial_open {
+                for id in self.return_type_related_vars(db) {
+                    self.left_open.insert(id);
+                }
+                refresh_partial_open = false;
             }
             self.release_stuck(db, policy, false);
             let Some((id, steps)) = policy.next_to_fix(db, self) else {
@@ -1138,11 +1311,16 @@ impl<'db> InferenceSession<'db> {
                 // of inputs, or inputs left open for the enclosing call. Its
                 // constraints are reduced now, against what is known.
                 if self.release_stuck(db, policy, true) {
+                    refresh_partial_open =
+                        mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial);
                     continue;
                 }
                 break;
             };
             self.fix_next(db, policy, mode, id, steps);
+            if mode == CompletionMode::Kotlin(KotlinCompletionMode::Partial) {
+                refresh_partial_open = true;
+            }
             if self.vars.iter().all(|v| v.instantiation.is_some()) {
                 self.release_stuck(db, policy, true);
                 break;
@@ -1159,44 +1337,73 @@ impl<'db> InferenceSession<'db> {
         id: InferVarId,
         mut steps: StepSet,
     ) {
+        // Non-full K2 completion modes leave variables with no proper
+        // call-site constraint open instead of resolving from declared bounds
+        // alone or pinning to `Error`.
+        if matches!(
+            mode,
+            CompletionMode::Kotlin(
+                KotlinCompletionMode::Partial
+                    | KotlinCompletionMode::UntilFirstLambda
+                    | KotlinCompletionMode::PclaPostponedCall
+            )
+        ) && !self.has_proper_call_bound(db, id)
         {
-            loop {
-                match policy.resolve(db, self, self.var(id).expect("scheduled var exists"), steps) {
-                    Resolution::Solved(t) => {
-                        let t = policy.approximate(db, t);
-                        self.fix_or_retry_fresh(db, policy, id, t);
+            self.left_open.insert(id);
+            return;
+        }
+        let postponed_output = mode
+            == CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)
+            && self.postponed_outputs.contains(&id);
+        loop {
+            match policy.resolve(db, self, self.var(id).expect("scheduled var exists"), steps) {
+                Resolution::Solved(t) => {
+                    // In `UntilFirstLambda`, a postponed callback output-only
+                    // variable resolved only at `StepSet::All` (from an upper
+                    // bound) stays open so the callback body can still narrow
+                    // it, unless that upper bound is a function type (needed
+                    // for a nested lambda returned by the callback).
+                    if postponed_output
+                        && steps == StepSet::All
+                        && !matches!(t.kind(db), TypeKind::Function { .. })
+                    {
+                        self.left_open.insert(id);
                         break;
                     }
-                    Resolution::Failed => {
-                        if !self.retry_fresh(db, policy, id) {
-                            self.inconsistent = true;
+                    let t = policy.approximate(db, t);
+                    self.fix_or_retry_fresh(db, policy, id, t);
+                    break;
+                }
+                Resolution::Failed => {
+                    if !self.retry_fresh(db, policy, id) {
+                        self.inconsistent = true;
+                        if mode.fix_uninferred_to_error() {
                             let e = policy.on_unresolved(db);
                             self.fix(db, policy, id, e);
+                        } else {
+                            self.left_open.insert(id);
+                        }
+                    }
+                    break;
+                }
+                // Java `Applicability` never takes `StepSet::All` (`UPPER`);
+                // K2 modes escalate through `All` (with `UntilFirstLambda`
+                // filtering postponed-output upper bounds above).
+                Resolution::NoBound => match steps
+                    .escalate()
+                    .filter(|next| mode != CompletionMode::Applicability || *next < StepSet::All)
+                {
+                    Some(next) => steps = next,
+                    None => {
+                        if mode.fix_uninferred_to_error() {
+                            let e = policy.on_unresolved(db);
+                            self.fix(db, policy, id, e);
+                        } else {
+                            self.left_open.insert(id);
                         }
                         break;
                     }
-                    // `Applicability` never takes the `UPPER` step: a variable
-                    // bounded only from above is left to whoever completes the
-                    // system — the enclosing call's target (§18.5.2).
-                    Resolution::NoBound => match steps
-                        .escalate()
-                        .filter(|next| mode == CompletionMode::Full || *next < StepSet::All)
-                    {
-                        Some(next) => steps = next,
-                        None => {
-                            // No step set produced an answer. Under `Full` the
-                            // variable becomes the unresolved type; under
-                            // `Applicability` it is simply left open.
-                            if mode == CompletionMode::Full {
-                                let e = policy.on_unresolved(db);
-                                self.fix(db, policy, id, e);
-                            } else {
-                                self.left_open.insert(id);
-                            }
-                            break;
-                        }
-                    },
-                }
+                },
             }
         }
     }

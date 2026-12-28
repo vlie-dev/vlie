@@ -48,10 +48,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                        |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                            |
-| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                            |
+| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
@@ -74,15 +74,16 @@ relation.
 ## Boundary
 
 The core engine lives in `crates/vlie-infer/src/infer/` (`mod.rs`,
-`bounds.rs`, `constraints/mod.rs`, `java.rs`, `kotlin.rs`,
-`kotlin/readiness.rs`, `substitution.rs`) and is entered from body
-inference exclusively through `crates/vlie-infer/src/walk/solve.rs`
-(with Java's multi-round check phase orchestrated by
-`walk/java_call.rs`). Vlie uses a custom bound-set engine rather than an
-external unification solver (such as Chalk) because JLS §18 requires
-bound sets with capture conversion and three applicability phases rather
-than trait or goal unification, and a custom engine avoids pulling a
-large solver dependency into the hottest analysis path.
+`bounds.rs`, `constraints/mod.rs`, `forks.rs`, `java.rs`, `kotlin.rs`,
+`kotlin/readiness.rs`, `kotlin/completion.rs`, `substitution.rs`) and is
+entered from body inference exclusively through
+`crates/vlie-infer/src/walk/solve.rs` (with Java's multi-round check
+phase orchestrated by `walk/java_call.rs`). Vlie uses a custom bound-set
+engine rather than an external unification solver (such as Chalk)
+because JLS §18 requires bound sets with capture conversion and three
+applicability phases rather than trait or goal unification, and a custom
+engine avoids pulling a large solver dependency into the hottest
+analysis path.
 
 ### Consumers
 
@@ -107,15 +108,20 @@ large solver dependency into the hottest analysis path.
   `solve_joint` (joins
   `JoinedKind::{Call(Box<NestedCall>), Lambda(JoinedLambda), MethodRef(ReferencedMethod)}`
   with `Retry::{WithoutTarget, Never}` and
-  `Minimize::{Whole, ToReturn, ToCheck}`), `solve_for_applicability`
-  (sets `capture_star_arguments = true` and `Minimize::ToReturn`), and
+  `Minimize::{Whole, ToReturn, ToCheck}`), `solve_kotlin_call` (runs
+  K2's `KotlinCallMode::{Full, Partial, AutoPartial, PclaPostponedCall}`
+  with joined partially completed Kotlin nested calls),
+  `solve_until_first_lambda` (runs K2's
+  `KotlinCompletionMode::UntilFirstLambda` for Kotlin phase-1 callback
+  scheduling), `solve_for_applicability` (sets
+  `capture_star_arguments = true` and `Minimize::ToReturn`), and
   `solve_as_subtyping` (uses `Rel::Subtype` and
   `uncaptured_wildcards = true` for JLS §18.5.4).
 - **`Solution<'db>`** returns `types`, `informed`, `inconsistent`,
   `violates_declared_bound` (`J10003`/`K10005` vs. `J10002`/`K10004`,
   `REQ-2411`), `denotable`, `mismatched_argument`, `unsettled`,
   `nested`, `inputs`, `resolutions`, `influence`, `target_irreducible`,
-  and `target_contradicted`.
+  `target_contradicted`, and `completed_partially`.
 
 ## Behaviour
 
@@ -178,13 +184,18 @@ flowchart LR
 - **`InferenceSession<'db>`**: Owns `vars: Vec<InferVar<'db>>`,
   `queue: Vec<(InferVarId, Bound<'db>)>`, a deduplication memo
   `seen: FxHashSet<(InferVarId, BoundKind, Type<'db>)>`,
-  `stuck: Vec<Stuck<'db>>` (waiting callback constraints), `left_open`,
+  `fork_points: Vec<ForkPoint<'db>>`, `return_type: Option<Type<'db>>`,
+  `postponed_outputs: FxHashSet<InferVarId>`, `stuck: Vec<Stuck<'db>>`
+  (waiting callback constraints), `left_open`,
   `view: ClassViewKey<'db>`, and failure flags (`inconsistent`,
   `failure`, `stuck_failure`, `capture_failed`, `unsettled`). In Java,
   nested invocations join the enclosing session via `solve_joint` and
-  `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); Kotlin nested
-  invocations join the enclosing session through `solve_joint` during
-  postponed-atom completion. Sessions never outlive one `inference`
+  `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); in Kotlin,
+  partially completed and suspended nested calls
+  (`KotlinCompletionMode::Partial`) store a `NestedCall` in
+  `ctx.nested_calls` and join the enclosing call's overload
+  applicability check, postponed-atom completion, and
+  `solve_kotlin_call` session. Sessions never outlive one `inference`
   query run (`REQ-2410`).
 - **Structural variable operations (`infer/substitution.rs`)**:
   `mentions` supplies the occurs check and ground-bound test. It
@@ -263,21 +274,24 @@ flowchart LR
   bounds), whereas fixing an uninformed variable keeps `DeclaredBound`
   so pure declared-bound chains stay uninformed.
 - **`solve` and `CompletionMode`**:
-  `CompletionMode::{Full, Applicability}` is passed per `solve`
-  invocation rather than living on `InferencePolicy`, because both
-  languages require partial (`Applicability`, JLS §18.5.1 and K2
-  `PARTIAL`, which governs overload resolution semantics rather than
-  only optimization) and full (`Full`, JLS §18.5.2) completion over the
-  same constraint system. `solve` incorporates, releases ready `Stuck`
-  atoms, asks `policy.next_to_fix` for `(id, steps)`, and resolves `id`
-  by escalating `StepSet` (`Eq` -> `EqLower` -> `All`). When
-  `next_to_fix` returns `None` while `stuck` atoms remain (such as an
-  input cycle or open `Applicability` inputs),
+  `CompletionMode::{Full, Applicability, Kotlin(KotlinCompletionMode)}`
+  is passed per `solve` invocation rather than living on
+  `InferencePolicy`, because Java uses `Full` (JLS §18.5.2) and
+  `Applicability` (JLS §18.5.1), while Kotlin uses K2's four
+  `KotlinCompletionMode` shapes (`Full`, `Partial`, `UntilFirstLambda`,
+  and `PclaPostponedCall`) over the same constraint engine. `solve`
+  incorporates, resolves pending `ForkPoint`s (or probes their
+  satisfiability without committing under `Kotlin(Partial)`), releases
+  ready `Stuck` atoms, asks `policy.next_to_fix` for `(id, steps)`, and
+  resolves `id` by escalating `StepSet` (`Eq` -> `EqLower` -> `All`).
+  When `next_to_fix` returns `None` while `stuck` atoms remain (such as
+  an input cycle or open `Applicability` inputs),
   `release_stuck(all = true)` reduces all remaining stuck atoms against
-  what is known and continues solving. `Applicability` stops before
+  what is known and continues solving. Java `Applicability` stops before
   `StepSet::All` (leaving upper-bound-only variables in `left_open`),
-  while `Full` escalates through `All` and falls back to
-  `policy.on_unresolved(db)` (`Type::new_error`).
+  non-full Kotlin modes leave unconstrained or deferred variables open,
+  and full modes (`Full`, `Kotlin(Full)`) escalate through `All` and
+  fall back to `policy.on_unresolved(db)` (`Type::new_error`).
 - **Postponed atoms**: In Java, `Stuck { inputs, outputs, constraints }`
   (`add_stuck`/`release_stuck`) models JLS §18.5.2.2 callback
   dependencies, while `walk/java_call.rs` drives multi-round attribution
@@ -365,7 +379,7 @@ four defaulted hooks (overridden only by `JavaPolicy`):
 | Hook                                | Required / Default | Role                                                                                                                                                |
 | ----------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `initial_bounds(db, var, declared)` | Required           | Builds initial `BoundSource::DeclaredBound` upper bounds (filtering `java.lang.Object` for Java; `kotlin.Any?`, `kotlin.Any!`, `Object` for Kotlin) |
-| `reduce(db, sess, c, out) -> bool`  | Required           | Decomposes `Constraint` (`Subtype`, `Equal`, `Compatible`) into bounds; returns `false` on contradiction                                            |
+| `reduce(db, sess, c, out) -> bool`  | Required           | Decomposes `Constraint` (`Subtype`, `Equal`, `Compatible`) into `Reduced { bounds, forks }`; returns `false` on contradiction                       |
 | `next_to_fix(db, sess)`             | Required           | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                                                                   |
 | `resolve(db, sess, var, steps)`     | Required           | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                                                                  |
 | `approximate(db, t)`                | Required           | Post-resolution type approximation (identity in both policies)                                                                                      |
@@ -487,79 +501,158 @@ function types nested in either side unchanged.
   variable counts as informed only once that dependency is informed
   (`REQ-5784`); uninformed target-less calls resolve via declared bounds
   or `Object` (`REQ-2414`, `REQ-9764`).
-- **`KotlinPolicy` (`infer/kotlin.rs`, `infer/kotlin/readiness.rs`)**:
-- Imports nothing from `infer/java.rs`, relying only on `infer/mod.rs`,
-  `infer/bounds.rs`, and `infer/constraints/mod.rs`. Builds its own
-  declared-bound `initial_bounds` filtering out Kotlin's implicit
-  default upper bound `kotlin.Any?` (as well as platform `kotlin.Any!`
-  and `java.lang.Object`) while keeping explicit non-null `kotlin.Any`
-  (`<T : Any>`). Keeps nullability significant (`reduce_ground_kotlin`,
-  `reduce_nullable_variable`), treats `Array` as a subtype of
-  `kotlin.Any`, omits Java boxing rewrites, enables
-  `declaration_site_variance: true` in `constraints::reduce_structural`,
-  and permits primitive instantiations (`REQ-2412`). A Kotlin `null`
-  argument (`Nothing?`) is a lower bound like any other, so a variable
-  whose lower bounds hold it resolves through `kotlin_nullable` to the
-  nullable form of their least upper bound: `listOf(1, null)` has `Int?`
-  elements.
-- Runs complete incorporation through `InferenceSession::incorporate`
-  (inter-variable propagation on both sides, proper-equality
-  substitution into nested bounds, and self-bound dropping, with no
-  Java-only `upper_bounds_imply` or `fresh_type_variable`).
-- Fixes variables by K2's lexicographic `FixationReadiness` order
-  (`infer/kotlin/readiness.rs`), prioritizing highest-to-lowest:
-  1. a proper non-declared constraint or self-type-based declared upper
-     bound whose base class declares a recursive type parameter (such as
-     `Enum<E : Enum<E>>` or `Self<S : Self<S>>`, not non-recursive
-     `Comparable<T>`) (`HAS_PROPER_CONSTRAINTS`);
-  2. a proper non-declared constraint rather than only a self-type
-     declared upper bound (`HAS_PROPER_NON_SELF_TYPE_BASED_CONSTRAINT`);
-  3. no compound dependency on another open variable
-     (`HAS_NO_DEPENDENCIES_TO_OTHER_VARIABLES`);
-  4. a proper non-declared constraint other than lower `Nothing` or
-     `Nothing?` (`HAS_PROPER_NON_TRIVIAL_CONSTRAINTS`);
-  5. a proper non-trivial constraint not incorporated from a declared
-     upper bound
-     (`HAS_PROPER_NON_TRIVIAL_CONSTRAINTS_OTHER_THAN_INCORPORATED_FROM_DECLARED_UPPER_BOUND`);
-  6. a `reified` type parameter (`REIFIED`);
-  7. a proper flexible (platform) lower constraint
-     (`HAS_PROPER_FLEXIBLE_LOWER_CONSTRAINT`);
-  8. a proper non-declared constraint containing no integer literal type
-     (`HAS_PROPER_NON_ILT_CONSTRAINT`);
-  9. no explicit lower `Nothing` or `Nothing?` constraint
-     (`HAS_NO_EXPLICIT_LOWER_NOTHING_CONSTRAINT`);
-  10. a proper non-declared equality constraint
-      (`HAS_PROPER_EQUALITY_CONSTRAINT`);
-  11. a proper non-declared non-`Nothing` lower or equality constraint
-      (`HAS_PROPER_NON_NOTHING_NON_UPPER_CONSTRAINT`).
+- **`KotlinPolicy` (`infer/kotlin.rs`, `infer/kotlin/readiness.rs`,
+  `infer/kotlin/completion.rs`, `infer/forks.rs`)**:
+  - **Standalone boundary**: Imports nothing from `infer/java.rs`,
+    relying only on `infer/mod.rs`, `infer/bounds.rs`, `infer/forks.rs`,
+    and `infer/constraints/mod.rs`. A static test
+    (`no_java_only_rule_is_reachable_from_the_kotlin_policy`) enforces
+    that `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, and
+    `infer/kotlin/completion.rs` import nothing from `infer/java.rs` and
+    that `infer/constraints/mod.rs` imports neither language policy
+    (`REQ-9766`).
+  - **Initial bounds and reduction**: `initial_bounds` filters Kotlin's
+    implicit default upper bound `kotlin.Any?` (along with platform
+    `kotlin.Any!` and `java.lang.Object`) while retaining explicit
+    non-null `kotlin.Any` (`<T : Any>`). Reduction keeps nullability
+    significant, holds declared type parameters rigid and distinct in
+    ground checks (`reduce_ground_kotlin` via
+    `SubtypeChecker::with_distinct_rigid`), reduces nullable inference
+    variables (`α?`) and definitely non-null intersections (`α & Any`),
+    treats `Array` as a subtype of `kotlin.Any`, omits Java boxing
+    rewrites, enables `declaration_site_variance: true` in
+    `constraints::reduce_structural`, and permits primitive
+    instantiations (`REQ-2412`). A Kotlin `null` argument (`Nothing?`)
+    is recorded as a lower bound so a variable whose lower bounds carry
+    it resolves through `kotlin_nullable` to the nullable form of their
+    least upper bound (`listOf(1, null)` infers `Int?`).
+  - **Complete incorporation**: Runs complete order-independent
+    incorporation through `InferenceSession::incorporate`—propagating
+    inter-variable bounds on both sides, substituting proper equalities
+    into nested bounds, dropping self-bounds, and tracking attribution
+    classes (`DeclaredBound`, `IncorporatedFromDeclaredBound`, and
+    call-site bounds) for `K10003`, `K10004`, and `K10005`—with no
+    Java-only `upper_bounds_imply` or `fresh_type_variable`.
+  - **Fixation readiness**: Schedules open variables in K2's
+    lexicographic `FixationReadiness` order
+    (`infer/kotlin/readiness.rs`), prioritizing highest-to-lowest:
+    1. a proper non-declared constraint or self-type-based declared
+       upper bound whose base class declares a recursive type parameter
+       (such as `Enum<E : Enum<E>>` or `Self<S : Self<S>>`, not
+       non-recursive `Comparable<T>`) (`HAS_PROPER_CONSTRAINTS`);
+    2. a proper non-declared constraint rather than only a self-type
+       declared upper bound
+       (`HAS_PROPER_NON_SELF_TYPE_BASED_CONSTRAINT`);
+    3. no compound dependency on another open variable
+       (`HAS_NO_DEPENDENCIES_TO_OTHER_VARIABLES`);
+    4. a proper non-declared constraint other than lower `Nothing` or
+       `Nothing?` (`HAS_PROPER_NON_TRIVIAL_CONSTRAINTS`);
+    5. a proper non-trivial constraint not incorporated from a declared
+       upper bound
+       (`HAS_PROPER_NON_TRIVIAL_CONSTRAINTS_OTHER_THAN_INCORPORATED_FROM_DECLARED_UPPER_BOUND`);
+    6. a `reified` type parameter (`REIFIED`);
+    7. a proper flexible (platform) lower constraint
+       (`HAS_PROPER_FLEXIBLE_LOWER_CONSTRAINT`);
+    8. a proper non-declared constraint containing no integer literal
+       type (`HAS_PROPER_NON_ILT_CONSTRAINT`);
+    9. no explicit lower `Nothing` or `Nothing?` constraint
+       (`HAS_NO_EXPLICIT_LOWER_NOTHING_CONSTRAINT`);
+    10. a proper non-declared equality constraint
+        (`HAS_PROPER_EQUALITY_CONSTRAINT`);
+    11. a proper non-declared non-`Nothing` lower or equality constraint
+        (`HAS_PROPER_NON_NOTHING_NON_UPPER_CONSTRAINT`).
 
-  Only when no open variable has any proper non-declared constraint (all
-  open variables lack `HAS_PROPER_CONSTRAINTS`), a fallback prefers
-  variables carrying a proper declared upper bound so declared bounds
-  never override declaration-order tie-breaking once call-site
-  constraints exist. Ties break in declaration order (earliest open
-  variable wins). Resolution runs through `resolve_kotlin` (using
-  `constraints::preferring_proper`, `constraints::resolve_lower_lub`,
-  and `constraints::captured_type`), taking equality, then lower-bound
-  least upper bound, then the first upper bound.
+    Only when no open variable has any proper non-declared constraint
+    does a fallback prefer variables carrying a proper declared upper
+    bound, so declared bounds never override declaration-order
+    tie-breaking once call-site constraints exist. Ties break in
+    declaration order (earliest open variable wins).
 
-- Reads an integer constant without a type of its own as an integer
-  literal type: `Comparable<α>` compares it with whatever `α` becomes, a
-  bare variable takes it as a bound, and against any other class or
-  array that mentions a variable it is an `Int`. So `maxOf(1, 2)`
-  doesn't apply to `vararg other: T` in its array form. A solved
-  variable settles via `settled_literal` to the integer type an upper
-  bound names, or else to `Int`. An unsigned constant such as `1u`
-  reduces the same way, with `UInt` for `Int`.
-- A settled integer literal and a typed numeric argument participate in
-  bound checks as Kotlin class types (SPC-0530). Suffixed long literals
-  and floating-point literals enter the solver with their concrete
-  `Long`, `Float`, or `Double` class type.
-- A static test
-  (`no_java_only_rule_is_reachable_from_the_kotlin_policy`) enforces
-  that `infer/kotlin.rs` and `infer/kotlin/readiness.rs` import nothing
-  from `infer/java.rs` and that `infer/constraints/mod.rs` imports
-  neither language policy (`REQ-9766`).
+  - **Resolution and approximation**: `resolve_kotlin` (using
+    `constraints::preferring_proper`, `constraints::resolve_lower_lub`,
+    and `constraints::captured_type`) resolves by equality, then
+    lower-bound least upper bound (applying `kotlin_nullable` when
+    `Nothing?` is present), then the first upper bound, with
+    `KotlinPolicy::approximate` acting as the identity. An untyped
+    integer constant enters as an integer literal type: `Comparable<α>`
+    compares it with `α`, a bare variable records it as a bound, and
+    against any other class or array mentioning a variable it defaults
+    to `Int` (`UInt` for unsigned constants such as `1u`). After
+    resolution, `settled_literal` settles an integer literal solution to
+    the integer type named by an upper bound (`val x: Long = id(1)`), or
+    to its default `Int` / `UInt`. Settled literals and typed numeric
+    arguments participate in bound checks as Kotlin class types
+    (`SPC-0530`), while suffixed `Long` and floating-point literals
+    enter with their concrete class types.
+  - **Fork-point resolution (`infer/forks.rs`)**: When a non-ground
+    Kotlin `Rel::Subtype` constraint can hold in more than one way—an
+    intersection LHS (`I1 & ... & In <: rhs`, flattened and ordered
+    right-to-left after decomposing any RHS intersection and after
+    `α & Any` handling so smart-cast components appended to the declared
+    type by `refinements.rs::apply_narrowing` are tried first) or a
+    declared type parameter with a sibling type-parameter upper bound
+    (even a single bound, such as `S : T` where `T` carries multiple
+    bounds) or two or more upper bounds (collecting transitive class
+    bounds iteratively with a visited set over `(owner, index)` so
+    cyclic sibling bounds terminate cleanly, `REQ-9889`)—reduction
+    dry-runs each candidate branch via `reduce_fork_candidates`. If zero
+    branches reduce, the constraint fails immediately; if one reduces,
+    its `Reduced` output is emitted directly; if two or more reduce, a
+    `ForkPoint { origin, branches }` is recorded on the session. In
+    `Full`, `UntilFirstLambda`, and `PclaPostponedCall` modes,
+    `resolve_fork_points` runs after `incorporate` (and again if
+    fixation introduces new fork points), partitions independent fork
+    points into disjoint connected components over every uninstantiated
+    variable (including `left_open` variables in `Partial` mode) so each
+    component receives its own bounded backtracking budget
+    (`MAX_FORK_ATTEMPTS = 256`), and commits the first consistent branch
+    combination, substituting fixed variables before testing each
+    branch. Only when every branch combination in a component is proved
+    contradictory does the session mark `inconsistent` and attribute
+    `failure` to a declared bound (`K10005`) if and only if every failed
+    branch traced to a declared bound, and otherwise to the call
+    (`K10004`). When an entangled component reaches `MAX_FORK_ATTEMPTS`
+    before disproving every branch combination, `try_resolve_forks`
+    returns `BudgetExhausted` and the component is left uncommitted
+    without marking `inconsistent` or `unsettled` so satisfiable
+    over-budget systems never receive false contradictions (`REQ-8499`).
+    In `Partial` mode, `check_fork_satisfiability` probes pending forks
+    on a cloned session without committing, rejecting a candidate only
+    on a proved contradiction across all branches.
+  - **K2 completion modes (`infer/kotlin/completion.rs`)**: Kotlin calls
+    run under `CompletionMode::Kotlin(KotlinCompletionMode)`:
+    - `Full`: commits fork points, fixes all open variables in readiness
+      order, and pins remaining uninferred variables to `Error`.
+    - `Partial`: probes fork satisfiability without committing, leaves
+      variables reachable from the call's `return_type` through
+      undirected bound edges open (`left_open`), fixes unrelated
+      variables only when they hold proper non-declared constraints, and
+      leaves remaining variables open (`None`). Used for Kotlin overload
+      applicability (`walk/kotlin_call/selection.rs`) and for nested
+      argument calls that `compute_completion_mode` keeps partial; such
+      calls save a `NestedCall` in `ctx.nested_calls` and join the
+      enclosing call's overload check and `solve_kotlin_call` session.
+    - `UntilFirstLambda`: commits fork points, fixes ready variables
+      except `postponed_outputs` bounded only by a non-function upper
+      bound, and leaves unconstrained variables open. Drives Kotlin
+      phase-1 callback scheduling (`walk/func.rs`), joining partially
+      completed nested argument calls from `ctx.nested_calls` into the
+      session.
+    - `PclaPostponedCall`: commits fork points and fixes ready variables
+      with proper call-site constraints for calls inside a builder
+      lambda interacting with a `BuilderReceiver` variable, leaving
+      unconstrained or declared-bound-only variables open instead of
+      pinning them to `Error`.
+
+    For an argument-position Kotlin call without a proper expected type,
+    `compute_completion_mode` walks the return type with effective
+    declaration-site and use-site variance (and transitively through
+    variable bounds) to assign each open variable `ToSubtype` (covariant
+    `out` position) or `Equality` (invariant or contravariant `in`
+    position), selecting `Full` only when every variable carries a
+    proper non-declared constraint of the required kind (and a
+    non-`Nothing`, non-ILT proper bound whenever an integer literal
+    constraint is present) and `Partial` otherwise.
 
 ### Capture conversion
 
