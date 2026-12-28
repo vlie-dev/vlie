@@ -32,11 +32,16 @@ pub fn token_stream(input: &str) -> LexOutput {
     use vlie_common::counters::AnalysisPhase;
     vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
         let output = lex(input);
-        crate::counters::FILES_LEXED.incr();
-        crate::counters::TOKENS_LEXED.add(output.tokens.len() as u64);
-        vlie_common::counters::record_stage(CODES, output.tokens.len() as u64);
+        record_lexed_run(output.tokens.len() as u64);
         output
     })
+}
+
+/// Record one Kotlin lexer run that produced `tokens` tokens.
+pub(crate) fn record_lexed_run(tokens: u64) {
+    crate::counters::FILES_LEXED.incr();
+    crate::counters::TOKENS_LEXED.add(tokens);
+    vlie_common::counters::record_stage(CODES, tokens);
 }
 
 /// The diagnostics the Kotlin lexer reports. Each one's check inspects every
@@ -91,6 +96,90 @@ impl KotlinLexerState {
             at_file_start: true,
         }
     }
+
+    /// Encode this state into compact little-endian bytes for cross-crate
+    /// storage.
+    pub(crate) fn encode(&self, out: &mut Vec<u8>) -> Option<()> {
+        encode_mode(self.mode, out)?;
+        out.extend_from_slice(&self.brace_depth.to_le_bytes());
+        out.extend_from_slice(&u32::try_from(self.pending_dollar_count).ok()?.to_le_bytes());
+        out.push(u8::from(self.at_file_start));
+        out.extend_from_slice(&u32::try_from(self.stack.len()).ok()?.to_le_bytes());
+        for &(mode, depth) in &self.stack {
+            encode_mode(mode, out)?;
+            out.extend_from_slice(&depth.to_le_bytes());
+        }
+        Some(())
+    }
+
+    /// Decode a state written by [`Self::encode`], returning `None` on invalid
+    /// or truncated input.
+    pub(crate) fn decode(bytes: &mut &[u8]) -> Option<Self> {
+        let mode = decode_mode(bytes)?;
+        let brace_depth = read_u32(bytes)?;
+        let pending_dollar_count = read_u32(bytes)? as usize;
+        let (&at_file_start_byte, rest) = bytes.split_first()?;
+        let at_file_start = match at_file_start_byte {
+            0 => false,
+            1 => true,
+            _ => return None,
+        };
+        *bytes = rest;
+        let stack_len = read_u32(bytes)? as usize;
+        // Each stack entry takes at least 5 bytes (1-byte mode tag + 4-byte depth).
+        if stack_len > bytes.len() / 5 {
+            return None;
+        }
+        let mut stack = Vec::with_capacity(stack_len);
+        for _ in 0..stack_len {
+            let entry_mode = decode_mode(bytes)?;
+            let entry_depth = read_u32(bytes)?;
+            stack.push((entry_mode, entry_depth));
+        }
+        Some(Self {
+            mode,
+            brace_depth,
+            stack: stack.into_boxed_slice(),
+            pending_dollar_count,
+            at_file_start,
+        })
+    }
+}
+
+fn encode_mode(mode: Mode, out: &mut Vec<u8>) -> Option<()> {
+    match mode {
+        Mode::Normal => out.push(0),
+        Mode::SingleLineString { dollar_count } => {
+            out.push(1);
+            out.extend_from_slice(&u32::try_from(dollar_count).ok()?.to_le_bytes());
+        }
+        Mode::MultiLineString { dollar_count } => {
+            out.push(2);
+            out.extend_from_slice(&u32::try_from(dollar_count).ok()?.to_le_bytes());
+        }
+    }
+    Some(())
+}
+
+fn decode_mode(bytes: &mut &[u8]) -> Option<Mode> {
+    let (&tag, rest) = bytes.split_first()?;
+    *bytes = rest;
+    match tag {
+        0 => Some(Mode::Normal),
+        1 => Some(Mode::SingleLineString {
+            dollar_count: read_u32(bytes)? as usize,
+        }),
+        2 => Some(Mode::MultiLineString {
+            dollar_count: read_u32(bytes)? as usize,
+        }),
+        _ => None,
+    }
+}
+
+fn read_u32(bytes: &mut &[u8]) -> Option<u32> {
+    let (head, rest) = bytes.split_at_checked(4)?;
+    *bytes = rest;
+    Some(u32::from_le_bytes([head[0], head[1], head[2], head[3]]))
 }
 
 /// Lightweight mutable tracker that advances a saved [`KotlinLexerState`]

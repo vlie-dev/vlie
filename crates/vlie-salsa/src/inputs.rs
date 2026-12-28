@@ -199,11 +199,37 @@ impl PartialEq for Persisted {
 
 impl Eq for Persisted {}
 
-/// An open document's previous full and diet parses and the one edit that
-/// turned its text into the current one (REQ-9883, REQ-9912).
+/// Owned, parser-independent snapshot of a file's token stream, offsets,
+/// lexer diagnostics, and encoded restart checkpoints carried across an
+/// open-document edit in [`ReparseBase`] (REQ-6215).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenCacheSnapshot {
+    /// Content hash of the previous revision's text this snapshot was updated
+    /// from (`ReparseBase::old_text`).
+    pub base_content_hash: ContentHash,
+    /// Content hash of `source`, the edited text this snapshot describes.
+    pub content_hash: ContentHash,
+    /// Language the snapshot was lexed with.
+    pub language: Language,
+    /// Source text covered by `tokens`, `offsets`, and `diagnostics`.
+    pub source: Arc<str>,
+    /// Lossless token stream for `source`.
+    pub tokens: Arc<[vlie_common::Token]>,
+    /// Cumulative byte start offset of each token in `tokens`.
+    pub offsets: Arc<[u32]>,
+    /// Lexer diagnostics for `source`.
+    pub diagnostics: Arc<[vlie_common::Diagnostic]>,
+    /// Parser-owned stateful restart checkpoints encoded as opaque bytes so
+    /// `vlie-salsa` depends on no lexer internals.
+    pub checkpoints: Arc<[u8]>,
+}
+
+/// An open document's previous full and diet parses, its updated token
+/// snapshot, and the one edit that turned its text into the current one
+/// (REQ-9883, REQ-9912, REQ-6215).
 ///
-/// It holds a green tree, which is `Send + Sync` and position-free, never a
-/// `SyntaxNode`, so it may live in a Salsa input.
+/// It holds a green tree and owned token data, which are `Send + Sync` and
+/// position-free, never a `SyntaxNode`, so it may live in a Salsa input.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReparseBase {
     /// The previous full parse's green tree.
@@ -220,6 +246,9 @@ pub struct ReparseBase {
     pub edit_range: rowan::TextRange,
     /// The text the edit put there.
     pub inserted: Arc<str>,
+    /// Incrementally updated token snapshot for the edited text, when
+    /// available.
+    pub tokens: Option<Arc<TokenCacheSnapshot>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

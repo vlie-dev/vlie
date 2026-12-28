@@ -22,6 +22,7 @@ use vlie_salsa::{Db, Language, SourceFile};
 use crate::analysis::{ParentMap, builtin_syntax_checks, run_enabled_checks};
 use crate::lexer::Lexed;
 use crate::parser::{parse_java_at_lexed, parse_kotlin_lexed, parse_kotlin_script_lexed};
+use crate::token_cache::{Edit as TokenEdit, TokenCache, TokenSnapshot};
 use crate::{ParseMode, SyntaxNode as ParserSyntaxNode};
 
 /// Result of a parse query: a green tree plus parser diagnostics.
@@ -66,11 +67,22 @@ impl ParseResult {
 }
 
 /// The one lex of a file's current text, which [`lexer_diagnostics`],
-/// [`diet_cst`] and [`full_cst`] share (REQ-6215). A body reparse lexes only
-/// its own slice and doesn't read it.
+/// [`diet_cst`] and [`full_cst`] share (REQ-6215). On a single ranged
+/// open-document edit, reuses the incrementally updated token snapshot carried
+/// on `SourceFile::reparse_base` when its base matches the previous revision's
+/// content hash; otherwise lexes from scratch. A body reparse lexes only its
+/// own slice and doesn't read it.
 #[salsa::tracked(lru = 128, returns(clone))]
-fn lexed(db: &dyn Db, file: SourceFile) -> Lexed {
-    lex_text(file.content(db), file.language(db))
+fn lexed(db: &dyn Db, file: SourceFile) -> Arc<TokenSnapshot> {
+    let content = file.content(db);
+    let content_hash = file.content_hash(db);
+    let language = file.language(db);
+    if let Some(base) = file.reparse_base(db)
+        && let Some(snapshot) = snapshot_from_reparse_base(&base, content, content_hash, language)
+    {
+        return snapshot;
+    }
+    TokenSnapshot::lex(language, Arc::clone(content))
 }
 
 fn lex_text(content: &str, language: Language) -> Lexed {
@@ -88,7 +100,8 @@ fn lex_text(content: &str, language: Language) -> Lexed {
 /// Parse `file`'s current text in `mode` from its shared lex.
 fn run_parser(db: &dyn Db, file: SourceFile, mode: ParseMode) -> ParseResult {
     // Read the lex outside the parsing span, which times the parser alone.
-    let lexed = lexed(db, file);
+    let snapshot = lexed(db, file);
+    let lexed = Lexed::from_snapshot(&snapshot);
     match mode {
         ParseMode::Full => crate::counters::FULL_PARSES.incr(),
         ParseMode::Diet => crate::counters::DIET_PARSES.incr(),
@@ -159,7 +172,7 @@ fn sorted(mut diagnostics: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
 /// the U+FFFD in code, isn't reported (REQ-4076).
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn lexer_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
-    let diagnostics = lexed(db, file).diagnostics;
+    let diagnostics = Arc::clone(lexed(db, file).diagnostics_arc());
     if file.language(db) == Language::Java
         && let Some(undecodable) = file.undecodable(db)
     {
@@ -393,6 +406,92 @@ pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
         })
 }
 
+/// Whether applying `base.edit_range` and `base.inserted` to `base.old_text`
+/// produces `content` byte-for-byte.
+fn base_leads_to_content(base: &vlie_salsa::ReparseBase, content: &str) -> bool {
+    let start = usize::from(base.edit_range.start());
+    let end = usize::from(base.edit_range.end());
+    let Some(removed) = end.checked_sub(start) else {
+        return false;
+    };
+    let Some(remaining) = base.old_text.len().checked_sub(removed) else {
+        return false;
+    };
+    let Some(expected_len) = remaining.checked_add(base.inserted.len()) else {
+        return false;
+    };
+    let Some(inserted_end) = start.checked_add(base.inserted.len()) else {
+        return false;
+    };
+    expected_len == content.len()
+        && base
+            .old_text
+            .get(..start)
+            .is_some_and(|prefix| content.get(..start) == Some(prefix))
+        && content.get(start..inserted_end) == Some(&*base.inserted)
+        && base
+            .old_text
+            .get(end..)
+            .is_some_and(|suffix| content.get(inserted_end..) == Some(suffix))
+}
+
+/// Reuse the incrementally updated token snapshot carried on `base` when it
+/// matches the current file content, content hash, language, and previous
+/// revision's content hash.
+fn snapshot_from_reparse_base(
+    base: &vlie_salsa::ReparseBase,
+    content: &Arc<str>,
+    content_hash: vlie_common::ContentHash,
+    language: Language,
+) -> Option<Arc<TokenSnapshot>> {
+    let cached = base.tokens.as_deref()?;
+    if cached.language != language
+        || content_hash.is_unknown()
+        || cached.content_hash != content_hash
+        || cached.base_content_hash.is_unknown()
+        || cached.base_content_hash != vlie_common::ContentHash::of(&base.old_text)
+    {
+        return None;
+    }
+    if !Arc::ptr_eq(&cached.source, content) && cached.source.as_ref() != content.as_ref() {
+        return None;
+    }
+    if !base_leads_to_content(base, content) {
+        return None;
+    }
+    TokenSnapshot::from_salsa_snapshot(cached)
+}
+
+/// Incrementally update `old_lex` across `edit` when `old_hash` matches
+/// `old_text` and the edit coordinates fit in `u32`.
+fn updated_token_snapshot(
+    old_lex: &Arc<TokenSnapshot>,
+    old_text: &Arc<str>,
+    old_hash: vlie_common::ContentHash,
+    new_text: &Arc<str>,
+    new_hash: vlie_common::ContentHash,
+    edit: &crate::TextEdit,
+) -> Option<Arc<vlie_salsa::TokenCacheSnapshot>> {
+    if old_hash.is_unknown() || old_hash != vlie_common::ContentHash::of(old_text) {
+        return None;
+    }
+    let old_start = u32::from(edit.range.start());
+    let old_end = u32::from(edit.range.end());
+    let new_len = u32::try_from(edit.new_text.len()).ok()?;
+    let token_edit = TokenEdit {
+        old_start,
+        old_end,
+        new_start: old_start,
+        new_len,
+    };
+    let mut cache = TokenCache::from_snapshot(Arc::clone(old_lex));
+    let _ = cache.edit(Arc::clone(new_text), &[token_edit]);
+    cache
+        .snapshot()
+        .to_salsa_snapshot(old_hash, new_hash)
+        .map(Arc::new)
+}
+
 /// The incremental `mode` parse of `content` from `base`, or `None` when the
 /// base doesn't lead to `content` or the reparser declines.
 ///
@@ -408,17 +507,10 @@ fn reparse_from(
     if language == Language::Java && crate::is_java_module_info_path(path) {
         return None;
     }
-    let edit = crate::TextEdit::new(base.edit_range, base.inserted.clone());
-    let start = usize::from(base.edit_range.start());
-    let end = usize::from(base.edit_range.end());
-    let leads_to_content = base.old_text.len() - (end - start) + base.inserted.len()
-        == content.len()
-        && content.get(..start) == base.old_text.get(..start)
-        && content.get(start..start + base.inserted.len()) == Some(&*base.inserted)
-        && content.get(start + base.inserted.len()..) == base.old_text.get(end..);
-    if !leads_to_content {
+    if !base_leads_to_content(base, content) {
         return None;
     }
+    let edit = crate::TextEdit::new(base.edit_range, base.inserted.clone());
     let (old_green, old_errors) = match mode {
         ParseMode::Full => (&base.green, &base.errors),
         ParseMode::Diet => (&base.diet_green, &base.diet_errors),
@@ -429,8 +521,9 @@ fn reparse_from(
 }
 
 /// Apply one edit to an open document, keeping its current full and diet
-/// parses as the base the next [`full_cst`] and [`diet_cst`] reparse from
-/// (REQ-9883, REQ-9912).
+/// parses and incrementally updated token snapshot as the base the next
+/// `lexed`, [`full_cst`], and [`diet_cst`] read from (REQ-6215, REQ-9883,
+/// REQ-9912).
 ///
 /// The caller is the change pipeline's handler for an editor's change event,
 /// which coalesces the ranged changes of one notification into `edit`. A
@@ -440,8 +533,12 @@ pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::Tex
     use salsa::Setter;
     let old = full_cst(db, file);
     let old_diet = diet_cst(db, file);
+    let old_lex = lexed(db, file);
     let old_text = file.content(db).clone();
+    let old_hash = file.content_hash(db);
     let new_text: Arc<str> = Arc::from(crate::apply_edits(&old_text, std::slice::from_ref(edit)));
+    let new_hash = vlie_common::ContentHash::of(&new_text);
+    let tokens = updated_token_snapshot(&old_lex, &old_text, old_hash, &new_text, new_hash, edit);
     let base = vlie_salsa::ReparseBase {
         green: old.green().clone(),
         errors: old.errors.clone(),
@@ -450,13 +547,14 @@ pub fn edit_open_document<D: Db>(db: &mut D, file: SourceFile, edit: &crate::Tex
         old_text,
         edit_range: edit.range,
         inserted: edit.new_text.clone(),
+        tokens,
     };
     file.set_reparse_base(db)
         .with_durability(salsa::Durability::LOW)
         .to(Some(Arc::new(base)));
     file.set_content_hash(db)
         .with_durability(salsa::Durability::LOW)
-        .to(vlie_common::ContentHash::of(&new_text));
+        .to(new_hash);
     file.set_content(db)
         .with_durability(salsa::Durability::LOW)
         .to(new_text);
@@ -567,6 +665,9 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
 
 #[cfg(test)]
 mod module_dispatch_tests;
+
+#[cfg(test)]
+mod token_cache_tests;
 
 #[cfg(test)]
 mod tests {

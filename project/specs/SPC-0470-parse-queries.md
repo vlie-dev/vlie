@@ -14,6 +14,7 @@ states:
     REQ-1837,
     REQ-1838,
     REQ-1839,
+    REQ-6215,
     REQ-8153,
     REQ-9883,
     REQ-9884,
@@ -85,16 +86,29 @@ pub trait ParseDb: Db {
 
 ### Shared lex
 
-The tracked query `lexed(db, file)` is private to `queries.rs` and lexes
-a file's current text once per revision (`REQ-6215`). Its value holds
-the tokens, the byte offset of each token start and of the text's end,
-and the lexer diagnostics, each in an `Arc`. `lexer_diagnostics` reads
-its diagnostics, and a full run of `diet_cst` or `full_cst` parses its
-tokens and offsets, so the three consumers together lex the text once. A
-language with no lexer gives an empty value. The query reads only the
-file's content and language, so the `J00033` overlay is not part of its
-value. A body reparse (`SPC-0430`) lexes its own slice and does not read
-the query.
+The tracked query `lexed(db, file)` is private to `queries.rs` and
+returns an `Arc<TokenSnapshot>` (`SPC-0420`) holding the tokens, the
+byte start offset of each token, the lexer diagnostics, and the stateful
+restart checkpoints, each in an `Arc` (`REQ-6215`). `lexer_diagnostics`
+reads its diagnostics, and a full run of `diet_cst` or `full_cst`
+borrows its tokens and offsets without copying, so the three consumers
+together lex the text once per revision. A language with no lexer gives
+an empty snapshot.
+
+When `file.reparse_base(db)` carries a `vlie_salsa::TokenCacheSnapshot`,
+`lexed` validates that its `language` matches `file.language(db)`, its
+`content_hash` is known and matches `file.content_hash(db)`, its
+`base_content_hash` is known and matches
+`ContentHash::of(&base.old_text)`, its `source` matches `content`,
+applying `base.edit_range` and `base.inserted` to `base.old_text`
+produces `content`, and its token spans and encoded checkpoints pass
+validation. When all checks pass, `lexed` reconstructs and returns the
+`Arc<TokenSnapshot>` directly without re-lexing. Whenever the base is
+absent, stale, or mismatched, `lexed` lexes `content` from scratch via
+`TokenSnapshot::lex`. The query reads `content`, `content_hash`,
+`language`, and `reparse_base`, so the `J00033` `undecodable` overlay
+remains outside its value and is applied by `lexer_diagnostics`. A body
+reparse (`SPC-0430`) lexes its own slice and does not read the query.
 
 `parse_java`, `parse_java_at`, `parse_java_module`, `parse_kotlin`,
 `parse_kotlin_script` and `parse_text` take a string: each lexes it and
@@ -166,11 +180,15 @@ indexing mitigate the memory footprint of Vlie's lossless CST
 ### Incremental open-document reparse
 
 `edit_open_document(db, file, edit)` snapshots the open document's
-current `full_cst` and `diet_cst` results into `vlie_salsa::ReparseBase`
-and applies the single `TextEdit`. It writes `reparse_base`,
-`content_hash`, and `content` at `Durability::LOW`, clears an existing
-`undecodable` record at the same durability, and records the text as
-`LOW` (`REQ-1033`, `REQ-8271`).
+current `full_cst`, `diet_cst`, and `lexed` results, applies the single
+`TextEdit` to the text, and updates the `TokenSnapshot` via
+`TokenCache::edit` (`SPC-0420`) when the previous revision's
+`content_hash` matches `old_text` and the edit fits in `u32`. It stores
+the trees, edit span, and updated `vlie_salsa::TokenCacheSnapshot` in
+`vlie_salsa::ReparseBase`, writes `reparse_base`, `content_hash`, and
+`content` at `Durability::LOW`, clears an existing `undecodable` record
+at the same durability, and records the text as `LOW` (`REQ-1033`,
+`REQ-6215`, `REQ-8271`).
 
 In `vlie-lsp`, `crates/vlie-lsp/src/document.rs::did_change` coalesces
 the ranged changes of one notification into one edit and calls

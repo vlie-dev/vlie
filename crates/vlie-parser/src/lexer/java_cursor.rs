@@ -37,6 +37,29 @@ impl JavaLexerState {
     pub(crate) fn is_restartable(self) -> bool {
         !self.in_escape_tail
     }
+
+    /// Encode this state into a single compact byte for cross-crate storage.
+    pub(crate) fn encode(self, out: &mut Vec<u8>) {
+        let bits = u8::from(self.was_backslash)
+            | (u8::from(self.was_unicode_escape) << 1)
+            | (u8::from(self.in_escape_tail) << 2);
+        out.push(bits);
+    }
+
+    /// Decode a state written by [`Self::encode`], returning `None` on invalid
+    /// or truncated input.
+    pub(crate) fn decode(bytes: &mut &[u8]) -> Option<Self> {
+        let (&bits, rest) = bytes.split_first()?;
+        if bits & !0b111 != 0 {
+            return None;
+        }
+        *bytes = rest;
+        Some(Self {
+            was_backslash: (bits & 1) != 0,
+            was_unicode_escape: (bits & 2) != 0,
+            in_escape_tail: (bits & 4) != 0,
+        })
+    }
 }
 
 /// A cursor over Java source that lazily decodes `\uXXXX` escapes.

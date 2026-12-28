@@ -2,7 +2,7 @@
 id: SPC-0400
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states: [REQ-1525, REQ-9000, REQ-6215]
 ---
 
@@ -33,7 +33,7 @@ outputs.
 | Spec       | Subsystem                                           | Owning modules                                                               |
 | ---------- | --------------------------------------------------- | ---------------------------------------------------------------------------- |
 | `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/vlie-parser/src/lexer/`, `src/line_index.rs`                         |
-| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/vlie-parser/src/token_cache/mod.rs` (standalone)                     |
+| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/vlie-parser/src/token_cache/`                                        |
 | `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/vlie-parser/src/parser/`                                             |
 | `SPC-0440` | Parser error recovery and budgets                   | `crates/vlie-parser/src/parser/core.rs`, `parser/java/recovery.rs`           |
 | `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/vlie-parser/src/parser/tree_sink.rs`, `vlie-common/src/syntax_kind/` |

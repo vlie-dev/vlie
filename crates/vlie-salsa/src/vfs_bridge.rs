@@ -766,6 +766,7 @@ mod tests {
             old_text: Arc::from(""),
             edit_range: rowan::TextRange::default(),
             inserted: Arc::from(""),
+            tokens: None,
         })
     }
 

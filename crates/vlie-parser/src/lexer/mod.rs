@@ -16,49 +16,9 @@ pub mod test_utils;
 
 use std::sync::Arc;
 
-use vlie_common::SyntaxKind;
+pub use vlie_common::Token;
 
 pub(crate) use kotlin_helpers::kotlin_keyword;
-
-/// A single token produced by the lexer.
-///
-/// Tokens are compact (8 bytes): a `SyntaxKind` discriminant plus a byte length.
-/// Text is recovered from cumulative offsets — no string allocation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Token {
-    /// The kind of this token.
-    pub kind: SyntaxKind,
-    /// Byte length of this token in source text.
-    pub len: u32,
-}
-
-// `REQ-8995`: a token is a 16-bit kind plus a 32-bit length, padded to 8 bytes.
-const _: () = assert!(std::mem::size_of::<Token>() == 8);
-
-impl Token {
-    /// Create a new token with the given kind and byte length.
-    #[inline]
-    pub fn new(kind: SyntaxKind, len: u32) -> Self {
-        Self { kind, len }
-    }
-
-    /// Create a zero-length synthetic token (INDENT, OUTDENT, SIGNIFICANT_NEWLINE).
-    #[inline]
-    pub fn synthetic(kind: SyntaxKind) -> Self {
-        Self { kind, len: 0 }
-    }
-
-    /// Returns `true` if this token is an ERROR token (unknown/invalid character).
-    ///
-    /// The parser uses this to decide whether to consume the token or skip it
-    /// during error recovery. Note: tokens with error diagnostics (unterminated
-    /// strings, malformed numbers) are NOT marked as erroneous via this method —
-    /// their kind is unchanged (STRING_LITERAL, INT_LITERAL, etc.) and the
-    /// diagnostic must be consulted separately to determine if recovery is needed.
-    pub fn is_erroneous(self) -> bool {
-        self.kind == SyntaxKind::ERROR
-    }
-}
 
 /// Complete output from lexing a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -90,6 +50,16 @@ impl Lexed {
             tokens: Arc::from([]),
             offsets: Arc::from([0]),
             diagnostics: Arc::from([]),
+        }
+    }
+
+    /// Share the token stream, offsets, and diagnostics of a [`crate::token_cache::TokenSnapshot`]
+    /// without copying any element.
+    pub(crate) fn from_snapshot(snapshot: &crate::token_cache::TokenSnapshot) -> Self {
+        Self {
+            tokens: Arc::clone(snapshot.tokens_arc()),
+            offsets: Arc::clone(snapshot.offsets_arc()),
+            diagnostics: Arc::clone(snapshot.diagnostics_arc()),
         }
     }
 }
