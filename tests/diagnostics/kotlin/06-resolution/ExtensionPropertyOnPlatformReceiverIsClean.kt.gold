@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 accept h=bca838b032d0b186
+import javax.swing.BoundedRangeModel
+import javax.swing.JScrollBar
+
+class Sync {
+    private val BoundedRangeModel.percentValue: Float? get() = null
+    private var JScrollBar.percentValue: Float?
+        get() = model.percentValue //~ K46001
+        set(value) {}
+}
+
+## Diagnostics
+  (count: 1)
+K46001    KPlatformTypeCoercion                Java platform type 'BoundedRangeModel!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  8:17..8:35    "model.percentValue"
