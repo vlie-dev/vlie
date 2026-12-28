@@ -2,7 +2,7 @@
 id: SPC-0820
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0312,
@@ -380,6 +380,16 @@ Each entry records the observed location and diagnostic code. It carries
 no diagnostic message, compiler verdict, source construct, or
 attribution to the analyzer mechanism that caused it. The report derives
 per-code counts by counting every entry, including repeated identities.
+
+The Kotlin catalog includes a baseline for `village-dsl` containing the
+two unresolved member extension property accesses on an implicit
+dispatch receiver. The reference compiler accepts both accesses; the
+tracked resolution defect covers the residual diagnostics. The
+`kotlin-retry` baseline records 265 diagnostics: 257 restricted to
+Native source sets, two nested generic call inference errors, and six
+nullable-receiver diagnostics after guarded assignments. The Native
+declaration support, nested-call inference, and smart-cast defects each
+have tracked attribution.
 
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the

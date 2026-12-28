@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "file": "src/main/kotlin/co/zsmb/villagedsl/advanced/dsl2/Usage.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/co/zsmb/villagedsl/advanced/dsl2/Usage.kt",
+      "line": 19,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "3697be7212e249e6f3d658c7bf96fe82",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
