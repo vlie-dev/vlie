@@ -77,6 +77,21 @@ pub(crate) fn check_milestone(tag: &str, pages: &[Vec<Milestone>]) -> Result<()>
     Ok(())
 }
 
+/// Spawns `command`, retrying briefly on Linux's transient `ETXTBSY` race when
+/// another thread in the same process concurrently forks while a newly written
+/// executable script's write descriptor is closing.
+fn spawn_retrying_busy(command: &mut Command) -> std::io::Result<std::process::Child> {
+    for attempt in 0..20 {
+        match command.spawn() {
+            Err(err) if err.kind() == std::io::ErrorKind::ExecutableFileBusy && attempt < 19 => {
+                thread::sleep(Duration::from_millis(5));
+            }
+            result => return result,
+        }
+    }
+    unreachable!("loop returns on the final attempt")
+}
+
 pub(crate) fn check_project(
     binary: &Path,
     project: &Path,
@@ -87,11 +102,9 @@ pub(crate) fn check_project(
         vec!["trust", "--grant", &project_str],
         vec!["sync", "--capture", "off", "--project-dir", &project_str],
     ] {
-        let mut child = Command::new(binary)
-            .args(&args)
-            .current_dir(project)
-            .envs(env_vars)
-            .spawn()
+        let mut command = Command::new(binary);
+        command.args(&args).current_dir(project).envs(env_vars);
+        let mut child = spawn_retrying_busy(&mut command)
             .with_context(|| format!("spawning {} {:?}", binary.display(), args))?;
         let status = wait_until(&mut child, Instant::now() + Duration::from_secs(300))?;
         ensure!(
@@ -106,14 +119,15 @@ pub(crate) fn check_project(
         "Sync did not produce the project model"
     );
 
-    let mut child = Command::new(binary)
+    let mut command = Command::new(binary);
+    command
         .args(["check", "--no-sync", "--format", "json"])
         .arg(project)
         .current_dir(project)
         .envs(env_vars)
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+        .stderr(Stdio::piped());
+    let mut child = spawn_retrying_busy(&mut command)
         .with_context(|| format!("spawning {} check", binary.display()))?;
     let mut stdout = child.stdout.take().context("missing check stdout")?;
     let mut stderr = child.stderr.take().context("missing check stderr")?;
@@ -211,13 +225,14 @@ pub(crate) fn check_mcp(
         ));
     }
 
-    let mut child = Command::new(binary)
+    let mut command = Command::new(binary);
+    command
         .arg("mcp")
         .current_dir(project)
         .envs(env_vars)
         .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
+        .stdout(Stdio::piped());
+    let mut child = spawn_retrying_busy(&mut command)
         .with_context(|| format!("spawning {} mcp", binary.display()))?;
 
     let mut stdin = child.stdin.take().context("missing MCP stdin")?;

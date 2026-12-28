@@ -374,6 +374,7 @@ mod tests {
             open_documents,
             semantic_token_documents: 0,
             library_documents: 0,
+            working_set: Vec::new(),
             work_counts: Default::default(),
             phase_times_ms: None,
             memory,
