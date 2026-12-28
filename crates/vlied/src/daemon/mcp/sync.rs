@@ -34,6 +34,7 @@ impl Agent {
                 .chain([root.as_os_str().to_owned()])
                 .collect(),
             stdout_terminal: false,
+            stderr_terminal: false,
             one_stream: false,
             // The worker's launch is that of the session's client.
             ..self.call.clone()

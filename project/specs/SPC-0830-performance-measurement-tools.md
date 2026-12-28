@@ -511,18 +511,13 @@ updates and database rebuild.
 
 Before indexing, when `vlie_project::ensure_model_current` (called from
 `project_cli::ensure_model_current` in
-`crates/vlied/src/project_cli.rs`, `SPC-0160`) detects changed build
-files in a trusted workspace, `vlie check` prints one pre-answer sync
-status line to stderr:
-
-- `Build files changed; synced <M> module(s) to .vlie/project.json.`
-  after a successful automatic sync (`ModelSyncOutcome::Synced`),
-- `Warning: automatic sync failed (<error>); answering from the last synced model.`
-  when an automatic sync runs and fails
-  (`ModelSyncOutcome::SyncFailed`), or
-- `Warning: previous sync failed for the current build files (<error>); answering from the last synced model.`
-  when build-file hashes match a cached failed sync without re-invoking
-  the build tool (`ModelSyncOutcome::FailedSyncCached`).
+`crates/vlied/src/project_cli.rs`, `SPC-0160`) runs an automatic sync in
+a trusted workspace, `vlie check` reports sync progress on stderr as
+specified in `SPC-0750` (and as structured JSON records under
+`--format agent`, `SPC-0760`): a start line, optional build-tool
+progress lines when stderr is a terminal, and an end or warning line
+(suppressed on success by `--quiet`). A cached failed sync emits its
+warning line without starting a build tool.
 
 After indexing (`Indexed <F> file(s) under <dir>`), `vlie check` always
 prints three diagnostic timing lines to stderr (the `Commands::Check`

@@ -99,6 +99,7 @@ pub(super) fn start(
     };
     let handoff = Handoff {
         stdout_terminal: Some(call.stdout_terminal),
+        stderr_terminal: Some(call.stderr_terminal),
         ..Default::default()
     };
     let stop = Arc::new(vlied::CallCancellation::default());

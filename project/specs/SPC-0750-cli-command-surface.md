@@ -731,16 +731,30 @@ their plain output independently of the environment filter.
    (`SPC-0150`) and emits one hint on stderr, including under `--quiet`:
    `vlie: <tool> project has no synced model; run 'vlie sync --trust' to resolve its dependencies`.
    With `--format agent`, the hint is a JSON record on stderr
-   (`SPC-0760`). When the model is stale in a trusted workspace, runs a
-   `.vlie/sync.lock`-serialized sync and reports it on stderr (or warns
-   and uses the last synced model or analyzes with an incomplete
-   classpath on a failed or cached-failed sync, exiting by
-   `vlie check`'s own outcome). The warning carries the sync's own
-   reason, and when the failure couldn't be recorded for the next check,
-   the reason it couldn't. When it is stale in an untrusted workspace
-   and `--no-sync` is not passed, prints the refusal on stderr and exits
-   `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a failure to take
-   `.vlie/sync.lock` routes to the general failure exit
+   (`SPC-0760`). When the model is stale or first-synced in a trusted
+   workspace, runs a `.vlie/sync.lock`-serialized sync and reports its
+   progress on stderr: when stderr is a terminal (and `--quiet` is off
+   and `--format` is not `agent`), prints the start line
+   (`vlie: build files changed; syncing <tool> model…`, or
+   `vlie: syncing <tool> model…` for a first sync), relays the same
+   ANSI-stripped progress lines as `vlie sync`, and prints the end line
+   (`Build files changed; synced <N> module(s) to .vlie/project.json.`
+   or `Synced <N> module(s) to .vlie/project.json.`); when stderr is not
+   a terminal, prints only the start and end lines without relaying
+   build-tool progress. `--quiet` suppresses both the progress lines and
+   the start/end lines on success; `--format agent` emits structured
+   `sync_started` and `sync_finished` JSON records on stderr
+   (`SPC-0760`). When a sibling worktree's template is reused without
+   launching a build tool, only the end line (or `sync_finished` record)
+   is emitted. On a failed or cached-failed sync, warns and uses the
+   last synced model or analyzes with an incomplete classpath, exiting
+   by `vlie check`'s own outcome (a cached failure emits a plain-text
+   warning on stderr without starting a build tool). The warning carries
+   the sync's own reason, and when the failure couldn't be recorded for
+   the next check, the reason it couldn't. When it is stale in an
+   untrusted workspace and `--no-sync` is not passed, prints the refusal
+   on stderr and exits `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a
+   failure to take `.vlie/sync.lock` routes to the general failure exit
    (`project_cli::report_sync_failure`, exit `2`, `REQ-3227`).
 1. **Workspace and store bootstrap:** Calls
    `vlie_workspace::bootstrap_workspace` to discover and intern source

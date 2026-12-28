@@ -628,3 +628,35 @@ fn a_changed_pom_runs_maven_and_stores_a_second_template() {
     assert_eq!(repository.templates().len(), 2);
     repository.assert_templates_name_no_root();
 }
+
+/// REQ-0678, REQ-6223: reusing a sibling worktree's template does not launch a
+/// build tool, so `SyncOptions::with_on_start` stays silent.
+#[test]
+fn template_reuse_keeps_on_start_hook_silent() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let repository = Repository::new();
+    repository.write_both("pom.xml", "<project/>");
+    repository.write_both("src/main/java/A.java", "class A {}\n");
+    for root in [&repository.main, &repository.linked] {
+        maven_wrapper(root, &repository.runs(), "", &["."]);
+    }
+    repository.sync(&repository.main);
+
+    let starts = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&starts);
+    let options = repository
+        .options(&repository.linked)
+        .with_on_start(move |_| {
+            counter.fetch_add(1, Ordering::SeqCst);
+        });
+    let outcome = ensure_model_current(
+        &repository.linked,
+        &options,
+        SyncCheckMode::AutoSyncIncludingFirst,
+    )
+    .expect("template reuse succeeds");
+    assert!(matches!(outcome, ModelSyncOutcome::FirstSynced { .. }));
+    assert_eq!(starts.load(Ordering::SeqCst), 0);
+    assert_eq!(repository.run_count(), 1);
+}

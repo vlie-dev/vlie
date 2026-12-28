@@ -473,6 +473,24 @@ untrusted, stderr carries one JSON record with `schema_version` (`1`),
 `kind` (`"unsynced_build"`), `build_tool` (`"Maven"` or `"Gradle"`), and
 `message` (the sync hint in `SPC-0750`).
 
+When an automatic sync runs before answering in `--format agent`, stderr
+carries structured JSON records for the sync lifecycle (`SPC-0750`):
+
+- Sync start (suppressed by `--quiet`): `schema_version` (`1`), `kind`
+  (`"sync_started"`), `build_tool` (`"Maven"` or `"Gradle"`),
+  `first_sync` (boolean), and `message`.
+- Sync end on success (suppressed by `--quiet`): `schema_version` (`1`),
+  `kind` (`"sync_finished"`), `status` (`"ok"`), `first_sync` (boolean),
+  `modules` (module count), and `message`.
+- Sync end on failure (emitted even under `--quiet`): `schema_version`
+  (`1`), `kind` (`"sync_finished"`), `status` (`"failed"`), `error`
+  (plain-text failure reason), and `message`.
+
+When a sibling worktree's template is reused without invoking a build
+tool, stderr carries `sync_finished` (`status: "ok"`) without a
+preceding `sync_started` record. A cached failure from an earlier sync
+does not launch a build tool and emits its plain-text warning on stderr.
+
 Each diagnostic line includes `schema_version` (`1`), `file`, `range`
 (0-indexed), `severity`, `code`, `message`, `fixes`, optional `module`,
 and four agent-context fields (all CST byte ranges encoded as

@@ -204,6 +204,7 @@ fn test_call() -> Call {
         environment: vec![],
         umask: None,
         stdout_terminal: false,
+        stderr_terminal: false,
         one_stream: false,
     }
 }

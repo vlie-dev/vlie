@@ -210,6 +210,7 @@ fn call_at(
         umask: None,
         // The daemon doesn't see this process's `NO_COLOR`.
         stdout_terminal: terminal.stdout_tty && !terminal.no_color,
+        stderr_terminal: terminal.stderr_tty,
         one_stream: outputs_are_one_file(),
     }
 }
@@ -248,6 +249,7 @@ pub(crate) fn run(
             .collect(),
         umask,
         stdout_terminal: terminal.stdout_tty,
+        stderr_terminal: terminal.stderr_tty,
         one_stream: outputs_are_one_file(),
     };
     tracing::debug!(
@@ -444,17 +446,19 @@ mod tests {
     /// turns the terminal off.
     #[test]
     fn a_call_to_an_address_carries_no_environment() {
-        for (stdout_tty, no_color, terminal) in [
-            (true, false, true),
-            (true, true, false),
-            (false, false, false),
+        for (stdout_tty, stderr_tty, no_color, terminal) in [
+            (true, true, false, true),
+            (true, false, true, false),
+            (false, true, false, false),
         ] {
             let state = TerminalState {
                 stdout_tty,
+                stderr_tty,
                 no_color,
             };
             let call = call_at(&["check".into()], &[], "/project".into(), state);
             assert_eq!(call.stdout_terminal, terminal, "{stdout_tty} {no_color}");
+            assert_eq!(call.stderr_terminal, stderr_tty, "{stderr_tty}");
             assert!(call.environment.is_empty() && call.engine.is_empty());
             assert_eq!(call.umask, None);
         }

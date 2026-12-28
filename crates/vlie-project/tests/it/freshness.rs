@@ -613,3 +613,99 @@ fn a_change_to_any_build_input_is_recognized() {
         assert!(!inputs.affected_by(&base.join(other)), "{other}");
     }
 }
+
+/// REQ-0678: `SyncOptions::with_on_start` fires only immediately before a
+/// build tool starts, never for current, skipped, untrusted, or cached-failed
+/// outcomes.
+#[test]
+fn with_on_start_stays_silent_unless_a_build_tool_starts() {
+    use parking_lot::Mutex;
+    use std::sync::Arc;
+    use vlie_project::SyncStart;
+
+    let workspace = Workspace::new();
+    let root = &workspace.root;
+    let runs = root.join("sync-count.txt");
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    gradle_wrapper(
+        root,
+        &runs,
+        "if grep -q 'BROKEN' build.gradle.kts; then\n\
+           echo 'BUILD FAILED: broken script' >&2\n\
+           exit 1\n\
+         fi",
+        EMPTY_GRADLE_MODEL,
+    );
+
+    let events: Arc<Mutex<Vec<SyncStart>>> = Arc::new(Mutex::new(Vec::new()));
+    let options = || {
+        let log = Arc::clone(&events);
+        workspace.options().with_on_start(move |start| {
+            log.lock().push(start);
+        })
+    };
+    let take_events = || std::mem::take(&mut *events.lock());
+
+    // Untrusted first sync -> UntrustedUnsynced, hook stays silent.
+    let outcome =
+        ensure_model_current(root, &options(), SyncCheckMode::AutoSyncIncludingFirst).unwrap();
+    assert_eq!(
+        outcome,
+        ModelSyncOutcome::UntrustedUnsynced {
+            build_tool: "Gradle",
+        }
+    );
+    assert!(take_events().is_empty());
+
+    // `--no-sync` -> Skipped, hook stays silent.
+    let outcome = ensure_model_current(root, &options(), SyncCheckMode::NoSync).unwrap();
+    assert!(matches!(outcome, ModelSyncOutcome::Skipped(_)));
+    assert!(take_events().is_empty());
+
+    // Trusted first sync -> fires once with `first_sync: true`.
+    workspace.trust(root);
+    let outcome =
+        ensure_model_current(root, &options(), SyncCheckMode::AutoSyncIncludingFirst).unwrap();
+    assert_eq!(outcome, ModelSyncOutcome::FirstSynced { modules: 0 });
+    assert_eq!(
+        take_events(),
+        vec![SyncStart {
+            build_tool: "Gradle",
+            first_sync: true,
+        }]
+    );
+
+    // Current model -> hook stays silent.
+    let outcome =
+        ensure_model_current(root, &options(), SyncCheckMode::AutoSyncIncludingFirst).unwrap();
+    assert_eq!(outcome, ModelSyncOutcome::Current);
+    assert!(take_events().is_empty());
+
+    // Revoke trust and edit build file -> Untrusted error, hook stays silent.
+    workspace.revoke(root);
+    workspace.write("build.gradle.kts", "plugins { java }\n// untrusted edit\n");
+    let err =
+        ensure_model_current(root, &options(), SyncCheckMode::AutoSyncIncludingFirst).unwrap_err();
+    assert!(err.is_untrusted(), "{err}");
+    assert!(take_events().is_empty());
+
+    // Re-trust with a broken build -> SyncFailed fires once, then cached
+    // failure keeps the hook silent.
+    workspace.trust(root);
+    workspace.write("build.gradle.kts", "BROKEN\n");
+    let failed =
+        ensure_model_current(root, &options(), SyncCheckMode::AutoSyncIncludingFirst).unwrap();
+    assert!(matches!(failed, ModelSyncOutcome::SyncFailed { .. }));
+    assert_eq!(
+        take_events(),
+        vec![SyncStart {
+            build_tool: "Gradle",
+            first_sync: false,
+        }]
+    );
+
+    let cached =
+        ensure_model_current(root, &options(), SyncCheckMode::AutoSyncIncludingFirst).unwrap();
+    assert!(matches!(cached, ModelSyncOutcome::FailedSyncCached { .. }));
+    assert!(take_events().is_empty());
+}
