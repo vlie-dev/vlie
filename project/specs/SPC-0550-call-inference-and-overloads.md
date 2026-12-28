@@ -312,14 +312,20 @@ formal types once to the check phase:
    known-argument narrowing when walking scopes in
    `bare_call::candidates_by_shape`, so an inapplicable explicitly
    imported extension does not hide a star- or default-imported one on
-   either an explicit or an implicit receiver. When those candidates
-   disagree on a lambda parameter type, selection retains their common
-   function receiver, parameter types, and suspension status after
-   receiver and plain-argument inference
-   (`extension_expected_from_overloads`) if every candidate gives the
-   same known inputs. The lambda infers its body without a
-   candidate-specific return target, so the resulting function type
-   informs applicability, as in the result-type overloads of `sumOf`.
+   either an explicit or an implicit receiver. When a Kotlin call's
+   candidates expect different types of a lambda and every other
+   argument is typed, Kotlin selection runs over them before the lambda
+   is typed (`narrow_by_selection`): a unique winner alone gives the
+   expected types, so in `take({ x -> .. })` a function type parameter
+   types `x`, beside a `vararg` of a `fun interface`. Without one the
+   candidates stay in disagreement. When extension candidates disagree
+   on a lambda parameter type, selection retains their common function
+   receiver, parameter types, and suspension status after receiver and
+   plain-argument inference (`extension_expected_from_overloads`) if
+   every candidate gives the same known inputs. The lambda infers its
+   body without a candidate-specific return target, so the resulting
+   function type informs applicability, as in the result-type overloads
+   of `sumOf`.
 3. The mapped `KotlinCandidate` queues lambda and callable-reference
    arguments as postponed atoms. Ordinary arguments are evaluated in
    lexical order (REQ-2352). A bound callable reference evaluates its
