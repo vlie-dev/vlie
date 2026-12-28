@@ -11,6 +11,7 @@
 //! times the keystroke as a client waits for it. Each edit types a space at
 //! the start of a line in a method body and deletes it again.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -23,8 +24,7 @@ use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
 #[derive(Args)]
 pub(crate) struct KeystrokeArgs {
-    /// The files to edit; by default the largest Java file of up to 5,000
-    /// lines under `--java` and the largest Kotlin one under `--kotlin`.
+    /// The files to edit; defaults to generated 5,000-line Java and Kotlin files.
     #[arg(long)]
     file: Vec<PathBuf>,
     /// Where to find the Java file.
@@ -36,6 +36,9 @@ pub(crate) struct KeystrokeArgs {
     /// Keystrokes per tree and file.
     #[arg(long, default_value_t = 200)]
     keystrokes: usize,
+    /// Fail when any file and tree mode has a minimum reparse above 5 ms.
+    #[arg(long)]
+    check: bool,
     /// The name the results are saved under in `target/bench/`.
     #[arg(long)]
     label: Option<String>,
@@ -43,7 +46,7 @@ pub(crate) struct KeystrokeArgs {
 
 pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     let root = super::probe::workspace_root()?;
-    let mut files = args.file.clone();
+    let mut files = args.file;
     for (dir, extension) in [(&args.java, "java"), (&args.kotlin, "kt")] {
         if let Some(dir) = dir {
             let Some(file) = super::lsp::measured_file(dir, extension)? else {
@@ -55,25 +58,32 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
             files.push(file);
         }
     }
-    if files.is_empty() {
-        bail!("no file to edit: pass --file, --java or --kotlin");
-    }
+    let inputs = if files.is_empty() {
+        reference_inputs()
+    } else {
+        files
+            .iter()
+            .map(|file| {
+                let text = std::fs::read_to_string(file)
+                    .with_context(|| format!("reading {}", file.display()))?;
+                let language = if file.extension().is_some_and(|e| e == "kt") {
+                    Language::Kotlin
+                } else {
+                    Language::Java
+                };
+                Ok((name_of(file), language, text))
+            })
+            .collect::<Result<Vec<_>>>()?
+    };
     let conditions = Conditions::current(&super::probe::own_profile(), None, false);
     let mut projects = Vec::new();
-    for file in files {
-        let text = std::fs::read_to_string(&file)
-            .with_context(|| format!("reading {}", file.display()))?;
-        let language = if file.extension().is_some_and(|e| e == "kt") {
-            Language::Kotlin
-        } else {
-            Language::Java
-        };
+    for (name, language, text) in inputs {
         let mut figures = Vec::new();
         for mode in [ParseMode::Full, ParseMode::Diet] {
             figures.extend(measure(&text, language, mode, args.keystrokes)?);
         }
         projects.push(ProjectRecord {
-            name: name_of(&file),
+            name,
             figures,
         });
     }
@@ -87,6 +97,9 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     let path = record.save(&root)?;
     println!();
     println!("saved {}", path.display());
+    if args.check {
+        check_budget(&record.projects)?;
+    }
     Ok(())
 }
 
@@ -97,6 +110,71 @@ fn name_of(file: &Path) -> String {
     )
 }
 
+/// Generate exactly 5,000 lines per language, with 119 separate bodies
+/// of 40 statements each and a final class delimiter.
+fn reference_inputs() -> Vec<(String, Language, String)> {
+    [Language::Java, Language::Kotlin]
+        .into_iter()
+        .map(|language| {
+            let (name, mut text) = match language {
+                Language::Java => ("Keystroke.java", String::from("class Keystroke {\n")),
+                _ => ("Keystroke.kt", String::from("class Keystroke {\n")),
+            };
+            for method in 0..119 {
+                match language {
+                    Language::Java => writeln!(text, "    int method{method}(int value) {{"),
+                    _ => writeln!(text, "    fun method{method}(value: Int): Int {{"),
+                }
+                .expect("writing to String");
+                for local in 0..39 {
+                    let constant = method * 39 + local;
+                    match language {
+                        Language::Java => writeln!(text, "        int local{local} = (value + {constant}) * (value - {local});"),
+                        _ => writeln!(text, "        val local{local} = (value + {constant}) * (value - {local})"),
+                    }
+                    .expect("writing to String");
+                }
+                match language {
+                    Language::Java => text.push_str("        return local38;\n"),
+                    _ => text.push_str("        return local38\n"),
+                }
+                text.push_str("    }\n");
+            }
+            text.push_str("}\n");
+            (name.to_string(), language, text)
+        })
+        .collect()
+}
+
+fn reparse_figure(mode: ParseMode) -> &'static str {
+    match mode {
+        ParseMode::Full => "full: minimum keystroke reparse",
+        ParseMode::Diet => "diet: minimum keystroke reparse",
+    }
+}
+
+fn check_budget(projects: &[ProjectRecord]) -> Result<()> {
+    let mut failures = Vec::new();
+    for project in projects {
+        for mode in [ParseMode::Full, ParseMode::Diet] {
+            let name = reparse_figure(mode);
+            let stats = project.figure(name).and_then(Figure::stats)
+                .with_context(|| format!("{}: missing {name} samples", project.name))?;
+            if stats.min > super::lsp::KEYSTROKE_BUDGET {
+                failures.push(format!(
+                    "{}: {name} {:.3} ms exceeds {:.0} ms",
+                    project.name, stats.min * 1000.0,
+                    super::lsp::KEYSTROKE_BUDGET * 1000.0
+                ));
+            }
+        }
+    }
+    if !failures.is_empty() {
+        bail!("{}", failures.join("\n"));
+    }
+    Ok(())
+}
+
 /// The whole parse's time and each keystroke's reparse time of `text`.
 fn measure(
     text: &str,
@@ -104,6 +182,9 @@ fn measure(
     mode: ParseMode,
     keystrokes: usize,
 ) -> Result<Vec<Figure>> {
+    if keystrokes == 0 {
+        bail!("keystrokes must be greater than zero");
+    }
     let parse = |source: &str| match language {
         Language::Kotlin => {
             let parse = vlie_parser::parse_kotlin(source, mode);
@@ -171,6 +252,7 @@ fn measure(
             Unit::Seconds,
             vec![super::lsp::percentile(&reparses, 0.5)],
         ),
+        Figure::new(reparse_figure(mode), Unit::Seconds, reparses),
         Figure::new(
             format!("{tree}: declined reparses"),
             Unit::Count,
@@ -251,4 +333,38 @@ mod tests {
             .unwrap();
         assert_eq!(declined.samples, [0.0]);
     }
+
+    #[test]
+    fn keystroke_gate_reference_inputs() {
+        for (_, language, text) in reference_inputs() {
+            assert_eq!(text.lines().count(), 5_000);
+            assert_eq!(body_lines(&text).len(), 119 * 40);
+            for mode in [ParseMode::Full, ParseMode::Diet] {
+                let figures = measure(&text, language, mode, 2).unwrap();
+                assert_eq!(figures.iter().find(|f| f.name.ends_with("declined reparses")).unwrap().samples, [0.0]);
+                assert_eq!(figures.iter().find(|f| f.name == reparse_figure(mode)).unwrap().samples.len(), 2);
+            }
+        }
+    }
+
+    #[test]
+    fn keystroke_gate_checks_minimum_per_file_and_mode() {
+        let budget = super::super::lsp::KEYSTROKE_BUDGET;
+        let mut projects = ["Keystroke.java", "Keystroke.kt"].map(|name| ProjectRecord {
+            name: name.to_string(),
+            figures: [ParseMode::Full, ParseMode::Diet].map(|mode| {
+                Figure::new(reparse_figure(mode), Unit::Seconds, vec![budget * 2.0, budget])
+            }).to_vec(),
+        });
+        assert!(check_budget(&projects).is_ok());
+        projects[0].figures[0].samples = vec![budget * 2.0];
+        projects[1].figures[1].samples = vec![budget * 3.0];
+        let error = check_budget(&projects).unwrap_err().to_string();
+        assert!(error.contains("Keystroke.java: full: minimum keystroke reparse 10.000 ms"));
+        assert!(error.contains("Keystroke.kt: diet: minimum keystroke reparse 15.000 ms"));
+        projects[1].figures[1].samples.clear();
+        assert!(check_budget(&projects).unwrap_err().to_string().contains("missing"));
+        assert!(measure("", Language::Java, ParseMode::Full, 0).is_err());
+    }
+
 }
