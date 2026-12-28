@@ -107,7 +107,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<()> {
         BenchCommand::Parse(args) => parse::run(args),
         BenchCommand::Flow(args) => flow::run(args),
         BenchCommand::Format(args) => format::run(args),
-        BenchCommand::Infer(args) => infer::run(args),
+        BenchCommand::Infer(args) => infer::run(&args),
         BenchCommand::Compare(args) => compare::run(&args),
         BenchCommand::Workspace(args) => workspace::run(&args),
         BenchCommand::Lsp(args) => lsp::run(args),

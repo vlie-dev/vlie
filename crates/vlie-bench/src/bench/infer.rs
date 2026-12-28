@@ -79,7 +79,7 @@ pub(crate) struct InferArgs {
     label: Option<String>,
 }
 
-pub(crate) fn run(args: InferArgs) -> Result<()> {
+pub(crate) fn run(args: &InferArgs) -> Result<()> {
     if args.runs == 0 {
         bail!("--runs must be at least 1");
     }
@@ -93,7 +93,7 @@ pub(crate) fn run(args: InferArgs) -> Result<()> {
     }
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(&profile, args.jobs, false);
-    let record = build_record(&selected, &args, conditions)?;
+    let record = build_record(&selected, args, conditions)?;
     report(&record);
     let path = record.save(&root)?;
     println!();
