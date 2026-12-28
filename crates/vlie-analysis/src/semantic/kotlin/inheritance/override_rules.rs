@@ -5,6 +5,7 @@
 //! override table.
 
 use super::*;
+use vlie_common::TargetPlatform;
 
 // ── K13003–K13010 the override table ─────────────────────────────────────────
 
@@ -186,6 +187,14 @@ fn mapped_member_name(java: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether `class` is a Kotlin type that a Java type stands for: a builtin, or
+/// the Kotlin class of a mapped type.
+fn stands_for_java_type(cx: &SemanticContext<'_>, class: TypeId<'_>) -> bool {
+    let db = cx.db();
+    vlie_def::is_kotlin_builtin(&class.fqn(db))
+        || vlie_def::is_kotlin_mapped_type(db, TargetPlatform::Jvm, class)
+}
+
 /// K13005 and K13006, the rules of what a class inherits.
 fn check_inherited(
     node: &SyntaxNode,
@@ -219,7 +228,8 @@ fn check_inherited(
         .filter(|slot| !slot.declared && !slot.uncertain)
     {
         // A Java superclass implements the Kotlin types it maps to by its own
-        // methods, so only its Java members are read.
+        // methods, so only its Java members are read. A mapped type can be a
+        // nested class, `MutableMap.MutableEntry`, which no builtin models.
         let members = slot
             .members
             .iter()
@@ -227,8 +237,7 @@ fn check_inherited(
             .filter(|m| {
                 !(m.inaccessible && !m.is_abstract)
                     && !(m.mapped && m.is_abstract)
-                    && (!table.java_superclass
-                        || !vlie_def::is_kotlin_builtin(&m.owner.fqn(cx.db())))
+                    && (!table.java_superclass || !stands_for_java_type(cx, m.owner))
             });
         let mut class_concrete = false;
         let mut class_abstract = None;
