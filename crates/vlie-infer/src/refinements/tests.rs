@@ -267,6 +267,201 @@ fn merge_layers_drops_non_common_narrowings() {
 }
 
 #[test]
+fn merge_layers_keeps_only_proven_non_null_facts() {
+    let (mut fixture, java) = TestDb::single_java("class A {}");
+    let (kotlin, _) = fixture.add_kotlin("class B");
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let java_view = vlie_def::ClassViewKey::of_file(db, java.file_id(db));
+    let kotlin_view = vlie_def::ClassViewKey::of_file(db, kotlin.file_id(db));
+    let target = NarrowTarget::Local(make_binding_id());
+    let int = Type::new_primitive(db, PrimitiveType::Int);
+    let long = Type::new_primitive(db, PrimitiveType::Long);
+    fn layer<'db>(
+        target: &NarrowTarget<'db>,
+        facts: SmallVec<[Narrowing<'db>; 2]>,
+    ) -> RefinementLayer<'db> {
+        RefinementLayer {
+            narrowings: std::iter::once((target.clone(), facts)).collect(),
+            ..RefinementLayer::default()
+        }
+    }
+    let assigned = layer(&target, smallvec::smallvec![Narrowing::IsType(int)]);
+    let checked = layer(&target, smallvec::smallvec![Narrowing::NotNull]);
+    let distinct = layer(&target, smallvec::smallvec![Narrowing::IsType(long)]);
+    let common = layer(
+        &target,
+        smallvec::smallvec![Narrowing::IsType(int), Narrowing::NotNull],
+    );
+    for (view, left, right, expected) in [
+        (kotlin_view, &assigned, &checked, &[Narrowing::NotNull][..]),
+        (kotlin_view, &checked, &assigned, &[Narrowing::NotNull][..]),
+        (kotlin_view, &assigned, &distinct, &[Narrowing::NotNull][..]),
+        (
+            kotlin_view,
+            &assigned,
+            &common,
+            &[Narrowing::IsType(int)][..],
+        ),
+        (kotlin_view, &common, &checked, &[Narrowing::NotNull][..]),
+        (java_view, &assigned, &checked, &[][..]),
+        (java_view, &assigned, &distinct, &[][..]),
+    ] {
+        let merged = TypeRefinementMap::merge_layers(db, view, left, Some(right));
+        assert_eq!(
+            merged
+                .narrowings
+                .get(&target)
+                .map_or(&[][..], |facts| facts.as_slice()),
+            expected
+        );
+    }
+}
+
+#[test]
+fn type_excludes_null_checks_compound_types_and_bounds() {
+    let (mut fixture, file) = TestDb::single_kotlin(
+        "open class A; interface B; class Bounds<T : A?, U : B?, V : A>; typealias MaybeA = A?",
+    );
+    fixture.seal_workspace();
+    let db = fixture.db();
+    let file = file.file_id(db);
+    let view = vlie_def::ClassViewKey::of_file(db, file);
+    let id = |name| {
+        vlie_salsa::TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &[name]),
+        )
+    };
+    let nominal = |name, nullability| {
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base: id(name),
+                args: Box::default(),
+                outer: None,
+            },
+            nullability,
+        )
+    };
+    let a = nominal("A", Nullability::NotNull);
+    let nullable_a = nominal("A", Nullability::Nullable);
+    let nullable_b = nominal("B", Nullability::Nullable);
+    let owner = id("Bounds");
+    let variable = |index| {
+        Type::new(
+            db,
+            TypeKind::TypeParam { owner, index },
+            Nullability::NotNull,
+        )
+    };
+    let (t, u, v) = (variable(0), variable(1), variable(2));
+    let intersection = |parts: Vec<_>| {
+        Type::new(
+            db,
+            TypeKind::Intersection(parts.into_boxed_slice()),
+            Nullability::NotNull,
+        )
+    };
+    let flexible = |upper| {
+        Type::new(
+            db,
+            TypeKind::Flexible { lower: a, upper },
+            Nullability::NotNull,
+        )
+    };
+    let captured = |upper| {
+        Type::new(
+            db,
+            TypeKind::Captured {
+                owner,
+                index: 0,
+                upper,
+                lower: None,
+                site: vlie_types::CaptureSite::Receiver,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let alias = |expansion| {
+        Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id: id("MaybeA"),
+                expansion,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let infer_var = Type::new(
+        db,
+        TypeKind::InferVar {
+            id: vlie_types::InferVarId::new(0),
+            flavour: vlie_types::InferVarFlavour::Invocation,
+        },
+        Nullability::NotNull,
+    );
+    for (label, ty, expected) in [
+        ("nullable nominal", nullable_a, false),
+        ("non-null nominal", a, true),
+        ("nullable parameter bound", t, false),
+        ("non-null parameter bound", v, true),
+        (
+            "nullable nominal intersection",
+            intersection(vec![nullable_a, nullable_b]),
+            false,
+        ),
+        (
+            "nullable parameter intersection",
+            intersection(vec![t, u]),
+            false,
+        ),
+        ("unknown parameter bound", variable(99), false),
+        ("non-null component", intersection(vec![t, a]), true),
+        (
+            "definitely non-null parameter",
+            crate::kotlin_view::definitely_non_null(db, view, t),
+            true,
+        ),
+        ("unsolved variable", infer_var, false),
+        (
+            "unsolved variable with non-null component",
+            intersection(vec![infer_var, a]),
+            true,
+        ),
+        ("error", Type::new_error(db), false),
+        (
+            "error with non-null component",
+            intersection(vec![Type::new_error(db), a]),
+            true,
+        ),
+        ("nullable flexible upper", flexible(nullable_a), false),
+        ("non-null flexible upper", flexible(a), true),
+        (
+            "platform type with non-null upper",
+            Type::new(
+                db,
+                TypeKind::Flexible { lower: a, upper: a },
+                Nullability::Unknown,
+            ),
+            true,
+        ),
+        ("nullable capture upper", captured(nullable_a), false),
+        ("non-null capture upper", captured(a), true),
+        ("nullable alias expansion", alias(nullable_a), false),
+        ("non-null alias expansion", alias(a), true),
+        (
+            "nested nullable compounds",
+            alias(flexible(captured(intersection(vec![t, u])))),
+            false,
+        ),
+    ] {
+        assert_eq!(type_excludes_null(db, view, ty), expected, "{label}");
+    }
+}
+
+#[test]
 fn save_restore_top() {
     let db = db();
     let mut map: TypeRefinementMap<'_> =

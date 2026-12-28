@@ -7,7 +7,7 @@ mod join;
 mod loops;
 pub(crate) use vlie_hir::LoopJump;
 mod writes;
-use facts::is_null_expr;
+use facts::{is_null_expr, type_excludes_null};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -318,8 +318,8 @@ impl<'db> TypeRefinementMap<'db> {
         self.saved.pop().unwrap_or_default()
     }
 
-    /// Join a possibly skipped region with its entry. A write on either path
-    /// invalidates a fact even when the other path still carries it.
+    /// Join a possibly skipped region with its entry. A fact survives if it
+    /// still holds after any writes on the path through the region.
     pub(crate) fn join_saved(&mut self) {
         let entry = self.pop_saved();
         let joined = Self::merge_layers(self.db, self.view, &entry, self.layers.last());
@@ -522,8 +522,7 @@ fn apply_narrowing<'db>(
             // Both components describe the same instance, so a non-null
             // Kotlin type test or cast also makes the original type non-null.
             let ty = if crate::kotlin_view::is_kotlin(view)
-                && narrow_ty.nullability(db) == vlie_types::Nullability::NotNull
-                && !crate::kotlin_view::holds_null(db, view, *narrow_ty)
+                && type_excludes_null(db, view, *narrow_ty)
             {
                 crate::kotlin_view::non_null(db, view, ty)
             } else {

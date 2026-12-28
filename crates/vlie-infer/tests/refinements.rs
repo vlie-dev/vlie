@@ -414,3 +414,46 @@ fun inspect(b: Box<BoxItem>): Int =
         value_ty.kind(db)
     );
 }
+
+#[test]
+fn guarded_assignment_in_loop_preserves_non_null_receiver() {
+    let source = include_str!(
+        "../../../tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt"
+    );
+    let (mut db, file) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let db = db.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    for (name, expected) in [
+        ("evaluateNullable", Nullability::Nullable),
+        ("evaluate", Nullability::NotNull),
+    ] {
+        let func = vlie_hir::file_functions(db, file)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == name)
+            })
+            .unwrap_or_else(|| panic!("function `{name}` not found"));
+        let hir = vlie_hir::function_body(db, func);
+        let result = vlie_infer::inference(db, func);
+        let receiver = hir
+            .body
+            .exprs
+            .iter()
+            .find_map(|(_, expr)| match expr {
+                Expr::FieldAccess { receiver, name } if name == "count" => Some(*receiver),
+                _ => None,
+            })
+            .expect("attempt.count receiver");
+        assert_eq!(
+            result
+                .expr_types
+                .get(receiver)
+                .expect("the receiver's inferred type")
+                .nullability(db),
+            expected,
+            "{name}"
+        );
+    }
+}

@@ -4,10 +4,12 @@
 //! What a condition, a cast or a non-null value proves about the places it
 //! reads.
 
+use rustc_hash::FxHashSet;
+use smallvec::SmallVec;
 use vlie_def::ClassViewKey;
 use vlie_hir::{BindingId, Body, BodyScopes, Expr, ExprId};
 use vlie_salsa::Db;
-use vlie_types::{InferTy, Type};
+use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::walk::resolve_narrow_target;
@@ -135,9 +137,54 @@ pub(crate) fn type_facts<'db>(
 
 /// Whether `ty` is known and none of its values is null.
 pub(crate) fn excludes_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
-    !ty.has_error(db)
-        && ty.nullability(db) == vlie_types::Nullability::NotNull
-        && !crate::kotlin_view::holds_null(db, view, ty)
+    type_excludes_null(db, view, ty)
+}
+
+/// Whether the type's structure and declared bounds prove it excludes null.
+pub(super) fn type_excludes_null<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> bool {
+    // As in Kotlin's canBeNull, a single non-null intersection component
+    // or upper bound excludes null. The outer flag alone is insufficient
+    // for compound types and unresolved variables. A bounded walk also
+    // covers recursively declared bounds without claiming an unknown fact.
+    const MAX_PROOF_TYPES: usize = 256;
+    let mut pending: SmallVec<[Type<'db>; 4]> = smallvec::smallvec![ty];
+    let mut visited = FxHashSet::default();
+    for _ in 0..MAX_PROOF_TYPES {
+        let Some(ty) = pending.pop() else {
+            return false;
+        };
+        if ty.nullability(db) == vlie_types::Nullability::Nullable || !visited.insert(ty) {
+            continue;
+        }
+        match ty.kind(db) {
+            TypeKind::Error | TypeKind::InferVar { .. } => {}
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::Flexible { upper, .. } => pending.push(*upper),
+            TypeKind::Captured { .. } => pending.extend(ty.captured_upper(db)),
+            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
+            TypeKind::TypeParam { owner, index } => {
+                if ty.nullability(db) == vlie_types::Nullability::NotNull
+                    && let Some(bounds) =
+                        crate::declared_bounds::declared_bounds_as_written(db, view, *owner, *index)
+                {
+                    pending.extend(bounds);
+                }
+            }
+            _ if ty.nullability(db) == vlie_types::Nullability::NotNull
+                && (!ty.has_error(db) || ty.is_bare(db, vlie_salsa::WellKnownType::KotlinAny)) =>
+            {
+                // The modeled Kotlin top type can carry an unresolved
+                // declaration origin even though Any itself is non-null.
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The expression that reads the value of `expr`: the selector of a safe
