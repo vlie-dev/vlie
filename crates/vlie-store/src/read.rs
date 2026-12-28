@@ -112,6 +112,41 @@ impl Store {
         Ok(Some(payload))
     }
 
+    /// A cursor over the entries of `db` whose keys start with `prefix`.
+    /// Every read transaction opens its cursors here or in `key_cursor`.
+    pub(crate) fn prefix_cursor<'txn>(
+        &self,
+        db: Db,
+        txn: &'txn heed::RoTxn<'_>,
+        prefix: &[u8],
+    ) -> Result<heed::RoPrefix<'txn, Bytes, Bytes>, StoreError> {
+        self.load_table(db, txn)?;
+        Ok(db.prefix_iter(txn, prefix)?)
+    }
+
+    /// A cursor over every key of `db`, decoding no value.
+    pub(crate) fn key_cursor<'txn>(
+        &self,
+        db: Db,
+        txn: &'txn heed::RoTxn<'_>,
+    ) -> Result<heed::RoIter<'txn, Bytes, DecodeIgnore>, StoreError> {
+        self.load_table(db, txn)?;
+        Ok(db.remap_data_type::<DecodeIgnore>().iter(txn)?)
+    }
+
+    /// Read the record of `db` from the B-tree inside `try_read`. LMDB does
+    /// so at a transaction's first use of a table, and opening a cursor after
+    /// that reads nothing from the map.
+    fn load_table(&self, db: Db, txn: &heed::RoTxn<'_>) -> Result<(), StoreError> {
+        // SAFETY: `Database::stat` calls `mdb_stat`, which searches with a
+        // stack cursor and holds no locks or heap resources across a `SIGBUS`
+        // jump, and it returns plain numbers.
+        match unsafe { sys::try_read(|| db.stat(txn).map(|_| ())) } {
+            Ok(loaded) => Ok(loaded?),
+            Err(sys::Faulted) => Err(self.corrupt_map()),
+        }
+    }
+
     /// Advance an open `RoPrefix<Bytes, Bytes>` iterator one step inside
     /// `try_read`. Cursor creation and drop happen outside `try_read` so the
     /// heap-allocated cursor is never leaked on `SIGBUS`.
