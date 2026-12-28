@@ -86,10 +86,7 @@ over-approximated; `flow_diagnostics` reads `InferenceResult` for
 resolved calls, switch selector types, the Kotlin compound-assignment
 operator inference selects
 (`InferenceResult::compound_assign_operator`), Lombok `val` finality,
-and `tailrec` self-calls. Reconsider this separation if a flow
-diagnostic requires inferred-type precision that outgrows explicit side
-inputs to `cfg`, or if profiling shows the separate CFG walk accounts
-for a large share of `vlie check` time relative to inference.
+and `tailrec` self-calls.
 
 | Tier           | Owner                           | Purpose                                                                                       |
 | -------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
@@ -170,28 +167,37 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
   declared and never written when possibly already assigned, excluding
   writes from nested lambdas or Java inner/anonymous classes and
   ignoring Kotlin mutating `CompoundAssignOperator::Assign` updates) and
-  `single_write_fields` (fields and properties assigned once on every
-  normal-completion path of the body and never written twice, via
-  read-modify-write, in a loop, or in a lambda).
+  `single_write_fields` (fields and properties whose completed
+  `CfgOp::Store` writes assign them once on every normal-completion path
+  of the body and never twice, via read-modify-write, inside any
+  `Expr::Loop`, or inside a lambda).
 - `collection_mutation_analysis(db, func)` returns
   `CollectionMutationResult` classifying locals and parameters whose
   inferred type is a `List`, `Set`, or `Map` (or subtype thereof via
-  `vlie_infer::parameterized_supertypes`) into `CollectionKind` and
-  recording `mutated_locals` that receive mutating method calls (via
-  `InferenceResult::call_resolutions`, including safe calls and live
-  view/iterator chains), indexed writes (`c[k] = v`), or Kotlin mutating
-  compound assignments (`CompoundAssignOperator::Assign`) on reachable
-  paths, nested lambdas, or Java inner/anonymous classes.
+  `vlie_infer::parameterized_supertypes` and an iterative cycle-guarded
+  intersection walk) into `CollectionKind` and recording
+  `mutated_locals` that receive resolved mutating method calls (checked
+  against `InferenceResult::call_resolutions`, collection/iterator
+  owner, and signature arity, including safe calls and resolved live
+  view/iterator chains), resolved indexed writes (`c[k] = v` via
+  `operator_resolutions_of` at `CfgOp::Store`), or resolved Kotlin
+  mutating compound assignments (`CompoundAssignOperator::Assign` or
+  `operator_resolutions_of` `plusAssign`/`minusAssign`) on reachable
+  paths of the body, nested lambdas, or Java inner/anonymous class CFGs.
 - `nullability_flow(db, func)` returns `NullabilityFlowResult` mapping
   each reachable local read expression (`ExprId`) in the body and its
   nested lambdas to a five-state `FlowNullability` lattice value
-  (`Bottom`, `NotNull`, `AlwaysNull`, `Unknown`, `Nullable`). It runs an
-  edge-sensitive forward pass over `dataflow::solve`, narrowing along
-  `== null`, `!= null`, `instanceof`/`is`/`!is`, safe-call (`?.`), and
-  elvis (`?:`) branch edges, `!!` assertions, and `InferenceResult`
-  smart-cast narrowings, joining duplicated `finally` copies, and
-  preserving narrowed states across lambda captures only for
-  single-write locals.
+  (`Bottom`, `NotNull`, `AlwaysNull`, `Unknown`, `Nullable`) alongside
+  `use_bindings`. It runs an edge-sensitive forward pass over
+  `dataflow::solve`, narrowing along `== null`, `!= null`,
+  `instanceof`/`is`/`!is`, safe-call (`?.`), and elvis (`?:`) branch
+  edges, `!!` assertions, and `InferenceResult` smart-cast narrowings,
+  iteratively evaluating Elvis fallback chains, propagating
+  `called_in_place` callback and `NestedLoopExit` effects while
+  conservatively widening mutable captures written by non-in-place
+  lambdas, joining duplicated `finally` copies, and preserving narrowed
+  states across non-in-place lambda captures only for
+  `single_write_locals`.
 - Per-body Salsa queries (`flow_diagnostics` (`REQ-8585`),
   `not_effectively_final_locals`, `single_write_analysis`,
   `collection_mutation_analysis`, and `nullability_flow`) each build the
@@ -299,6 +305,7 @@ pub struct BasicBlock<'db> {
 pub enum CfgOp<'db> {
  Read(BindingId<'db>, ExprId<'db>),
  Write(BindingId<'db>, ExprId<'db>),
+ Store(ExprId<'db>),
  Expr(ExprId<'db>),
  ResourceOpen(BindingId<'db>),
  ResourceClose(BindingId<'db>),
@@ -412,11 +419,7 @@ Key CFG lowering invariants and trade-offs:
   `vlie-infer/src/walk/checked.rs` (`SPC-0650`) rather than over the
   CFG, and any flow diagnostic needing type-precise exception routing
   (such as unreachable catch clauses by exception type) cannot rely on
-  the over-approximated CFG. Revisit only if a real project hits a false
-  definite-assignment or reachability error traced to an unreachable
-  catch edge or non-throwing operation, or if a flow diagnostic requires
-  type-precise handler selection that `SPC-0650`'s checked-exception
-  pass cannot provide.
+  the over-approximated CFG.
 - **Duplicated `finally` routing**: `LoopFrame`, `SwitchBreakFrame`, and
   `LabeledBlockFrame` each snapshot `finally_stack.len` on entry, and
   `route_through_finally` lowers pending `finally` copies
@@ -491,9 +494,7 @@ Key CFG lowering invariants and trade-offs:
   its set operations built, combined or compared to `flow_state_words`
   (`SPC-0830`). Non-lattice analyses (`SsaForm` in `ssa.rs` and smart
   casts in `vlie-infer::TypeRefinementMap`) build on top of or outside
-  `dataflow::solve`. Reconsider the shared generic solver if an analysis
-  cannot fit forward/backward CFG dataflow, or if a hot analysis proves
-  measurably too slow under the generic solver.
+  `dataflow::solve`.
 - **Definite assignment and unassignment (`definite_assignment.rs`)**:
 - `DefiniteAssignment` is a forward intersection analysis with
   parameters assigned at entry (`REQ-2735`), `CfgOp::Vacuous` setting
@@ -681,12 +682,6 @@ Kotlin flow builds the CFG with empty `BodyConstants` and empty
   bodies as opaque jump boundaries; running `check_jump` on Java would
   double-report invalid jumps out of Java lambdas (verified by
   `tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchOrLoop_004.java`).
-  Revisit placement only if Kotlin's `BreakContinueInInlineLambdas`
-  ceases to depend on callee `inline` / parameter
-  `noinline`/`crossinline` modifiers, if non-CFG flow-stage checks
-  accumulate enough to warrant a crate, or if Java introduces a
-  construct through which a jump can legally cross a lambda boundary or
-  a Java case is missed by syntax analysis.
 - **Unconditional CFG checks**:
 - `K21001 KUninitializedVariable` (`definite_assignment(&cfg)`). A
   property read reported under the implicit-type cycle rule (K10001,
@@ -785,14 +780,9 @@ bodies of the larger projects (9% to 56% for pmd and vavr).
   `definite_assignment_survives_an_unrelated_missing_expr_in_the_same_body`
   and
   `unreachable_code_stays_suppressed_by_a_missing_expr_in_the_same_body`
-  in `crates/vlie-cfg/tests/cfg.rs`. Trade-off and reversal conditions:
-  any `Expr::Missing` suppresses all `clean_parse`-gated diagnostics
-  across the whole body regardless of distance from the error; revisit
-  if a per-binding diagnostic misreports after an `Expr::Missing` node,
-  if sub-function precision is needed for the gated group (adding a
-  block-level poison-marking pass rather than changing `Analysis::State`
-  to a per-variable three-state lattice), or if a three-state poison
-  lattice becomes cheap enough to support in `Analysis::State`.
+  in `crates/vlie-cfg/tests/cfg.rs`. Any `Expr::Missing` suppresses all
+  `clean_parse`-gated diagnostics across the whole body regardless of
+  distance from the error.
 - **Malformed catch clauses (`REQ-8589`)**: A catch clause with no
   exception type lowers with an empty `exception_types` slice and
   receives exception edges.
@@ -813,9 +803,5 @@ bodies of the larger projects (9% to 56% for pmd and vavr).
   construction through per-function `flow_diagnostics` queries
   (`REQ-2734`), total `BitSet` dataflow operations (`REQ-2726`),
   iterative explicit-stack traversals (`Cfg::po`, `ssa::rename`,
-  `REQ-2725`), and the 10,000-round fixpoint caps (`REQ-2724`).
-  Trade-off and reversal conditions: every new dataflow operation must
-  be written total by hand; revisit only if a panic escapes a flow query
-  on a corpus project despite total operations (showing construction
-  alone cannot guarantee isolation), or if a real-world body hits the
-  10,000-round cap and produces an incorrect flow diagnostic.
+  `REQ-2725`), and the 10,000-round fixpoint caps (`REQ-2724`). Every
+  dataflow operation is written total by hand.

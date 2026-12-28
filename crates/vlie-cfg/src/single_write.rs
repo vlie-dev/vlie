@@ -12,7 +12,7 @@ use std::sync::Arc;
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir::{
     BindingId, Body, CompoundAssignOperator, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
-    MemberId,
+    MemberId, WalkStep, walk_body,
 };
 use vlie_salsa::Db;
 
@@ -278,7 +278,7 @@ struct FieldWriteState {
 
 struct FieldSingleWrite<'a, 'db> {
     num_fields: usize,
-    target_writes: &'a FxHashMap<ExprId<'db>, (usize, FieldWriteKind)>,
+    store_writes: &'a FxHashMap<ExprId<'db>, (usize, FieldWriteKind)>,
 }
 
 impl<'db> Analysis<'db> for FieldSingleWrite<'_, 'db> {
@@ -330,8 +330,8 @@ impl<'db> Analysis<'db> for FieldSingleWrite<'_, 'db> {
     ) {
         for op in &block.ops {
             match op {
-                CfgOp::Expr(expr) => {
-                    if let Some(&(idx, kind)) = self.target_writes.get(expr) {
+                CfgOp::Store(expr) => {
+                    if let Some(&(idx, kind)) = self.store_writes.get(expr) {
                         if kind == FieldWriteKind::ReadModifyWrite
                             || state.possibly_written.contains(idx)
                         {
@@ -359,7 +359,8 @@ fn analyze_fields<'db>(
 ) -> FxHashSet<MemberId<'db>> {
     let mut fields: Vec<MemberId<'db>> = Vec::new();
     let mut field_index: FxHashMap<MemberId<'db>, usize> = FxHashMap::default();
-    let mut target_writes: FxHashMap<ExprId<'db>, (usize, FieldWriteKind)> = FxHashMap::default();
+    let mut store_writes: FxHashMap<ExprId<'db>, (usize, FieldWriteKind)> = FxHashMap::default();
+    let in_loop_exprs = collect_loop_body_exprs(body);
 
     for (expr_id, expr) in body.exprs.iter() {
         let (target, kind) = match expr {
@@ -387,21 +388,27 @@ fn analyze_fields<'db>(
             fields.push(member);
             next
         });
-        target_writes.insert(target, (idx, kind));
+        store_writes.insert(expr_id, (idx, kind));
     }
 
     if fields.is_empty() {
         return FxHashSet::default();
     }
 
-    // Any field written inside a nested lambda cannot be guaranteed single-write
-    // across every execution of the enclosing body.
+    // Any field written inside a nested lambda or inside any loop construct
+    // (even a single-iteration `do { ... } while (false)` or `break`-exiting
+    // loop) cannot qualify as single-write.
     let mut disqualified = BitSet::new_empty(fields.len());
+    for (&expr_id, &(idx, _)) in &store_writes {
+        if in_loop_exprs.contains(&expr_id) {
+            disqualified.insert(idx);
+        }
+    }
     for graph in graphs_with_lambdas(root).into_iter().skip(1) {
         for (_, block) in graph.blocks.iter() {
             for op in &block.ops {
-                if let CfgOp::Expr(expr) = op
-                    && let Some(&(idx, _)) = target_writes.get(expr)
+                if let CfgOp::Store(expr) = op
+                    && let Some(&(idx, _)) = store_writes.get(expr)
                 {
                     disqualified.insert(idx);
                 }
@@ -411,7 +418,7 @@ fn analyze_fields<'db>(
 
     let analysis = FieldSingleWrite {
         num_fields: fields.len(),
-        target_writes: &target_writes,
+        store_writes: &store_writes,
     };
     let solved = solve(&analysis, root);
 
@@ -458,7 +465,33 @@ fn resolve_field_member<'db>(
     }
 }
 
-fn normal_exit_predecessors<'db>(
+/// Collect every expression that lies lexically inside an `Expr::Loop` in
+/// `body` using the explicit-worklist `walk_body` traversal.
+fn collect_loop_body_exprs<'db>(body: &Body<'db>) -> FxHashSet<ExprId<'db>> {
+    let mut in_loop = FxHashSet::default();
+    let mut loop_depth = 0usize;
+    walk_body(body, |step| match step {
+        WalkStep::Enter(node) => {
+            if let Some(expr_id) = node.as_expr() {
+                if matches!(body.exprs[expr_id], Expr::Loop { .. }) {
+                    loop_depth += 1;
+                } else if loop_depth > 0 {
+                    in_loop.insert(expr_id);
+                }
+            }
+        }
+        WalkStep::Exit(node) => {
+            if let Some(expr_id) = node.as_expr()
+                && matches!(body.exprs[expr_id], Expr::Loop { .. })
+            {
+                loop_depth = loop_depth.saturating_sub(1);
+            }
+        }
+    });
+    in_loop
+}
+
+pub(crate) fn normal_exit_predecessors<'db>(
     cfg: &Cfg<'db>,
     traversal: &crate::Traversal<'db>,
 ) -> Vec<crate::BasicBlockId<'db>> {

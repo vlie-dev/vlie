@@ -1,0 +1,31 @@
+## Source
+class FieldStoreOrder {
+    int value;
+
+    int compute() {
+        return 1;
+    }
+
+    void assign() {
+        this.value = compute();
+    }
+}
+
+## CFG (FieldStoreOrder.compute)
+entry=bb0 exit=bb1 locals=0
+bb0:
+    expr e0
+    return
+bb1:
+    unreachable
+
+## CFG (FieldStoreOrder.assign)
+entry=bb0 exit=bb1 locals=0
+bb0:
+    expr e0
+    expr e1
+    expr e2
+    store e3
+    goto bb1
+bb1:
+    unreachable

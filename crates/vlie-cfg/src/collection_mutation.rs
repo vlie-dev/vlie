@@ -5,20 +5,20 @@
 //!
 //! Identifies locals and parameters of `List`, `Set`, or `Map` types (including
 //! subtypes such as `ArrayList`, `HashSet`, `HashMap`, and `Mutable*`) and
-//! determines which of them receive mutating calls or mutating operators on
-//! reachable paths (read-only versus `Mutable*` candidates).
+//! determines which of them receive resolved mutating calls or mutating
+//! operators on reachable paths (read-only versus `Mutable*` candidates).
 
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_def::ClassViewKey;
+use vlie_def::{ClassViewKey, type_decl_in};
 use vlie_hir::{
-    BinaryOp, BindingId, Body, BodyScopes, CompoundAssignOperator, DefKind, Expr, ExprId,
-    FunctionLoc, InferenceResult, InnerClass, function_body, inner_class_bodies,
+    BindingId, Body, BodyScopes, CompoundAssignOperator, DefKind, Expr, ExprId, FunctionLoc,
+    InferenceResult, InnerClass, MemberId, inner_class_bodies,
 };
-use vlie_infer::{inference, parameterized_supertypes};
+use vlie_infer::parameterized_supertypes;
 use vlie_salsa::{Db, TypeId, WellKnownType};
-use vlie_types::{Type, TypeKind};
+use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::cfg::{Cfg, CfgOp};
 use crate::flow_body::FlowBody;
@@ -44,9 +44,9 @@ pub struct CollectionMutationResult<'db> {
     /// Every local or parameter of the body whose inferred type is a `List`,
     /// `Set`, or `Map` (or subtype thereof), mapped to its [`CollectionKind`].
     pub collection_locals: FxHashMap<BindingId<'db>, CollectionKind>,
-    /// Subset of [`Self::collection_locals`] that receive at least one mutating
-    /// call or mutating operator on a reachable path (including inside loops,
-    /// `try`/`finally`, lambdas, and Java inner/anonymous classes).
+    /// Subset of [`Self::collection_locals`] that receive at least one resolved
+    /// mutating call or mutating operator on a reachable path (including inside
+    /// loops, `try`/`finally`, lambdas, and Java inner/anonymous classes).
     pub mutated_locals: FxHashSet<BindingId<'db>>,
 }
 
@@ -101,6 +101,7 @@ pub fn collection_mutation_analysis<'db>(
     let mut mutated_locals = FxHashSet::default();
     collect_mutations_in_cfg(
         db,
+        view,
         &graph,
         &flow_body,
         &collection_locals,
@@ -110,6 +111,7 @@ pub fn collection_mutation_analysis<'db>(
     if !flow_body.is_kotlin() {
         collect_mutations_in_inner_classes(
             db,
+            view,
             func,
             &bwsm.body,
             &collection_locals,
@@ -140,28 +142,70 @@ fn classify_collection_type<'db>(
             return Some(kind);
         }
     }
+    // Walk import-resolved source supertypes (bounded worklist with cycle guard)
+    // so source subtypes extending imported or default-imported collection
+    // interfaces are classified as well.
+    let mut worklist = Vec::new();
+    collect_applied_bases(db, ty, &mut worklist);
+    let mut visited = FxHashSet::default();
+    while let Some(tid) = worklist.pop() {
+        if !visited.insert(tid) {
+            continue;
+        }
+        if let Some(kind) = type_id_collection_kind(db, tid) {
+            return Some(kind);
+        }
+        if let Some(superclass) = vlie_resolve::resolved_superclass(db, tid) {
+            worklist.push(superclass);
+        }
+        worklist.extend(vlie_resolve::resolved_interfaces(db, tid).iter().copied());
+    }
     None
 }
 
-fn direct_collection_kind<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<CollectionKind> {
-    match ty.kind(db) {
-        TypeKind::Applied { base, .. } => type_id_collection_kind(db, *base),
-        TypeKind::Intersection(parts) => parts
-            .iter()
-            .find_map(|part| direct_collection_kind(db, *part)),
-        _ => None,
+fn collect_applied_bases<'db>(db: &'db dyn Db, ty: Type<'db>, out: &mut Vec<TypeId<'db>>) {
+    let mut worklist = vec![ty];
+    let mut visited = FxHashSet::default();
+    while let Some(current) = worklist.pop() {
+        if !visited.insert(current) {
+            continue;
+        }
+        match current.kind(db) {
+            TypeKind::Applied { base, .. } => out.push(*base),
+            TypeKind::Intersection(parts) => {
+                for part in parts.iter().rev() {
+                    worklist.push(*part);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
-fn is_kotlin_mutable_collection_type(db: &dyn Db, ty: Type<'_>) -> bool {
-    match ty.kind(db) {
-        TypeKind::Applied { base, .. } => {
-            base.is(db, WellKnownType::KotlinMutableList)
-                || base.is(db, WellKnownType::KotlinMutableSet)
-                || base.is(db, WellKnownType::KotlinMutableMap)
+/// Iteratively classify `ty` (including nested intersection types) without
+/// recursion, using a cycle-guarded worklist (`REQ-9889`).
+fn direct_collection_kind<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<CollectionKind> {
+    let mut worklist = vec![ty];
+    let mut visited = FxHashSet::default();
+    while let Some(current) = worklist.pop() {
+        if !visited.insert(current) {
+            continue;
         }
-        _ => false,
+        match current.kind(db) {
+            TypeKind::Applied { base, .. } => {
+                if let Some(kind) = type_id_collection_kind(db, *base) {
+                    return Some(kind);
+                }
+            }
+            TypeKind::Intersection(parts) => {
+                for part in parts.iter().rev() {
+                    worklist.push(*part);
+                }
+            }
+            _ => {}
+        }
     }
+    None
 }
 
 fn type_id_collection_kind(db: &dyn Db, tid: TypeId<'_>) -> Option<CollectionKind> {
@@ -185,8 +229,75 @@ fn type_id_collection_kind(db: &dyn Db, tid: TypeId<'_>) -> Option<CollectionKin
     }
 }
 
+/// Whether `owner` is a collection/iterator/view type (or subtype thereof) or a
+/// Kotlin `kotlin.collections` extension facade.
+fn is_collection_or_iterator_owner<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    owner: TypeId<'db>,
+) -> bool {
+    if is_direct_collection_or_iterator_tid(db, owner) {
+        return true;
+    }
+    let fqn = owner.fqn(db);
+    if fqn.package.as_str() == "kotlin.collections" {
+        return true;
+    }
+    let ty = Type::new(
+        db,
+        TypeKind::Applied {
+            base: owner,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    if parameterized_supertypes(db, view, ty).iter().any(|sup| {
+        matches!(sup.kind(db), TypeKind::Applied { base, .. } if is_direct_collection_or_iterator_tid(db, *base))
+    }) {
+        return true;
+    }
+    let mut worklist = vec![owner];
+    let mut visited = FxHashSet::default();
+    while let Some(tid) = worklist.pop() {
+        if !visited.insert(tid) {
+            continue;
+        }
+        if is_direct_collection_or_iterator_tid(db, tid) {
+            return true;
+        }
+        if let Some(superclass) = vlie_resolve::resolved_superclass(db, tid) {
+            worklist.push(superclass);
+        }
+        worklist.extend(vlie_resolve::resolved_interfaces(db, tid).iter().copied());
+    }
+    false
+}
+
+fn is_direct_collection_or_iterator_tid(db: &dyn Db, tid: TypeId<'_>) -> bool {
+    tid.is(db, WellKnownType::JavaUtilCollection)
+        || tid.is(db, WellKnownType::JavaUtilList)
+        || tid.is(db, WellKnownType::JavaUtilSet)
+        || tid.is(db, WellKnownType::JavaUtilMap)
+        || tid.is(db, WellKnownType::JavaUtilIterator)
+        || tid.is(db, WellKnownType::JavaUtilListIterator)
+        || tid.is(db, WellKnownType::KotlinCollection)
+        || tid.is(db, WellKnownType::KotlinMutableCollection)
+        || tid.is(db, WellKnownType::KotlinList)
+        || tid.is(db, WellKnownType::KotlinMutableList)
+        || tid.is(db, WellKnownType::KotlinSet)
+        || tid.is(db, WellKnownType::KotlinMutableSet)
+        || tid.is(db, WellKnownType::KotlinMap)
+        || tid.is(db, WellKnownType::KotlinMutableMap)
+        || tid.is(db, WellKnownType::KotlinIterator)
+        || tid.is(db, WellKnownType::KotlinMutableIterator)
+        || tid.is(db, WellKnownType::KotlinListIterator)
+        || tid.is(db, WellKnownType::KotlinMutableListIterator)
+}
+
 fn collect_mutations_in_cfg<'db>(
     db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     root: &Cfg<'db>,
     flow_body: &FlowBody<'db>,
     collection_locals: &FxHashMap<BindingId<'db>, CollectionKind>,
@@ -196,35 +307,42 @@ fn collect_mutations_in_cfg<'db>(
     let scopes = flow_body.scopes();
     let infer = flow_body.infer();
     let is_kotlin = flow_body.is_kotlin();
-    // Pre-collect indexed assignment targets (`c[k] = v`) and mutating Kotlin
-    // compound-assignment targets (`c += v` where operator is `Assign`).
-    let mut index_write_targets: FxHashSet<ExprId<'db>> = FxHashSet::default();
+
+    // Pre-collect completed indexed assignment stores (`c[k] = v`) whose
+    // operator resolves to a collection `set` operator, and mutating Kotlin
+    // compound-assignment targets (`c += v` where inference resolved an
+    // `Assign` operator or `plusAssign`/`minusAssign` in `operator_resolutions`).
+    let mut index_write_stores: FxHashMap<ExprId<'db>, ExprId<'db>> = FxHashMap::default();
     let mut mutating_compound_targets: FxHashSet<ExprId<'db>> = FxHashSet::default();
     for (expr_id, expr) in body.exprs.iter() {
         match expr {
             Expr::Assign { target, .. } => {
-                if matches!(body.exprs[*target], Expr::Index { .. }) {
-                    index_write_targets.insert(*target);
+                if let Expr::Index { base, .. } = body.exprs[*target]
+                    && has_resolved_collection_operator(db, view, infer, *target, &["set"])
+                {
+                    index_write_stores.insert(expr_id, base);
                 }
             }
-            Expr::CompoundAssign { target, op, .. } => {
-                if matches!(body.exprs[*target], Expr::Index { .. }) {
-                    index_write_targets.insert(*target);
-                } else if is_kotlin
-                    && matches!(op, BinaryOp::Add | BinaryOp::Sub)
-                    && match infer.compound_assign_operator(expr_id) {
+            Expr::CompoundAssign { target, .. } => {
+                if let Expr::Index { base, .. } = body.exprs[*target] {
+                    if has_resolved_collection_operator(db, view, infer, *target, &["set"]) {
+                        index_write_stores.insert(expr_id, base);
+                    }
+                } else if is_kotlin {
+                    let is_mutating_compound = match infer.compound_assign_operator(expr_id) {
                         Some(CompoundAssignOperator::Assign) => true,
                         Some(CompoundAssignOperator::Value) => false,
-                        None => resolve_collection_receiver(body, scopes, infer, *target)
-                            .is_some_and(|b| {
-                                !body.bindings[b].is_mutable
-                                    || infer.binding_types.get(b).is_some_and(|ty| {
-                                        is_kotlin_mutable_collection_type(db, *ty)
-                                    })
-                            }),
+                        None => has_resolved_collection_operator(
+                            db,
+                            view,
+                            infer,
+                            expr_id,
+                            &["plusAssign", "minusAssign"],
+                        ),
+                    };
+                    if is_mutating_compound {
+                        mutating_compound_targets.insert(*target);
                     }
-                {
-                    mutating_compound_targets.insert(*target);
                 }
             }
             _ => {}
@@ -249,25 +367,33 @@ fn collect_mutations_in_cfg<'db>(
                             mutated.insert(*binding);
                         }
                     }
-                    CfgOp::Expr(expr_id) => {
-                        if index_write_targets.contains(expr_id)
-                            && let Expr::Index { base, .. } = &body.exprs[*expr_id]
+                    CfgOp::Store(store_expr) => {
+                        if let Some(&base) = index_write_stores.get(store_expr)
                             && let Some(binding) =
-                                resolve_collection_receiver(body, scopes, infer, *base)
+                                resolve_collection_receiver(body, scopes, infer, base)
                             && collection_locals.contains_key(&binding)
                         {
                             mutated.insert(binding);
-                            continue;
                         }
+                    }
+                    CfgOp::Expr(expr_id) => {
                         if let Expr::Call {
                             receiver: Some(recv),
-                            method_name,
+                            args,
                             ..
                         } = &body.exprs[*expr_id]
                             && let Some((binding, via_view)) =
-                                resolve_receiver_or_view(body, scopes, infer, *recv)
+                                resolve_receiver_or_view(db, view, body, scopes, infer, *recv)
                             && let Some(&kind) = collection_locals.get(&binding)
-                            && is_mutating_call(infer, *expr_id, method_name, kind, via_view)
+                            && is_mutating_call(
+                                db,
+                                view,
+                                infer,
+                                *expr_id,
+                                args.len(),
+                                kind,
+                                via_view,
+                            )
                         {
                             mutated.insert(binding);
                         }
@@ -281,6 +407,7 @@ fn collect_mutations_in_cfg<'db>(
 
 fn collect_mutations_in_inner_classes<'db>(
     db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     func: FunctionLoc<'db>,
     body: &Body<'db>,
     collection_locals: &FxHashMap<BindingId<'db>, CollectionKind>,
@@ -290,30 +417,57 @@ fn collect_mutations_in_inner_classes<'db>(
     let local_classes = (0..body.local_classes.len() as u32).map(InnerClass::Local);
     for class in anon_classes.chain(local_classes) {
         for method in inner_class_bodies(db, func, class) {
-            let method_bwsm = function_body(db, method);
-            let method_infer = inference(db, method);
-            for (expr_id, expr) in method_bwsm.body.exprs.iter() {
-                let Expr::Call {
-                    receiver: Some(recv),
-                    method_name,
-                    ..
-                } = expr
-                else {
-                    continue;
-                };
-                let Some((binding, via_view)) = resolve_captured_receiver_or_view(
-                    func,
-                    &method_bwsm.body,
-                    &method_infer,
-                    *recv,
-                ) else {
-                    continue;
-                };
-                let Some(&kind) = collection_locals.get(&binding) else {
-                    continue;
-                };
-                if is_mutating_call(&method_infer, expr_id, method_name, kind, via_view) {
-                    mutated.insert(binding);
+            let Some(method_flow) = FlowBody::prepare(db, method) else {
+                continue;
+            };
+            let method_graph = method_flow.graph();
+            let method_body = &method_flow.bwsm().body;
+            let method_infer = method_flow.infer();
+            let mut worklist = vec![&method_graph];
+            while let Some(graph) = worklist.pop() {
+                for block_id in reachable_blocks(graph) {
+                    for op in &graph.blocks[block_id].ops {
+                        match op {
+                            CfgOp::Nested(idx) => {
+                                worklist.push(&graph.nested[*idx as usize].graph);
+                            }
+                            CfgOp::Expr(expr_id) => {
+                                let Expr::Call {
+                                    receiver: Some(recv),
+                                    args,
+                                    ..
+                                } = &method_body.exprs[*expr_id]
+                                else {
+                                    continue;
+                                };
+                                let Some((binding, via_view)) = resolve_captured_receiver_or_view(
+                                    db,
+                                    view,
+                                    func,
+                                    method_body,
+                                    method_infer,
+                                    *recv,
+                                ) else {
+                                    continue;
+                                };
+                                let Some(&kind) = collection_locals.get(&binding) else {
+                                    continue;
+                                };
+                                if is_mutating_call(
+                                    db,
+                                    view,
+                                    method_infer,
+                                    *expr_id,
+                                    args.len(),
+                                    kind,
+                                    via_view,
+                                ) {
+                                    mutated.insert(binding);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                 }
             }
         }
@@ -352,9 +506,12 @@ fn resolve_collection_receiver<'db>(
 }
 
 /// Resolve a receiver expression to a local binding, also unwrapping one or
-/// more live collection view / iterator calls (e.g. `list.iterator().remove()`,
-/// `list.subList(0, 1).clear()`, `map.keySet().remove(k)`).
+/// more resolved live collection view / iterator calls (e.g.
+/// `list.iterator().remove()`, `list.subList(0, 1).clear()`,
+/// `map.keySet().remove(k)`).
 fn resolve_receiver_or_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     body: &Body<'db>,
     scopes: &BodyScopes<'db>,
     infer: &InferenceResult<'db>,
@@ -371,9 +528,9 @@ fn resolve_receiver_or_view<'db>(
             | Expr::Cast { expr: inner, .. } => expr = *inner,
             Expr::Call {
                 receiver: Some(inner),
-                method_name,
+                args,
                 ..
-            } if is_view_accessor(method_name) => {
+            } if is_resolved_view_call(db, view, infer, expr, args.len()) => {
                 via_view = true;
                 expr = *inner;
             }
@@ -383,6 +540,8 @@ fn resolve_receiver_or_view<'db>(
 }
 
 fn resolve_captured_receiver_or_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     owner: FunctionLoc<'db>,
     body: &Body<'db>,
     infer: &InferenceResult<'db>,
@@ -405,9 +564,9 @@ fn resolve_captured_receiver_or_view<'db>(
             | Expr::Cast { expr: inner, .. } => expr = *inner,
             Expr::Call {
                 receiver: Some(inner),
-                method_name,
+                args,
                 ..
-            } if is_view_accessor(method_name) => {
+            } if is_resolved_view_call(db, view, infer, expr, args.len()) => {
                 via_view = true;
                 expr = *inner;
             }
@@ -416,138 +575,146 @@ fn resolve_captured_receiver_or_view<'db>(
     }
 }
 
-fn is_view_accessor(name: &str) -> bool {
-    matches!(
-        name,
-        "iterator"
-            | "listIterator"
-            | "subList"
-            | "keySet"
-            | "values"
-            | "entrySet"
-            | "descendingSet"
-            | "descendingMap"
-            | "headSet"
-            | "tailSet"
-            | "subSet"
-            | "headMap"
-            | "tailMap"
-            | "subMap"
-            | "reversed"
-    )
+fn resolved_member_name<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    member: MemberId<'db>,
+) -> Option<vlie_def::Name> {
+    let decl = type_decl_in(db, view, member.owner);
+    decl.members(db)
+        .iter()
+        .find(|m| m.member_index == member.index)
+        .map(|m| m.name.clone())
+}
+
+fn has_resolved_collection_operator<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    infer: &InferenceResult<'db>,
+    expr: ExprId<'db>,
+    expected_names: &[&str],
+) -> bool {
+    infer.operator_resolutions_of(expr).any(|def| {
+        let DefKind::Function(member) = def.kind else {
+            return false;
+        };
+        if !is_collection_or_iterator_owner(db, view, member.owner) {
+            return false;
+        }
+        resolved_member_name(db, view, member)
+            .is_some_and(|name| expected_names.contains(&name.as_str()))
+    })
+}
+
+fn is_resolved_view_call<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    infer: &InferenceResult<'db>,
+    call_expr: ExprId<'db>,
+    arg_count: usize,
+) -> bool {
+    let Some(def) = infer.call_resolutions.get(call_expr) else {
+        return false;
+    };
+    let DefKind::Function(member) = def.kind else {
+        return false;
+    };
+    if !is_collection_or_iterator_owner(db, view, member.owner) {
+        return false;
+    }
+    let Some(name) = resolved_member_name(db, view, member) else {
+        return false;
+    };
+    is_view_accessor_signature(name.as_str(), arg_count)
+}
+
+fn is_view_accessor_signature(name: &str, arg_count: usize) -> bool {
+    match name {
+        "iterator" | "keySet" | "values" | "entrySet" | "descendingSet" | "descendingMap"
+        | "reversed" => arg_count == 0,
+        "listIterator" => arg_count <= 1,
+        "subList" => arg_count == 2,
+        "headSet" | "tailSet" | "headMap" | "tailMap" => matches!(arg_count, 1 | 2),
+        "subSet" | "subMap" => matches!(arg_count, 2 | 4),
+        _ => false,
+    }
 }
 
 fn is_mutating_call<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
     infer: &InferenceResult<'db>,
     call_expr: ExprId<'db>,
-    method_name: &str,
+    arg_count: usize,
     kind: CollectionKind,
     via_view: bool,
 ) -> bool {
-    // When call resolution succeeded, require that it resolved to a callable
-    // (function/method), not e.g. a shadowing non-method target.
-    if let Some(def) = infer.call_resolutions.get(call_expr)
-        && !matches!(def.kind, DefKind::Function(_))
-    {
+    let Some(def) = infer.call_resolutions.get(call_expr) else {
+        return false;
+    };
+    let DefKind::Function(member) = def.kind else {
+        return false;
+    };
+    if !is_collection_or_iterator_owner(db, view, member.owner) {
         return false;
     }
+    let Some(name) = resolved_member_name(db, view, member) else {
+        return false;
+    };
+    let name = name.as_str();
 
     if via_view {
-        return is_collection_or_iterator_mutator(method_name);
+        return is_view_mutator_signature(name, arg_count);
     }
 
     match kind {
-        CollectionKind::List => is_list_mutator(method_name),
-        CollectionKind::Set => is_set_mutator(method_name),
-        CollectionKind::Map => is_map_mutator(method_name),
+        CollectionKind::List => is_list_mutator_signature(name, arg_count),
+        CollectionKind::Set => is_set_mutator_signature(name, arg_count),
+        CollectionKind::Map => is_map_mutator_signature(name, arg_count),
     }
 }
 
-fn is_collection_or_iterator_mutator(name: &str) -> bool {
-    is_list_mutator(name) || is_map_mutator(name)
+fn is_view_mutator_signature(name: &str, arg_count: usize) -> bool {
+    (name == "remove" && arg_count == 0)
+        || (name == "set" && arg_count == 1)
+        || is_list_mutator_signature(name, arg_count)
+        || is_map_mutator_signature(name, arg_count)
 }
 
-fn is_list_mutator(name: &str) -> bool {
-    matches!(
-        name,
-        "add"
-            | "addAll"
-            | "addFirst"
-            | "addLast"
-            | "remove"
-            | "removeAll"
-            | "removeFirst"
-            | "removeLast"
-            | "removeAt"
-            | "removeIf"
-            | "retainAll"
-            | "clear"
-            | "set"
-            | "replaceAll"
-            | "sort"
-            | "sortBy"
-            | "sortByDescending"
-            | "sortWith"
-            | "reverse"
-            | "shuffle"
-            | "fill"
-            | "ensureCapacity"
-            | "trimToSize"
-            | "plusAssign"
-            | "minusAssign"
-            | "pop"
-            | "push"
-            | "poll"
-            | "pollFirst"
-            | "pollLast"
-            | "offer"
-            | "offerFirst"
-            | "offerLast"
-    )
+fn is_list_mutator_signature(name: &str, arg_count: usize) -> bool {
+    match name {
+        "add" | "addAll" => matches!(arg_count, 1 | 2),
+        "addFirst" | "addLast" | "remove" | "removeAll" | "removeAt" | "removeIf" | "retainAll"
+        | "replaceAll" | "sortBy" | "sortByDescending" | "sortWith" | "fill" | "ensureCapacity"
+        | "plusAssign" | "minusAssign" | "push" | "offer" | "offerFirst" | "offerLast" => {
+            arg_count == 1
+        }
+        "set" => arg_count == 2,
+        "sort" | "shuffle" => arg_count <= 1,
+        "removeFirst" | "removeLast" | "clear" | "reverse" | "trimToSize" | "pop" | "poll"
+        | "pollFirst" | "pollLast" => arg_count == 0,
+        _ => false,
+    }
 }
 
-fn is_set_mutator(name: &str) -> bool {
-    matches!(
-        name,
-        "add"
-            | "addAll"
-            | "addFirst"
-            | "addLast"
-            | "remove"
-            | "removeAll"
-            | "removeFirst"
-            | "removeLast"
-            | "removeIf"
-            | "retainAll"
-            | "clear"
-            | "plusAssign"
-            | "minusAssign"
-            | "pollFirst"
-            | "pollLast"
-    )
+fn is_set_mutator_signature(name: &str, arg_count: usize) -> bool {
+    match name {
+        "add" | "addAll" | "addFirst" | "addLast" | "remove" | "removeAll" | "removeIf"
+        | "retainAll" | "plusAssign" | "minusAssign" => arg_count == 1,
+        "removeFirst" | "removeLast" | "clear" | "pollFirst" | "pollLast" => arg_count == 0,
+        _ => false,
+    }
 }
 
-fn is_map_mutator(name: &str) -> bool {
-    matches!(
-        name,
-        "put"
-            | "putAll"
-            | "putFirst"
-            | "putLast"
-            | "putIfAbsent"
-            | "remove"
-            | "clear"
-            | "replace"
-            | "replaceAll"
-            | "compute"
-            | "computeIfAbsent"
-            | "computeIfPresent"
-            | "merge"
-            | "set"
-            | "getOrPut"
-            | "plusAssign"
-            | "minusAssign"
-            | "pollFirstEntry"
-            | "pollLastEntry"
-    )
+fn is_map_mutator_signature(name: &str, arg_count: usize) -> bool {
+    match name {
+        "put" | "putFirst" | "putLast" | "putIfAbsent" | "compute" | "computeIfAbsent"
+        | "computeIfPresent" | "set" | "getOrPut" => arg_count == 2,
+        "putAll" | "replaceAll" | "plusAssign" | "minusAssign" => arg_count == 1,
+        "remove" => matches!(arg_count, 1 | 2),
+        "replace" => matches!(arg_count, 2 | 3),
+        "merge" => arg_count == 3,
+        "clear" | "pollFirstEntry" | "pollLastEntry" => arg_count == 0,
+        _ => false,
+    }
 }

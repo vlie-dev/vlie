@@ -186,6 +186,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     self.tasks.push(Task::Emit(CfgOp::Write(binding, expr)));
                     self.tasks.push(Task::Expr(*value));
                 } else {
+                    self.tasks.push(Task::Emit(CfgOp::Store(expr)));
                     self.tasks.push(Task::Expr(*value));
                     self.tasks.push(Task::Expr(*target));
                 }
@@ -206,6 +207,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     self.emit(current, CfgOp::Read(b, *target));
                     self.emit(current, CfgOp::Write(b, expr));
                 } else {
+                    self.tasks.push(Task::Emit(CfgOp::Store(expr)));
                     self.tasks.push(Task::Expr(*target));
                 }
             }
@@ -411,14 +413,18 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     }
 
     pub(super) fn finish_compound_write(&mut self, expr: ExprId<'db>, target: ExprId<'db>) {
-        if let Some(block) = self.current
-            && let Some(b) = self.local_of(target)
-            && self
-                .kotlin
-                .as_ref()
-                .is_none_or(|flow| (flow.compound_assign_rebinds)(expr, b))
-        {
-            self.emit(block, CfgOp::Write(b, expr));
+        if let Some(block) = self.current {
+            if let Some(b) = self.local_of(target) {
+                if self
+                    .kotlin
+                    .as_ref()
+                    .is_none_or(|flow| (flow.compound_assign_rebinds)(expr, b))
+                {
+                    self.emit(block, CfgOp::Write(b, expr));
+                }
+            } else {
+                self.emit(block, CfgOp::Store(expr));
+            }
         }
     }
 

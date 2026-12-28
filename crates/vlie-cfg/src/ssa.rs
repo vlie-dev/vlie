@@ -332,7 +332,7 @@ impl<'a, 'db> RenameState<'a, 'db> {
                     }
                     None => ssa_ops.push(SsaOp::Other(e)),
                 },
-                CfgOp::Expr(e) => ssa_ops.push(SsaOp::Other(e)),
+                CfgOp::Expr(e) | CfgOp::Store(e) => ssa_ops.push(SsaOp::Other(e)),
                 // Resource open/close carry no value expression; not yet emitted
                 // by the builder, so they are carried through invisibly.
                 CfgOp::ResourceOpen(_) | CfgOp::ResourceClose(_) => {}

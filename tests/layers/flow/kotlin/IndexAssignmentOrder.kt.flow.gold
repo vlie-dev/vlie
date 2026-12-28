@@ -12,6 +12,7 @@ bb0:
     expr e2
     read v2
     expr e3
+    store e4
     goto bb1
 bb1:
     unreachable
