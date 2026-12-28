@@ -30,6 +30,7 @@ workspace-trust refusal from diagnostic findings and other errors.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/vlie-project/src/sync/hashes.rs,
   crates/vlie-project/src/sync/inputs.rs,
+  crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-project/tests/it/freshness.rs,
   crates/vlie-project/tests/it/snapshot.rs,
   crates/vlie-project/tests/it/concurrency.rs,
@@ -261,7 +262,8 @@ later or a `JAVA_HOME` setting.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-project/tests/it/freshness.rs,
-  tests/it/trust_cli.rs, crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-project/tests/bazel_sync.rs, tests/it/trust_cli.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 When a build file changes after the last sync, Vlie MUST report the info
 diagnostic "Project model is stale. Run `vlie sync`."
@@ -655,11 +657,12 @@ other modules depend on through project dependency edges.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [tests/it/smoke.rs, tests/it/daemon/upgrade.rs]
 
-On a directory where it finds neither a Maven nor a Gradle build,
-`vlie sync` MUST fail, reporting that it found neither, and write no
+On a directory where it finds neither a Maven, Gradle, nor Bazel build,
+`vlie sync` MUST fail, reporting that it found none, and write no
 project model, because it reads no other build tool, such as Ant.
 
 ## REQ-8720
@@ -905,6 +908,9 @@ sibling SNAPSHOT never drops a module's transitive jars.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/tests/bazel_sync.rs,
+  crates/vlie-workspace/tests/bazel_bootstrap.rs]
 
 `vlie sync` MUST import a Bazel workspace's Java and Kotlin targets by
 running Bazel with an aspect, leaving build resolution to Bazel, and
@@ -921,6 +927,9 @@ toolchain-provided compiler options.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/tests/bazel_sync.rs,
+  crates/vlie-workspace/tests/bazel_bootstrap.rs]
 
 For each imported Bazel Java or Kotlin target, the synced project model
 MUST record the sources, class paths, compiler options, generated

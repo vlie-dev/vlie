@@ -3591,7 +3591,7 @@ fn sync_without_a_build() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(
-        stderr.contains("no Maven or Gradle build found"),
+        stderr.contains("no Maven, Gradle, or Bazel build found"),
         "{stderr}"
     );
     assert!(!tmp.path().join(".vlie/project.json").exists(), "{stderr}");

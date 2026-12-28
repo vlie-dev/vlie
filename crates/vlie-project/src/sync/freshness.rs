@@ -15,12 +15,15 @@ use super::model_file::PROJECT_CONFIG_PATH;
 
 /// The build files a sync reads at the root of a build, in the order one of
 /// them stands in for a changed file that no longer exists.
-const ROOT_DESCRIPTORS: [&str; 5] = [
+const ROOT_DESCRIPTORS: [&str; 8] = [
     "pom.xml",
     "build.gradle",
     "build.gradle.kts",
     "settings.gradle",
     "settings.gradle.kts",
+    "MODULE.bazel",
+    "WORKSPACE.bazel",
+    "WORKSPACE",
 ];
 
 /// Freshness of a published model against the build files a sync reads.
@@ -125,7 +128,7 @@ pub fn stale_anchors(root: &Path, changed: &[PathBuf]) -> Vec<PathBuf> {
     }
     let descriptor = ROOT_DESCRIPTORS
         .iter()
-        .map(|name| root.join(name))
-        .find(|path| path.is_file());
+        .find(|&&name| crate::detector::exact_file_exists(root, name))
+        .map(|name| root.join(name));
     vec![descriptor.unwrap_or_else(|| root.join(PROJECT_CONFIG_PATH))]
 }

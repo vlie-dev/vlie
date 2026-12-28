@@ -70,7 +70,9 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
         .map(|p| strip_verbatim_prefix(&p))
         .unwrap_or_else(|_| strip_verbatim_prefix(root));
 
-    let mut collector = BuildFileCollector::new(canonical_root);
+    let is_bazel = config.and_then(|c| c.build_system.as_deref()) == Some("bazel")
+        || crate::detector::has_bazel_workspace_marker(&canonical_root);
+    let mut collector = BuildFileCollector::new(canonical_root, is_bazel);
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     let root = collector.canonical_root.clone();
     collector.collect_tree(&root);
@@ -121,6 +123,7 @@ enum InputOrigin {
 
 struct BuildFileCollector {
     canonical_root: PathBuf,
+    is_bazel: bool,
     hashes: BTreeMap<String, String>,
     visited_files: FxHashSet<PathBuf>,
     inputs: BuildInputs,
@@ -137,9 +140,10 @@ struct BuildFileCollector {
 }
 
 impl BuildFileCollector {
-    fn new(canonical_root: PathBuf) -> Self {
+    fn new(canonical_root: PathBuf, is_bazel: bool) -> Self {
         Self {
             canonical_root,
+            is_bazel,
             hashes: BTreeMap::new(),
             visited_files: FxHashSet::default(),
             inputs: BuildInputs::default(),
@@ -179,6 +183,8 @@ impl BuildFileCollector {
         }
         self.inputs.add_tree(canon_dir.clone());
 
+        let is_bazel_tree =
+            self.is_bazel || crate::detector::has_bazel_workspace_marker(&canon_dir);
         let walk = WalkDir::new(&canon_dir)
             .follow_links(false)
             .sort_by_file_name()
@@ -192,7 +198,7 @@ impl BuildFileCollector {
                 }
                 let name = entry.file_name().to_string_lossy();
                 let inside_buildsrc = is_inside_buildsrc(entry.path(), &canon_dir);
-                !is_pruned_dir(&name, inside_buildsrc)
+                !is_pruned_dir(&name, inside_buildsrc, is_bazel_tree)
                     && !crate::trust::has_vcs_root_marker(entry.path())
             });
 
@@ -219,6 +225,11 @@ impl BuildFileCollector {
             "gradle.properties",
             "settings.gradle",
             "settings.gradle.kts",
+            "BUILD",
+            "BUILD.bazel",
+            "MODULE.bazel",
+            "WORKSPACE",
+            "WORKSPACE.bazel",
         ] {
             let candidate = dir.join(name);
             self.expect_file(&candidate);
@@ -245,7 +256,7 @@ impl BuildFileCollector {
                     return true;
                 }
                 let name = entry.file_name().to_string_lossy();
-                !is_pruned_dir(&name, true)
+                !is_pruned_dir(&name, true, false)
             });
         for entry in walk.filter_map(Result::ok) {
             if !entry.file_type().is_dir() {
@@ -470,7 +481,7 @@ fn resolve_against(base: &Path, target: &str) -> PathBuf {
     base.join(target_path)
 }
 
-pub(super) fn is_pruned_dir(name: &str, inside_buildsrc: bool) -> bool {
+pub(super) fn is_pruned_dir(name: &str, inside_buildsrc: bool, is_bazel: bool) -> bool {
     if matches!(
         name,
         ".git"
@@ -480,10 +491,17 @@ pub(super) fn is_pruned_dir(name: &str, inside_buildsrc: bool) -> bool {
             | ".kotlin"
             | "node_modules"
             | "bower_components"
-            | "target"
-            | "out"
-            | "build"
+            | "bazel-bin"
+            | "bazel-out"
+            | "bazel-testlogs"
+            | "bazel-genfiles"
     ) {
+        return true;
+    }
+    if is_bazel {
+        return false;
+    }
+    if matches!(name, "target" | "out" | "build") {
         return true;
     }
     // Outside `buildSrc/`, skip `src/` so test-resource fixture builds are not
@@ -545,7 +563,7 @@ pub fn is_build_input(relative: &Path) -> bool {
     let mut inside_buildsrc = false;
     let directories = relative.parent().into_iter().flat_map(Path::components);
     for directory in directories.filter_map(|part| part.as_os_str().to_str()) {
-        if inside_buildsrc && is_pruned_dir(directory, true) {
+        if inside_buildsrc && is_pruned_dir(directory, true, false) {
             return false;
         }
         inside_buildsrc |= directory == "buildSrc";
@@ -566,7 +584,7 @@ pub fn referenced_build_inputs<'a>(
     let Ok(root) = root.canonicalize().map(|path| strip_verbatim_prefix(&path)) else {
         return Vec::new();
     };
-    let mut collector = BuildFileCollector::new(root.clone());
+    let mut collector = BuildFileCollector::new(root.clone(), false);
     collector.walks_trees = false;
     if let Ok(settings) = crate::config::load_sync_from(&root) {
         for script in settings.gradle.init_scripts {
@@ -595,8 +613,20 @@ pub(super) fn is_tracked_build_file(path: &Path, build_root: &Path) -> bool {
     };
     if matches!(
         name,
-        "build.gradle" | "build.gradle.kts" | "pom.xml" | "gradle.properties"
+        "build.gradle"
+            | "build.gradle.kts"
+            | "pom.xml"
+            | "gradle.properties"
+            | "MODULE.bazel"
+            | "MODULE.bazel.lock"
+            | "WORKSPACE"
+            | "WORKSPACE.bazel"
+            | "BUILD"
+            | "BUILD.bazel"
+            | ".bazelrc"
+            | ".bazelversion"
     ) || is_settings_gradle(name)
+        || name.ends_with(".bzl")
     {
         return true;
     }

@@ -2582,7 +2582,10 @@ fn synced_modules(
         .canonicalize()
         .unwrap_or_else(|_| workspace_root.to_path_buf());
     let host = detected_compiler();
-    let synced_build = matches!(config.build_system.as_deref(), Some("maven" | "gradle"));
+    let synced_build = matches!(
+        config.build_system.as_deref(),
+        Some("maven" | "gradle" | "bazel")
+    );
     let workspace_platform = platform_view(jdk_view_release(config))
         .map(|(path, release)| vlie_salsa::PlatformArchive { path, release });
     // ADR-0645: `ct.sym` at each release a compilation names, as

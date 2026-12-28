@@ -774,14 +774,16 @@ the question is asked only where the answer can be acted on.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/window.rs,
-  crates/vlie-project/src/sync/first.rs]
+  crates/vlie-project/src/sync/first.rs,
+  crates/vlie-lsp/src/disk_sync.rs, crates/vlie-lsp/src/watch.rs,
+  crates/vlie-lsp/src/commands.rs]
 
 When a session starts with, or is given, a workspace folder that holds a
-Maven or Gradle descriptor and no synced project model, the LSP server
-MUST offer to sync it. A trusted folder with project sync set to
+Maven, Gradle, or Bazel descriptor and no synced project model, the LSP
+server MUST offer to sync it. A trusted folder with project sync set to
 automatic MUST start the sync without asking. For every other such
 folder the server MUST ask through `window/showMessageRequest`, once per
 folder and session, and an accepted sync MUST pass the same trust check

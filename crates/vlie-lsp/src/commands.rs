@@ -175,12 +175,31 @@ fn open_build_file(state: &mut ServerState, arguments: &[Value]) -> Ran {
         "pom.xml",
         "settings.gradle.kts",
         "settings.gradle",
+        "MODULE.bazel",
+        "WORKSPACE.bazel",
+        "WORKSPACE",
+        "BUILD.bazel",
+        "BUILD",
     ];
     let found = folders_of(state, arguments).into_iter().find_map(|root| {
-        names
-            .iter()
-            .map(|name| root.join(name))
-            .find(|path| path.is_file())
+        names.iter().find_map(|name| {
+            let path = root.join(name);
+            if !path.is_file() {
+                return None;
+            }
+            if *name == "WORKSPACE" {
+                let exact = std::fs::read_dir(&root)
+                    .ok()
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|entry| entry.file_name() == std::ffi::OsStr::new("WORKSPACE"));
+                if !exact {
+                    return None;
+                }
+            }
+            Some(path)
+        })
     });
     let Some(path) = found else {
         return done(Err(ResponseError::new(
@@ -359,5 +378,27 @@ mod tests {
         );
         drop(client_io);
         let _ = loop_task.await;
+    }
+
+    #[tokio::test]
+    async fn open_build_file_finds_bazel_workspace_descriptor_and_ignores_workspace_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir(root.join("workspace")).unwrap();
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.to_path_buf()];
+
+        assert!(open_build_file(&mut state, &[]).await.is_err());
+
+        std::fs::write(root.join("MODULE.bazel"), "").unwrap();
+        let loc = open_build_file(&mut state, &[])
+            .await
+            .expect("MODULE.bazel should open");
+        assert!(
+            loc["uri"]
+                .as_str()
+                .is_some_and(|u| u.ends_with("/MODULE.bazel")),
+            "{loc}"
+        );
     }
 }

@@ -295,11 +295,11 @@ jobs:
             echo "KOTLINX_COROUTINES_JAR=$RUNNER_TEMP/kotlin/kotlinx-coroutines-core-jvm.jar"
             echo "KOTLINX_SERIALIZATION_JAR=$RUNNER_TEMP/kotlin/kotlinx-serialization-core-jvm.jar"
           } >> "$GITHUB_ENV"
-      # The sync tests run real Gradle and Maven builds and fail when either is
-      # missing.
+      # The sync tests run real Gradle, Maven, and Bazel builds and fail when
+      # any is missing.
       - &test-tools
-        name: Install Gradle, Maven and nextest
-        run: mise install gradle maven github:nextest-rs/nextest
+        name: Install Gradle, Maven, Bazel and nextest
+        run: mise install gradle maven bazel github:nextest-rs/nextest
       # The API-change scenario compiles its result with javac and kotlinc
       # (REQ-1416).
       - &kotlinc
@@ -325,6 +325,17 @@ jobs:
           path: ~/.m2/repository
           key: maven-sync-tests-v1-${{ hashFiles('crates/vlie-project/src/sync/maven/compilation_tests.rs', 'mise.toml') }}
           restore-keys: maven-sync-tests-v1-
+      - &bazel-repository-cache
+        name: Restore the Bazel repository cache of the sync tests
+        id: bazel-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/bazel_sync.rs', 'crates/vlie-workspace/tests/bazel_bootstrap.rs', 'mise.toml') }}
+          restore-keys: bazel-sync-tests-v1-
+      - &bazel-repository-env
+        name: Point Bazel sync tests at the shared repository cache
+        run: echo "VLIE_TEST_BAZEL_REPO_CACHE=$HOME/.cache/bazel-repo-cache" >> "$GITHUB_ENV"
       # The `ci` profile runs every test, so one failure doesn't hide the rest
       # of the full run (AGENTS.md, the gate).
       - run: >-
@@ -347,6 +358,19 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+      - name: Find the downloaded Bazel repository cache
+        id: bazel-repository
+        if: github.ref == 'refs/heads/main' && steps.bazel-cache.outputs.cache-hit != 'true'
+        run: |
+          if [ -d ~/.cache/bazel-repo-cache/content_addressable ]; then
+            echo "filled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save the Bazel repository cache of the sync tests
+        if: steps.bazel-repository.outputs.filled == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: ${{ steps.bazel-cache.outputs.cache-primary-key }}
 
   # The tests of the changed crates and the gold fixtures the change can
   # affect, so a pull request that breaks them doesn't reach the merge queue,
@@ -374,6 +398,8 @@ jobs:
       - *kotlinc
       - *gradle-5
       - *maven-repository
+      - *bazel-repository-cache
+      - *bazel-repository-env
       # Clippy has its own job, for the whole workspace. The `ci` profile runs
       # every selected test, so one failure doesn't hide the others.
       - name: Test the change

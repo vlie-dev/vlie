@@ -76,9 +76,12 @@ fn grows_in(path: &Path, tree: &Path) -> bool {
     };
     let in_buildsrc =
         tree.file_name() == Some(OsStr::new("buildSrc")) || is_inside_buildsrc(path, tree);
+    let is_bazel = crate::detector::has_bazel_workspace_marker(tree);
     let pruned = relative.parent().is_some_and(|parent| {
         parent.components().any(|component| match component {
-            Component::Normal(name) => is_pruned_dir(&name.to_string_lossy(), in_buildsrc),
+            Component::Normal(name) => {
+                is_pruned_dir(&name.to_string_lossy(), in_buildsrc, is_bazel)
+            }
             _ => false,
         })
     });

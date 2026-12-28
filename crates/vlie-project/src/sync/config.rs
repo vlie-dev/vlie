@@ -460,7 +460,7 @@ impl ProjectConfig {
     pub fn module_deps_complete(&self) -> bool {
         self.module_edges_complete.unwrap_or(matches!(
             self.build_system.as_deref(),
-            Some("gradle" | "oracle")
+            Some("gradle" | "bazel" | "oracle")
         ))
     }
 
@@ -479,6 +479,7 @@ impl ProjectConfig {
         let candidates: &[&str] = match build_system {
             Some("gradle") => &["build.gradle.kts", "build.gradle"],
             Some("maven") => &["pom.xml"],
+            Some("bazel") => &["BUILD.bazel", "BUILD"],
             _ => &[],
         };
         candidates
@@ -492,19 +493,18 @@ impl ProjectConfig {
     pub fn build_descriptor(root: &Path, build_system: Option<&str>) -> Option<PathBuf> {
         if build_system.is_none() {
             return Self::build_descriptor(root, Some("gradle"))
-                .or_else(|| Self::build_descriptor(root, Some("maven")));
+                .or_else(|| Self::build_descriptor(root, Some("maven")))
+                .or_else(|| Self::build_descriptor(root, Some("bazel")));
         }
-        Self::module_descriptor(root, build_system).or_else(|| {
-            (build_system == Some("gradle"))
-                .then(|| {
-                    ["settings.gradle.kts", "settings.gradle"]
-                        .into_iter()
-                        .map(|name| root.join(name))
-                        .find(|path| {
-                            vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file()
-                        })
-                })
-                .flatten()
+        Self::module_descriptor(root, build_system).or_else(|| match build_system {
+            Some("gradle") => ["settings.gradle.kts", "settings.gradle"]
+                .iter()
+                .map(|name| root.join(name))
+                .find(|path| {
+                    vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file()
+                }),
+            Some("bazel") => crate::detector::bazel_workspace_marker(root),
+            _ => None,
         })
     }
 }

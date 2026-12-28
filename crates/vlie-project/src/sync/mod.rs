@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Build system sync: extract full project model via Gradle/Maven, the only
-//! build tools `vlie sync` reads (ADR-0532).
+//! Build system sync: extract full project model via Gradle, Maven, or Bazel.
 
+mod bazel;
 mod build_inputs;
 pub mod capture;
 mod capture_policy;
@@ -69,6 +69,7 @@ use crate::wrapper::BuildSystem;
 /// build file changed while the first run read them.
 const MAX_SYNC_ATTEMPTS: usize = 2;
 
+#[derive(Debug)]
 struct Extracted {
     config: ProjectConfig,
     raw_output: Option<PathBuf>,
@@ -457,6 +458,17 @@ pub fn sync_maven(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, S
     sync_locked(root, options, Some(BuildSystem::Maven))
 }
 
+/// Sync the build at `root` with Bazel, whatever tool its files name, as
+/// [`sync`] does: trust-gated, under `.vlie/sync.lock`, and published once
+/// with its build-file hashes.
+///
+/// # Errors
+///
+/// Returns what [`sync`] returns for a Bazel build.
+pub fn sync_bazel(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
+    sync_locked(root, options, Some(BuildSystem::Bazel))
+}
+
 /// One sync of the build at `root`, with the tool `fixed` or the one
 /// [`selected_build_system`] picks, holding `.vlie/sync.lock` from before the
 /// tool starts until the model is published.
@@ -718,6 +730,7 @@ fn build_model(
     let extracted = match build_system {
         BuildSystem::Gradle => gradle::extract(root, options, scope)?,
         BuildSystem::Maven => maven::extract(root, options)?,
+        BuildSystem::Bazel => bazel::extract(root, options)?,
         BuildSystem::Unknown => return Err(SyncError::NoBuild),
     };
     flight.builds[active_build].raw_output = extracted.raw_output;
@@ -786,6 +799,7 @@ fn selected_build_system(
         {
             BuildSystem::Gradle
         }
+        Some("bazel") if has_bazel_workspace(root) => BuildSystem::Bazel,
         _ => detect_build_system_or_wrapper(root),
     }
 }
@@ -795,6 +809,7 @@ fn resolve_build_system(root: &Path, named: Option<BuildSystemOverride>) -> Buil
         .map(|bs| match bs {
             BuildSystemOverride::Gradle => BuildSystem::Gradle,
             BuildSystemOverride::Maven => BuildSystem::Maven,
+            BuildSystemOverride::Bazel => BuildSystem::Bazel,
         })
         .unwrap_or_else(|| detect_build_system_or_wrapper(root))
 }
@@ -818,8 +833,10 @@ fn build_tool_display(detected: BuildSystem, recorded_build_system: Option<&str>
     match detected {
         BuildSystem::Gradle => "Gradle",
         BuildSystem::Maven => "Maven",
+        BuildSystem::Bazel => "Bazel",
         BuildSystem::Unknown => match recorded_build_system {
             Some("maven") => "Maven",
+            Some("bazel") => "Bazel",
             _ => "Gradle",
         },
     }
@@ -834,9 +851,15 @@ fn detect_build_system(root: &Path) -> BuildSystem {
         BuildSystem::Gradle
     } else if root.join("pom.xml").exists() {
         BuildSystem::Maven
+    } else if has_bazel_workspace(root) {
+        BuildSystem::Bazel
     } else {
         BuildSystem::Unknown
     }
+}
+
+pub(super) fn has_bazel_workspace(root: &Path) -> bool {
+    crate::detector::has_bazel_workspace_marker(root)
 }
 
 fn has_gradle_wrapper(root: &Path) -> bool {

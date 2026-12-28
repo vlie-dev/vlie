@@ -213,9 +213,9 @@ progress from a lost daemon connection before replaying the editor state
   carries the stale-model diagnostic until a sync (`SPC-0262`,
   `REQ-1132`). `sync.rs` forwards `ServerState::client_trust` into
   `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the
-  same trust gate before running Gradle or Maven. All sync requests read
-  the workspace `[sync]` settings (`SPC-0770`), including offline mode
-  and the build timeout.
+  same trust gate before running Gradle, Maven, or Bazel. All sync
+  requests read the workspace `[sync]` settings (`SPC-0770`), including
+  offline mode and the build timeout.
 - **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders
   of the session at `initialized`, and each folder
   `workspace/didChangeWorkspaceFolders` adds, are checked as they join,
@@ -226,7 +226,8 @@ progress from a lost daemon connection before replaying the editor state
   its settings. If the latest request fails, or the client has no
   `workspace/configuration`, the settings in force decide. A folder is a
   candidate when `vlie_project::needs_first_sync` holds (a `pom.xml`,
-  `build.gradle(.kts)` or `settings.gradle(.kts)` at its root and no
+  `build.gradle(.kts)`, `settings.gradle(.kts)`, `MODULE.bazel`,
+  `WORKSPACE.bazel`, or `WORKSPACE` file at its root and no
   `.vlie/project.json`), and it is offered unless a sync of it already
   runs. With `vlie.sync` `"automatic"` a trusted folder starts its sync
   at once, with the usual progress. Any other folder, an untrusted one

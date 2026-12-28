@@ -120,7 +120,7 @@ pub(crate) fn files_changed(
         if crate::staleness::is_published_model(&path) {
             continue;
         }
-        if is_build_file(&path) {
+        if crate::disk_sync::is_build_file(&path) {
             let Some(root) = folder_holding(&state.roots, &path) else {
                 continue;
             };
@@ -196,19 +196,6 @@ fn is_source(path: &Path) -> bool {
     matches!(
         path.extension().and_then(|e| e.to_str()),
         Some("java" | "kt" | "kts")
-    )
-}
-
-fn is_build_file(path: &Path) -> bool {
-    matches!(
-        path.file_name().and_then(|n| n.to_str()),
-        Some(
-            "build.gradle"
-                | "build.gradle.kts"
-                | "settings.gradle"
-                | "settings.gradle.kts"
-                | "pom.xml"
-        )
     )
 }
 
@@ -637,9 +624,17 @@ mod tests {
 
     #[test]
     fn build_files_and_sources_are_told_apart() {
-        assert!(is_build_file(Path::new("/w/app/build.gradle.kts")));
-        assert!(is_build_file(Path::new("/w/pom.xml")));
-        assert!(!is_build_file(Path::new("/w/App.java")));
+        assert!(crate::disk_sync::is_build_file(Path::new(
+            "/w/app/build.gradle.kts"
+        )));
+        assert!(crate::disk_sync::is_build_file(Path::new("/w/pom.xml")));
+        assert!(crate::disk_sync::is_build_file(Path::new(
+            "/w/MODULE.bazel"
+        )));
+        assert!(crate::disk_sync::is_build_file(Path::new(
+            "/w/app/BUILD.bazel"
+        )));
+        assert!(!crate::disk_sync::is_build_file(Path::new("/w/App.java")));
         assert!(is_source(Path::new("/w/App.kt")));
     }
 

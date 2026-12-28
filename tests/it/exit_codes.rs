@@ -69,7 +69,7 @@ fn an_invalid_value_names_its_reason_once() {
     assert_eq!(
         stderr.lines().next(),
         Some(
-            "vlie: invalid value 'ant' for '--build-system <BUILD_SYSTEM>': expected 'gradle' or 'maven'"
+            "vlie: invalid value 'ant' for '--build-system <BUILD_SYSTEM>': expected 'gradle', 'maven', or 'bazel'"
         )
     );
 }

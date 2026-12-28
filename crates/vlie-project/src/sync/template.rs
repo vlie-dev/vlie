@@ -313,6 +313,7 @@ fn build_tool(build_system: BuildSystem) -> Option<BuildTool> {
     match build_system {
         BuildSystem::Gradle => Some(BuildTool::Gradle),
         BuildSystem::Maven => Some(BuildTool::Maven),
+        BuildSystem::Bazel => Some(BuildTool::Bazel),
         BuildSystem::Unknown => None,
     }
 }
