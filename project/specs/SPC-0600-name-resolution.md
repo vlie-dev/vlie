@@ -223,14 +223,17 @@ own supertypes through headers.
 Kotlin's written supertype list is classified by resolved class and
 interface kind, as the compilation of the declaring file reads it. If a
 written Kotlin supertype is unresolved and no class supertype resolves,
-the superclass is unknown. A bare Kotlin object expression (`object {}`)
-or a class with only resolved interface clauses receives its implicit
-root (`kotlin.Any`). The query supplies the implicit roots of the
-language, and those of Java for a Kotlin class read as its class file. A
-Kotlin root that the compilation of the file doesn't see is the one any
-archive of the workspace declares, and the modeled builtin when none
-does, so a compilation without the standard library still knows the
-members its classes inherit. A qualified Java anonymous creation
+the superclass is unknown, except for an `enum class`, which cannot
+inherit from a class and still receives its implicit enum superclass
+(`kotlin.Enum`, or `java.lang.Enum` in a JVM view). A bare Kotlin object
+expression (`object {}`) or a class or enum with only resolved interface
+clauses receives its implicit root (`kotlin.Any` or `kotlin.Enum`). The
+query supplies the implicit roots of the language, and those of Java for
+a Kotlin class read as its class file. A Kotlin root that the
+compilation of the file doesn't see is the one any archive of the
+workspace declares, and the modeled builtin when none does, so a
+compilation without the standard library still knows the members its
+classes inherit. A qualified Java anonymous creation
 (`outer.new Inner() {}`) needs the inferred type of its enclosing
 instance and contributes no written edge here; `vlie-infer`
 (`qualified_anonymous`) supplies the inferred supertype and inherited

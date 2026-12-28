@@ -534,7 +534,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/07-context-and-receivers/NestedNearerBindingsShadowOuterIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/NestedLocalStatementScopeOrderIsFlagged.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassWithInterfacesClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -544,7 +545,7 @@ features.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
@@ -556,7 +557,8 @@ features.
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt,
+  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassNearMiss.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file
 at the project's language version and enabled features, Vlie MUST report

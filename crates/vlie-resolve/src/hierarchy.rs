@@ -281,9 +281,11 @@ impl<'db> Clauses<'_, 'db> {
             superclass.is_some() == class.is_some() && implemented.len() == interfaces.len();
         // In Kotlin any written entry can name the superclass, so an
         // unresolved one leaves that edge unknown unless another entry
-        // resolves to a class.
+        // resolves to a class — except for enums, which cannot inherit from a
+        // class and always have `kotlin.Enum` (or `java.lang.Enum` in JVM
+        // views) as their implicit superclass.
         let can_supply_implicit = if kotlin {
-            complete
+            complete || self.kind == DeclKind::Enum
         } else {
             superclass.is_none()
         };
