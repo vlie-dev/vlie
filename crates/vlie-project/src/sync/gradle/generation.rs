@@ -156,6 +156,19 @@ pub(crate) fn remove_raw_files(output_path: &Path) {
     let _ = std::fs::remove_file(state_path_for(output_path));
 }
 
+struct GenerationContext<'a> {
+    gradle: &'a Path,
+    root: &'a Path,
+    java_home: &'a str,
+    options: &'a SyncOptions,
+}
+
+#[derive(Default)]
+struct TaskGraphMetadata {
+    owners: FxHashMap<String, Vec<(String, String)>>,
+    deps: FxHashMap<String, Vec<String>>,
+}
+
 /// Runs `vlieGenerate` before `vlieProjectModel` so generated sources exist on
 /// disk when the model is extracted, attributing every failed, unplannable, or
 /// skipped generator to its owning compilation(s).
@@ -171,6 +184,12 @@ pub(super) fn run_generation(
     options: &SyncOptions,
     state: &mut GenerationState,
 ) -> Result<Option<std::process::Output>, SyncError> {
+    let ctx = GenerationContext {
+        gradle,
+        root,
+        java_home,
+        options,
+    };
     let mut args: Vec<PathBuf> = model_args
         .iter()
         .map(|a| {
@@ -182,18 +201,8 @@ pub(super) fn run_generation(
         })
         .chain(std::iter::once(PathBuf::from("--continue")))
         .collect();
-    let mut task_owners: FxHashMap<String, Vec<(String, String)>> = FxHashMap::default();
-    let mut generator_deps: FxHashMap<String, Vec<String>> = FxHashMap::default();
-    match plan_generation(
-        gradle,
-        &mut args,
-        root,
-        java_home,
-        options,
-        &mut task_owners,
-        &mut generator_deps,
-        state,
-    ) {
+    let mut graph = TaskGraphMetadata::default();
+    match plan_generation(&ctx, &mut args, &mut graph, state) {
         Ok(output) => {
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -201,7 +210,7 @@ pub(super) fn run_generation(
                 if !missing.is_empty() && !has_skip_native_codegen(model_args) {
                     record_missing_protoc_plugins(
                         &missing,
-                        &task_owners,
+                        &graph.owners,
                         &mut state.skipped_native,
                     );
                     options.report_warn(&format!(
@@ -211,16 +220,7 @@ pub(super) fn run_generation(
                     ));
                     let mut fallback = args.clone();
                     fallback.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
-                    match plan_generation(
-                        gradle,
-                        &mut fallback,
-                        root,
-                        java_home,
-                        options,
-                        &mut task_owners,
-                        &mut generator_deps,
-                        state,
-                    ) {
+                    match plan_generation(&ctx, &mut fallback, &mut graph, state) {
                         Ok(retry) if retry.status.success() => {
                             model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
                             state.outcome.merge_from(&state.skipped_native);
@@ -231,8 +231,8 @@ pub(super) fn run_generation(
                             state.outcome.merge_from(&state.skipped_native);
                             let retry_summary = collect_failed_generator_tasks(
                                 &retry,
-                                &task_owners,
-                                &generator_deps,
+                                &graph.owners,
+                                &graph.deps,
                                 &mut state.outcome,
                             );
                             if retry_summary.generator_failures == 0
@@ -254,8 +254,8 @@ pub(super) fn run_generation(
                 let before = state.outcome.has_attribution();
                 let summary = collect_failed_generator_tasks(
                     &output,
-                    &task_owners,
-                    &generator_deps,
+                    &graph.owners,
+                    &graph.deps,
                     &mut state.outcome,
                 );
                 let only_user_compile_errors = !before
@@ -296,30 +296,26 @@ pub(super) fn run_generation(
 
 /// Runs `vlieGenerate`, leaving out each task Gradle cannot plan.
 fn plan_generation(
-    gradle: &Path,
+    ctx: &GenerationContext<'_>,
     args: &mut Vec<PathBuf>,
-    root: &Path,
-    java_home: &str,
-    options: &SyncOptions,
-    task_owners: &mut FxHashMap<String, Vec<(String, String)>>,
-    generator_deps: &mut FxHashMap<String, Vec<String>>,
+    graph: &mut TaskGraphMetadata,
     state: &mut GenerationState,
 ) -> Result<std::process::Output, SyncError> {
     let mut excluded = 0;
     loop {
-        let output = invoke_gradle(gradle, args, root, java_home, options)?;
+        let output = invoke_gradle(ctx.gradle, args, ctx.root, ctx.java_home, ctx.options)?;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        collect_task_owners(&stderr, task_owners);
-        collect_generator_deps(&stderr, generator_deps);
+        collect_task_owners(&stderr, &mut graph.owners);
+        collect_generator_deps(&stderr, &mut graph.deps);
         collect_skipped_generators(
             &stderr,
-            task_owners,
+            &graph.owners,
             &mut state.outcome,
             &mut state.skipped_native,
         );
         for warning in prefixed_lines(&stderr, "vlie-generator-warning: ") {
-            record_generator_warning(warning, task_owners, &mut state.outcome);
-            report_once(warning, &mut state.reported, options);
+            record_generator_warning(warning, &graph.owners, &mut state.outcome);
+            report_once(warning, &mut state.reported, ctx.options);
         }
         if output.status.success() || excluded == MAX_EXCLUDED_TASKS {
             return Ok(output);
@@ -334,14 +330,14 @@ fn plan_generation(
         if args.iter().any(|arg| arg.as_os_str() == task) {
             return Ok(output);
         }
-        attribute_task_failure(task, task_owners, &mut state.outcome);
+        attribute_task_failure(task, &graph.owners, &mut state.outcome);
         state.outcome.record_reason(format!(
             "source generation left out task {task}, which cannot be planned: {cause}"
         ));
         report_once(
             &format!("source generation left out task {task}, which cannot be planned: {cause}"),
             &mut state.reported,
-            options,
+            ctx.options,
         );
         args.push(PathBuf::from("--exclude-task"));
         args.push(PathBuf::from(task));
