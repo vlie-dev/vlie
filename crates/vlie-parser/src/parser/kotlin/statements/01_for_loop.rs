@@ -64,15 +64,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) -> CompletedMarker {
         // Simple variable wrapped in KT_PARAM (may have modifier keywords, annotations,
         // or even val/var — PSI accepts all of these in for-loop variable position).
         let param = p.start();
-        // Only parse modifiers if the current IDENT is not a for-loop variable name
-        // (e.g. `value` followed by `in`). Same issue as parse_class_param D106.
-        let is_for_var = p.at(SyntaxKind::IDENT)
-            && (p.nth(1) == SyntaxKind::KT_IN_KW
-                || (p.nth(1) == SyntaxKind::IDENT && p.nth_text(1) == "in")
-                || p.nth(1) == SyntaxKind::COLON);
-        if !is_for_var {
-            crate::parser::kotlin::declarations::parse_modifiers_pub(p);
-        }
+        crate::parser::kotlin::declarations::parse_param_modifiers(p);
         // PSI also accepts explicit `val`/`var` before the loop variable name
         if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
             p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInForParam);

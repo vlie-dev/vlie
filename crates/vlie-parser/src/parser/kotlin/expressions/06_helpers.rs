@@ -513,50 +513,7 @@ pub(crate) fn parse_lambda_param(p: &mut Parser) {
                 let component = p.start();
                 // Optional modifiers/annotations before the entry name (e.g. `private inline a`).
                 // PSI: VALUE_PARAMETER(MODIFIER_LIST(private, inline), IDENTIFIER(a))
-                // Guard: a modifier keyword is only a modifier here if it is followed by ANOTHER
-                // modifier/annotation OR by a non-modifier IDENT (the actual entry name).
-                // If the modifier keyword is followed by `,`, `)`, `]`, `->`, `=` or `:`, it IS
-                // the entry name.
-                let has_leading_modifier = p.at(SyntaxKind::AT)
-                    || (p.at(SyntaxKind::IDENT)
-                        && crate::parser::kotlin::declarations::is_modifier_keyword_pub(
-                            p.current_text(),
-                        )
-                        && !matches!(
-                            p.nth(1),
-                            SyntaxKind::COMMA
-                                | SyntaxKind::R_PAREN
-                                | SyntaxKind::R_BRACKET
-                                | SyntaxKind::ARROW
-                                | SyntaxKind::EQ
-                                | SyntaxKind::COLON
-                        ));
-                if has_leading_modifier {
-                    let mod_m = p.start();
-                    loop {
-                        if p.at(SyntaxKind::AT) {
-                            crate::parser::kotlin::declarations::parse_annotation(p);
-                        } else if p.at(SyntaxKind::IDENT)
-                            && crate::parser::kotlin::declarations::is_modifier_keyword_pub(
-                                p.current_text(),
-                            )
-                            && !matches!(
-                                p.nth(1),
-                                SyntaxKind::COMMA
-                                    | SyntaxKind::R_PAREN
-                                    | SyntaxKind::R_BRACKET
-                                    | SyntaxKind::ARROW
-                                    | SyntaxKind::EQ
-                                    | SyntaxKind::COLON
-                            )
-                        {
-                            p.bump(); // modifier keyword
-                        } else {
-                            break;
-                        }
-                    }
-                    mod_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-                }
+                crate::parser::kotlin::declarations::parse_param_modifiers(p);
                 // Optional val/var (name-based destructuring)
                 if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
                     p.bump();

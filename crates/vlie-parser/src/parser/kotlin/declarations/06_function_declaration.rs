@@ -496,8 +496,8 @@ pub(crate) fn parse_fun_param_list(p: &mut Parser) {
 pub(crate) fn parse_fun_param(p: &mut Parser) {
     let saved_ctx = p.context_error_code;
     let m = p.start();
-    // Optional parameter modifiers (annotations + modifier keywords that precede another modifier or name:)
-    parse_param_modifiers_full(p);
+    // Optional parameter modifiers
+    parse_param_modifiers(p);
     // Optional val/var (valid in primary constructors, error elsewhere but still parse)
     if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
         p.bump();

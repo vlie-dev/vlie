@@ -145,16 +145,14 @@ fn skip_to_fn_type_param_recovery(p: &mut Parser) {
 pub(crate) fn parse_function_type_param(p: &mut Parser) {
     let m = p.start();
     // Annotations/modifiers before the type or parameter name.
-    // Guard: IDENT followed by `:` is the parameter name, not a modifier.
+    // Guard: a keyword that is the parameter name or the type is not a modifier.
     let mut has_modifiers = false;
     let mod_m = p.start();
     while p.at(SyntaxKind::AT)
-        || (p.at(SyntaxKind::IDENT)
-            && crate::parser::kotlin::declarations::is_modifier_keyword_pub(p.current_text())
+        || (crate::parser::kotlin::declarations::at_param_modifier_keyword(p)
             // `suspend` is valid as a function-type modifier (e.g. `suspend () -> Unit`);
             // leave it for `expect_type` rather than banning it here.
-            && p.current_text() != "suspend"
-            && p.nth(1) != SyntaxKind::COLON)
+            && p.current_text() != "suspend")
         || (p.at(SyntaxKind::KT_IN_KW) && p.nth(1) != SyntaxKind::COLON)
     {
         has_modifiers = true;

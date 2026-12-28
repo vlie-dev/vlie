@@ -700,6 +700,11 @@ Reparse boundaries by mode:
   lists in both parsers are part of the compatibility contract so
   existing code can keep using those words as identifiers outside their
   contextual positions.
+- **Kotlin soft keywords in parameters**: in a primary constructor,
+  function, setter or `for` parameter, a function-type parameter and a
+  lambda destructuring entry, a soft modifier keyword is a name, not a
+  modifier, when the next token is `:`, `,`, `=`, `)`, `]`, `->` or
+  `in`. So `vararg data: Int` declares the parameter `data`.
 
 ### Operator grouping (`REQ-9011`)
 
