@@ -150,21 +150,16 @@ nullability = "off"
   raw PascalCase Rust variant identifiers with no reverse registry; a
   hand-maintained friendly-name table drifts, and mechanical
   PascalCase-to-kebab-case derivation requires collision checking across
-  hundreds of codes. The cost is that hand-authored `.vlie.toml` files
-  use opaque codes and rely on inline comments for readability; revisit
-  friendly kebab-case rule names only when hand-authored `.vlie.toml`
-  usage justifies maintaining a derived, collision-checked name
-  registry.
+  hundreds of codes. Hand-authored `.vlie.toml` files use inline
+  comments for readability.
 - `[lint.categories]` keys each entry by the kebab-case `MM` subject
   category slug (`Category::from_slug`, `REQ-3307`) and accepts the same
   five values. Bulk toggling uses `MM` subject categories rather than
   analysis stages because users reason about problem domains such as
   `nullability`, not internal pipeline stages; stage-based toggling is
-  excluded. Reconsider if users repeatedly need to toggle groups of
-  codes that cut across `MM` categories, or if theme renumbering moves
-  codes between categories. Disabling or re-leveling a category affects
-  only configurable codes in that category; hard compiler errors keep
-  their fixed `Error` level (`REQ-7803`). A category level turns no
+  excluded. Disabling or re-leveling a category affects only
+  configurable codes in that category; hard compiler errors keep their
+  fixed `Error` level (`REQ-7803`). A category level turns no
   default-off code on: only a `[lint.rules]` level does
   (`DiagnosticsConfig::runs`), and a code turned on that way keeps its
   own level over its category's.

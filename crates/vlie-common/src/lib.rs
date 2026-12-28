@@ -25,6 +25,15 @@
 //! | Existing and missing canonical filesystem targets round-trip through logical paths. | a pure data structure or algorithm | REQ-6221 | `path::tests::logical_path_round_trips_to_a_canonical_filesystem_target` |
 //! | Windows verbatim drive and UNC logical paths recover native separators. | a pure data structure or algorithm | REQ-6221 | `path::tests::windows_verbatim_logical_paths_restore_native_separators` |
 //! | Relative path joins preserve native symlink parent traversal outside Windows verbatim roots. | a pure data structure or algorithm | — | `path::tests::join_path_preserves_native_join_for_ordinary_paths` |
+//! | A diagnostic tier holds exactly the codes of its decided themes, per language. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::a_tier_holds_the_codes_of_its_decided_themes` |
+//! | An advisory group holds every advisory code of its language. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::an_advisory_group_holds_every_advisory_code_of_its_language` |
+//! | `compiler-warnings` holds every configurable compiler warning. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::compiler_warnings_holds_every_configurable_compiler_warning` |
+//! | An `xlint:` group holds every code of its javac lint category. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::an_xlint_group_holds_every_code_of_its_category` |
+//! | No group holds a non-configurable or internal code. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::no_fixed_or_internal_code_is_in_any_group` |
+//! | The built-in group spellings are exactly the specified ones. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::the_built_in_spellings_are_exactly_the_specified_ones` |
+//! | A name outside the built-in set names no group. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::a_name_outside_the_built_in_set_is_rejected` |
+//! | An unknown group name suggests the closest valid one. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::an_unknown_name_suggests_the_closest_one` |
+//! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `spelling::tests::picks_the_fewest_edits_and_the_first_of_equals` |
 
 pub mod alloc_stats;
 pub mod cancellation;
