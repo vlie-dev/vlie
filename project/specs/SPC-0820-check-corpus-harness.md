@@ -481,6 +481,12 @@ dependencies, and each residual cause has tracked attribution. The model
 reports an unresolved metadata provider for non-JVM and web source sets
 separately from the counted diagnostics.
 
+The `kscript` baseline records 15 unresolved implicit-receiver extension
+calls in assertions on binary Kotlin property references. The reference
+compiler accepts the corresponding property-reference reduction with the
+pinned dependency archives, and the residual diagnostics have tracked
+attribution.
+
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the
 severity floor is result-neutral because baselines track only errors,
