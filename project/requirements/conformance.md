@@ -458,6 +458,7 @@ compiler-internal diagnostics are out of scope.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt,
@@ -509,7 +510,9 @@ features.
 - revised: 2026-12-24
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitValReadReportsModifier.kt,
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
   tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,

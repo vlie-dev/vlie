@@ -470,7 +470,7 @@ Key CFG lowering invariants and trade-offs:
   it alone causes. Only the Kotlin builder (`builder::kotlin_cfg`)
   records dead edges. `DefiniteAssignment` and `PossiblyAssigned` follow
   them, so Kotlin dead code is checked from the state its jumps leave,
-  as kotlinc checks it: a read of a local the code before the jump left
+  as kotlinc does: a read of a non-`lateinit` local a prior jump left
   unassigned reports `K21001`, and an assignment to a `val` it assigned
   reports `K21002` (`SPC-1720`), while Java dead code keeps the vacuous
   state. When control enters a Kotlin `try` and no path completes into
@@ -694,6 +694,9 @@ Kotlin flow builds the CFG with empty `BodyConstants` and empty
   property read reported under the implicit-type cycle rule (K10001,
   SPC-1610) is excluded from this check. A forward read of a property
   whose initializer computes its own type still requires assignment.
+  Reads of `lateinit` locals (`Body::lateinit_locals`) are exempt from
+  this diagnostic, including declarations with an invalid modifier. The
+  assignment facts continue to describe actual writes.
 - `K21002 KValReassignment` (`final_write_violations` for `!is_mutable`,
   mapping every `FinalViolation` variant to `K21002`).
 - `K11010 KTailRecursionInTry` (`tailrec` function calling itself inside

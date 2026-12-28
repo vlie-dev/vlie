@@ -208,6 +208,9 @@ lint category, and `Counterpart::Kotlinc` in
 
 ## Failure paths
 
+- A local declared with `lateinit val` reports `K02016` on its
+  declaration. A read of that binding is exempt from `K21001` because
+  recovery retains the `lateinit` modifier in HIR.
 - `K21001` and `K21002`: run even when `Expr::Missing` recovery nodes
   appear elsewhere in the body because `Expr::Missing` lowers as an
   inert `CfgOp::Expr` and a malformed `Stmt::Let` initializer still
