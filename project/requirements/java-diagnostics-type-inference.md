@@ -1536,13 +1536,16 @@ connected components of the dependency graph leaves first and its
 
 - class: functional
 - status: approved
-- revised: 2026-12-06
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-5821]
 - tests:
   [tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_generic_function_type.java,
   tests/diagnostics/java/10-type-inference/LambdaBodyNeitherValueNorVoidCompatible_overloaded_call.java,
-  tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_compact_over_raw_diagnostics.java]
+  tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_compact_over_raw_diagnostics.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_result_bounds.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_deferred_callback_result_bounds.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_overloaded_reference_result_conversion.java]
 
 When a Java lambda or inexact method reference joins the inference of
 the generic invocation it is an argument of, Java type inference MUST
@@ -1553,7 +1556,10 @@ the argument MUST depend on those inputs in the resolution order, so
 `<T, R> R call(Function<T, R>)` and `<X> List<X> generate(String)`
 resolves `T` to `Object` and reports J11003 at the reference, because
 javac 25 orders a stuck argument's inputs first (JLS 18.5.2.2) and
-reports the argument mismatch as `prob.found.req` at the argument.
+reports the argument mismatch as `prob.found.req` at the argument. A
+released constraint that cannot reduce MUST be reported as an argument
+mismatch; incompatible inference bounds produced by successful
+reductions MUST retain their inference diagnostic (JLS 18.3).
 
 ## REQ-5826
 
@@ -1636,13 +1642,16 @@ with `compiler.misc.diamond.and.explicit.params`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-2311]
 - tests:
   [tests/diagnostics/java/08-type-compatibility/InvalidMethodReference.java,
   tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_ambiguous_static_and_instance_search.java,
-  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_arity_selects_constructor_overload_negative.java]
+  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_arity_selects_constructor_overload_negative.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_shapes_negative.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_overloaded_reference_cannot_narrow.java]
 
 When a Java invocation whose method is selected has a method reference
 argument, Java type inference MUST check the reference against the
@@ -1651,7 +1660,10 @@ inferred type arguments, so `each(Probe::over, 1)` against
 `<T> void each(Consumer<T>, T)` with `over(String)` and `over(Thread)`
 reports J11003 and `plain(Probe::over)` against
 `plain(Consumer<Integer>)` reports J08010, matching javac 25 (JLS
-15.12.2.6, 15.13.1).
+15.12.2.6, 15.13.1). An inexact reference MUST accept a resolved
+callback input that converts to the referenced method's parameter by
+unboxing followed by primitive widening, and MUST reject an incompatible
+conversion such as unboxing and narrowing (JLS 5.3, 18.5.2.2).
 
 ## REQ-6032
 

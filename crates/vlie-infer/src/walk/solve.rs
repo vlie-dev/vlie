@@ -115,12 +115,23 @@ pub(crate) enum JoinedKind<'db> {
     /// implicitly typed one the check phase attributed once its input
     /// variables were resolved (JLS 18.5.2.2).
     Lambda(JoinedLambda<'db>),
-    /// An inexact method reference to a generic method whose return type
-    /// names its own type parameters (ADR-0652): JLS 18.2.1 reduces it to
-    /// the bound set of an invocation of that method with the function
-    /// type's parameters as arguments and its result as the target (JLS
-    /// 18.5.2.1), whose variables join the enclosing call's.
-    MethodRef(super::func::ReferencedMethod<'db>),
+    /// An inexact method reference whose compatibility constraints wait
+    /// until the function type's inputs are instantiated (JLS 18.5.2.2).
+    MethodRef(JoinedReference<'db>),
+}
+
+/// A reference supplies either the method's own inference problem or an
+/// already attributed signature (JLS 18.2.1).
+#[derive(Clone, Debug)]
+pub(crate) enum JoinedReference<'db> {
+    /// The referenced method's type variables join the enclosing call.
+    Generic(super::func::ReferencedMethod<'db>),
+    /// The signature selected against the resolved target inputs, with an
+    /// unbound instance reference's receiver included in its parameters.
+    Signature {
+        params: Box<[Type<'db>]>,
+        ret: Type<'db>,
+    },
 }
 
 /// What an attributed lambda brings to an invocation's bound set:
@@ -1464,35 +1475,45 @@ fn join_argument<'db>(
             let Some((sam_params, sam_ret)) = super::func::extract_sam_signature(param, ctx) else {
                 return;
             };
-            let vars = fresh_vars(
-                ctx,
-                policy,
-                sess,
-                method.owner,
-                &method.declared_bounds,
-                &[],
-            );
-            let to_ref_vars =
-                |t: Type<'db>| super::call::substitute_type_params(ctx, method.owner, t, &vars);
+            let (params, actuals, ret, vars) = match method {
+                JoinedReference::Generic(method) => {
+                    let vars = fresh_vars(
+                        ctx,
+                        policy,
+                        sess,
+                        method.owner,
+                        &method.declared_bounds,
+                        &[],
+                    );
+                    let to_ref_vars =
+                        |t| super::call::substitute_type_params(ctx, method.owner, t, &vars);
+                    let params = method.params.iter().copied().map(to_ref_vars).collect();
+                    let ret = to_ref_vars(method.ret);
+                    (params, method.actuals(&sam_params), ret, vars)
+                }
+                JoinedReference::Signature { params, ret } => {
+                    (params.to_vec(), sam_params.as_slice(), *ret, Vec::new())
+                }
+            };
             // An inexact reference is stuck on the function type's
             // parameters (JLS 18.5.2.2): javac resolves them first and
             // searches the reference's method with their instantiations, so
             // `call(S::gen)` for `<T, R> R call(Function<T, R>)` and `<X>
             // List<X> gen(String)` resolves `T` to `Object`, which `gen`
             // doesn't take.
-            let mut constraints: Vec<Constraint<'db>> = method
-                .params
-                .iter()
-                .zip(method.actuals(&sam_params))
-                .map(|(declared, actual)| {
-                    compatible(to_vars(*actual), to_ref_vars(*declared), source)
-                })
+            // In particular, Integer -> long is checked after the input
+            // becomes proper, so reduction checks unboxing and widening
+            // instead of bounding an inference variable by Long (JLS 18.2.2).
+            let mut constraints: Vec<Constraint<'db>> = params
+                .into_iter()
+                .zip(actuals)
+                .map(|(declared, actual)| compatible(to_vars(*actual), declared, source))
                 .collect();
             let sam_ret = to_vars(sam_ret);
             let mut outputs = sess.vars_in(db, sam_ret);
             if !crate::kotlin_view::is_unit(db, sam_ret) {
                 let site = argument_capture_site(source);
-                let ret = super::resolve::capture_java_type(ctx, to_ref_vars(method.ret), site);
+                let ret = super::resolve::capture_java_type(ctx, ret, site);
                 outputs.extend(sess.vars_in(db, ret));
                 constraints.push(compatible(ret, sam_ret, source));
             }
