@@ -36,16 +36,6 @@
       "code": "K06004"
     },
     {
-      "file": "clients/graphql-kotlin-ktor-client/src/test/kotlin/com/expediagroup/graphql/client/ktor/GraphQLKtorClientTest.kt",
-      "line": 566,
-      "code": "K17002"
-    },
-    {
-      "file": "clients/graphql-kotlin-spring-client/src/test/kotlin/com/expediagroup/graphql/client/spring/GraphQLWebClientTest.kt",
-      "line": 573,
-      "code": "K17002"
-    },
-    {
       "file": "executions/graphql-kotlin-automatic-persisted-queries/src/main/kotlin/com/expediagroup/graphql/apq/provider/AutomaticPersistedQueriesExtension.kt",
       "line": 4,
       "code": "K16016"
@@ -279,11 +269,6 @@
       "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/hooks/FlowSubscriptionSchemaGeneratorHooksTest.kt",
       "line": 59,
       "code": "K06008"
-    },
-    {
-      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/hooks/SchemaGeneratorHooksTest.kt",
-      "line": 297,
-      "code": "K06004"
     },
     {
       "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/hooks/SchemaGeneratorHooksTest.kt",
@@ -539,21 +524,6 @@
       "file": "plugins/client/graphql-kotlin-client-generator/src/test/kotlin/com/expediagroup/graphql/plugin/client/generator/GraphQLTestUtils.kt",
       "line": 85,
       "code": "K06008"
-    },
-    {
-      "file": "plugins/graphql-kotlin-gradle-plugin/src/main/kotlin/com/expediagroup/graphql/plugin/gradle/GraphQLGradlePlugin.kt",
-      "line": 110,
-      "code": "K17003"
-    },
-    {
-      "file": "plugins/graphql-kotlin-gradle-plugin/src/main/kotlin/com/expediagroup/graphql/plugin/gradle/GraphQLGradlePlugin.kt",
-      "line": 126,
-      "code": "K17003"
-    },
-    {
-      "file": "plugins/graphql-kotlin-gradle-plugin/src/main/kotlin/com/expediagroup/graphql/plugin/gradle/GraphQLGradlePlugin.kt",
-      "line": 134,
-      "code": "K17003"
     },
     {
       "file": "plugins/graphql-kotlin-gradle-plugin/src/main/kotlin/com/expediagroup/graphql/plugin/gradle/tasks/GraphQLGenerateSDLTask.kt",
