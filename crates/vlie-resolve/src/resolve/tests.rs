@@ -19,7 +19,81 @@ fn func_loc(db: &TestDb, sf: vlie_salsa::SourceFile, member_idx: u32) -> Functio
     )
 }
 
-// Direct re-exports from `super` are used throughout these tests.
+// These tests resolve below inference, so resolution reads only written facts.
+
+fn resolve_name_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    ns: Namespace,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    super::resolve_name_in_body(
+        db,
+        file_import_map,
+        func,
+        body,
+        scope,
+        name,
+        ns,
+        &WrittenFacts,
+    )
+}
+
+fn resolve_name_in_body_any<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    ns: Namespace,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    super::resolve_name_in_body_any(
+        db,
+        file_import_map,
+        func,
+        body,
+        scope,
+        name,
+        ns,
+        &WrittenFacts,
+    )
+}
+
+fn resolve_callee_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    super::resolve_callee_in_body(db, file_import_map, func, body, scope, name, &WrittenFacts)
+}
+
+fn resolve_path<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    path: &Path,
+) -> PathResolution<'db> {
+    super::resolve_path(db, file_import_map, func, body, scope, path, &WrittenFacts)
+}
+
+fn visible_names_at<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    scope: ScopeIdx<'db>,
+    ns: Namespace,
+    prefix: Option<&str>,
+) -> Vec<crate::types::CompletionCandidate<'db>> {
+    super::visible_names_at(db, func, scope, ns, prefix, &WrittenFacts)
+}
 
 /// The innermost `Block` or `Declaration` scope in the body, where the last
 /// local is in scope, falling back to the root scope.

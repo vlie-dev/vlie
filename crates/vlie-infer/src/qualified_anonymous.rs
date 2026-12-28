@@ -191,6 +191,10 @@ enum QualifiedLookupMode {
 /// while also resolving inherited members of Java qualified anonymous class
 /// creations (`outer.new Inner() {}`) and classes nested inside them from their
 /// creating body's inference.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors vlie_resolve::resolve_name_in_body"
+)]
 pub fn resolve_name_in_body<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
@@ -199,8 +203,9 @@ pub fn resolve_name_in_body<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
     ns: Namespace,
+    facts: &dyn vlie_resolve::ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let base = vlie_resolve::resolve_name_in_body(db, fim, func, body, scope, name, ns);
+    let base = vlie_resolve::resolve_name_in_body(db, fim, func, body, scope, name, ns, facts);
     if !has_enclosing_qualified_anonymous(db, func) {
         return base;
     }
@@ -210,6 +215,10 @@ pub fn resolve_name_in_body<'db>(
 /// Resolve a simple name in a body without visibility filtering, matching
 /// `vlie_resolve::resolve_name_in_body_any` plus Java qualified anonymous
 /// creations (`outer.new Inner() {}`) and classes nested inside them.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors vlie_resolve::resolve_name_in_body_any"
+)]
 pub fn resolve_name_in_body_any<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
@@ -218,8 +227,9 @@ pub fn resolve_name_in_body_any<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
     ns: Namespace,
+    facts: &dyn vlie_resolve::ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let base = vlie_resolve::resolve_name_in_body_any(db, fim, func, body, scope, name, ns);
+    let base = vlie_resolve::resolve_name_in_body_any(db, fim, func, body, scope, name, ns, facts);
     if !has_enclosing_qualified_anonymous(db, func) {
         return base;
     }
@@ -236,8 +246,9 @@ pub fn resolve_callee_in_body<'db>(
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
+    facts: &dyn vlie_resolve::ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let base = vlie_resolve::resolve_callee_in_body(db, fim, func, body, scope, name);
+    let base = vlie_resolve::resolve_callee_in_body(db, fim, func, body, scope, name, facts);
     if !has_enclosing_qualified_anonymous(db, func) {
         return base;
     }

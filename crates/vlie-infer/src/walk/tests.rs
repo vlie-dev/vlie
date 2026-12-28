@@ -5104,7 +5104,7 @@ fn java_scope_walk_skips_a_pattern_variable_the_if_does_not_introduce() {
             "the raw scope tree still holds the pattern variable after the `if`"
         );
         assert_eq!(
-            crate::refinements::resolve_local(read, body, ctx.scopes()),
+            ctx.resolve_local(read),
             None,
             "the scopes in force resolve `e` to no local, so to the field"
         );

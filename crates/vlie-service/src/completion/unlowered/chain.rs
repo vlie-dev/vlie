@@ -266,6 +266,7 @@ fn name_value<'db>(
         scope,
         segment.text(),
         Namespace::Value,
+        &vlie_infer::InferredFacts,
     );
     match resolved
         .iter()
@@ -611,5 +612,271 @@ class T {
         let names = labels(&binding);
         assert!(names.contains(&"aOp"), "binding x: {names:?}");
         assert!(!names.contains(&"bOp"), "binding x: {names:?}");
+    }
+
+    /// JLS 6.3.2, 14.11.2, 14.22: a pattern binding introduced by an `if` whose
+    /// abrupt branch ends in an enhanced switch over a sealed interface is
+    /// offered by bare completion and resolves as a receiver, and editing the
+    /// switch to complete normally immediately removes the binding.
+    #[test]
+    fn pattern_binding_after_exhaustive_switch_completes_and_updates_on_edit() {
+        let exhaustive = "\
+sealed interface S permits E {}
+enum E implements S { A, B }
+class A { void aOp() {} }
+class B { void bOp() {} }
+class T {
+    B shadowed;
+    void reset() {}
+    void bare(S s, Object o) {
+        if (!(o instanceof A introduced)) {
+            switch (s) {
+                case E.A -> throw new RuntimeException();
+                case E.B -> throw new RuntimeException();
+            }
+        }
+        int
+    }
+    void receiver(S s, Object o) {
+        if (!(o instanceof A shadowed)) {
+            switch (s) {
+                case E.A -> throw new RuntimeException();
+                case E.B -> throw new RuntimeException();
+            }
+        }
+        shadowed.
+        this.reset();
+    }
+}
+";
+        let mut db = TestDb::new();
+        let file = db.add_java(exhaustive).0;
+        db.seal_workspace();
+
+        let bare_at = |text: &str| {
+            let base = text.find("void bare").unwrap();
+            let pos = base + text[base..].find("        int\n").unwrap() + "        int".len();
+            TextSize::from(pos as u32)
+        };
+        let recv_at = |text: &str| {
+            let base = text.find("void receiver").unwrap();
+            let pos = base + text[base..].find("shadowed.\n").unwrap() + "shadowed.".len();
+            TextSize::from(pos as u32)
+        };
+
+        let found_bare = completion(db.db(), file, bare_at(exhaustive));
+        assert!(
+            labels(&found_bare).contains(&"introduced"),
+            "exhaustive switch must introduce `introduced`: {:?}",
+            labels(&found_bare)
+        );
+        let found_recv = completion(db.db(), file, recv_at(exhaustive));
+        let recv_names = labels(&found_recv);
+        assert!(
+            recv_names.contains(&"aOp"),
+            "shadowed binding: {recv_names:?}"
+        );
+        assert!(
+            !recv_names.contains(&"bOp"),
+            "shadowed binding: {recv_names:?}"
+        );
+
+        // Edit the switch so one arm completes normally: the pattern binding
+        // must disappear immediately without stale memos.
+        let completing = exhaustive.replace(
+            "case E.B -> throw new RuntimeException();",
+            "case E.B -> {}",
+        );
+        db.set_file_text(file, &completing);
+
+        let found_bare_after = completion(db.db(), file, bare_at(&completing));
+        assert!(
+            !labels(&found_bare_after).contains(&"introduced"),
+            "completing switch must not introduce `introduced`: {:?}",
+            labels(&found_bare_after)
+        );
+        let found_recv_after = completion(db.db(), file, recv_at(&completing));
+        let recv_after = labels(&found_recv_after);
+        assert!(
+            recv_after.contains(&"bOp"),
+            "field fallback: {recv_after:?}"
+        );
+        assert!(
+            !recv_after.contains(&"aOp"),
+            "field fallback: {recv_after:?}"
+        );
+    }
+
+    /// JLS 6.3.2, 14.11.2, 14.22: changing the return type of a helper method
+    /// that produces a switch selector between a sealed interface and an enum
+    /// flips pattern introduction in an unchanged calling method for both name
+    /// resolution and completion.
+    #[test]
+    fn pattern_binding_after_exhaustive_switch_tracks_selector_return_type_edits() {
+        let base = |ret_type: &str| {
+            format!(
+                "\
+sealed interface S permits E {{}}
+enum E implements S {{ A, B }}
+class A {{ void aOp() {{}} }}
+class B {{ void bOp() {{}} }}
+class T {{
+    B shadowed;
+    static {ret_type} selector() {{ return null; }}
+    void reset() {{}}
+    void resolveCheck(Object o) {{
+        if (!(o instanceof A shadowed)) {{
+            switch (selector()) {{
+                case E.A -> throw new RuntimeException();
+                case E.B -> throw new RuntimeException();
+            }}
+        }}
+        Object x = shadowed;
+    }}
+    void use(Object o) {{
+        if (!(o instanceof A shadowed)) {{
+            switch (selector()) {{
+                case E.A -> throw new RuntimeException();
+                case E.B -> throw new RuntimeException();
+            }}
+        }}
+        shadowed.
+        this.reset();
+    }}
+    void bare(Object o) {{
+        if (!(o instanceof A introduced)) {{
+            switch (selector()) {{
+                case E.A -> throw new RuntimeException();
+                case E.B -> throw new RuntimeException();
+            }}
+        }}
+        int
+    }}
+}}
+"
+            )
+        };
+
+        let sealed_src = base("S");
+        let enum_src = base("E");
+        let mut db = TestDb::new();
+        let file = db.add_java(&sealed_src).0;
+        db.seal_workspace();
+
+        let assert_state = |db: &TestDb, text: &str, expected_introduced: bool, label: &str| {
+            let d = db.db();
+            let funcs = vlie_hir::file_functions(d, file);
+            let fim = vlie_resolve::file_import_map(d, file);
+
+            // Check direct name resolution in `resolveCheck` at the `shadowed` expression.
+            let (resolve_func, resolve_body, shadowed_scope) = funcs
+                .iter()
+                .copied()
+                .find_map(|f| {
+                    let body = vlie_hir::function_body(d, f);
+                    let scope = body.body.exprs.iter().find_map(|(id, expr)| match expr {
+                        vlie_hir::Expr::Path(p)
+                            if p.segments.as_ref() == ["shadowed"]
+                                && body
+                                    .scopes
+                                    .enclosing(body.scopes.scope_of(id))
+                                    .any(|(_, s)| s.introduced_by.is_some()) =>
+                        {
+                            Some(body.scopes.scope_of(id))
+                        }
+                        _ => None,
+                    })?;
+                    Some((f, body, scope))
+                })
+                .expect("`shadowed` use in pattern scope");
+            let resolved = vlie_resolve::resolve_name_in_body(
+                d,
+                &fim,
+                resolve_func,
+                &resolve_body,
+                shadowed_scope,
+                "shadowed",
+                vlie_resolve::Namespace::Value,
+                &vlie_infer::InferredFacts,
+            );
+            let resolved_is_local =
+                matches!(resolved.first(), Some(vlie_resolve::ResolvedName::Local(_)));
+            assert_eq!(
+                resolved_is_local, expected_introduced,
+                "{label}: resolve_name_in_body got {resolved:?}"
+            );
+
+            // Check visible_names_at in `bare` at the conditional pattern scope.
+            let (bare_func, bare_scope) = funcs
+                .iter()
+                .copied()
+                .find_map(|f| {
+                    let body = vlie_hir::function_body(d, f);
+                    let scope = body.scopes.iter().find_map(|(idx, s)| {
+                        (s.introduced_by.is_some()
+                            && s.bindings
+                                .iter()
+                                .any(|&id| body.body.bindings[id].name == "introduced"))
+                        .then_some(idx)
+                    })?;
+                    Some((f, scope))
+                })
+                .expect("pattern introduction scope in `bare`");
+            let visible = vlie_resolve::visible_names_at(
+                d,
+                bare_func,
+                bare_scope,
+                vlie_resolve::Namespace::Value,
+                Some("introduced"),
+                &vlie_infer::InferredFacts,
+            );
+            assert_eq!(
+                visible.iter().any(|c| c.name == "introduced"),
+                expected_introduced,
+                "{label}: visible_names_at got {visible:?}"
+            );
+
+            // Check IDE completion (receiver and bare) on the unchanged bodies.
+            let use_base = text.find("void use").unwrap();
+            let recv_at = TextSize::from(
+                (use_base + text[use_base..].find("shadowed.\n").unwrap() + "shadowed.".len())
+                    as u32,
+            );
+            let recv = completion(d, file, recv_at);
+            let recv_names = labels(&recv);
+            assert_eq!(
+                recv_names.contains(&"aOp"),
+                expected_introduced,
+                "{label}: receiver completion {recv_names:?}"
+            );
+            assert_eq!(
+                recv_names.contains(&"bOp"),
+                !expected_introduced,
+                "{label}: receiver completion {recv_names:?}"
+            );
+
+            let bare_base = text.find("void bare").unwrap();
+            let bare_at = TextSize::from(
+                (bare_base + text[bare_base..].find("        int\n").unwrap() + "        int".len())
+                    as u32,
+            );
+            let bare = completion(d, file, bare_at);
+            assert_eq!(
+                labels(&bare).contains(&"introduced"),
+                expected_introduced,
+                "{label}: bare completion {:?}",
+                labels(&bare)
+            );
+        };
+
+        assert_state(&db, &sealed_src, true, "sealed S selector");
+
+        // Change ONLY `selector()`'s return type from `S` to `E`; `use` and `bare` are untouched.
+        db.set_file_text(file, &enum_src);
+        assert_state(&db, &enum_src, false, "enum E selector");
+
+        // Change `selector()` back to `S`.
+        db.set_file_text(file, &sealed_src);
+        assert_state(&db, &sealed_src, true, "restored sealed S selector");
     }
 }

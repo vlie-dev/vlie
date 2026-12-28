@@ -100,8 +100,10 @@ fn check_function<'db>(
     let infer = vlie_infer::inference(db, func);
     let view = vlie_def::ClassViewKey::of_file(db, func.file(db));
     let exhaustive = vlie_cfg::expected_exhaustive_switches(db, view, body, &infer);
-    let constants = vlie_resolve::constant::body_constants(db, func);
-    let scopes = vlie_resolve::completion::scopes_in_force(db, fim, func, &bwsm);
+    let is_enhanced = |switch| exhaustive.contains(&switch);
+    let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
+    let constants = vlie_resolve::constant::body_constants_with(db, func, &bwsm, &facts);
+    let scopes = vlie_resolve::completion::scopes_in_force(db, fim, func, &bwsm, &is_enhanced);
     let graph = vlie_cfg::cfg(body, &scopes, &constants, &exhaustive);
 
     let mut mapped: FxHashSet<ExprId<'db>> = FxHashSet::default();

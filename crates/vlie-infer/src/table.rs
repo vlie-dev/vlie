@@ -98,6 +98,54 @@ impl<'db> InferenceTable<'db> {
         }
     }
 
+    /// Read-only resolution of `ty` to a concrete [`Type`], without path
+    /// compression or mutation. Returns `None` for an unsolved inference
+    /// variable.
+    pub(crate) fn peek_resolved(&self, ty: &InferTy<'db>, db: &'db dyn Db) -> Option<Type<'db>> {
+        let mut current = ty;
+        for _ in 0..=self.nodes.len() {
+            match current {
+                InferTy::Resolved(t) => return Some(*t),
+                InferTy::IntLiteral => {
+                    return Some(crate::kotlin_view::value_type(
+                        db,
+                        self.view,
+                        PrimitiveType::Int,
+                    ));
+                }
+                InferTy::LongLiteral => {
+                    return Some(crate::kotlin_view::value_type(
+                        db,
+                        self.view,
+                        PrimitiveType::Long,
+                    ));
+                }
+                InferTy::FloatLiteral => {
+                    return Some(crate::kotlin_view::value_type(
+                        db,
+                        self.view,
+                        PrimitiveType::Float,
+                    ));
+                }
+                InferTy::DoubleLiteral => {
+                    return Some(crate::kotlin_view::value_type(
+                        db,
+                        self.view,
+                        PrimitiveType::Double,
+                    ));
+                }
+                InferTy::Var(id) => {
+                    let mut idx = id.index();
+                    while let Some(Node::Child(parent)) = self.nodes.get(idx as usize) {
+                        idx = *parent;
+                    }
+                    current = self.var_data.get(idx as usize)?.equal_to.as_ref()?;
+                }
+            }
+        }
+        None
+    }
+
     /// Attempt to unify two `InferTy` values. Returns `true` on success,
     /// `false` if the constraint is contradictory (two distinct concrete types).
     pub(crate) fn unify(&mut self, a: InferTy<'db>, b: InferTy<'db>) -> bool {

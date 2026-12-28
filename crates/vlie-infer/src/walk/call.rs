@@ -721,6 +721,7 @@ fn scope_has_convention_candidate<'db>(
         scope,
         convention.as_str(),
         Namespace::Value,
+        &ctx.resolution_facts(),
     )
     .iter()
     .any(|cand| match cand {
@@ -1105,7 +1106,7 @@ fn value_in_scope<'db>(
     expr_id: ExprId<'db>,
     name: &str,
 ) -> Option<InferTy<'db>> {
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     let scope = scopes.expr_scopes.get(&expr_id).copied();
     vlie_resolve::resolve_callee_in_body(
         ctx.db,
@@ -1114,6 +1115,7 @@ fn value_in_scope<'db>(
         &ctx.bwsm,
         scope.unwrap_or(scopes.root),
         name,
+        &ctx.resolution_facts(),
     )
     .first()
     .filter(|callee| !is_local_function_declaration(ctx, callee))
@@ -1799,7 +1801,7 @@ pub(super) fn extensions_in_scope_matching<'db>(
                 && accepts(candidate)
         })
     };
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     let found = vlie_resolve::resolve_kotlin_call_in_body(
         ctx.db,
         &vlie_resolve::UseSite {
@@ -1815,6 +1817,7 @@ pub(super) fn extensions_in_scope_matching<'db>(
         name,
         ctx.expr_position(expr),
         Namespace::Value,
+        &ctx.resolution_facts(),
         &accepts,
     );
     // Lexical lookup reads the classes around the body and no receiver that a
@@ -1872,7 +1875,7 @@ pub(super) fn receiver_miss<'db>(
     if !members_are_known(ctx, receiver) {
         return ReceiverMiss::Unresolved;
     }
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     let site = vlie_resolve::UseSite {
         imports: ctx.fim(),
         func: ctx.func,
@@ -1884,9 +1887,13 @@ pub(super) fn receiver_miss<'db>(
             .unwrap_or(scopes.root),
     };
     let extensions = |accepts: &dyn Fn(&ResolvedName<'db>) -> bool| {
-        vlie_resolve::resolve_extension_in_written_scopes(ctx.db, &site, name, &|candidate| {
-            is_extension_function(ctx, candidate) && accepts(candidate)
-        })
+        vlie_resolve::resolve_extension_in_written_scopes(
+            ctx.db,
+            &site,
+            name,
+            &ctx.resolution_facts(),
+            &|candidate| is_extension_function(ctx, candidate) && accepts(candidate),
+        )
     };
     // A platform source set sees the `expect` functions its `actual` ones
     // stand for, and kotlinc counts each pair as the `actual` alone.
@@ -1905,6 +1912,7 @@ pub(super) fn receiver_miss<'db>(
         ctx.db,
         &site,
         name,
+        &ctx.resolution_facts(),
         &|candidate| counts(candidate) && extends_its_type_parameter(ctx, candidate),
     ));
     let Some(one) = nearest.first() else {
@@ -1994,7 +2002,7 @@ pub(super) fn hidden_extensions_in_scope<'db>(
     if !members_are_known(ctx, receiver) {
         return smallvec::SmallVec::new();
     }
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     vlie_resolve::resolve_extension_in_body_any(
         ctx.db,
         &vlie_resolve::UseSite {
@@ -2008,6 +2016,7 @@ pub(super) fn hidden_extensions_in_scope<'db>(
                 .unwrap_or(scopes.root),
         },
         name,
+        &ctx.resolution_facts(),
         &|candidate| {
             is_extension_function(ctx, candidate) && takes_receiver(ctx, candidate, Some(receiver))
         },
@@ -3043,7 +3052,15 @@ fn infer_call<'db>(
         takes_call = callees.applicable;
         callees.names
     } else {
-        crate::resolve_callee_in_body(ctx.db, ctx.fim(), ctx.func, &ctx.bwsm, scope, method_name)
+        crate::resolve_callee_in_body(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            method_name,
+            &ctx.resolution_facts(),
+        )
     };
     if kotlin_caller
         && package_functions.is_empty()
@@ -3100,6 +3117,7 @@ fn infer_call<'db>(
             scope,
             method_name,
             vlie_resolve::Namespace::Value,
+            &ctx.resolution_facts(),
         );
         match hidden.first() {
             // The name is an extension's no implicit receiver fits.
@@ -3744,7 +3762,7 @@ fn infer_call<'db>(
     if receiver.is_none()
         && !takes_call
         && matches!(best, ResolvedName::Local(_))
-        && ctx.scopes().bindings_named(scope, method_name).count() > 1
+        && ctx.bwsm.scopes.bindings_named(scope, method_name).count() > 1
     {
         return ctx.error_ty();
     }

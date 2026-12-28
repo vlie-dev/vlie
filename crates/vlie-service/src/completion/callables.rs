@@ -413,6 +413,7 @@ pub(super) fn callable_references(
                 cursor.scope,
                 vlie_resolve::Namespace::Value,
                 None,
+                &vlie_infer::InferredFacts,
             );
             visible.retain(|candidate| declares_function(db, cursor.func, candidate));
             let mut functions = locals(site, root, at, last.as_ref(), &cursor, &visible);

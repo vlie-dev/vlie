@@ -2223,8 +2223,7 @@ fn maybe_emit_assign_platform_coercion<'db>(
     if is_java(ctx) {
         return;
     }
-    let Some(binding) = crate::refinements::resolve_local(target, &ctx.bwsm.body, ctx.scopes())
-    else {
+    let Some(binding) = ctx.resolve_local(target) else {
         return;
     };
     let Some(InferTy::Resolved(declared)) = ctx.binding_types.get(&binding).cloned() else {

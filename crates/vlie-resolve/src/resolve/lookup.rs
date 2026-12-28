@@ -17,8 +17,9 @@ use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{Namespace, ResolvedName};
 
 use super::{
-    anonymous_class_scope, capture_site, enclosing_class_members, kotlin_call_locals,
-    resolve_name_via_import_map, shared, walk_implicit_receivers, walk_scope_tower_locals,
+    ResolutionFacts, anonymous_class_scope, capture_site, enclosing_class_members,
+    kotlin_call_locals, resolve_name_via_import_map, shared, walk_implicit_receivers,
+    walk_scope_tower_locals,
 };
 
 type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
@@ -164,7 +165,7 @@ pub(super) struct Lookup<'a, 'db> {
 }
 
 impl<'db> Lookup<'_, 'db> {
-    pub(super) fn resolve(&self, name: &str) -> Names<'db> {
+    pub(super) fn resolve(&self, name: &str, facts: &dyn ResolutionFacts<'db>) -> Names<'db> {
         let db = self.db;
         let _span =
             vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
@@ -190,8 +191,15 @@ impl<'db> Lookup<'_, 'db> {
             Answer::Outer { conditional, names } => (conditional, names),
         };
         if conditional {
-            let mut locals =
-                walk_scope_tower_locals(db, self.imports, self.func, self.body, self.scope, name);
+            let mut locals = walk_scope_tower_locals(
+                db,
+                self.imports,
+                self.func,
+                self.body,
+                self.scope,
+                name,
+                facts,
+            );
             locals.retain(|local| self.takes(local));
             if !locals.is_empty() {
                 return locals;
@@ -206,9 +214,10 @@ impl<'db> Lookup<'_, 'db> {
                 return captured;
             }
         }
-        let inner = anonymous_class_scope(db, self.imports, self.func, name, self.mode, &|c| {
-            self.keep(shared::filter_ns(c, self.mode.namespace()))
-        });
+        let inner =
+            anonymous_class_scope(db, self.imports, self.func, name, self.mode, facts, &|c| {
+                self.keep(shared::filter_ns(c, self.mode.namespace()))
+            });
         if inner.is_empty() { names } else { inner }
     }
 

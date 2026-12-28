@@ -154,13 +154,15 @@ fn resolve_use_site<'db>(
     name: &str,
     is_call: bool,
 ) -> Option<ResolvedName<'db>> {
-    let value_candidates = resolve_name_in_body(db, fim, func, body, scope, name, Namespace::Value);
+    let facts = &vlie_infer::InferredFacts;
+    let value_candidates =
+        resolve_name_in_body(db, fim, func, body, scope, name, Namespace::Value, facts);
     if let Some(resolved) = value_candidates.into_iter().next() {
         return Some(resolved);
     }
     if is_call {
         let type_candidates =
-            resolve_name_in_body(db, fim, func, body, scope, name, Namespace::Type);
+            resolve_name_in_body(db, fim, func, body, scope, name, Namespace::Type, facts);
         return type_candidates.into_iter().next();
     }
     None

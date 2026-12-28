@@ -848,6 +848,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                     scope,
                     name,
                     vlie_resolve::Namespace::Value,
+                    &vlie_infer::InferredFacts,
                 )
                 .first()
                 .cloned()
@@ -882,6 +883,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
             scope,
             name,
             vlie_resolve::Namespace::Type,
+            &vlie_infer::InferredFacts,
         )
         .iter()
         .any(|found| match found {

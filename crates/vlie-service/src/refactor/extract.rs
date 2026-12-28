@@ -333,6 +333,7 @@ fn occupied_names(
                 cursor.scope,
                 vlie_resolve::Namespace::Value,
                 Some(candidate),
+                &vlie_infer::InferredFacts,
             )
             .into_iter()
             .map(|visible| visible.name.to_string()),

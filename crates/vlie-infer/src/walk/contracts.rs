@@ -143,6 +143,7 @@ pub(super) fn record_in_place_lambda_args<'db>(
             &ctx.bwsm,
             scope,
             shape.method_name,
+            &ctx.resolution_facts(),
         );
         expand_contract_candidates(ctx, &resolved, &shape)
     };

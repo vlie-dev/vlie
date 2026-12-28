@@ -57,7 +57,7 @@ diagnostic at any segment with multiple unhidden inherited member types
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/AnnotationValueMustBeNameValue_comparison.java,
@@ -65,6 +65,8 @@ diagnostic at any segment with multiple unhidden inherited member types
   tests/diagnostics/java/01-syntax/ExpectedColon_003.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_exhaustive_switch_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_non_exhaustive_switch.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_unresolved_receiver.java]
 
 When a single-segment value name in a file without syntax errors

@@ -19,10 +19,11 @@ use std::borrow::Cow;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir::{
-    BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, IntroductionRule,
+    BindingId, BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, IntroductionRule,
     PatternIntroduction, ScopeIdx, StmtId,
 };
-use vlie_salsa::Db;
+use vlie_salsa::{Db, WellKnownType};
+use vlie_types::{PrimitiveType, Type, TypeKind};
 
 use crate::import_map::FileImportMap;
 
@@ -75,26 +76,68 @@ pub fn can_complete_normally<'db>(
     completion(db, fim, func, bwsm, stmt).can_complete_normally
 }
 
+/// Whether a resolved selector type makes its Java switch statement enhanced
+/// (JLS 14.11.2): it is none of `char`, `byte`, `short`, `int`, their boxes,
+/// `String`, or an enum.
+///
+/// An unresolved or error type returns `false`, so a missing type never drops
+/// the fall-through edge past a switch's arms. `view` is the class view of
+/// the body's compilation, which reads a library selector class.
+pub fn selector_type_is_enhanced<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> bool {
+    match ty.kind(db) {
+        TypeKind::Primitive(p) => !matches!(
+            p,
+            PrimitiveType::Char | PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Int
+        ),
+        TypeKind::Applied { base, .. } => {
+            let fqn = base.fqn(db);
+            let legacy_box = [
+                WellKnownType::JavaLangString,
+                WellKnownType::JavaLangCharacter,
+                WellKnownType::JavaLangByte,
+                WellKnownType::JavaLangShort,
+                WellKnownType::JavaLangInteger,
+            ]
+            .into_iter()
+            .any(|known| fqn.is(known));
+            if legacy_box {
+                return false;
+            }
+            !matches!(
+                vlie_def::type_decl_in(db, view, *base).kind(db),
+                vlie_def::DeclKind::Enum | vlie_def::DeclKind::Error
+            )
+        }
+        TypeKind::Array { .. } => true,
+        _ => false,
+    }
+}
+
 /// Whether the statement a `Pattern` scope follows introduces the scope's
 /// bindings into the rest of its block, by its JLS 6.3.2 rule: an `if`
 /// whose abrupt branch can't complete normally and whose other branch can, a
 /// loop no reachable `break` leaves, and neither left by a reachable `break`
 /// to a label wrapping it.
 ///
-/// `exhaustive` is the set [`body_walks`] reads. A check above inference
-/// passes it. Name resolution, which sits below, and [`scopes_in_force`],
-/// which mirrors it, pass `None` and read the labels alone.
+/// `is_enhanced` reports whether a Java `switch` statement is enhanced by its
+/// selector's inferred type (JLS 14.11.2), and is consulted only when a switch
+/// has no `default`, no pattern or `null` label, no completing arm, and no
+/// reachable `break`.
 pub fn introduction_in_force<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
     introduction: &PatternIntroduction<'db>,
-    exhaustive: Option<&FxHashSet<ExprId<'db>>>,
+    is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
 ) -> bool {
     let completion = |stmt| {
         let mut walker = Walker::new(db, fim, func, bwsm);
-        walker.exhaustive = exhaustive;
+        walker.is_enhanced = is_enhanced;
         completion_with(walker, stmt)
     };
     let rule = match introduction.rule {
@@ -110,6 +153,31 @@ pub fn introduction_in_force<'db>(
         .all(|&labeled| !completion(labeled).breaks_to_itself)
 }
 
+/// The nearest local binding named `name` visible at `scope` in `bwsm`,
+/// skipping any conditional Java `Pattern` scope whose introduction is not in
+/// force under `is_enhanced` (JLS 6.3.2).
+pub fn local_named_in_force<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
+) -> Option<BindingId<'db>> {
+    bwsm.scopes
+        .bindings_named(scope, name)
+        .find(|&(declaring, _)| {
+            bwsm.scopes
+                .get(declaring)
+                .and_then(|data| data.introduced_by.as_ref())
+                .is_none_or(|introduction| {
+                    introduction_in_force(db, fim, func, bwsm, introduction, is_enhanced)
+                })
+        })
+        .map(|(_, binding)| binding)
+}
+
 /// The scope tree of `bwsm` as name resolution reads it: each `Pattern`
 /// scope whose statement doesn't introduce its bindings into the rest of the
 /// block is emptied. For a consumer that walks the scope tree itself, such
@@ -120,6 +188,7 @@ pub fn scopes_in_force<'a, 'db>(
     fim: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     bwsm: &'a BodyWithSourceMap<'db>,
+    is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cow<'a, BodyScopes<'db>> {
     let out_of_force: Vec<ScopeIdx<'db>> = bwsm
         .scopes
@@ -127,7 +196,7 @@ pub fn scopes_in_force<'a, 'db>(
         .filter(|(_, data)| {
             data.introduced_by
                 .as_ref()
-                .is_some_and(|i| !introduction_in_force(db, fim, func, bwsm, i, None))
+                .is_some_and(|i| !introduction_in_force(db, fim, func, bwsm, i, is_enhanced))
         })
         .map(|(idx, _)| idx)
         .collect();
@@ -289,8 +358,9 @@ struct Roots<'a, 'db> {
 impl<'a, 'db> Roots<'a, 'db> {
     /// The reachability of the statements under `root`, taken as reachable.
     fn walk(self, root: StatementRoot<'db>) -> BodyReachability<'db> {
+        let is_enhanced = |switch| self.exhaustive.contains(&switch);
         let mut walker = Walker::new(self.db, self.fim, self.func, self.bwsm);
-        walker.exhaustive = Some(self.exhaustive);
+        walker.is_enhanced = &is_enhanced;
         walker.walk_dead_code = true;
         walker.yield_completes = matches!(root, StatementRoot::Block(_));
         let can_complete_normally = walker.expr(root.body());

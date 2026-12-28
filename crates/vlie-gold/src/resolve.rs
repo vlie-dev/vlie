@@ -151,6 +151,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                     scope,
                     &p.segments[0],
                     Namespace::Both,
+                    &vlie_infer::InferredFacts,
                 );
                 writeln!(s, "{} -> {}", p.segments[0], format_resolved_list(&result)).unwrap();
             }
@@ -165,7 +166,15 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                     let path = vlie_hir::Path {
                         segments: segments.into_boxed_slice(),
                     };
-                    let result = resolve_path(db.db(), &map, func, &bws, scope, &path);
+                    let result = resolve_path(
+                        db.db(),
+                        &map,
+                        func,
+                        &bws,
+                        scope,
+                        &path,
+                        &vlie_infer::InferredFacts,
+                    );
                     writeln!(s, "{joined} -> {}", format_path_resolution(&result)).unwrap();
                 }
             }
@@ -201,9 +210,16 @@ pub fn run_visible_names(db: &TestDb, sf: SourceFile, _source: &str) -> Vec<Stri
         .map(|ns| {
             let mut section = String::new();
             writeln!(section, "\n## VisibleNames ({ns:?})").unwrap();
-            for c in visible_names_at(db.db(), func, bws.scopes.root, ns, None)
-                .iter()
-                .filter(|c| !from_library(db.db(), &c.kind))
+            for c in visible_names_at(
+                db.db(),
+                func,
+                bws.scopes.root,
+                ns,
+                None,
+                &vlie_infer::InferredFacts,
+            )
+            .iter()
+            .filter(|c| !from_library(db.db(), &c.kind))
             {
                 writeln!(section, "  {} ({})", c.name, format_candidate_kind(&c.kind)).unwrap();
             }

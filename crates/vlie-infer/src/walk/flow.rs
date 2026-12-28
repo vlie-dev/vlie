@@ -621,7 +621,7 @@ fn narrowing_literal_fits<'db>(
     init: ExprId<'db>,
     target: PrimitiveType,
 ) -> bool {
-    vlie_resolve::constant::constant_value(ctx.db, ctx.func, init).is_none_or(|c| c.fits(target))
+    ctx.constant_value(init).is_none_or(|c| c.fits(target))
 }
 
 /// How Java's operator table sees an operand type, after unboxing (JLS 5.1.8),
@@ -1817,10 +1817,8 @@ pub(super) fn check_java_conversion<'db>(
                 }
                 _ => None,
             };
-            let constant_fits = narrow_target.is_some_and(|target| {
-                vlie_resolve::constant::constant_value(ctx.db, ctx.func, value)
-                    .is_some_and(|c| c.fits(target))
-            });
+            let constant_fits = narrow_target
+                .is_some_and(|target| ctx.constant_value(value).is_some_and(|c| c.fits(target)));
             if constant_fits {
                 return;
             }
@@ -1941,7 +1939,7 @@ fn var_initializer_reads_itself<'db>(
             ) {
                 continue;
             }
-            if crate::refinements::resolve_local(e, &ctx.bwsm.body, ctx.scopes()) == Some(binding) {
+            if ctx.resolve_local(e) == Some(binding) {
                 return true;
             }
         }
@@ -2648,7 +2646,7 @@ pub(super) fn check_unsafe_callable_reference<'db>(
 
 /// Whether `receiver` resolves to a parameter or local variable.
 fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
-    crate::refinements::resolve_local(receiver, &ctx.bwsm.body, ctx.scopes()).is_some()
+    ctx.resolve_local(receiver).is_some()
 }
 
 /// Whether an extension visible at this access accepts the nullable receiver:
@@ -3113,7 +3111,7 @@ fn check_case_constant<'db>(
 ) {
     use smol_str::SmolStr;
     use vlie_types::constant::Constant;
-    let Some(value) = vlie_resolve::constant::constant_value(ctx.db, ctx.func, label) else {
+    let Some(value) = ctx.constant_value(label) else {
         return;
     };
     let Some(selector_operand) = java_operand(ctx.db, selector) else {
@@ -3411,8 +3409,7 @@ fn java_conditional_type<'db>(
             pa,
             PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char
         ) && is_int_expr(&b)
-            && vlie_resolve::constant::constant_value(ctx.db, ctx.func, else_expr)
-                .is_some_and(|c| c.fits(pa))
+            && ctx.constant_value(else_expr).is_some_and(|c| c.fits(pa))
         {
             return InferTy::Resolved(ctx.value_type(pa));
         }
@@ -3420,8 +3417,7 @@ fn java_conditional_type<'db>(
             pb,
             PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char
         ) && is_int_expr(&a)
-            && vlie_resolve::constant::constant_value(ctx.db, ctx.func, then_expr)
-                .is_some_and(|c| c.fits(pb))
+            && ctx.constant_value(then_expr).is_some_and(|c| c.fits(pb))
         {
             return InferTy::Resolved(ctx.value_type(pb));
         }

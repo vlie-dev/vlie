@@ -39,7 +39,7 @@ states:
 | Field                     | Value                                                                                                                                                                                                                                                 |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State                     | Partially implemented                                                                                                                                                                                                                                 |
-| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`), `vlie-hir` (`inference.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`)                                                  |
+| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`), `vlie-hir` (`inference.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`)                           |
 | Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory) |
 | Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                              |
 
@@ -177,8 +177,13 @@ per-body mutable state created at the start of `inference_inner` and
 consumed by `fixup`:
 
 - Compilation identity: `db`, `file: FileId`, `view: ClassViewKey`,
-  `func: FunctionLoc`, `bwsm: Arc<BodyWithSourceMap>`, lazy
-  `scopes_in_force`, and `file_import_map`.
+  `func: FunctionLoc`, `bwsm: Arc<BodyWithSourceMap>`, and
+  `file_import_map`. Name resolution and local lookups during the walk
+  pass `resolution_facts()` (`WalkFacts`) and `resolve_local`, which
+  judge JLS 6.3.2 pattern introductions on demand from selector types
+  already recorded in `in_progress.expr_tys` (via
+  `InferenceTable::peek_resolved`) for `func` and via `inference_cyclic`
+  for enclosing creating bodies.
 - Inference state: `table: InferenceTable`,
   `in_progress: InProgressResult`, `refinements: TypeRefinementMap`,
   `binding_types`, `return_ty`, `fn_return: ReturnExpectation`,

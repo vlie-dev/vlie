@@ -322,6 +322,7 @@ fn in_scope<'db>(
             scope: super::resolve::path_scope(ctx, expr),
         },
         name,
+        &ctx.resolution_facts(),
         &|candidate| {
             let (ResolvedName::Member { owner, .. }
             | ResolvedName::Extension {

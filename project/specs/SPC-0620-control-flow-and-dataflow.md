@@ -532,14 +532,22 @@ Key CFG lowering invariants and trade-offs:
 
 ### Java flow diagnostics
 
-Java flow runs over `vlie_resolve::constant::body_constants`,
-`vlie_resolve::completion::scopes_in_force`, and
-`exhaustiveness::expected_exhaustive_switches`, reporting all findings
-in a body (`REQ-7555`). It computes the body's JLS 14.22 walks once
-(`vlie_resolve::completion::body_walks`: the body and each statement
-root, a lambda body or a switch-expression arm, walked from its own
-root) and reads the completion, unreachable-statement and switch-arm
-checks from them.
+Java flow runs over `exhaustiveness::expected_exhaustive_switches`,
+`vlie_resolve::constant::body_constants_with` (using `SwitchFacts` from
+`expected_exhaustive_switches` so pattern variables introduced after
+enhanced switch statements shadow constant fields), and
+`vlie_resolve::completion::scopes_in_force` (parameterized by
+`expected_exhaustive_switches` so pattern introductions after enhanced
+switch statements match inference and name resolution), reporting all
+findings in a body (`REQ-7555`). Blank `final` field initialization
+(`field_init.rs`) maps switches in each synthetic initialization body
+back to their original inferred bodies by `CstPtr` and feeds the
+resulting exhaustive switch set into `constants_of_body_with`,
+`scopes_in_force`, and `cfg`. Java flow computes the body's JLS 14.22
+walks once (`vlie_resolve::completion::body_walks`: the body and each
+statement root, a lambda body or a switch-expression arm, walked from
+its own root) and reads the completion, unreachable-statement and
+switch-arm checks from them.
 
 **Dual-judgment reachability invariant**: `J20001`, `J20003`, `J19007`,
 `J22009`, `J20008`, and `J20006` arm completion (`BodyWalks::of_root`)

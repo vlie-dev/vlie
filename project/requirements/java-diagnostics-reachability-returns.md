@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-reachability-returns
-revised: 2026-12-20
+revised: 2026-12-27
 ---
 
 # Java Diagnostics Reachability Returns requirements
@@ -10,11 +10,12 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_pattern_shadows_constant_after_exhaustive_switch_negative.java,
   crates/vlie-testsuite/tests/reachability_agreement/mod.rs]
 
 When a statement in a function body of a file without syntax errors lies
