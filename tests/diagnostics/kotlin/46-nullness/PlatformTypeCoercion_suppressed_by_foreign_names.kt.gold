@@ -1,0 +1,105 @@
+## Source
+// ===== file: PlatformBox.java =====
+package test;
+
+public class Box {}
+
+public class Factory {
+    public Box make() {
+        return new Box();
+    }
+}
+
+// ===== file: consumer.kt =====
+package test
+
+annotation class SuppressLint(vararg val value: String)
+
+@Suppress("NullAway")
+fun byNullAway(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("nullness")
+fun byVlieOrChecker(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("nullness:assignment")
+fun byCheckerKey(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("HasPlatformType")
+fun byDetektBare(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("detekt:HasPlatformType")
+fun byDetektColon(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("detekt.HasPlatformType")
+fun byDetektDot(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("detekt:potential-bugs:HasPlatformType")
+fun byDetektRuleset(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("detekt:invented:HasPlatformType")
+fun wrongDetektRulesetReports(factory: Factory): Box {
+    val b: Box = factory.make()
+              // ^^^^^^^^^^^^^^ K46001
+    return b
+}
+
+@SuppressLint("UnknownNullness")
+fun byAndroidSuppressLint(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+fun byAndroidNoInspection(factory: Factory, x: Int): Int {
+    //noinspection UnknownNullness
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+@Suppress("nullaway")
+fun wrongCaseReports(factory: Factory): Box {
+    val b: Box = factory.make()
+              // ^^^^^^^^^^^^^^ K46001
+    return b
+}
+
+fun unsuppressedReports(factory: Factory): Box {
+    val b: Box = factory.make()
+              // ^^^^^^^^^^^^^^ K46001
+    return b
+}
+
+## Diagnostics
+  (count: 12)
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  20:28..20:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  26:28..26:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  32:28..32:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  38:28..38:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  44:28..44:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  50:28..50:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  56:28..56:33  "x / 0"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  61:18..61:32  "factory.make()"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  69:28..69:33  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  75:28..75:33  "x / 0"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  80:18..80:32  "factory.make()"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  86:18..86:32  "factory.make()"

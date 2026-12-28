@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Source suppressions for `@SuppressWarnings`, `@Suppress` and `// noinspection`
-//! (SPC-0240).
+//! Source suppressions for `@SuppressWarnings`, `@Suppress`, `@SuppressLint`,
+//! `// noinspection`, and XML `tools:ignore` (SPC-0240).
 //!
 //! [`suppressions`] reads one file's tree and text into owned scopes and names.
 //! `all_diagnostics` uses each diagnostic's suppression offset to find
@@ -31,12 +31,19 @@ pub struct Suppression {
 /// The source form that determines which names a suppression recognizes.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SuppressionSource {
-    /// A Java annotation or deprecated declaration accepts javac lint categories and Vlie codes.
+    /// A Java `@SuppressWarnings` or deprecated declaration accepts Vlie codes,
+    /// javac lint categories, `"all"` for `vlie_only` checks, and declared
+    /// suppression names.
     Java,
-    /// A Kotlin annotation accepts kotlinc diagnostic names and Vlie codes.
+    /// A Kotlin `@Suppress` accepts Vlie codes, kotlinc diagnostic names,
+    /// `"all"` for `vlie_only` checks, and declared suppression names.
     Kotlin,
-    /// A `// noinspection` comment accepts Vlie codes only.
+    /// A `// noinspection` comment accepts Vlie codes and declared Vlie or
+    /// Android Lint names.
     Comment,
+    /// An `@SuppressLint` annotation or XML `tools:ignore` attribute accepts
+    /// Vlie codes and declared Android Lint issue IDs.
+    AndroidLint,
 }
 
 impl Suppression {
@@ -47,7 +54,8 @@ impl Suppression {
         self.names.iter().any(|name| match self.source {
             SuppressionSource::Java => kind.suppressed_by_lint_or_code(name, base),
             SuppressionSource::Kotlin => kind.suppressed_by_kotlinc_or_code(name, base),
-            SuppressionSource::Comment => kind.suppressed_by_code(name, base),
+            SuppressionSource::Comment => kind.suppressed_by_comment(name, base),
+            SuppressionSource::AndroidLint => kind.suppressed_by_android_lint(name, base),
         })
     }
 }
@@ -60,6 +68,15 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 /// Every suppression in `file`, in source order.
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]> {
+    let text = file.content(db);
+    if file
+        .path(db)
+        .rsplit('.')
+        .next()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("xml"))
+    {
+        return Arc::from(xml_tools_ignore_suppressions(text));
+    }
     let root = vlie_parser::queries::full_cst(db, file).cst();
     let mut out = Vec::new();
     for node in root.descendants() {
@@ -70,7 +87,6 @@ pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]> {
             _ => {}
         }
     }
-    let text = file.content(db);
     for token in root
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
@@ -106,15 +122,17 @@ fn simple_name(name_ref: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(t.text()))
 }
 
-/// `@SuppressWarnings("a")` or `@SuppressWarnings({"a", "b"})` on a Java
+/// `@SuppressWarnings("a")` / `@SuppressLint("a")` (or array forms) on a Java
 /// declaration covers the declaration it modifies.
 fn java_annotation(annotation: &SyntaxNode, out: &mut Vec<Suppression>) {
     let Some(name_ref) = annotation.children().next() else {
         return;
     };
-    if simple_name(&name_ref).as_deref() != Some("SuppressWarnings") {
-        return;
-    }
+    let source = match simple_name(&name_ref).as_deref() {
+        Some("SuppressWarnings") => SuppressionSource::Java,
+        Some("SuppressLint") => SuppressionSource::AndroidLint,
+        _ => return,
+    };
     let Some(target) = vlie_parser::ast::java::Annotation::cast(annotation.clone())
         .and_then(|a| a.modified_declaration())
     else {
@@ -135,7 +153,7 @@ fn java_annotation(annotation: &SyntaxNode, out: &mut Vec<Suppression>) {
         out.push(Suppression {
             scope: target.text_range(),
             names,
-            source: SuppressionSource::Java,
+            source,
         });
     }
 }
@@ -262,9 +280,11 @@ fn kotlin_annotation(root: &SyntaxNode, annotation: &SyntaxNode, out: &mut Vec<S
         else {
             continue;
         };
-        if simple_name(&name_ref).as_deref() != Some("Suppress") {
-            continue;
-        }
+        let source = match simple_name(&name_ref).as_deref() {
+            Some("Suppress") => SuppressionSource::Kotlin,
+            Some("SuppressLint") => SuppressionSource::AndroidLint,
+            _ => continue,
+        };
         let names: Box<[SmolStr]> = entry
             .descendants()
             .filter(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
@@ -282,7 +302,7 @@ fn kotlin_annotation(root: &SyntaxNode, annotation: &SyntaxNode, out: &mut Vec<S
             out.push(Suppression {
                 scope,
                 names,
-                source: SuppressionSource::Kotlin,
+                source,
             });
         }
     }
@@ -325,6 +345,245 @@ fn noinspection(text: &str, comment: &SyntaxToken, out: &mut Vec<Suppression>) {
         names,
         source: SuppressionSource::Comment,
     });
+}
+
+/// Parses Android Lint `tools:ignore="Id1,Id2"` attributes in XML source text,
+/// returning one [`Suppression`] per annotated element covering from its
+/// opening `<` through its matching closing `</tag>` (or `/>` when
+/// self-closing).
+pub fn xml_tools_ignore_suppressions(text: &str) -> Vec<Suppression> {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut out = Vec::new();
+    let mut i = 0;
+
+    while i < len {
+        // Skip XML comments `<!-- ... -->`.
+        if bytes[i..].starts_with(b"<!--") {
+            if let Some(end) = find_bytes(&bytes[i + 4..], b"-->") {
+                i += 4 + end + 3;
+                continue;
+            }
+            break;
+        }
+        // Skip CDATA sections `<![CDATA[ ... ]]>`.
+        if bytes[i..].starts_with(b"<![CDATA[") {
+            if let Some(end) = find_bytes(&bytes[i + 9..], b"]]>") {
+                i += 9 + end + 3;
+                continue;
+            }
+            break;
+        }
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let open_start = i;
+        let next = i + 1;
+        if next >= len || matches!(bytes[next], b'/' | b'!' | b'?') {
+            i += 1;
+            continue;
+        }
+        // Read tag name.
+        let mut name_end = next;
+        while name_end < len && is_xml_name_byte(bytes[name_end]) {
+            name_end += 1;
+        }
+        if name_end == next {
+            i += 1;
+            continue;
+        }
+        let tag_name = &text[next..name_end];
+
+        // Scan opening tag attributes until unquoted `>` or `/>`.
+        let mut pos = name_end;
+        let mut in_quote: Option<u8> = None;
+        let mut tag_close = None;
+        let mut self_closing = false;
+        while pos < len {
+            let b = bytes[pos];
+            if let Some(q) = in_quote {
+                if b == q {
+                    in_quote = None;
+                }
+                pos += 1;
+            } else if b == b'"' || b == b'\'' {
+                in_quote = Some(b);
+                pos += 1;
+            } else if b == b'>' {
+                self_closing = pos > open_start && bytes[pos - 1] == b'/';
+                tag_close = Some(pos + 1);
+                break;
+            } else {
+                pos += 1;
+            }
+        }
+        let Some(open_end) = tag_close else {
+            break;
+        };
+
+        let header = &text[name_end..open_end];
+        if let Some(names) = extract_tools_ignore_names(header) {
+            let scope_end = if self_closing {
+                open_end
+            } else {
+                find_xml_closing_tag_end(text, open_end, tag_name).unwrap_or(open_end)
+            };
+            out.push(Suppression {
+                scope: rowan::TextRange::new(
+                    rowan::TextSize::from(open_start as u32),
+                    rowan::TextSize::from(scope_end as u32),
+                ),
+                names,
+                source: SuppressionSource::AndroidLint,
+            });
+        }
+        i = open_end;
+    }
+
+    out
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+fn is_xml_name_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b':')
+}
+
+/// Extracts comma-separated issue IDs from `tools:ignore="..."` or `'...'`
+/// inside an XML opening tag's attribute slice.
+fn extract_tools_ignore_names(header: &str) -> Option<Box<[SmolStr]>> {
+    let bytes = header.as_bytes();
+    let len = bytes.len();
+    let mut i = 0;
+    while i < len {
+        // Skip whitespace and non-name characters.
+        while i < len && !is_xml_name_byte(bytes[i]) {
+            if bytes[i] == b'"' || bytes[i] == b'\'' {
+                let q = bytes[i];
+                i += 1;
+                while i < len && bytes[i] != q {
+                    i += 1;
+                }
+            }
+            i += 1;
+        }
+        let attr_start = i;
+        while i < len && is_xml_name_byte(bytes[i]) {
+            i += 1;
+        }
+        let attr_name = &header[attr_start..i];
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len || bytes[i] != b'=' {
+            continue;
+        }
+        i += 1;
+        while i < len && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= len || !matches!(bytes[i], b'"' | b'\'') {
+            continue;
+        }
+        let quote = bytes[i];
+        i += 1;
+        let val_start = i;
+        while i < len && bytes[i] != quote {
+            i += 1;
+        }
+        if i >= len {
+            break;
+        }
+        let val = &header[val_start..i];
+        i += 1;
+
+        if attr_name == "tools:ignore" {
+            let names: Box<[SmolStr]> = val
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(SmolStr::new)
+                .collect();
+            if !names.is_empty() {
+                return Some(names);
+            }
+        }
+    }
+    None
+}
+
+/// Finds the byte offset immediately after the matching `</tag_name>` for an
+/// element whose opening tag ended at `start`, tracking nested same-name tags.
+fn find_xml_closing_tag_end(text: &str, start: usize, tag_name: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+    let mut depth = 1usize;
+    let mut i = start;
+    while i < len {
+        if bytes[i..].starts_with(b"<!--") {
+            let end = find_bytes(&bytes[i + 4..], b"-->")?;
+            i += 4 + end + 3;
+            continue;
+        }
+        if bytes[i..].starts_with(b"<![CDATA[") {
+            let end = find_bytes(&bytes[i + 9..], b"]]>")?;
+            i += 9 + end + 3;
+            continue;
+        }
+        if bytes[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let is_close = i + 1 < len && bytes[i + 1] == b'/';
+        let name_start = if is_close { i + 2 } else { i + 1 };
+        if name_start >= len || matches!(bytes[name_start], b'!' | b'?') {
+            i += 1;
+            continue;
+        }
+        let mut name_end = name_start;
+        while name_end < len && is_xml_name_byte(bytes[name_end]) {
+            name_end += 1;
+        }
+        let name = &text[name_start..name_end];
+        let mut pos = name_end;
+        let mut in_quote: Option<u8> = None;
+        let mut tag_end = None;
+        let mut self_closing = false;
+        while pos < len {
+            let b = bytes[pos];
+            if let Some(q) = in_quote {
+                if b == q {
+                    in_quote = None;
+                }
+                pos += 1;
+            } else if b == b'"' || b == b'\'' {
+                in_quote = Some(b);
+                pos += 1;
+            } else if b == b'>' {
+                self_closing = !is_close && pos > name_start && bytes[pos - 1] == b'/';
+                tag_end = Some(pos + 1);
+                break;
+            } else {
+                pos += 1;
+            }
+        }
+        let end = tag_end?;
+        if name == tag_name {
+            if is_close {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(end);
+                }
+            } else if !self_closing {
+                depth += 1;
+            }
+        }
+        i = end;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -373,5 +632,129 @@ mod tests {
             suppressions(fresh.db(), fresh_file)
         );
         assert!(Arc::ptr_eq(&other_entries, &suppressions(warm.db(), other)));
+    }
+
+    #[test]
+    fn java_and_kotlin_suppress_lint_and_comment_names_are_parsed() {
+        let java_source = r#"
+import java.util.List;
+
+class Demo {
+    @SuppressLint("UnknownNullness")
+    void a() {}
+
+    @SuppressWarnings("unused")
+    void b() {
+        // noinspection unused
+        int x = 1;
+    }
+}
+"#;
+        let (db, java_file) = TestDb::single_java(java_source);
+        let java_supps = suppressions(db.db(), java_file);
+        assert_eq!(java_supps.len(), 3);
+        assert_eq!(java_supps[0].source, super::SuppressionSource::AndroidLint);
+        assert_eq!(java_supps[0].names.as_ref(), &["UnknownNullness"]);
+        assert_eq!(java_supps[1].source, super::SuppressionSource::Java);
+        assert_eq!(java_supps[1].names.as_ref(), &["unused"]);
+        assert_eq!(java_supps[2].source, super::SuppressionSource::Comment);
+        assert_eq!(java_supps[2].names.as_ref(), &["unused"]);
+        assert!(java_supps[2].silences(
+            DiagnosticKind::UnusedLocalVariable,
+            vlie_common::Severity::Warning
+        ));
+        assert!(
+            !java_supps[2].silences(DiagnosticKind::RawTypeUse, vlie_common::Severity::Warning)
+        );
+
+        let kt_source = r#"
+@SuppressLint("UnknownNullness")
+fun f() {
+    //noinspection UnknownNullness
+    val x = 1
+}
+"#;
+        let (kt_db, kt_file) = TestDb::single_kotlin(kt_source);
+        let kt_supps = suppressions(kt_db.db(), kt_file);
+        assert_eq!(kt_supps.len(), 2);
+        assert_eq!(kt_supps[0].source, super::SuppressionSource::AndroidLint);
+        assert_eq!(kt_supps[0].names.as_ref(), &["UnknownNullness"]);
+        assert!(kt_supps[0].silences(
+            DiagnosticKind::KPlatformTypeCoercion,
+            vlie_common::Severity::Warning
+        ));
+        assert_eq!(kt_supps[1].source, super::SuppressionSource::Comment);
+        assert_eq!(kt_supps[1].names.as_ref(), &["UnknownNullness"]);
+        assert!(kt_supps[1].silences(
+            DiagnosticKind::KPlatformTypeCoercion,
+            vlie_common::Severity::Warning
+        ));
+    }
+
+    #[test]
+    fn xml_tools_ignore_parses_scopes_and_silences_mapped_id_only() {
+        let xml = r#"<LinearLayout xmlns:tools="http://schemas.android.com/tools" tools:ignore="IdOne, UnknownNullness">
+    <LinearLayout>
+        <TextView android:id="@+id/inner" />
+    </LinearLayout>
+    <ImageView tools:ignore='K46001' />
+</LinearLayout>
+<View android:id="@+id/outside" />
+"#;
+        let supps = super::xml_tools_ignore_suppressions(xml);
+        assert_eq!(supps.len(), 2);
+        assert_eq!(supps[0].source, super::SuppressionSource::AndroidLint);
+        assert_eq!(supps[0].names.as_ref(), &["IdOne", "UnknownNullness"]);
+        assert_eq!(supps[1].source, super::SuppressionSource::AndroidLint);
+        assert_eq!(supps[1].names.as_ref(), &["K46001"]);
+
+        let inner_offset = xml.find("inner").unwrap() as u32;
+        let outside_offset = xml.find("outside").unwrap() as u32;
+        let inner_range = rowan::TextRange::new(inner_offset.into(), (inner_offset + 5).into());
+        let outside_range =
+            rowan::TextRange::new(outside_offset.into(), (outside_offset + 7).into());
+
+        let mapped_inside =
+            vlie_common::Diagnostic::new(DiagnosticKind::KPlatformTypeCoercion, inner_range);
+        let mapped_outside =
+            vlie_common::Diagnostic::new(DiagnosticKind::KPlatformTypeCoercion, outside_range);
+        let unrelated_inside =
+            vlie_common::Diagnostic::new(DiagnosticKind::KDivisionByZero, inner_range);
+
+        assert!(super::is_suppressed(
+            &supps,
+            &mapped_inside,
+            vlie_common::Severity::Warning
+        ));
+        assert!(!super::is_suppressed(
+            &supps,
+            &mapped_outside,
+            vlie_common::Severity::Warning
+        ));
+        assert!(!super::is_suppressed(
+            &supps,
+            &unrelated_inside,
+            vlie_common::Severity::Warning
+        ));
+    }
+
+    #[test]
+    fn xml_tools_ignore_handles_non_ascii_comments_and_cdata_without_panicking() {
+        let xml = concat!(
+            "<!-- café comment -->\n",
+            "<a>café 🎉</a>\n",
+            "<LinearLayout tools:ignore=\"UnknownNullness\">\n",
+            "    <!-- résumé -->\n",
+            "    <TextView text=\"café 🎉\"><![CDATA[naïve <LinearLayout> text]]></TextView>\n",
+            "</LinearLayout>\n",
+            "<View text=\"outside café\" />\n",
+        );
+        let supps = super::xml_tools_ignore_suppressions(xml);
+        assert_eq!(supps.len(), 1);
+        assert_eq!(supps[0].names.as_ref(), &["UnknownNullness"]);
+        let inside = xml.find("TextView").unwrap() as u32;
+        let outside = xml.find("outside").unwrap() as u32;
+        assert!(supps[0].scope.contains_inclusive(inside.into()));
+        assert!(!supps[0].scope.contains_inclusive(outside.into()));
     }
 }

@@ -218,9 +218,11 @@ show the user a dimmed diagnostic stating that the rule timed out.
 
 - class: functional
 - status: approved
-- revised: 2026-09-27
+- revised: 2026-12-28
 - verification: judgement
 - verifier: person
+- tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  crates/vlie-analysis/src/suppression.rs]
 
 Each bug pattern MUST have exactly one implementation in Vlie, in either
 the engine or a Starlark rule.

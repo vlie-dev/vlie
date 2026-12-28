@@ -23,11 +23,14 @@ mod groups;
 mod kind;
 mod meta;
 mod severity;
+mod suppression_index;
 #[cfg(test)]
 mod tests;
 
 pub use category::{Category, ThemeKind};
-pub use descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
+pub use descriptor::{
+    Counterpart, DiagnosticTag, JavacStage, LevelRule, SuppressionName, SuppressionTool,
+};
 pub use diagnostic::{
     Diagnostic, DiagnosticContext, DiagnosticReport, RelatedInformation, TextReplacement, TypeName,
     debug_assert_declared_codes,
@@ -36,3 +39,4 @@ pub use groups::{DiagnosticGroup, GroupLanguage, Tier, UnknownGroup, XlintCatego
 pub use kind::DiagnosticKind;
 pub use meta::javac_default_lint;
 pub use severity::{Severity, SeverityOverrides, SourceOrigin};
+pub use suppression_index::SuppressionIndex;

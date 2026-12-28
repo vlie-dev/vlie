@@ -1,0 +1,105 @@
+## Source
+//! enable: J50002, J50003
+//! xlint: divzero
+//! verdict: javac 25.0.5 accept h=0a072e87a4ec117d compiler.warn.div.zero@12:20 compiler.warn.div.zero@19:20 compiler.warn.div.zero@36:20 compiler.warn.div.zero@63:20
+@interface SuppressLint {
+    String[] value();
+}
+
+class UnusedLocalVariable_suppressed_by_foreign_names {
+    @SuppressWarnings("unused")
+    int suppressedByVlieName(int x) {
+        int a = 1;
+        return x / 0;
+        //         ^ J32002
+    }
+
+    @SuppressWarnings("UnusedVariable")
+    int suppressedByErrorProne(int x) {
+        int b = 2;
+        return x / 0;
+        //         ^ J32002
+    }
+
+    @SuppressWarnings("PMD.UnusedLocalVariable")
+    int suppressedByPmdRule(int n) {
+        int c = 3;
+        int x = n;
+        x = x + 1;
+     // ^ J50003 overwritten-before-read
+        x = 2;
+        return x;
+    }
+
+    @SuppressWarnings("PMD")
+    int suppressedByPmdAll(int x) {
+        int d = 4;
+        return x / 0;
+        //         ^ J32002
+    }
+
+    @SuppressWarnings("java:S1481")
+    int suppressedBySonarJava(int n) {
+        int e = 5;
+        int x = n;
+        x = x + 1;
+     // ^ J50003 overwritten-before-read
+        x = 2;
+        return x;
+    }
+
+    @SuppressWarnings("squid:S1481")
+    int suppressedBySonarSquid(int n) {
+        int f = 6;
+        int x = n;
+        x = x + 1;
+     // ^ J50003 overwritten-before-read
+        x = 2;
+        return x;
+    }
+
+    @SuppressLint("J50002")
+    int suppressedByJavaSuppressLint(int x) {
+        int s = 7;
+        return x / 0;
+        //         ^ J32002
+    }
+
+    void suppressedByNoInspection() {
+        // noinspection unused
+        int g = 7;
+        int h = 8;
+        //  ^ J50002 local-never-read
+    }
+
+    @SuppressWarnings("UNUSED")
+    void wrongCaseVlie() {
+        int i = 9;
+        //  ^ J50002 local-never-read
+    }
+
+    @SuppressWarnings("unusedvariable")
+    void wrongCaseForeign() {
+        int j = 10;
+        //  ^ J50002 local-never-read
+    }
+
+    void outsideScope() {
+        int k = 11;
+        //  ^ J50002 local-never-read
+    }
+}
+
+## Diagnostics
+  (count: 11)
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:20..12:21  "0"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  19:20..19:21  "0"
+J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  27:9..27:10   "x"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  36:20..36:21  "0"
+J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  44:9..44:10   "x"
+J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  54:9..54:10   "x"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  63:20..63:21  "0"
+J50002    UnusedLocalVariable                  Local variable 'h' is never read. Remove it, or use its value.  70:13..70:14  "h"
+J50002    UnusedLocalVariable                  Local variable 'i' is never read. Remove it, or use its value.  76:13..76:14  "i"
+J50002    UnusedLocalVariable                  Local variable 'j' is never read. Remove it, or use its value.  82:13..82:14  "j"
+J50002    UnusedLocalVariable                  Local variable 'k' is never read. Remove it, or use its value.  87:13..87:14  "k"

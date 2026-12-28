@@ -1,0 +1,31 @@
+## Source
+// ===== file: PlatformBox.java =====
+package test;
+
+public class Box {}
+
+public class Factory {
+    public Box make() {
+        return new Box();
+    }
+}
+
+// ===== file: consumer.kt =====
+package test
+
+@Suppress("all")
+fun suppressesAdvisoryButKeepsKotlincMirror(factory: Factory, x: Int): Int {
+    val b: Box = factory.make()
+    return b.hashCode() + (x / 0) //~ K32001
+}
+
+fun unsuppressedOutsideScope(factory: Factory): Box {
+    val b: Box = factory.make()
+              // ^^^^^^^^^^^^^^ K46001
+    return b
+}
+
+## Diagnostics
+  (count: 2)
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  18:28..18:33  "x / 0"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  22:18..22:32  "factory.make()"

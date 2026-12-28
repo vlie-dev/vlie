@@ -234,6 +234,7 @@ fixture's warnings match those kotlinc `-Wextra` reports on it.
 | `K29006` | `untyped-setter-parameter`       | near miss: a setter parameter with no type and a `private set` with no parameter list                                                                                                                                                                                                  |
 | `K29005` | `needs-extra`                    | near miss: without `-Wextra`, a function declaring `: Unit` and a typed setter parameter report nothing                                                                                                                                                                                |
 | `K29004` | `function-value-reassigned`      | A function value reassigned before the call that invokes it.                                                                                                                                                                                                                           |
+| `K29001` | `suppressed-by-detekt`           | `@Suppress` with `UnusedVariable`, `unused`, `detekt:UnusedVariable`, `detekt.UnusedVariable`, and `detekt:style:UnusedVariable` silences `K29001` while leaving unrelated `K32001` and invented rulesets (`detekt:invented:UnusedVariable`) visible                                   |
 
 ## Failure paths
 

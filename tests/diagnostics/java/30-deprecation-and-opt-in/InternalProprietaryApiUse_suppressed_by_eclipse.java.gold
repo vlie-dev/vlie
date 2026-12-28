@@ -1,0 +1,26 @@
+## Source
+//! xlint: restricted,divzero
+//! verdict: javac 25.0.5 accept h=7a782de38342f378 compiler.warn.sun.proprietary@6:17 compiler.warn.restricted.method@7:15 compiler.warn.div.zero@8:38 compiler.warn.sun.proprietary@14:17 compiler.warn.restricted.method@16:15
+class InternalProprietaryApiUse_suppressed_by_eclipse {
+    @SuppressWarnings("restriction")
+    int suppressedProprietaryAndRestricted(int x) {
+        sun.misc.Unsafe u = null;
+        System.loadLibrary("demo");
+        return (u == null ? x : 1) / 0;
+        //                           ^ J32002
+    }
+
+    @SuppressWarnings("Restriction")
+    void wrongCaseStillReports() {
+        sun.misc.Unsafe u = null;
+        //      ^^^^^^^ J30003
+        System.loadLibrary("demo");
+        //    ^^^^^^^^^^^^ J30004
+    }
+}
+
+## Diagnostics
+  (count: 3)
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  8:38..8:39    "0"
+J30003    InternalProprietaryApiUse            'sun.misc.Unsafe' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API.  14:17..14:24  ".Unsafe"
+J30004    RestrictedMethodUse                  'java.lang.System.loadLibrary' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.  16:15..16:27  ".loadLibrary"

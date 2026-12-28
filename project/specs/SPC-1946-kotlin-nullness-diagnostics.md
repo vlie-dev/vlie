@@ -120,6 +120,13 @@ off silences no compiler-parity diagnostic.
   `"Java platform type '{0}' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit."`,
   where `{0}` is the platform type's display name from `TypePrinter`.
 
+### Conditions
+
+| Code     | Condition                     | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K46001` | `suppressed-by-foreign-names` | `@Suppress` with `NullAway`, `nullness`, `nullness:assignment`, `HasPlatformType`, `detekt:HasPlatformType`, `detekt.HasPlatformType`, `detekt:potential-bugs:HasPlatformType`, `@SuppressLint("UnknownNullness")`, and `//noinspection UnknownNullness` silence `K46001` while leaving unrelated `K32001`, wrong case (`nullaway`), and invented detekt rulesets (`detekt:invented:HasPlatformType`) visible |
+| `K46001` | `suppressed-by-all`           | `@Suppress("all")` silences `K46001` in scope while leaving kotlinc warnings (`K32001`) and outside-scope `K46001` visible                                                                                                                                                                                                                                                                                    |
+
 ## Failure paths
 
 - After reporting `K46001`, inference continues without poisoning the

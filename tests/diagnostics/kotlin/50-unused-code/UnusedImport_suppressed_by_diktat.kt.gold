@@ -1,0 +1,17 @@
+## Source
+// ===== file: lib/Lib.kt =====
+package lib
+
+class Helper
+
+// ===== file: app/ByDiktat.kt =====
+@file:Suppress("diktat")
+package app
+
+import lib.Helper
+
+fun diktatAll(x: Int): Int = x / 0 //~ K32001
+
+## Diagnostics
+  (count: 1)
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:30..12:35  "x / 0"
