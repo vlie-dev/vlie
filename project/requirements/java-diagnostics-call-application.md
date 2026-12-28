@@ -110,14 +110,15 @@ the argument count does not fit, type inference MUST report
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
   tests/diagnostics/java/11-call-application/CapturedVoidReference.java,
-  tests/diagnostics/java/11-call-application/RecursiveIterableOverload.java]
+  tests/diagnostics/java/11-call-application/RecursiveIterableOverload.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_raw_vs_generic_supertype.java]
 
 When two or more applicable candidates remain after phase-2
 applicability and not exactly one dominates under the JLS 15.12.2.5

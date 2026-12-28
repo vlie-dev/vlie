@@ -857,12 +857,28 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) diamond_selections: FxHashMap<ExprId<'db>, crate::walk::DiamondSelection<'db>>,
     /// Each expression a Java invocation's check phase found to convert to
     /// its target only by an unchecked conversion, with that target, by the
-    /// invocation: a result of a lambda argument against its function type's
-    /// result, or a poly argument, such as a generic call that is itself
-    /// unchecked and so erased, against its formal. The invocation is
-    /// unchecked as if a standalone argument were (JLS 15.12.2.6, 18.5.2),
-    /// whenever its selection is recorded.
+    /// invocation: a poly argument, such as a generic call that is itself
+    /// unchecked and so erased, or a standalone argument against its
+    /// instantiated formal. The invocation is unchecked as if a standalone
+    /// argument were (JLS 15.12.2.6, 18.5.2), whenever its selection is
+    /// recorded.
     pub(crate) unchecked_checked_args: FxHashMap<ExprId<'db>, Vec<(ExprId<'db>, Type<'db>)>>,
+    /// Java invocations whose constraint reduction, incorporation, or callback
+    /// argument check required an unchecked conversion (JLS §18.2.2, §15.12.2.6).
+    /// Stored on the context so invocations whose selection is recorded after
+    /// generic inference (such as receiver calls) carry the flag into
+    /// [`Invocation::unchecked_bound`].
+    pub(crate) unchecked_reduction_invocations: FxHashSet<ExprId<'db>>,
+    /// Result expressions of Java lambdas checked as arguments of an enclosing
+    /// invocation, mapped to that invocation's `ExprId`. `J09011` on the body
+    /// result is suppressed when the enclosing invocation recorded an unchecked
+    /// invocation (`J09017`) or propagated its inference context into an
+    /// enclosing generic invocation.
+    pub(crate) invocation_lambda_results: FxHashMap<ExprId<'db>, ExprId<'db>>,
+    /// Joined nested Java invocations whose inference contexts propagated into
+    /// an enclosing generic invocation without turning unchecked beforehand
+    /// (javac `Infer.instantiateMethod` propagation + `Attr.checkMethod`).
+    pub(crate) propagated_invocations: FxHashSet<ExprId<'db>>,
     /// The Java invocations of a generic method whose own inference checks
     /// their arguments, in full or by leaving its context open for the
     /// invocation they are an argument of; any other invocation's arguments
@@ -1193,6 +1209,9 @@ impl<'db> InferenceContext<'db> {
             receiver_selections: FxHashMap::default(),
             diamond_selections: FxHashMap::default(),
             unchecked_checked_args: FxHashMap::default(),
+            unchecked_reduction_invocations: FxHashSet::default(),
+            invocation_lambda_results: FxHashMap::default(),
+            propagated_invocations: FxHashSet::default(),
             inferred_invocations: FxHashSet::default(),
             reference_sites: FxHashMap::default(),
         }

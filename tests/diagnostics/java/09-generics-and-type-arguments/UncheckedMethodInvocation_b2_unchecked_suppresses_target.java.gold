@@ -1,0 +1,46 @@
+## Source
+//! tests: J09017 b2-unchecked-suppresses-target
+//! xlint: unchecked
+//! verdict: javac 25.0.5 reject h=66f562b175160588 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:27 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@26:27 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@29:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:26 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@31:26 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@31:33
+import java.util.List;
+import java.util.function.Function;
+
+@SuppressWarnings("rawtypes")
+class TargetSuppression {
+    static <T> T funRet(Function<String, List<T>> f) {
+        return null;
+    }
+
+    static <A, B> B funRet2(Function<A, List<B>> f) {
+        return null;
+    }
+
+    static <A, B> A chain(Function<A, Integer> f1, Function<String, List<B>> f2) {
+        return null;
+    }
+
+    // Condition: a ground-input callback reduces in B2 before return-target
+    // incorporation (B3), suppressing the target and leaving `T` / `A` as
+    // `Object`; an open-input callback waits until after B3, so `B` takes the
+    // target `String` and only `J09017` fires.
+    void run(List raw) {
+        String s1 = funRet(x -> raw);
+//                        ^ J09017 b2-unchecked-suppresses-target
+//                  ^^^^^^^^^^^^^^^^ J08001
+        String s2 = funRet2(x -> raw);
+//                         ^ J09017 b2-unchecked-suppresses-target
+        String s3 = chain(x -> x.length(), u -> raw);
+//                       ^ J09017 b2-unchecked-suppresses-target
+//                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ J08001
+//                             ^^^^^^^^^^ J06005
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J08001    TypeMismatch                         Incompatible types: 'Object' cannot be converted to 'String'. Convert the value, or change the declared type.  26:21..26:37  "funRet(x -> raw)"
+J09017    UncheckedMethodInvocation            This call to 'funRet' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  26:27..26:28  "("
+J09017    UncheckedMethodInvocation            This call to 'funRet2' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  29:28..29:29  "("
+J08001    TypeMismatch                         Incompatible types: 'Object' cannot be converted to 'String'. Convert the value, or change the declared type.  31:21..31:53  "chain(x -> x.length(), u -> raw)"
+J09017    UncheckedMethodInvocation            This call to 'chain' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments.  31:26..31:27  "("
+J06005    UnresolvedMethod                     Cannot find method 'length'. Check the name, the argument types, or the receiver's type.  31:32..31:42  "x.length()"

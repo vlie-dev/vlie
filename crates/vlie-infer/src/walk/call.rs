@@ -3829,16 +3829,18 @@ pub(super) fn resolve_unchecked_unbounded<'db>(
     }
 }
 
-/// Whether the Java invocation `expr_id`, as overload selection recorded
-/// it, applies only by an unchecked conversion of an argument.
+/// Whether the Java invocation `expr_id`, as overload selection or constraint
+/// reduction recorded it, applies only by an unchecked conversion.
 pub(super) fn invocation_is_unchecked<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
 ) -> bool {
-    ctx.in_progress
-        .invocations
-        .get(&expr_id)
-        .is_some_and(|i| i.is_unchecked())
+    ctx.unchecked_reduction_invocations.contains(&expr_id)
+        || ctx
+            .in_progress
+            .invocations
+            .get(&expr_id)
+            .is_some_and(|i| i.is_unchecked())
 }
 
 /// The type of a Java method invocation that JLS 4.8 and 15.12.2.6 erase,

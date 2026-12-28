@@ -943,6 +943,20 @@ fn unchecked_assignments<'db>(
         }
         _ => {}
     }
+    // A lambda argument's result expression whose unchecked conversion is
+    // accounted for by its enclosing invocation (`J09017`, JLS §15.12.2.6)
+    // or by a propagated nested invocation does not emit a separate `J09011`
+    // on the lambda body result.
+    if let Some(&enclosing_call) = ctx.invocation_lambda_results.get(&value)
+        && (ctx
+            .in_progress
+            .invocations
+            .get(&enclosing_call)
+            .is_some_and(|i| i.is_unchecked())
+            || ctx.propagated_invocations.contains(&enclosing_call))
+    {
+        return;
+    }
     if let InferTy::Resolved(from) = ctx.expr_ty(value)
         && super::overload::unchecked_conversion(ctx, from, to)
     {

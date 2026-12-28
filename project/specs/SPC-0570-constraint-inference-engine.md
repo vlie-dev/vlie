@@ -122,7 +122,8 @@ analysis path.
   `violates_declared_bound` (`J10003`/`K10005` vs. `J10002`/`K10004`,
   `REQ-2411`), `denotable`, `mismatched_argument`, `unsettled`,
   `nested`, `inputs`, `resolutions`, `influence`, `target_irreducible`,
-  `target_contradicted`, and `completed_partially`.
+  `target_contradicted`, `completed_partially`, `unchecked_conversion`,
+  `nested_unchecked`, and `nested_late_unchecked`.
 
 ## Behaviour
 
@@ -187,10 +188,12 @@ flowchart LR
   `seen: FxHashSet<(InferVarId, BoundKind, Type<'db>)>`,
   `fork_points: Vec<ForkPoint<'db>>`, `return_type: Option<Type<'db>>`,
   `postponed_outputs: FxHashSet<InferVarId>`, `stuck: Vec<Stuck<'db>>`
-  (waiting callback constraints), `left_open`,
-  `view: ClassViewKey<'db>`, and failure flags (`inconsistent`,
-  `failure`, `stuck_failure`, `capture_failed`, `unsettled`). In Java,
-  nested invocations join the enclosing session via `solve_joint` and
+  (waiting callback constraints, each tagged with its invocation owner
+  ID), `left_open`, `view: ClassViewKey<'db>`, per-invocation
+  unchecked-conversion tracking (`current_owner`, `unchecked_owners`,
+  `track_unchecked`), and failure flags (`inconsistent`, `failure`,
+  `stuck_failure`, `capture_failed`, `unsettled`). In Java, nested
+  invocations join the enclosing session via `solve_joint` and
   `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); in Kotlin,
   partially completed and suspended nested calls
   (`KotlinCompletionMode::Partial`) store a `NestedCall` in
@@ -252,15 +255,21 @@ flowchart LR
   replacing them while the variable is unfixed), and attributes
   conflicts through variable-to-variable declared bounds (`U extends T`,
   `U : T`, and nullable `U : T?`) to the call (`J10002` / `K10004`,
-  `REQ-5849`). Where javac's incorporation is lazier than the JLS
-  letter, Vlie follows javac, so any contradiction on a javac-accepted
-  program is an engine defect traced to the producing action. If
-  `MAX_STEPS` is exceeded, the solver clears the queue and returns no
-  contradiction with all variables unresolved (`Solution::unsettled`),
-  and both Java (`J90001` / `JInternalError`) and Kotlin (`K90001` /
-  `KInternalError`) calls emit their internal error once per unsettled
-  invocation (for both inferred and explicit-type-argument calls) via
-  `report_unsettled_inference`.
+  `REQ-5849`). Non-equality subtype constraints emitted by incorporation
+  (`capture_implied`, `implied_constraint`, and `substitute_equalities`
+  for upper/lower bounds) use `Rel::SubtypeUnchecked` so Java
+  incorporation matches javac's `IS_SUBTYPE` (`isSubtypeUnchecked`)
+  while strict JLS §18.2.3 subtyping (`Rel::Subtype`) stays free of
+  unchecked conversion; `KotlinPolicy` treats `Rel::SubtypeUnchecked`
+  identically to `Rel::Subtype`. Where javac's incorporation is lazier
+  than the JLS letter, Vlie follows javac, so any contradiction on a
+  javac-accepted program is an engine defect traced to the producing
+  action. If `MAX_STEPS` is exceeded, the solver clears the queue and
+  returns no contradiction with all variables unresolved
+  (`Solution::unsettled`), and both Java (`J90001` / `JInternalError`)
+  and Kotlin (`K90001` / `KInternalError`) calls emit their internal
+  error once per unsettled invocation (for both inferred and
+  explicit-type-argument calls) via `report_unsettled_inference`.
 - **`fix`**: In `InferenceSession::fix`, rewritten bounds replace stale
   bounds and check whether `v.bounds` already holds the rewritten
   `(kind, ty)` within the same attribution class (`DeclaredBound`,
@@ -377,32 +386,38 @@ shared policy boundary holds while both languages can express their
 readiness ordering without distorting the shared engine for the other.
 
 `InferencePolicy<'db>` (`infer/mod.rs`) defines five required hooks and
-four defaulted hooks (overridden only by `JavaPolicy`):
+five defaulted hooks (overridden only by `JavaPolicy`):
 
-| Hook                                | Required / Default | Role                                                                                                                                                |
-| ----------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `initial_bounds(db, var, declared)` | Required           | Builds initial `BoundSource::DeclaredBound` upper bounds (filtering `java.lang.Object` for Java; `kotlin.Any?`, `kotlin.Any!`, `Object` for Kotlin) |
-| `reduce(db, sess, c, out) -> bool`  | Required           | Decomposes `Constraint` (`Subtype`, `Equal`, `Compatible`) into `Reduced { bounds, forks }`; returns `false` on contradiction                       |
-| `next_to_fix(db, sess)`             | Required           | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                                                                   |
-| `resolve(db, sess, var, steps)`     | Required           | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                                                                  |
-| `approximate(db, t)`                | Required           | Post-resolution type approximation (identity in both policies)                                                                                      |
-| `upper_bounds_compatible`           | Default (`true`)   | Java `CheckUpperBounds` class-hierarchy compatibility check                                                                                         |
-| `upper_bounds_imply`                | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                         |
-| `on_unresolved`                     | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                        |
-| `fresh_type_variable`               | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                      |
+| Hook                                       | Required / Default | Role                                                                                                                                                |
+| ------------------------------------------ | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initial_bounds(db, var, declared)`        | Required           | Builds initial `BoundSource::DeclaredBound` upper bounds (filtering `java.lang.Object` for Java; `kotlin.Any?`, `kotlin.Any!`, `Object` for Kotlin) |
+| `reduce(db, sess, c, out) -> bool`         | Required           | Decomposes `Constraint` (`Subtype`, `SubtypeUnchecked`, `Equal`, `Compatible`) into `Reduced { bounds, forks }`; returns `false` on contradiction   |
+| `reduce_with(db, sess, c, out, unchecked)` | Default (`reduce`) | Like `reduce`, additionally setting `*unchecked = true` when a Java unchecked conversion to a non-reifiable target is required                      |
+| `next_to_fix(db, sess)`                    | Required           | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                                                                   |
+| `resolve(db, sess, var, steps)`            | Required           | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                                                                  |
+| `approximate(db, t)`                       | Required           | Post-resolution type approximation (identity in both policies)                                                                                      |
+| `upper_bounds_compatible`                  | Default (`true`)   | Java `CheckUpperBounds` class-hierarchy compatibility check                                                                                         |
+| `upper_bounds_imply`                       | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                         |
+| `on_unresolved`                            | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                        |
+| `fresh_type_variable`                      | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                      |
 
 Both policies reduce two function types with the same number of inputs
 part by part (`constraints::reduce_structural`). A Kotlin extension
 function type's receiver is its first input, so `A.(B) -> C` and
-`(A, B) -> C` bound each other's variables. Under equality, as between
-two invariant type arguments, the inputs and the results are equal.
-Under subtyping the inputs relate contravariantly and the results
-covariantly, both by compatibility, and a `Unit` or `void` result on the
-supertype side asks nothing of the other result. A `suspend` function
-type and a plain one contradict each other. Kotlin converts a plain
-function value passed as an argument to a `suspend` parameter before it
-is constrained (`suspend_converted` in `walk/solve.rs`), which leaves
-function types nested in either side unchanged.
+`(A, B) -> C` bound each other's variables. Each relation preserves its
+own strength on both inputs and results: under `Rel::Compatible` (JLS
+§18.2.1/§18.2.2 lambda and method-reference compatibility), inputs
+relate contravariantly and results covariantly by `Rel::Compatible`
+(permitting boxing and raw unchecked conversion); under strict
+`Rel::Subtype`, inputs and results relate strictly by `Rel::Subtype`;
+under `Rel::SubtypeUnchecked` they relate by `Rel::SubtypeUnchecked`;
+and under `Rel::Equal` every part is equal. A `Unit` or `void` result on
+the supertype side asks nothing of the other result outside
+`Rel::Equal`. A `suspend` function type and a plain one contradict each
+other. Kotlin converts a plain function value passed as an argument to a
+`suspend` parameter before it is constrained (`suspend_converted` in
+`walk/solve.rs`), which leaves function types nested in either side
+unchanged.
 
 - **Neutral constraint module (`infer/constraints/mod.rs`)**: Owns the
   language-neutral bound algebra shared by both policies, with no
@@ -422,7 +437,7 @@ function types nested in either side unchanged.
   and capture bounds) and `STUCK` (callback input -> output) edges,
   selecting ready components with bounds first and ranking within a
   component by proper `equal` > `lower` > `upper` > none.
-- **Reduction (`JavaPolicy::reduce` +
+- **Reduction (`JavaPolicy::reduce_with` +
   `constraints::reduce_structural`)**: Nullness is preserved when types
   enter Java inference (so hover and nullness checks observe annotated
   types at every depth); Java reduction (`reduce_ground`),
@@ -440,9 +455,67 @@ function types nested in either side unchanged.
   never converts to a primitive). This boundary holds because javac
   excludes type-use nullness annotations from Java subtyping. Reduction
   drops non-ground `null` lower bounds, rewrites `Compatible` via
-  boxing/unboxing (JLS §18.2.2), drops standalone `Function` arguments
-  against bare type parameters (`REQ-5778`, `REQ-5780`), and delegates
-  structural decomposition to `constraints::reduce_structural` with
+  boxing/unboxing (JLS §18.2.2 bullets 2–3), and models JLS §18.2.2
+  bullets 4–5 raw-type unchecked conversion (`raw_unchecked_conversion`
+  / `reaches_through_raw_type`, implemented iteratively with an explicit
+  worklist, visited set, and Salsa cancellation checks over raw class
+  types, classes with raw supertype clauses,
+  type-variable/capture/intersection bounds reaching a generic
+  declaration only raw with no parameterized supertype, and arrays
+  `G<T1..Tn>[]k`) under `Rel::Compatible` and `Rel::SubtypeUnchecked` by
+  returning `true` with no bounds and setting `unchecked = true` when
+  the target is non-reifiable (`!T.is_reifiable(db)`), while rejecting
+  raw-to-parameterized under strict `Rel::Subtype` (JLS §18.2.3,
+  including type-argument containment and §18.5.4 most-specific checks)
+  and `Rel::Equal` (JLS §18.2.4). Parameterized-to-raw
+  (`G<T1..Tn> <: G`) holds under `Rel::Subtype` and reduces to `false`
+  under `Rel::Equal`. Ground constraints (`reduce_ground`) use
+  `SubtypeChecker::strict()` for `Rel::Subtype` and `Rel::Equal`, and
+  check strict subtyping or assignability before falling back to
+  `raw_unchecked_conversion` for `Rel::SubtypeUnchecked` and
+  `Rel::Compatible`; matching-arity `(Function, Function)` constraints
+  decompose structurally even when ground only under `Rel::Compatible`
+  and `Rel::SubtypeUnchecked` so callback returns track unchecked
+  conversion while `Rel::Subtype` and `Rel::Equal` stay strict. In
+  `walk/solve.rs`, `join_call` drains bounds already queued by the
+  enclosing invocation under the enclosing owner before switching
+  `InferenceSession::current_owner` to the nested call's owner ID, then
+  incorporates the nested call's own constraints under its owner ID so
+  unchecked conversions in the enclosing call never leak onto a nested
+  call (`second(raw, id("x"))`, `two(raw, id("x"))`) and unchecked
+  conversions discovered in a nested call's B2 constraints before
+  propagation are reported in `Solution::nested_unchecked`. When
+  `Solution::nested_unchecked` is non-empty, `walk/java_call.rs` marks
+  each such nested call unchecked, completes it on its own in `Full`
+  mode without a target (passing its instantiated return type through
+  `walk/call.rs::erased_invocation_type` so
+  `<T> T pick(Function<String, List<T>>, T)` given `(x -> raw, "a")`
+  keeps its instantiated `String` result), replaces its joined context
+  with that erased result, and re-solves the enclosing invocation. A
+  nested invocation whose B2 constraints stay clean propagates its
+  inference context into the enclosing invocation
+  (`ctx.propagated_invocations`) and is not marked unchecked by a stuck
+  callback released later during `solve()`; in
+  `InferenceSession::release_stuck`, `atom.owner` is scoped to reducing
+  the atom's own constraints while incorporation runs under the
+  enclosing owner so unchecked bounds arising from the enclosing call's
+  declared bounds or target (`bounded(lateT(x -> raw))`,
+  `id(lateBounded(x -> raw))`) are attributed to the enclosing
+  invocation. Before deciding whether to incorporate `return_target`,
+  Java incorporates B2 argument and declared-bound constraints
+  (including ground-input callbacks whose `inputs` are empty): when
+  `sess.unchecked_conversion()` (owner `0`) is already set,
+  `return_target` is omitted (JLS §18.5.2.1); otherwise
+  `track_unchecked` is cleared while incorporating `return_target` (so
+  target-only unchecked conversion belongs to the enclosing assignment)
+  and re-enabled while releasing `Stuck` argument atoms. When
+  `Solution::unchecked_conversion` holds for a non-propagated
+  invocation, `walk/java_call.rs` marks the invocation unchecked
+  (`J09017`, JLS §15.12.2.6), completes any `Applicability`-mode nested
+  invocation in `Full` mode, and erases its instantiated return type.
+  Reduction also drops standalone `Function` arguments against bare type
+  parameters (`REQ-5778`, `REQ-5780`) and delegates structural
+  decomposition to `constraints::reduce_structural` with
   `declaration_site_variance: false` and
   `skip_nested_functional_return: true`, reducing `S <: I1 & .. & In`
   per component (`REQ-5774`), `I1 & .. & In <: G<..>` through the first

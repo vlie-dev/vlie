@@ -534,12 +534,15 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   `Retry::Never`) and uses `Solution::influence`
   (`InferenceSession::reach`) to attribute waiting implicitly typed
   lambdas and inexact method references once their input variables are
-  resolved (`REQ-5832`). Callback output variables bounded from above
-  alone wait for the callback rather than resolving prematurely
-  (`REQ-5822`), and when waiting callbacks form an input/output cycle,
-  `attribute_in_order` breaks the cycle by resolving the first waiting
-  callback's inputs from its bounds (`Object` when unbounded, JLS
-  §18.5.2.2, `REQ-5826`).
+  resolved (`REQ-5832`), prioritizing callbacks with no input inference
+  variables first (matching javac's `argumentsAcceptable` attributing
+  non-stuck callbacks in B2 before open-input callbacks whose inputs
+  depend on return-target incorporation in B3). Callback output
+  variables bounded from above alone wait for the callback rather than
+  resolving prematurely (`REQ-5822`), and when waiting callbacks form an
+  input/output cycle, `attribute_in_order` breaks the cycle by resolving
+  the first waiting callback's inputs from its bounds (`Object` when
+  unbounded, JLS §18.5.2.2, `REQ-5826`).
 - An attributed inexact method reference whose signature has no own open
   type variables also joins through `JoinedKind::MethodRef`. Its input
   compatibility constraints wait until the SAM input variables are
@@ -553,11 +556,35 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   their declared parameter types (`REQ-5833`), captures stay captured
   through input resolution (`REQ-5835`), inexact raw generic constructor
   references (`LinkedHashMap::new`) introduce fresh class type variables
-  via `raw_generic_constructor_reference` (`REQ-5836`), and marking a
-  Java invocation unchecked during the check phase (from an unchecked
-  lambda result or poly argument via `mark_if_unchecked` /
-  `ctx.unchecked_checked_args`, `REQ-5840`) erases the invocation's
-  return type per JLS §15.12.2.6 (`walk/call.rs`).
+  via `raw_generic_constructor_reference` (`REQ-5836`), and unchecked
+  conversions are attributed per invocation (`REQ-5840`):
+  - Standalone and poly-call direct arguments whose check-phase
+    conversion is unchecked are recorded through `mark_if_unchecked` /
+    `ctx.unchecked_checked_args`, emitting both `J09017` on the
+    invocation and `J09011` on the argument.
+  - Unchecked conversions discovered during constraint reduction,
+    incorporation, exact method-reference checks, or lambda result
+    checking (including poly-call lambda results in `finish_lambda`) are
+    recorded through `mark_invocation_unchecked` /
+    `ctx.unchecked_reduction_invocations`, emitting `J09017` and erasing
+    the invocation's return type per JLS §15.12.2.6 (`walk/call.rs`).
+    `finish_lambda` maps each lambda result leaf to its enclosing
+    invocation in `ctx.invocation_lambda_results`, and `walk/lint.rs`
+    suppresses `J09011` on that result when the mapped invocation
+    recorded an unchecked invocation or propagated its inference context
+    into an enclosing generic invocation (`ctx.propagated_invocations`).
+  - Joined nested invocations drain enclosing queued bounds under the
+    enclosing owner before switching to their own owner IDs
+    (`Solution::nested_unchecked`); a nested invocation that turns
+    unchecked before propagating is marked unchecked, removed from
+    `ctx.nested_calls`, and completed on its own in `Full` mode without
+    a target so its instantiated return type passes through
+    `walk/call.rs::erased_invocation_type` before re-solving the
+    enclosing call. A nested invocation that propagates cleanly
+    (`ctx.propagated_invocations`) is not marked unchecked or erased by
+    a callback released later during the enclosing `solve()`, while
+    incorporation of released callback bounds runs under the enclosing
+    owner.
 - Final expression types for the invocation, nested calls and diamonds,
   and lambda bodies are recorded from the check phase rather than from
   speculative applicability solves (`REQ-5831`).
@@ -650,18 +677,27 @@ and `switch` leaves) propagates its `NestedCall` context via
   function type, JLS §15.27.3, `REQ-5746`), `solve_with` adds no
   return-target constraint (`void_target` guard), mirroring javac's
   `ExpressionLambdaReturnContext.compatible`.
-- For non-`void` targets, `solve_with` adds `ret -> target` as
-  `Rel::Compatible` (not `Rel::Equal`), which `JavaPolicy::reduce`
-  rewrites to `Rel::Subtype` (yielding an upper bound on a bare return
-  type variable, except when the target is primitive where JLS §18.2.2
-  reduces to `Rel::Equal` against `box(target)`), while every
-  decomposition path through `constraints::reduce_structural` and
-  `reduce_type_argument` keeps nested bare type arguments at invariant
-  type-parameter positions as `Rel::Equal` so nested arguments do not
-  loosen alongside bare return variables (`REQ-2459`). Binding the
-  target as a compatibility constraint rather than equality prevents
-  wider enclosing return types from pinning bare return type parameters
-  and violating their declared bounds (for example,
+- For non-`void` targets, Java first incorporates B2 argument and
+  declared-bound constraints (`sess.incorporate`): when owner `0`
+  already required unchecked conversion (`sess.unchecked_conversion()`),
+  `return_target` is omitted (JLS §18.5.2.1) so the invocation resolves
+  from its arguments alone and erases its return type. Otherwise,
+  `solve_with` clears `sess.track_unchecked` (so target-only unchecked
+  conversion belongs to the enclosing assignment rather than marking the
+  invocation unchecked) and adds `ret -> target` as `Rel::Compatible`
+  (not `Rel::Equal`). `JavaPolicy::reduce_with` handles JLS §18.2.2
+  boxing/unboxing (bullets 2–3, with primitive targets reducing to
+  `Rel::Equal` against `box(target)`) and top-level raw-type unchecked
+  conversion (bullets 4–5) before rewriting remaining non-function
+  `Rel::Compatible` constraints to `Rel::Subtype` (yielding an upper
+  bound on a bare return type variable), while every decomposition path
+  through `constraints::reduce_structural` and `reduce_type_argument`
+  keeps nested bare type arguments at invariant type-parameter positions
+  as `Rel::Equal` and keeps `Rel::Subtype` / `Rel::Equal` strict for
+  raw-to-parameterized types (`REQ-2459`). Binding the target as a
+  compatibility constraint rather than equality prevents wider enclosing
+  return types from pinning bare return type parameters and violating
+  their declared bounds (for example,
   `<E extends Subscriber<...>> E subscribeWith(E)` returned from a
   wider-typed method).
 - In invocation contexts (argument or lambda result, `retry_for` ->

@@ -91,15 +91,19 @@ impl<'db> InferVar<'db> {
 /// Mirrors javac's constraint formulas (§18.2) and K2's `ConstraintKind`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Rel {
-    /// `S <: T`.
+    /// `S <: T` (JLS §18.2.3 strict subtyping, no unchecked conversion).
     Subtype,
-    /// `S = T`.
+    /// `S <: T` permitting unchecked conversion (javac's `IS_SUBTYPE` /
+    /// `isSubtypeUnchecked` during incorporation). Treated identically to
+    /// `Subtype` by Kotlin.
+    SubtypeUnchecked,
+    /// `S = T` (JLS §18.2.4 type equality, no unchecked conversion).
     Equal,
     /// `S → T`: `S` is compatible with `T` in a loose invocation context
-    /// (§18.2.2) — subtyping plus boxing and unboxing. The formula an argument
-    /// forms with its parameter, and a return type with its target. Reduction
-    /// rewrites it into `Subtype` or `Equal` before any bound is recorded, so
-    /// it never appears on a bound.
+    /// (§18.2.2) — subtyping, boxing, unboxing, and raw-type unchecked
+    /// conversion. The formula an argument forms with its parameter, and a
+    /// return type with its target. Reduction rewrites it into `Subtype` or
+    /// `Equal` before any bound is recorded, so it never appears on a bound.
     Compatible,
 }
 
@@ -173,6 +177,22 @@ pub(crate) trait InferencePolicy<'db> {
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
     ) -> bool;
+
+    /// [`Self::reduce`], additionally setting `*unchecked = true` whenever
+    /// satisfying the constraint required a Java unchecked conversion whose
+    /// target type is non-reifiable (JLS §18.2.2 bullets 4–5 or incorporation
+    /// `isSubtypeUnchecked`).
+    fn reduce_with(
+        &self,
+        db: &'db dyn Db,
+        sess: &InferenceSession<'db>,
+        c: Constraint<'db>,
+        out: &mut Reduced<'db>,
+        unchecked: &mut bool,
+    ) -> bool {
+        let _ = unchecked;
+        self.reduce(db, sess, c, out)
+    }
 
     /// Which variable to fix next, and under which step set.
     ///
@@ -314,6 +334,7 @@ impl CompletionMode {
 /// for its input variables (JLS 18.5.2.2).
 #[derive(Clone)]
 struct Stuck<'db> {
+    owner: u32,
     inputs: Vec<InferVarId>,
     outputs: Vec<InferVarId>,
     constraints: Vec<Constraint<'db>>,
@@ -392,6 +413,19 @@ pub(crate) struct InferenceSession<'db> {
     /// engine, so the session gives no answer and the call reports an internal
     /// error.
     pub unsettled: bool,
+    /// Opaque invocation owner ID (`0` for the outer invocation, `1..` for
+    /// joined nested invocations) attributed to any unchecked conversion
+    /// encountered while reducing or incorporating constraints.
+    pub current_owner: u32,
+    /// Invocation owner IDs whose constraints required a Java unchecked
+    /// conversion to a non-reifiable target while [`Self::track_unchecked`]
+    /// was active (JLS §18.2.2, §18.5.2.1).
+    pub unchecked_owners: Vec<u32>,
+    /// Whether unchecked conversions encountered during reduction/incorporation
+    /// record [`Self::current_owner`] in [`Self::unchecked_owners`]. Cleared
+    /// while incorporating a return target so target-only unchecked conversion
+    /// (`List<String> a = id(raw)`) does not mark the invocation unchecked.
+    pub track_unchecked: bool,
 }
 
 impl<'db> InferenceSession<'db> {
@@ -416,7 +450,22 @@ impl<'db> InferenceSession<'db> {
             return_type: None,
             postponed_outputs: rustc_hash::FxHashSet::default(),
             unsettled: false,
+            current_owner: 0,
+            unchecked_owners: Vec::new(),
+            track_unchecked: true,
         }
+    }
+
+    /// Whether invocation owner `owner` (`0` for the outer invocation) required
+    /// a Java unchecked conversion during reduction or incorporation.
+    pub(crate) fn is_unchecked(&self, owner: u32) -> bool {
+        self.unchecked_owners.contains(&owner)
+    }
+
+    /// Whether the outer invocation (`owner == 0`) required a Java unchecked
+    /// conversion during reduction or incorporation.
+    pub(crate) fn unchecked_conversion(&self) -> bool {
+        self.is_unchecked(0)
     }
 
     /// Mint a fresh inference variable.
@@ -535,7 +584,7 @@ impl<'db> InferenceSession<'db> {
         {
             let (ka, kb) = match c.rel {
                 Rel::Equal => (bounds::BoundKind::Equal, bounds::BoundKind::Equal),
-                Rel::Subtype | Rel::Compatible => {
+                Rel::Subtype | Rel::SubtypeUnchecked | Rel::Compatible => {
                     (bounds::BoundKind::Upper, bounds::BoundKind::Lower)
                 }
             };
@@ -544,10 +593,15 @@ impl<'db> InferenceSession<'db> {
             }
         }
         let mut derived = Reduced::default();
-        if !policy.reduce(db, self, c, &mut derived) {
+        let mut unchecked = false;
+        if !policy.reduce_with(db, self, c, &mut derived, &mut unchecked) {
             self.inconsistent = true;
             self.failure.get_or_insert(c);
             return false;
+        }
+        if unchecked && self.track_unchecked && !self.unchecked_owners.contains(&self.current_owner)
+        {
+            self.unchecked_owners.push(self.current_owner);
         }
         for (id, b) in derived.bounds {
             self.push_bound(id, b);
@@ -667,7 +721,7 @@ impl<'db> InferenceSession<'db> {
                         let c = Constraint {
                             lhs,
                             rhs,
-                            rel: Rel::Subtype,
+                            rel: Rel::SubtypeUnchecked,
                             source: bound.source,
                         };
                         if !self.add_constraint(db, policy, c) {
@@ -698,9 +752,12 @@ impl<'db> InferenceSession<'db> {
                         break;
                     }
                 }
-                let Some(c) = bounds::implied_constraint(&bound, &other, source) else {
+                let Some(mut c) = bounds::implied_constraint(&bound, &other, source) else {
                     continue;
                 };
+                if c.rel == Rel::Subtype {
+                    c.rel = Rel::SubtypeUnchecked;
+                }
                 if !self.add_constraint(db, policy, c) {
                     break;
                 }
@@ -822,8 +879,8 @@ impl<'db> InferenceSession<'db> {
                 self.var_type(db, var)
             };
             let (lhs, rhs, rel) = match b.kind {
-                bounds::BoundKind::Upper => (this, ty, Rel::Subtype),
-                bounds::BoundKind::Lower => (ty, this, Rel::Subtype),
+                bounds::BoundKind::Upper => (this, ty, Rel::SubtypeUnchecked),
+                bounds::BoundKind::Lower => (ty, this, Rel::SubtypeUnchecked),
                 bounds::BoundKind::Equal => (this, ty, Rel::Equal),
             };
             if !self.add_constraint(
@@ -1000,6 +1057,7 @@ impl<'db> InferenceSession<'db> {
             return;
         }
         self.stuck.push(Stuck {
+            owner: self.current_owner,
             inputs: open,
             outputs,
             constraints,
@@ -1202,7 +1260,11 @@ impl<'db> InferenceSession<'db> {
         if ready.is_empty() {
             return false;
         }
+        let prev_track = self.track_unchecked;
+        let prev_owner = self.current_owner;
+        self.track_unchecked = true;
         for atom in ready {
+            self.current_owner = atom.owner;
             for c in atom.constraints {
                 let c = Constraint {
                     lhs: self.substitute(db, c.lhs),
@@ -1219,8 +1281,11 @@ impl<'db> InferenceSession<'db> {
                     self.stuck_failure = Some(c.source);
                 }
             }
+            self.current_owner = prev_owner;
             self.incorporate(db, policy);
         }
+        self.current_owner = prev_owner;
+        self.track_unchecked = prev_track;
         true
     }
 

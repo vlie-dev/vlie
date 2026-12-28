@@ -10,14 +10,15 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/10-type-inference/LocalOverloadedReference.java,
   tests/diagnostics/java/10-type-inference/NestedMappedList.java,
   tests/diagnostics/java/10-type-inference/NestedEntryCallbacks.java,
   tests/diagnostics/java/10-type-inference/NestedUnfoldResult.java,
-  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_distinct_caller_variables_in_an_equality.java]
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_distinct_caller_variables_in_an_equality.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_raw_in_nested_type_argument.java]
 
 When every argument of a generic method call has a concrete type and the
 call's inference-variable bound set is inconsistent or fails the occurs

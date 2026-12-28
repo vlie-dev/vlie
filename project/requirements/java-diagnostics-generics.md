@@ -230,9 +230,15 @@ category `unchecked`, off by default, because javac 25 reports
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_raw_in_constraint_reduction.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_nested_callback_and_target_ownership.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_b2_unchecked_suppresses_target.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_nested_propagation_and_erasure.java]
 
 When the method or constructor that a Java method invocation, class
 instance creation, explicit constructor invocation, enum constant or

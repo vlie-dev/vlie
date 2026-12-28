@@ -237,6 +237,13 @@ pub(super) struct Solution<'db> {
     /// for Java or `KotlinCompletionMode::Partial` for Kotlin), leaving
     /// return-type variables open for an enclosing call.
     pub completed_partially: bool,
+    /// Whether Java constraint reduction or incorporation on this invocation's
+    /// own arguments and declared bounds required an unchecked conversion to a
+    /// non-reifiable type (JLS §18.2.2, §18.5.2.1).
+    pub unchecked_conversion: bool,
+    /// Joined nested invocations whose own constraints required an unchecked
+    /// conversion before propagating into the enclosing invocation.
+    pub nested_unchecked: Vec<vlie_hir::ExprId<'db>>,
 }
 
 /// A variable of a joint inference context: `None` for the solved
@@ -309,11 +316,7 @@ pub(super) fn completion_mode<'db>(
     expr_id: vlie_hir::ExprId<'db>,
     target: Option<Type<'db>>,
 ) -> CompletionMode {
-    let unchecked = ctx
-        .in_progress
-        .invocations
-        .get(&expr_id)
-        .is_some_and(|i| i.is_unchecked());
+    let unchecked = super::call::invocation_is_unchecked(ctx, expr_id);
     // A lambda's result is in the same position as an argument: its target is
     // the function type's result, which the enclosing call is still
     // inferring until that call gives the lambda a proper target (JLS
@@ -739,6 +742,7 @@ fn solve_with<'db>(
     let mut sess = InferenceSession::new(ctx.view);
     sess.nullable_occurrences = !super::flow::is_java(ctx);
     let mut joined_vars: JoinedVars<'db> = Vec::new();
+    let mut nested_owners: Vec<(u32, vlie_hir::ExprId<'db>, bool)> = Vec::new();
     sess.capture_star_arguments = capture_star_arguments;
     sess.uncaptured_wildcards = rel == Rel::Subtype;
     // The captures of the enclosing invocation a poly argument's target holds
@@ -836,6 +840,7 @@ fn solve_with<'db>(
                 policy,
                 &mut sess,
                 &mut joined_vars,
+                &mut nested_owners,
                 j,
                 *param,
                 &to_vars,
@@ -929,6 +934,33 @@ fn solve_with<'db>(
         );
     }
 
+    // PCLA: what a builder lambda's body did to its receiver bounds the
+    // variable from below. A recorded type that is itself unresolved says
+    // nothing.
+    for &(i, t) in &p.lower {
+        if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
+        {
+            continue;
+        }
+        if let Some(id) = ids.get(usize::from(i)) {
+            sess.push_bound(*id, Bound::lower(t, BoundSource::Receiver));
+        }
+    }
+    for &(i, t) in &p.exact {
+        if let Some(id) = ids.get(usize::from(i)) {
+            sess.push_bound(*id, Bound::equal(t, BoundSource::Explicit));
+        }
+    }
+
+    // JLS §18.5.2.1 / javac `Infer.instantiateMethod`: incorporate argument
+    // and declared-bound constraints before deciding whether to incorporate
+    // the return target. If unchecked conversion was already required, the
+    // return target does not constrain the invocation and the return type is
+    // erased after resolution.
+    if super::flow::is_java(ctx) {
+        sess.incorporate(db, policy);
+    }
+
     // §18.5.2.1: the return type is compatible with the call's target. A
     // target with an unresolved part leaves the variables it would have
     // informed blind even when its constraint is left out, because a solve
@@ -950,7 +982,13 @@ fn solve_with<'db>(
         if unknown || target.has_error(ctx.db) {
             mark_blind(&sess, ret);
         }
-        if use_target && !unknown {
+        if use_target && !unknown && !(super::flow::is_java(ctx) && sess.unchecked_conversion()) {
+            // Target-only unchecked conversion (e.g. `List<String> a = id(raw)`)
+            // belongs to the enclosing assignment, not the invocation itself
+            // (javac `Infer.generateReturnConstraints` uses a separate Warner).
+            if super::flow::is_java(ctx) {
+                sess.track_unchecked = false;
+            }
             let ret = if super::flow::is_java(ctx) {
                 match eager_return(ctx, policy, &mut sess, ret, target) {
                     Some(captured) => captured,
@@ -1014,23 +1052,6 @@ fn solve_with<'db>(
         }
     }
 
-    // PCLA: what a builder lambda's body did to its receiver bounds the
-    // variable from below. A recorded type that is itself unresolved says
-    // nothing.
-    for &(i, t) in &p.lower {
-        if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
-        {
-            continue;
-        }
-        if let Some(id) = ids.get(usize::from(i)) {
-            sess.push_bound(*id, Bound::lower(t, BoundSource::Receiver));
-        }
-    }
-    for &(i, t) in &p.exact {
-        if let Some(id) = ids.get(usize::from(i)) {
-            sess.push_bound(*id, Bound::equal(t, BoundSource::Explicit));
-        }
-    }
     let substituted_return_type = return_type.map(&to_vars);
     if let Some(ret) = substituted_return_type {
         sess.set_return_type(ret);
@@ -1040,7 +1061,6 @@ fn solve_with<'db>(
             sess.mark_postponed_output(id);
         }
     }
-
     // Which variables each one's declared bounds mention (`R extends
     // Collection<V>`), read from the declaration as written.
     let depends_on: Vec<Vec<usize>> = p
@@ -1117,6 +1137,11 @@ fn solve_with<'db>(
     // target: javac holds that capture fixed, and its failure is
     // `infer.no.conforming.instance.exists`.
     let target_irreducible = target_irreducible || sess.capture_failed;
+    let nested_unchecked: Vec<vlie_hir::ExprId<'db>> = nested_owners
+        .iter()
+        .filter(|&&(_, _, unchecked_before_propagation)| unchecked_before_propagation)
+        .map(|&(_, call, _)| call)
+        .collect();
     if sess.unsettled {
         return Solution {
             types: vec![None; ids.len()],
@@ -1133,6 +1158,8 @@ fn solve_with<'db>(
             target_irreducible,
             target_contradicted: false,
             completed_partially,
+            unchecked_conversion: sess.unchecked_conversion(),
+            nested_unchecked,
         };
     }
     let kept_captures = Kept {
@@ -1259,6 +1286,8 @@ fn solve_with<'db>(
         target_irreducible,
         target_contradicted: false,
         completed_partially,
+        unchecked_conversion: sess.unchecked_conversion(),
+        nested_unchecked,
     }
 }
 
@@ -1336,6 +1365,7 @@ fn join_argument<'db>(
     policy: &dyn InferencePolicy<'db>,
     sess: &mut InferenceSession<'db>,
     joined_vars: &mut JoinedVars<'db>,
+    nested_owners: &mut Vec<(u32, vlie_hir::ExprId<'db>, bool)>,
     j: &Joined<'db>,
     param: Type<'db>,
     to_vars: &dyn Fn(Type<'db>) -> Type<'db>,
@@ -1363,6 +1393,7 @@ fn join_argument<'db>(
                 policy,
                 sess,
                 joined_vars,
+                nested_owners,
                 call,
                 source,
                 minimize,
@@ -1433,6 +1464,7 @@ fn join_argument<'db>(
                                 policy,
                                 sess,
                                 joined_vars,
+                                nested_owners,
                                 call,
                                 source,
                                 minimize,
@@ -1630,12 +1662,24 @@ fn join_call<'db>(
     policy: &dyn InferencePolicy<'db>,
     sess: &mut InferenceSession<'db>,
     joined_vars: &mut JoinedVars<'db>,
+    nested_owners: &mut Vec<(u32, vlie_hir::ExprId<'db>, bool)>,
     call: &NestedCall<'db>,
     source: BoundSource,
     minimize: Minimize,
     deferred: &mut Vec<InferVarId>,
 ) -> Type<'db> {
     let db = ctx.db;
+    // Drain bounds queued by the enclosing invocation under its own owner
+    // before switching to the nested call's owner, so enclosing unchecked
+    // conversions are never attributed to the nested call.
+    if super::flow::is_java(ctx) {
+        sess.incorporate(db, policy);
+    }
+    let owner_slot = nested_owners.len();
+    let owner_id = u32::try_from(owner_slot + 1).unwrap_or(u32::MAX);
+    nested_owners.push((owner_id, call.call, false));
+    let prev_owner = sess.current_owner;
+    sess.current_owner = owner_id;
     let first = sess.var_count();
     let var_tys = fresh_vars(
         ctx,
@@ -1676,6 +1720,7 @@ fn join_call<'db>(
                 policy,
                 sess,
                 joined_vars,
+                nested_owners,
                 j,
                 *param,
                 &to_vars,
@@ -1711,6 +1756,21 @@ fn join_call<'db>(
                 source,
             },
         );
+    }
+    // Incorporate this nested call's own constraints under its own owner ID
+    // before returning to the enclosing invocation so unchecked conversions
+    // inside the nested call are attributed to it, not to the enclosing call.
+    if super::flow::is_java(ctx) {
+        sess.incorporate(db, policy);
+    }
+    let nested_is_unchecked = super::flow::is_java(ctx) && sess.is_unchecked(owner_id);
+    sess.current_owner = prev_owner;
+    // JLS §18.5.2.1 / §15.12.2.6: a nested invocation applicable only via an
+    // unchecked conversion does not propagate to the enclosing invocation;
+    // the caller completes it on its own without a target and applies
+    // `erased_invocation_type` before re-solving.
+    if nested_is_unchecked {
+        nested_owners[owner_slot].2 = true;
     }
     // javac captures a propagated return type outright (`Infer.
     // generateReturnConstraints`, whose result info's type holds the
@@ -1813,6 +1873,7 @@ pub(super) fn resolves_eagerly<'db>(
         ctx,
         &JavaPolicy,
         &mut sess,
+        &mut Vec::new(),
         &mut Vec::new(),
         call,
         BoundSource::Argument(0),

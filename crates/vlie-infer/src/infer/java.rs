@@ -55,15 +55,27 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
             .collect()
     }
 
-    /// §18.2 reduction: Java null, boxing/unboxing compatibility, standalone
-    /// functional expressions, Java ground checks, and shared structural
-    /// decomposition.
+    /// §18.2 reduction: Java null, boxing/unboxing compatibility, raw-type
+    /// unchecked conversion, standalone functional expressions, Java ground
+    /// checks, and shared structural decomposition.
     fn reduce(
         &self,
         db: &'db dyn Db,
         sess: &InferenceSession<'db>,
         c: Constraint<'db>,
         out: &mut Reduced<'db>,
+    ) -> bool {
+        let mut unchecked = false;
+        self.reduce_with(db, sess, c, out, &mut unchecked)
+    }
+
+    fn reduce_with(
+        &self,
+        db: &'db dyn Db,
+        sess: &InferenceSession<'db>,
+        c: Constraint<'db>,
+        out: &mut Reduced<'db>,
+        unchecked: &mut bool,
     ) -> bool {
         // `Error` carries no information; constraining on it would let a
         // missing fact masquerade as a bound.
@@ -90,26 +102,19 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
             return true;
         }
 
-        // §18.2.2 compatibility:
-        //
-        //   S primitive  →  ‹box(S) → T›
-        //   T primitive  →  ‹S = box(T)›
-        //   otherwise    →  ‹S <: T›
+        // §18.2.2 bullets 2–3 (primitive boxing / unboxing) when non-ground.
         let c = if c.rel == Rel::Compatible && !is_ground {
             match (c.lhs.kind(db), c.rhs.kind(db)) {
                 (TypeKind::Primitive(p), _) => {
                     let lhs = crate::subtype_checker::primitives::boxed_type(*p, db, sess.view);
-                    return self.reduce(db, sess, Constraint { lhs, ..c }, out);
+                    return self.reduce_with(db, sess, Constraint { lhs, ..c }, out, unchecked);
                 }
                 (_, TypeKind::Primitive(p)) => Constraint {
                     rhs: crate::subtype_checker::primitives::boxed_type(*p, db, sess.view),
                     rel: Rel::Equal,
                     ..c
                 },
-                _ => Constraint {
-                    rel: Rel::Subtype,
-                    ..c
-                },
+                _ => c,
             }
         } else {
             c
@@ -127,11 +132,66 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
             return true;
         }
 
-        if is_ground {
-            return reduce_ground(db, sess.view, c);
+        // Two function types of matching arity under compatibility or
+        // incorporation subtyping decompose through `reduce_structural` even
+        // when ground so their input/return constraints run through Java
+        // compatibility and raw unchecked-conversion tracking (e.g.,
+        // `() -> List` against `() -> List<String>`). Strict `Rel::Subtype`
+        // and `Rel::Equal` keep ground strict subtyping semantics.
+        let matching_functions = matches!(
+            (c.lhs.kind(db), c.rhs.kind(db)),
+            (
+                TypeKind::Function {
+                    receiver: lr,
+                    params: lp,
+                    ..
+                },
+                TypeKind::Function {
+                    receiver: rr,
+                    params: rp,
+                    ..
+                },
+            ) if lr.iter().count() + lp.len() == rr.iter().count() + rp.len()
+        );
+        if is_ground
+            && !(matching_functions && matches!(c.rel, Rel::Compatible | Rel::SubtypeUnchecked))
+        {
+            return reduce_ground(db, sess.view, c, unchecked);
         }
 
-        reduce_structural(self, db, sess, c, JAVA_REDUCTION, out)
+        // JLS §18.2.2 bullets 4–5 and incorporation (`IS_SUBTYPE`): a raw type
+        // (or a type whose supertype/bound reaches `G` only raw) converts to a
+        // parameterized `G<T1..Tn>` or array `G<T1..Tn>[]k` only by unchecked
+        // conversion, yielding `true` with no bounds and flagging unchecked
+        // conversion when the target is non-reifiable. Strict subtyping
+        // (`Rel::Subtype`, §18.2.3) and equality (`Rel::Equal`, §18.2.4) reject
+        // it.
+        if raw_unchecked_conversion(db, sess.view, c.lhs, c.rhs) {
+            return match c.rel {
+                Rel::Compatible | Rel::SubtypeUnchecked => {
+                    if !c.rhs.is_reifiable(db) {
+                        *unchecked = true;
+                    }
+                    true
+                }
+                Rel::Subtype | Rel::Equal => false,
+            };
+        }
+
+        // Keep `Rel::Compatible` / `Rel::SubtypeUnchecked` intact for matching
+        // function types so `reduce_structural` preserves compatibility on
+        // callback inputs/returns while keeping `Rel::Subtype` and `Rel::Equal`
+        // strict.
+        let c = if !matching_functions && matches!(c.rel, Rel::Compatible | Rel::SubtypeUnchecked) {
+            Constraint {
+                rel: Rel::Subtype,
+                ..c
+            }
+        } else {
+            c
+        };
+
+        reduce_structural(self, db, sess, c, JAVA_REDUCTION, out, unchecked)
     }
 
     /// javac's `GraphSolver`: the unsolved variables grouped into strongly
@@ -736,10 +796,179 @@ fn java_glb<'db>(
 /// meeting one whose element is not-null, must not make a whole system
 /// inconsistent over nothing. The null type keeps its own nullability, so it
 /// still does not convert to a primitive.
+/// Whether `from` converts to `to` by JLS §18.2.2 bullets 4–5 / §5.1.9
+/// unchecked conversion: `to` is a parameterized type `G<T1..Tn>` or an array
+/// `G<T1..Tn>[]k` (`k >= 1`), `from` has no supertype of the form `G<...>` (or
+/// `G<...>[]k`), and the raw type `G` (or `G[]k`) is a supertype of `from`.
+///
+/// Uses an explicit worklist with visited tracking and Salsa cancellation
+/// checks so deeply nested arrays or cyclic recovery types cannot overflow the
+/// stack or spin.
+pub(crate) fn raw_unchecked_conversion<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    from: Type<'db>,
+    to: Type<'db>,
+) -> bool {
+    let mut visited: rustc_hash::FxHashSet<(Type<'db>, Type<'db>)> =
+        rustc_hash::FxHashSet::default();
+    let mut work: Vec<(Type<'db>, Type<'db>)> = vec![(from, to)];
+    while let Some((cur_from, cur_to)) = work.pop() {
+        db.unwind_if_revision_cancelled();
+        if !visited.insert((cur_from, cur_to)) {
+            continue;
+        }
+        match (cur_from.kind(db), cur_to.kind(db)) {
+            (TypeKind::Array(fe), TypeKind::Array(te)) => {
+                work.push((*fe, *te));
+            }
+            (TypeKind::Applied { .. }, TypeKind::Applied { base, .. })
+                if is_parameterized(db, cur_to) =>
+            {
+                if reaches_through_raw_type(db, view, cur_from, *base) {
+                    return true;
+                }
+            }
+            (TypeKind::TypeParam { .. }, TypeKind::Applied { .. } | TypeKind::Array(_)) => {
+                let mut seen_bounds: rustc_hash::FxHashSet<Type<'db>> =
+                    rustc_hash::FxHashSet::default();
+                let mut bound_work = vec![cur_from];
+                let mut concrete_bounds = Vec::new();
+                let mut has_param_super = false;
+                while let Some(bound) = bound_work.pop() {
+                    db.unwind_if_revision_cancelled();
+                    if !seen_bounds.insert(bound) {
+                        continue;
+                    }
+                    match bound.kind(db) {
+                        TypeKind::TypeParam { owner, index } => {
+                            if let Some(bounds) = crate::declared_bounds::declared_bounds_as_written(
+                                db, view, *owner, *index,
+                            ) {
+                                bound_work.extend(bounds);
+                            }
+                        }
+                        TypeKind::Intersection(parts) => bound_work.extend(parts.iter().copied()),
+                        TypeKind::Captured { upper, .. } => {
+                            bound_work.push(bound.captured_upper(db).unwrap_or(*upper));
+                        }
+                        TypeKind::Applied { .. } | TypeKind::Array(_) => {
+                            if has_parameterized_supertype_of(db, view, bound, cur_to) {
+                                has_param_super = true;
+                                break;
+                            }
+                            concrete_bounds.push(bound);
+                        }
+                        _ => {}
+                    }
+                }
+                if !has_param_super {
+                    for bound in concrete_bounds {
+                        work.push((bound, cur_to));
+                    }
+                }
+            }
+            (TypeKind::Captured { upper, .. }, TypeKind::Applied { .. } | TypeKind::Array(_)) => {
+                let upper = cur_from.captured_upper(db).unwrap_or(*upper);
+                work.push((upper, cur_to));
+            }
+            (TypeKind::Intersection(parts), TypeKind::Applied { .. } | TypeKind::Array(_))
+                if !parts
+                    .iter()
+                    .any(|&p| has_parameterized_supertype_of(db, view, p, cur_to)) =>
+            {
+                for &part in parts.iter() {
+                    work.push((part, cur_to));
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Whether `ty` is a parameterized class or interface type (including a member
+/// of a parameterized enclosing class, JLS §4.5).
+fn is_parameterized<'db>(db: &'db dyn Db, mut ty: Type<'db>) -> bool {
+    let mut visited = rustc_hash::FxHashSet::default();
+    while visited.insert(ty) {
+        db.unwind_if_revision_cancelled();
+        let TypeKind::Applied { args, outer, .. } = ty.kind(db) else {
+            break;
+        };
+        if !args.is_empty() {
+            return true;
+        }
+        let Some(enclosing) = outer else { break };
+        ty = *enclosing;
+    }
+    false
+}
+
+/// Whether the concrete class or array type `from` has a parameterized
+/// supertype matching `to`'s generic declaration (and array depth).
+fn has_parameterized_supertype_of<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    mut from: Type<'db>,
+    mut to: Type<'db>,
+) -> bool {
+    while let (TypeKind::Array(fe), TypeKind::Array(te)) = (from.kind(db), to.kind(db)) {
+        db.unwind_if_revision_cancelled();
+        from = *fe;
+        to = *te;
+    }
+    match (from.kind(db), to.kind(db)) {
+        (
+            TypeKind::Applied {
+                base: fb, args: fa, ..
+            },
+            TypeKind::Applied { base: tb, .. },
+        ) if is_parameterized(db, to) => {
+            if crate::supertypes::is_raw_class_type(db, view, from) {
+                return false;
+            }
+            if fb == tb {
+                return is_parameterized(db, from);
+            }
+            matches!(
+                crate::supertypes::supertype_view(db, view, *fb, fa, *tb),
+                Some(crate::supertypes::SupertypeView::Args(_))
+            )
+        }
+        _ => false,
+    }
+}
+
+/// Whether the class type `ty` reaches `target` only through a raw type: `ty`
+/// itself is raw, or one of the supertypes on its way to `target` is named raw
+/// in an `extends` or `implements` clause (JLS §4.8).
+pub(crate) fn reaches_through_raw_type<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+    target: vlie_salsa::TypeId<'db>,
+) -> bool {
+    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+        return false;
+    };
+    if crate::supertypes::is_raw_class_type(db, view, ty) {
+        let erased = |id: vlie_salsa::TypeId<'db>| {
+            crate::supertypes::erased_class_type(db, view, id, Nullability::NotNull)
+        };
+        return *base == target
+            || SubtypeChecker::new(db, view).is_subtype(erased(*base), erased(target));
+    }
+    *base != target
+        && crate::supertypes::supertype_view(db, view, *base, args, target)
+            == Some(crate::supertypes::SupertypeView::Raw)
+}
+
 fn reduce_ground<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     c: Constraint<'db>,
+    unchecked: &mut bool,
 ) -> bool {
     if has_unreadable_bounds(db, c.lhs) || has_unreadable_bounds(db, c.rhs) {
         return true;
@@ -754,13 +983,37 @@ fn reduce_ground<'db>(
     let mut owners = rustc_hash::FxHashSet::default();
     collect_type_variable_owners(db, l, &mut owners);
     collect_type_variable_owners(db, r, &mut owners);
-    let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
+    let mut strict = SubtypeChecker::with_distinct_rigid(db, view, owners).strict();
     match c.rel {
-        Rel::Subtype => checker.is_subtype(l, r),
-        Rel::Equal => checker.is_subtype(l, r) && checker.is_subtype(r, l),
+        Rel::Subtype => strict.is_subtype(l, r),
+        Rel::Equal => strict.is_subtype(l, r) && strict.is_subtype(r, l),
+        Rel::SubtypeUnchecked => {
+            if strict.is_subtype(l, r) {
+                true
+            } else if raw_unchecked_conversion(db, view, l, r) {
+                if !r.is_reifiable(db) {
+                    *unchecked = true;
+                }
+                true
+            } else {
+                false
+            }
+        }
         // §18.2.2: two proper types are compatible when `S` converts to `T` in
-        // a loose invocation context — subtyping, widening, boxing, unboxing.
-        Rel::Compatible => checker.is_assignable(l, r),
+        // a loose invocation context — subtyping, widening, boxing, unboxing,
+        // or unchecked conversion (JLS 5.1.9).
+        Rel::Compatible => {
+            if strict.is_assignable(l, r) {
+                true
+            } else if raw_unchecked_conversion(db, view, l, r) {
+                if !r.is_reifiable(db) {
+                    *unchecked = true;
+                }
+                true
+            } else {
+                false
+            }
+        }
     }
 }
 
@@ -1396,6 +1649,506 @@ mod tests {
         assert_eq!(
             base.fqn(db).class_path.last().map(|s| s.as_str()),
             Some("Integer")
+        );
+    }
+
+    #[test]
+    fn raw_type_unchecked_conversion_applies_to_compatibility_not_subtyping_or_equality() {
+        // JLS 18.2.2 vs 18.2.3/18.2.4: a raw type (or a class whose supertype
+        // is raw) converts to a parameterization `G<T1..Tn>` or array
+        // `G<T1..Tn>[]k` by unchecked conversion under compatibility
+        // (`Rel::Compatible`), yielding true with no bounds; subtyping
+        // (`Rel::Subtype`, e.g. type-argument containment or §18.5.4
+        // most-specific checks) and equality (`Rel::Equal`) must reject it.
+        let (mut db, _) = TestDb::single_java(
+            "class Box<E> {}
+             class List<E> {}
+             class ArrayList<E> extends List<E> {}
+             class RawSub extends ArrayList {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let id = |n: &str| vlie_def::resolve_type_id(db, "", n).expect("declared above");
+        let nn = vlie_types::Nullability::NotNull;
+        let box_id = id("Box");
+        let list_id = id("List");
+        let raw_list = raw(db, list_id);
+        let raw_array_list = raw(db, id("ArrayList"));
+        let raw_sub = raw(db, id("RawSub"));
+        let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+        let a = sess.new_var(InferVarFlavour::Invocation);
+        let var_ty = sess.var_type(db, a);
+        let list_of_a = applied(db, list_id, vec![TypeArg::Invariant(var_ty)], nn);
+        let arr = |t| Type::new(db, TypeKind::Array(t), nn);
+
+        for (label, lhs, rhs) in [
+            ("List -> List<α>", raw_list, list_of_a),
+            ("ArrayList -> List<α>", raw_array_list, list_of_a),
+            ("RawSub -> List<α>", raw_sub, list_of_a),
+            ("List[] -> List<α>[]", arr(raw_list), arr(list_of_a)),
+            ("RawSub[] -> List<α>[]", arr(raw_sub), arr(list_of_a)),
+        ] {
+            let mut out = Reduced::default();
+            assert!(
+                JavaPolicy.reduce(
+                    db,
+                    &sess,
+                    Constraint {
+                        lhs,
+                        rhs,
+                        rel: Rel::Compatible,
+                        source: BoundSource::Argument(0),
+                    },
+                    &mut out,
+                ),
+                "compatibility {label} must hold by unchecked conversion"
+            );
+            assert!(
+                out.bounds.is_empty(),
+                "unchecked conversion {label} must emit no bounds, got {:?}",
+                out.bounds
+            );
+        }
+
+        for (label, lhs, rhs, rel) in [
+            ("List <: List<α>", raw_list, list_of_a, Rel::Subtype),
+            (
+                "ArrayList <: List<α>",
+                raw_array_list,
+                list_of_a,
+                Rel::Subtype,
+            ),
+            ("RawSub <: List<α>", raw_sub, list_of_a, Rel::Subtype),
+            (
+                "List[] <: List<α>[]",
+                arr(raw_list),
+                arr(list_of_a),
+                Rel::Subtype,
+            ),
+            ("List = List<α>", raw_list, list_of_a, Rel::Equal),
+            (
+                "Box<List> -> Box<List<α>>",
+                applied(db, box_id, vec![TypeArg::Invariant(raw_list)], nn),
+                applied(db, box_id, vec![TypeArg::Invariant(list_of_a)], nn),
+                Rel::Compatible,
+            ),
+            (
+                "Box<List> -> Box<? extends List<α>>",
+                applied(db, box_id, vec![TypeArg::Invariant(raw_list)], nn),
+                applied(db, box_id, vec![TypeArg::Covariant(list_of_a)], nn),
+                Rel::Compatible,
+            ),
+            (
+                "Box<RawSub> -> Box<? extends List<α>>",
+                applied(db, box_id, vec![TypeArg::Invariant(raw_sub)], nn),
+                applied(db, box_id, vec![TypeArg::Covariant(list_of_a)], nn),
+                Rel::Compatible,
+            ),
+            (
+                "Box<List[]> -> Box<? extends List<α>[]>",
+                applied(db, box_id, vec![TypeArg::Invariant(arr(raw_list))], nn),
+                applied(db, box_id, vec![TypeArg::Covariant(arr(list_of_a))], nn),
+                Rel::Compatible,
+            ),
+        ] {
+            let mut out = Reduced::default();
+            assert!(
+                !JavaPolicy.reduce(
+                    db,
+                    &sess,
+                    Constraint {
+                        lhs,
+                        rhs,
+                        rel,
+                        source: BoundSource::Argument(0),
+                    },
+                    &mut out,
+                ),
+                "{label} must reduce to false"
+            );
+        }
+    }
+
+    #[test]
+    fn unchecked_flag_distinguishes_reifiable_and_incorporation_raw_conversions() {
+        let (mut db, _) = TestDb::single_java(
+            "class Box<E> {}
+             class List<E> {}
+             class ArrayList<E> extends List<E> {}
+             class RawSub extends ArrayList {}
+             class Item {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let id = |n: &str| vlie_def::resolve_type_id(db, "", n).expect("declared above");
+        let nn = vlie_types::Nullability::NotNull;
+        let box_id = id("Box");
+        let list_id = id("List");
+        let array_list_id = id("ArrayList");
+        let item = raw(db, id("Item"));
+        let raw_list = raw(db, list_id);
+        let raw_sub = raw(db, id("RawSub"));
+        let list_star = applied(db, list_id, vec![TypeArg::Star], nn);
+        let arr = |t| Type::new(db, TypeKind::Array(t), nn);
+
+        let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+        let a = sess.new_var(InferVarFlavour::Invocation);
+        let var_a = sess.var_type(db, a);
+        let list_of_a = applied(db, list_id, vec![TypeArg::Invariant(var_a)], nn);
+        let list_of_item = applied(db, list_id, vec![TypeArg::Invariant(item)], nn);
+        let array_list_of_item = applied(db, array_list_id, vec![TypeArg::Invariant(item)], nn);
+
+        // Non-reifiable targets flag unchecked conversion under Compatible and SubtypeUnchecked.
+        for (label, lhs, rhs, rel) in [
+            ("List -> List<α>", raw_list, list_of_a, Rel::Compatible),
+            ("RawSub -> List<α>", raw_sub, list_of_a, Rel::Compatible),
+            (
+                "List[] -> List<α>[]",
+                arr(raw_list),
+                arr(list_of_a),
+                Rel::Compatible,
+            ),
+            (
+                "List -> List<Item>",
+                raw_list,
+                list_of_item,
+                Rel::Compatible,
+            ),
+            (
+                "List <:u List<α>",
+                raw_list,
+                list_of_a,
+                Rel::SubtypeUnchecked,
+            ),
+            (
+                "List <:u List<Item>",
+                raw_list,
+                list_of_item,
+                Rel::SubtypeUnchecked,
+            ),
+        ] {
+            let mut out = Reduced::default();
+            let mut unchecked = false;
+            assert!(
+                JavaPolicy.reduce_with(
+                    db,
+                    &sess,
+                    Constraint {
+                        lhs,
+                        rhs,
+                        rel,
+                        source: BoundSource::Argument(0),
+                    },
+                    &mut out,
+                    &mut unchecked,
+                ),
+                "{label} must hold"
+            );
+            assert!(unchecked, "{label} must flag unchecked conversion");
+        }
+
+        // Reifiable targets (`List<?>`, `List<?>[]`) and parameterized sources must NOT flag unchecked.
+        for (label, lhs, rhs, rel) in [
+            ("List -> List<?>", raw_list, list_star, Rel::Compatible),
+            (
+                "List[] -> List<?>[]",
+                arr(raw_list),
+                arr(list_star),
+                Rel::Compatible,
+            ),
+            (
+                "ArrayList<Item> -> List<α>",
+                array_list_of_item,
+                list_of_a,
+                Rel::Compatible,
+            ),
+            ("List<α> <: List", list_of_a, raw_list, Rel::Subtype),
+        ] {
+            let mut out = Reduced::default();
+            let mut unchecked = false;
+            assert!(
+                JavaPolicy.reduce_with(
+                    db,
+                    &sess,
+                    Constraint {
+                        lhs,
+                        rhs,
+                        rel,
+                        source: BoundSource::Argument(0),
+                    },
+                    &mut out,
+                    &mut unchecked,
+                ),
+                "{label} must hold"
+            );
+            assert!(!unchecked, "{label} must not flag unchecked conversion");
+        }
+
+        // Incorporation (`IS_SUBTYPE`) accepts `<T, W extends List<T>>` with `W = List`
+        // and marks the session unchecked, while rejecting `W = Box<List>` against
+        // `W extends Box<? extends List<T>>`.
+        let mut inc_ok = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+        let t = inc_ok.new_var(InferVarFlavour::Invocation);
+        let w = inc_ok.new_var(InferVarFlavour::Invocation);
+        let list_of_t = applied(
+            db,
+            list_id,
+            vec![TypeArg::Invariant(inc_ok.var_type(db, t))],
+            nn,
+        );
+        inc_ok.push_bound(w, Bound::upper(list_of_t, BoundSource::DeclaredBound));
+        inc_ok.push_bound(w, Bound::equal(raw_list, BoundSource::Argument(0)));
+        inc_ok.incorporate(db, &JavaPolicy);
+        assert!(!inc_ok.inconsistent);
+        assert!(inc_ok.unchecked_conversion());
+
+        let mut inc_fail = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+        let t2 = inc_fail.new_var(InferVarFlavour::Invocation);
+        let w2 = inc_fail.new_var(InferVarFlavour::Invocation);
+        let box_ext_list_t = applied(
+            db,
+            box_id,
+            vec![TypeArg::Covariant(applied(
+                db,
+                list_id,
+                vec![TypeArg::Invariant(inc_fail.var_type(db, t2))],
+                nn,
+            ))],
+            nn,
+        );
+        let box_raw_list = applied(db, box_id, vec![TypeArg::Invariant(raw_list)], nn);
+        inc_fail.push_bound(w2, Bound::upper(box_ext_list_t, BoundSource::DeclaredBound));
+        inc_fail.push_bound(w2, Bound::equal(box_raw_list, BoundSource::Argument(0)));
+        inc_fail.incorporate(db, &JavaPolicy);
+        assert!(inc_fail.inconsistent);
+    }
+
+    #[test]
+    fn function_reduction_keeps_strict_subtyping_and_equality() {
+        let (mut db, _) = TestDb::single_java(
+            "class List<E> {}
+             class Item {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let id = |n: &str| vlie_def::resolve_type_id(db, "", n).expect("declared above");
+        let nn = vlie_types::Nullability::NotNull;
+        let list_id = id("List");
+        let raw_list = raw(db, list_id);
+        let item = raw(db, id("Item"));
+        let list_of_item = applied(db, list_id, vec![TypeArg::Invariant(item)], nn);
+        let list_star = applied(db, list_id, vec![TypeArg::Star], nn);
+
+        let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+        let a = sess.new_var(InferVarFlavour::Invocation);
+        let list_of_a = applied(
+            db,
+            list_id,
+            vec![TypeArg::Invariant(sess.var_type(db, a))],
+            nn,
+        );
+        let fn_ret = |ret| {
+            Type::new(
+                db,
+                TypeKind::Function {
+                    receiver: None,
+                    params: Box::new([]),
+                    ret,
+                    suspend: false,
+                },
+                nn,
+            )
+        };
+
+        // Ground and open function types returning raw `List`:
+        // - Under `Rel::Compatible`: holds, sets `unchecked` for non-reifiable
+        //   targets (`List<Item>`, `List<α>`), and keeps `unchecked == false`
+        //   for reifiable `List<?>`.
+        // - Under `Rel::Subtype` and `Rel::Equal`: strictly rejected, never
+        //   setting `unchecked`.
+        for (label, rhs_ret, expect_unchecked) in [
+            ("ground () -> List<Item>", list_of_item, true),
+            ("open () -> List<α>", list_of_a, true),
+            ("reifiable () -> List<?>", list_star, false),
+        ] {
+            let lhs = fn_ret(raw_list);
+            let rhs = fn_ret(rhs_ret);
+
+            let mut out = Reduced::default();
+            let mut unchecked = false;
+            assert!(
+                JavaPolicy.reduce_with(
+                    db,
+                    &sess,
+                    Constraint {
+                        lhs,
+                        rhs,
+                        rel: Rel::Compatible,
+                        source: BoundSource::Argument(0),
+                    },
+                    &mut out,
+                    &mut unchecked,
+                ),
+                "Compatible {label} must hold"
+            );
+            assert_eq!(
+                unchecked, expect_unchecked,
+                "Compatible {label} unchecked flag mismatch"
+            );
+            assert!(
+                out.bounds.is_empty(),
+                "Compatible {label} must emit no bounds"
+            );
+
+            for rel in [Rel::Subtype, Rel::Equal] {
+                let mut out = Reduced::default();
+                let mut unchecked = false;
+                assert!(
+                    !JavaPolicy.reduce_with(
+                        db,
+                        &sess,
+                        Constraint {
+                            lhs,
+                            rhs,
+                            rel,
+                            source: BoundSource::Argument(0),
+                        },
+                        &mut out,
+                        &mut unchecked,
+                    ),
+                    "{rel:?} {label} must be strictly rejected"
+                );
+                assert!(!unchecked, "{rel:?} {label} must never set unchecked flag");
+            }
+        }
+    }
+
+    #[test]
+    fn raw_unchecked_conversion_handles_deep_arrays_and_cyclic_bounds() {
+        let (mut db, _) = TestDb::single_java(
+            "class List<E> {}
+             class Item {}
+             class Cyclic<T extends U, U extends T> {}
+             class Bounded<T extends List> {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = vlie_def::ClassViewKey::POOL;
+        let id = |n: &str| vlie_def::resolve_type_id(db, "", n).expect("declared above");
+        let nn = vlie_types::Nullability::NotNull;
+        let list_id = id("List");
+        let raw_list = raw(db, list_id);
+        let list_of_item = applied(
+            db,
+            list_id,
+            vec![TypeArg::Invariant(raw(db, id("Item")))],
+            nn,
+        );
+
+        // Deeply nested arrays (depth 64) are processed iteratively without stack recursion.
+        let mut deep_raw = raw_list;
+        let mut deep_param = list_of_item;
+        for _ in 0..64 {
+            deep_raw = Type::new(db, TypeKind::Array(deep_raw), nn);
+            deep_param = Type::new(db, TypeKind::Array(deep_param), nn);
+        }
+        assert!(raw_unchecked_conversion(db, view, deep_raw, deep_param));
+        assert!(!raw_unchecked_conversion(db, view, deep_param, deep_param));
+
+        // Cyclic type-parameter bounds (`T extends U, U extends T`) terminate cleanly.
+        let cyclic_t = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: id("Cyclic"),
+                index: 0,
+            },
+            nn,
+        );
+        assert!(!raw_unchecked_conversion(db, view, cyclic_t, list_of_item));
+
+        // Raw-bounded type parameter (`T extends List`) converts to `List<Item>` unchecked.
+        let bounded_t = Type::new(
+            db,
+            TypeKind::TypeParam {
+                owner: id("Bounded"),
+                index: 0,
+            },
+            nn,
+        );
+        assert!(raw_unchecked_conversion(db, view, bounded_t, list_of_item));
+    }
+
+    #[test]
+    fn release_stuck_incorporates_under_enclosing_owner() {
+        let (mut db, _) = TestDb::single_java(
+            "class List<E> {}
+             class Item {}
+             class Obj {}",
+        );
+        db.seal_workspace();
+        let db = db.db();
+        let view = vlie_def::ClassViewKey::POOL;
+        let id = |n: &str| vlie_def::resolve_type_id(db, "", n).expect("declared above");
+        let nn = vlie_types::Nullability::NotNull;
+        let raw_list = raw(db, id("List"));
+        let list_of_item = applied(
+            db,
+            id("List"),
+            vec![TypeArg::Invariant(raw(db, id("Item")))],
+            nn,
+        );
+        let obj = raw(db, id("Obj"));
+
+        let mut sess = InferenceSession::new(view);
+        let v = sess.new_var(InferVarFlavour::Invocation);
+        let v_ty = sess.var_type(db, v);
+        sess.push_bound(v, Bound::upper(list_of_item, BoundSource::DeclaredBound));
+        sess.incorporate(db, &JavaPolicy);
+
+        // Nested call (owner 1): `<A, T> T lateT(Function<A, T> f)` with `A = Obj`
+        // and stuck callback `raw -> T`.
+        sess.current_owner = 1;
+        let a = sess.new_var(InferVarFlavour::Invocation);
+        let t = sess.new_var(InferVarFlavour::Invocation);
+        let t_ty = sess.var_type(db, t);
+        sess.push_bound(a, Bound::equal(obj, BoundSource::Explicit));
+        sess.add_stuck(
+            db,
+            &JavaPolicy,
+            vec![a],
+            vec![t],
+            vec![Constraint {
+                lhs: raw_list,
+                rhs: t_ty,
+                rel: Rel::Compatible,
+                source: BoundSource::Argument(0),
+            }],
+        );
+        sess.incorporate(db, &JavaPolicy);
+        assert!(!sess.is_unchecked(1));
+
+        // Enclosing call (owner 0): `T -> V`.
+        sess.current_owner = 0;
+        assert!(sess.add_constraint(
+            db,
+            &JavaPolicy,
+            Constraint {
+                lhs: t_ty,
+                rhs: v_ty,
+                rel: Rel::Compatible,
+                source: BoundSource::Argument(0),
+            },
+        ));
+        sess.solve(db, &JavaPolicy, crate::infer::CompletionMode::Full);
+        assert!(
+            sess.is_unchecked(0),
+            "enclosing bound `V extends List<Item>` must charge owner 0, got owners {:?}",
+            sess.unchecked_owners
+        );
+        assert!(
+            !sess.is_unchecked(1),
+            "nested owner 1 must stay clean, got owners {:?}",
+            sess.unchecked_owners
         );
     }
 }

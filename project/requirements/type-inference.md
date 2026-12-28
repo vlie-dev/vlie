@@ -1814,12 +1814,16 @@ and javac reports a bound naming no type only where the name is written.
 
 - class: functional
 - status: approved
-- revised: 2026-12-06
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
   tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_raw_in_constraint_reduction.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_nested_callback_and_target_ownership.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_b2_unchecked_suppresses_target.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_nested_propagation_and_erasure.java]
 
 When a Java lambda argument of a generic method invocation is compatible
 with its function type only because a result expression is converted by
