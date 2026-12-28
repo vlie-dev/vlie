@@ -4,11 +4,11 @@
 //! Populates the pinned Maven cache before an editor runs offline.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 
-use super::{copy_tree, find_on_path, read};
+use super::{copy_tree, read};
+use crate::maven_repository::{Installed, Maven, run_offline, warm_cache};
 
 const MODEL_GOALS: &[&str] = &[
     "help:effective-pom",
@@ -24,80 +24,8 @@ const GOALS: &[&str] = &[
     "install",
 ];
 
-/// Maven Central rate-limits shared runner addresses. The mirror keeps
-/// Central's repository id, so later offline runs accept the artifacts it
-/// served.
-const MIRROR_SETTINGS: &str = "<settings>
-  <mirrors>
-    <mirror>
-      <id>central</id>
-      <mirrorOf>central</mirrorOf>
-      <url>https://maven-central.storage-download.googleapis.com/maven2</url>
-    </mirror>
-  </mirrors>
-</settings>
-";
-
 const BROKEN: &str = "int broken = \"wrong\";";
 const FIXED: &str = "int broken = 1;";
-
-/// Runs Maven in a project with the arguments; `false` when Maven fails.
-trait Maven {
-    fn run(&mut self, project: &Path, args: &[String]) -> Result<bool>;
-}
-
-struct Installed;
-
-impl Maven for Installed {
-    fn run(&mut self, project: &Path, args: &[String]) -> Result<bool> {
-        let executable = find_on_path("mvn").context("Maven must be installed via mise")?;
-        let status = Command::new(&executable)
-            .arg("-B")
-            .args(args)
-            .current_dir(project)
-            .status()
-            .with_context(|| format!("starting {}", executable.display()))?;
-        Ok(status.success())
-    }
-}
-
-fn strings(goals: &[&str]) -> Vec<String> {
-    goals.iter().map(|goal| (*goal).to_owned()).collect()
-}
-
-/// Runs the goals on Central, and on its mirror when Central refuses.
-fn warm_cache(maven: &mut impl Maven, project: &Path, goals: &[&str]) -> Result<()> {
-    if maven.run(project, &strings(goals))? {
-        return Ok(());
-    }
-    let settings = project
-        .parent()
-        .context("the project has a parent directory")?
-        .join("mirror-settings.xml");
-    std::fs::write(&settings, MIRROR_SETTINGS)
-        .with_context(|| format!("writing {}", settings.display()))?;
-    // -U retries the downloads whose failure Maven has cached.
-    let mut args = vec![
-        "-s".to_owned(),
-        settings.display().to_string(),
-        "-U".to_owned(),
-    ];
-    args.extend(strings(goals));
-    if !maven.run(project, &args)? {
-        bail!("Maven failed on the Central mirror too");
-    }
-    Ok(())
-}
-
-/// Runs the goals offline, which the warmed cache has to allow.
-fn run_offline(maven: &mut impl Maven, project: &Path, goals: &[&str]) -> Result<()> {
-    let mut args = vec!["-o".to_owned()];
-    args.extend(strings(goals));
-    if !maven.run(project, &args)? {
-        bail!("Maven failed offline: the cache is incomplete");
-    }
-    Ok(())
-}
 
 pub(super) fn run(root: &Path, model_project: Option<&Path>) -> Result<()> {
     let e2e = root.join("editors/vscode/test/e2e");
@@ -147,87 +75,7 @@ fn prepare(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A Maven that answers each run from a script and records its calls.
-    struct Scripted {
-        answers: Vec<bool>,
-        calls: Vec<(PathBuf, Vec<String>)>,
-        sources: Vec<String>,
-    }
-
-    impl Scripted {
-        fn new(answers: &[bool]) -> Self {
-            Self {
-                answers: answers.iter().rev().copied().collect(),
-                calls: Vec::new(),
-                sources: Vec::new(),
-            }
-        }
-    }
-
-    impl Maven for Scripted {
-        fn run(&mut self, project: &Path, args: &[String]) -> Result<bool> {
-            self.calls.push((project.to_path_buf(), args.to_vec()));
-            if let Ok(source) =
-                std::fs::read_to_string(project.join("src/main/java/example/App.java"))
-            {
-                self.sources.push(source);
-            }
-            Ok(self.answers.pop().expect("a scripted answer"))
-        }
-    }
-
-    #[test]
-    fn cache_falls_back_to_the_central_mirror() {
-        let directory = tempfile::tempdir().unwrap();
-        let project = directory.path().join("maven");
-        let mut maven = Scripted::new(&[false, true]);
-        warm_cache(&mut maven, &project, GOALS).unwrap();
-        let settings = directory.path().join("mirror-settings.xml");
-        assert_eq!(maven.calls[0], (project.clone(), strings(GOALS)));
-        let mut mirrored = vec![
-            "-s".to_owned(),
-            settings.display().to_string(),
-            "-U".to_owned(),
-        ];
-        mirrored.extend(strings(GOALS));
-        assert_eq!(maven.calls[1], (project.clone(), mirrored));
-        assert!(
-            std::fs::read_to_string(&settings)
-                .unwrap()
-                .contains("<mirrorOf>central</mirrorOf>")
-        );
-        // A failure on the mirror too still fails the job.
-        let mut failing = Scripted::new(&[false, false]);
-        assert!(warm_cache(&mut failing, &project, GOALS).is_err());
-    }
-
-    #[test]
-    fn the_model_cache_retries_using_the_mirror() {
-        let directory = tempfile::tempdir().unwrap();
-        let project = directory.path().join("maven");
-        let mut maven = Scripted::new(&[false, true]);
-        warm_cache(&mut maven, &project, MODEL_GOALS).unwrap();
-        let settings = directory.path().join("mirror-settings.xml");
-        assert!(
-            std::fs::read_to_string(settings)
-                .unwrap()
-                .contains("maven-central.storage-download.googleapis.com")
-        );
-        assert_eq!(maven.calls[0].1, strings(MODEL_GOALS));
-        assert_eq!(maven.calls[1].1[0], "-s");
-        assert_eq!(maven.calls[1].1[2], "-U");
-        assert_eq!(&maven.calls[1].1[3..], strings(MODEL_GOALS));
-    }
-
-    #[test]
-    fn a_warm_cache_makes_no_mirror_request() {
-        let directory = tempfile::tempdir().unwrap();
-        let mut maven = Scripted::new(&[true]);
-        warm_cache(&mut maven, &directory.path().join("maven"), GOALS).unwrap();
-        assert_eq!(maven.calls.len(), 1);
-        assert!(!directory.path().join("mirror-settings.xml").exists());
-    }
+    use crate::maven_repository::{Scripted, strings};
 
     fn e2e_fixture() -> tempfile::TempDir {
         let directory = tempfile::tempdir().unwrap();

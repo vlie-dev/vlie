@@ -170,6 +170,9 @@ renumbered. A fixture-driven test uses the fixture's basename.
 - Read no third-party file in a test, and leave no test `#[ignore]`d for
   an input only a local cache holds. Reduce the case to a hand-written
   fixture.
+- Download nothing in a test that builds with Maven: sync offline, and
+  add what the build needs to what `mise run maven-test-repository`
+  fetches.
 - Delete a test helper the moment its last caller goes, and never hide
   one behind `#[allow(dead_code)]`.
 
