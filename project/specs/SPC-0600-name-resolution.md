@@ -390,7 +390,11 @@ pub struct FileImportMap<'db> {
   javac's `ImportsPhase`-before-`HierarchyPhase` boundary via
   `walk_nested_type_path`, and `resolve_static_member` uses
   `ParamKeys::Written` to prevent cross-file `file_import_map` query
-  cycles.
+  cycles. Such keys name a source parameter's class by its simple name.
+  When the imported owner is a class file's class, its closure names
+  each parameter's class in full, which needs no import map, so
+  overloads that take `a.Arg` and `b.Arg` from different classes of the
+  chain both import.
 - **Multi-target explicit imports (`REQ-2514`)**: An overload set is a
   single importable name—binding only the first member in classfile or
   declaration order (such as `import org.mockito.Mockito.mock` binding
@@ -485,11 +489,18 @@ pub struct FileImportMap<'db> {
   common source set therefore can't import a declaration only a source
   set refining it declares; (3) nested types, members of an
   `object`/`companion object`, enum entries, or static members of a Java
-  class (all eligible overloads; emits `K03003` when only instance
-  members of a non-object match); (4) existing bare package (emitting
-  `KPackageCannotBeImported`); (5) otherwise `K03001`
-  (`KUnresolvedImport`). An empty recovered import path contributes no
-  bindings or import diagnostics.
+  class (all eligible overloads). An object and a Java class, from
+  source or a class file, also give the members they inherit, through
+  the member closure a Java static import reads: a superclass's static
+  methods and fields and an interface's constants, but no interface's
+  static method. A Kotlin class gives only the static members it
+  declares, so a Java static doesn't import through a Kotlin subclass.
+  It emits `K03003` when only instance members of a non-object match,
+  and `K04002` when every Java member it binds is private, or
+  package-private in another package, keeping the binding for recovery;
+  (4) existing bare package (emitting `KPackageCannotBeImported`); (5)
+  otherwise `K03001` (`KUnresolvedImport`). An empty recovered import
+  path contributes no bindings or import diagnostics.
 - **Kotlin star imports (`ImportItem::Star`)**: Rejects `object` targets
   with `K03004` (`KCannotAllUnderImportFromSingleton`); records
   `StarImportSource::Package` if `package_exists` succeeds, else
@@ -1187,7 +1198,9 @@ candidates at steps 2–7 and in `resolve_path`:
 
 - **Two-walk resolve-then-flag design**: `FileImportMap` does not filter
   visibility when building imports (except reporting `K04002` on Kotlin
-  imports of another file's `private` top-level declaration).
+  imports of another file's `private` or a non-friend module's
+  `internal` top-level declaration, and of Java static members that are
+  all private, or package-private in another package).
   `resolve_name_in_body` and `resolve_name_in_body_any` share one lookup
   (`Lookup` with `Mode::Visible` or `Mode::Any`), memoized per mode.
   Returning `SmallVec<[ResolvedName<'db>; 1]>` plus retrying unfiltered

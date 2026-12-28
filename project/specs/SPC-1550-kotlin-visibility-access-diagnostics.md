@@ -58,7 +58,8 @@ in `SPC-1500`.
   reports private top-level functions and properties from other files.
 - `vlie-resolve` (`crates/vlie-resolve/src/import_map.rs`):
   `resolve_kotlin_named_import` reports named imports targeting private
-  top-level declarations in another file.
+  top-level declarations in another file or internal ones of a
+  non-friend module, and Java static members the file can't import.
 - `K04004` runs in the `vlie-infer` walk
   (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`) for bare and
   qualified type references; it is the Kotlin counterpart of Java
@@ -139,7 +140,14 @@ Every code in this theme has `Error` severity and is non-configurable.
   is reported with that file's name, such as `'One.kt'`.
 - **Import map (`vlie-resolve`)**: `resolve_kotlin_named_import` rejects
   a named import when every matched source top-level declaration is
-  `private` in another file.
+  `private` in another file or `internal` to a module the file is no
+  friend of. It also rejects a named import through a Java class, from
+  source or a class file, when every static member it binds is
+  `private`, or package-private in another package (an interface's
+  members count only when private). One accessible overload makes the
+  import legal, and a `protected` member imports. The import keeps its
+  bindings, so later uses resolve. Uses of class-file members, and of
+  `protected` Java source statics, get no access check.
 - A call `x.p(…)` whose own member `p` is inaccessible takes an
   extension `p` in scope instead, including a member extension an
   enclosing class declares or inherits, and reports nothing. A private

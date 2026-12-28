@@ -49,9 +49,10 @@ whole-catalog contract lives in `SPC-1500`.
   `item_tree` backdates. A body edit that leaves the imports and their
   locations unchanged preserves the map.
 - Other Kotlin diagnostics emitted during `file_import_map` belong to
-  their subject themes: private cross-file top-level imports report
-  `K04002` (theme `04`), and corrupt or missing-dependency classpath
-  imports report `K06013` and `K06014` (theme `06`).
+  their subject themes: imports of inaccessible top-level declarations
+  and Java static members report `K04002` (theme `04`), and corrupt or
+  missing-dependency classpath imports report `K06013` and `K06014`
+  (theme `06`).
 - `K03007` is specific to Kotlin and has no Java counterpart because
   Java's cross-file `J05001` (`DuplicateClass`) already flags duplicate
   top-level declarations (so an import-site diagnostic would cascade on
