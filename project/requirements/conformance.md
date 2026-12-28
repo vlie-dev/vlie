@@ -422,7 +422,9 @@ it against the other sources needs one.
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_negative.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_overloaded_reference_unboxes_and_widens_shapes_negative.java,
   crates/vlie-infer/tests/java_callback_captures.rs,
-  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_kotlin_unit_callback_negative.java]
+  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_kotlin_unit_callback_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_kotlin_subtype_overload_specificity_negative.java,
+  crates/vlie-infer/tests/java_kotlin_overload.rs]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
 javac 25 compiles without an error at the project's language level.

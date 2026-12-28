@@ -1792,3 +1792,53 @@ fn a_value_class_member_is_named_by_its_kotlin_name() {
     assert!(member.kotlin_info.is_some());
     assert!(member.signature.return_type.is_some());
 }
+
+/// A `@Deprecated(level = DeprecationLevel.HIDDEN)` `@JvmStatic` overload
+/// compiles to an `ACC_SYNTHETIC` JVM method. Enriching the class stub from
+/// `@Metadata` must not pair that hidden function onto a visible same-arity
+/// overload or duplicate the visible overload in `stub.members`.
+#[test]
+fn kotlin_hidden_overload_does_not_duplicate_visible_sibling() {
+    let jar = fixtures_dir().join("kotlin-java-overloads.jar");
+    let mut reader = JarReader::from_path(&jar).expect("open kotlin-java-overloads.jar");
+    let bytes = reader
+        .read_class_bytes("lib/overloads/EventSources.class")
+        .expect("read EventSources.class");
+    let stub = parse_class_from_bytes(&bytes).expect("parse EventSources.class");
+
+    let create_factory_overloads: Vec<_> = stub
+        .members
+        .iter()
+        .filter(|m| m.name == "createFactory")
+        .collect();
+    assert_eq!(
+        create_factory_overloads.len(),
+        1,
+        "EventSources must have exactly one createFactory overload, got {create_factory_overloads:?}"
+    );
+    let visible = create_factory_overloads[0];
+    assert!(
+        matches!(
+            visible.kind,
+            MemberKind::Method {
+                is_static: true,
+                ..
+            }
+        ),
+        "visible createFactory must be static, got {:?}",
+        visible.kind
+    );
+    assert_eq!(
+        visible.jvm_descriptor.as_str(),
+        "(Llib/overloads/Call$Factory;)Llib/overloads/EventSource$Factory;"
+    );
+    let Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Function(func)) = &visible.kotlin_info
+    else {
+        panic!("visible createFactory(Call.Factory) must carry Kotlin function metadata");
+    };
+    assert_eq!(
+        func.value_parameters[0].name.as_str(),
+        "callFactory",
+        "visible createFactory(Call.Factory) must keep its own Kotlin metadata, not the hidden overload's"
+    );
+}
