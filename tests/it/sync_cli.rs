@@ -1116,3 +1116,189 @@ fn sync_cli_settings_override_maven_profiles_and_properties() {
     );
     assert!(!args.contains("-Pconfigured"), "{args}");
 }
+
+/// Minimal valid JVM `.class` file (Java 8) for `this_name` extending `java/lang/Object`.
+#[cfg(unix)]
+fn minimal_public_class_bytes(this_name: &str) -> Vec<u8> {
+    let push_utf8 = |buf: &mut Vec<u8>, s: &str| {
+        buf.push(1);
+        buf.extend_from_slice(&(s.len() as u16).to_be_bytes());
+        buf.extend_from_slice(s.as_bytes());
+    };
+    let push_class = |buf: &mut Vec<u8>, name_index: u16| {
+        buf.push(7);
+        buf.extend_from_slice(&name_index.to_be_bytes());
+    };
+    let mut buf = Vec::new();
+    buf.extend_from_slice(&0xCAFE_BABEu32.to_be_bytes());
+    buf.extend_from_slice(&0u16.to_be_bytes());
+    buf.extend_from_slice(&52u16.to_be_bytes());
+    buf.extend_from_slice(&5u16.to_be_bytes());
+    push_utf8(&mut buf, this_name);
+    push_class(&mut buf, 1);
+    push_utf8(&mut buf, "java/lang/Object");
+    push_class(&mut buf, 3);
+    buf.extend_from_slice(&0x0021u16.to_be_bytes());
+    buf.extend_from_slice(&2u16.to_be_bytes());
+    buf.extend_from_slice(&4u16.to_be_bytes());
+    buf.extend_from_slice(&0u16.to_be_bytes());
+    buf.extend_from_slice(&0u16.to_be_bytes());
+    buf.extend_from_slice(&0u16.to_be_bytes());
+    buf.extend_from_slice(&0u16.to_be_bytes());
+    buf
+}
+
+#[cfg(unix)]
+fn write_single_class_jar(path: &Path, internal_name: &str) {
+    use std::io::Write;
+    let file = std::fs::File::create(path).unwrap();
+    let mut writer = zip::ZipWriter::new(file);
+    let opts = zip::write::SimpleFileOptions::default();
+    writer.start_file("META-INF/MANIFEST.MF", opts).unwrap();
+    writer.write_all(b"Manifest-Version: 1.0\n").unwrap();
+    writer
+        .start_file(format!("{internal_name}.class"), opts)
+        .unwrap();
+    writer
+        .write_all(&minimal_public_class_bytes(internal_name))
+        .unwrap();
+    writer.finish().unwrap();
+}
+
+/// Regression: a Maven module with `kotlin-maven-plugin` `test-kapt` keeps test
+/// source roots out of `main` so Java and Kotlin test files resolve test-only
+/// JAR imports without false unresolved-import diagnostics from the main view.
+#[cfg(unix)]
+#[test]
+fn maven_kotlin_test_kapt_resolves_java_and_kotlin_test_only_imports() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    for rel in [
+        "src/main/java",
+        "src/main/kotlin",
+        "src/test/java",
+        "src/test/kotlin",
+    ] {
+        std::fs::create_dir_all(root.join(rel)).unwrap();
+    }
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    std::fs::write(
+        root.join("src/main/java/Main.java"),
+        "import mainonly.MainHelper;\nclass Main { MainHelper helper; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/main/kotlin/MainKt.kt"),
+        "import mainonly.MainHelper\nclass MainKt(val helper: MainHelper)\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/test/java/SampleTest.java"),
+        "import testonly.TestHelper;\nclass SampleTest { TestHelper helper; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/test/kotlin/SampleTestKt.kt"),
+        "import testonly.TestHelper\nclass SampleTestKt(val helper: TestHelper)\n",
+    )
+    .unwrap();
+
+    let main_jar = root.join("main-lib.jar");
+    let test_jar = root.join("test-lib.jar");
+    write_single_class_jar(&main_jar, "mainonly/MainHelper");
+    write_single_class_jar(&test_jar, "testonly/TestHelper");
+
+    let d = root.display();
+    std::fs::write(
+        root.join("effective-pom.fixture"),
+        format!(
+            "<project><groupId>x</groupId><artifactId>app</artifactId>\
+             <version>1</version><build><directory>{d}/target</directory>\
+             <sourceDirectory>{d}/src/main/java</sourceDirectory>\
+             <testSourceDirectory>{d}/src/test/java</testSourceDirectory>\
+             <plugins>\
+             <plugin><artifactId>maven-compiler-plugin</artifactId><executions>\
+             <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>\
+             <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>\
+             </executions></plugin>\
+             <plugin><artifactId>kotlin-maven-plugin</artifactId><executions>\
+             <execution><id>compile</id><goals><goal>compile</goal></goals>\
+             <configuration><sourceDirs>\
+             <sourceDir>{d}/src/main/kotlin</sourceDir>\
+             <sourceDir>{d}/src/main/java</sourceDir>\
+             </sourceDirs></configuration></execution>\
+             <execution><id>test-kapt</id><goals><goal>test-kapt</goal></goals>\
+             <configuration><sourceDirs>\
+             <sourceDir>{d}/src/test/kotlin</sourceDir>\
+             <sourceDir>{d}/src/test/java</sourceDir>\
+             </sourceDirs></configuration></execution>\
+             <execution><id>test-compile</id><goals><goal>test-compile</goal></goals>\
+             <configuration><sourceDirs>\
+             <sourceDir>{d}/src/test/kotlin</sourceDir>\
+             <sourceDir>{d}/src/test/java</sourceDir>\
+             </sourceDirs></configuration></execution>\
+             </executions></plugin>\
+             </plugins></build></project>"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("deps.fixture"),
+        format!(
+            "\nThe following files have been resolved:\n   \
+             org.example:main-lib:jar:1.0:compile:{}\n   \
+             org.example:test-lib:jar:1.0:test:{}\n",
+            main_jar.display(),
+            test_jar.display(),
+        ),
+    )
+    .unwrap();
+    let wrapper = root.join("mvnw");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
+         case \"$*\" in *dependency:list*) mkdir -p .vlie; \
+         cp \"$here/deps.fixture\" .vlie/dependencies.txt;; esac\n\
+         case \"$1\" in help:effective-pom) mkdir -p .vlie; \
+         cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let sync_out = sync(&root, &[]);
+    let sync_stderr = String::from_utf8_lossy(&sync_out.stderr);
+    assert!(sync_out.status.success(), "sync failed: {sync_stderr}");
+
+    let check_out = crate::vlie_command()
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--format",
+            "json",
+            "--project",
+        ])
+        .arg(&root)
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check");
+    let check_stderr = String::from_utf8_lossy(&check_out.stderr);
+    assert!(
+        !check_stderr.contains("project model") && !check_stderr.contains("convention detection"),
+        "synced model must load cleanly: {check_stderr}"
+    );
+    let diagnostics: Vec<serde_json::Value> = String::from_utf8_lossy(&check_out.stdout)
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| serde_json::from_str(line).expect("JSON diagnostic"))
+        .collect();
+    let errors: Vec<&serde_json::Value> = diagnostics
+        .iter()
+        .filter(|d| d["severity"].as_str() == Some("error"))
+        .collect();
+    assert!(
+        errors.is_empty(),
+        "Java and Kotlin test-only imports must resolve without errors, got: {errors:#?}"
+    );
+}

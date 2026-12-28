@@ -921,3 +921,129 @@ fn reactor_member_matches_aliased_and_verbatim_sibling_outputs() {
     );
     drop(alternate);
 }
+
+#[cfg(unix)]
+#[test]
+fn maven_sync_keeps_kotlin_test_kapt_roots_out_of_main_compilation() {
+    let dir = fake_project(true);
+    let root = dir.path().canonicalize().unwrap();
+    for rel in ["src/main/kotlin", "src/test/java", "src/test/kotlin"] {
+        std::fs::create_dir_all(root.join(rel)).unwrap();
+    }
+    std::fs::write(root.join("src/main/kotlin/MainKt.kt"), "class MainKt").unwrap();
+    std::fs::write(
+        root.join("src/test/java/SampleTest.java"),
+        "class SampleTest {}",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/test/kotlin/SampleTestKt.kt"),
+        "class SampleTestKt",
+    )
+    .unwrap();
+
+    let main_jar = archive(&root, false);
+    let test_jar = root.join("test-only.jar");
+    std::fs::copy(&main_jar, &test_jar).unwrap();
+
+    let d = root.display();
+    std::fs::write(
+        root.join("effective-pom.fixture"),
+        format!(
+            "<project><groupId>x</groupId><artifactId>app</artifactId>\
+             <version>1</version><build><directory>{d}/target</directory>\
+             <sourceDirectory>{d}/src/main/java</sourceDirectory>\
+             <testSourceDirectory>{d}/src/test/java</testSourceDirectory>\
+             <plugins>\
+             <plugin><artifactId>maven-compiler-plugin</artifactId><executions>\
+             <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>\
+             <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>\
+             </executions></plugin>\
+             <plugin><artifactId>kotlin-maven-plugin</artifactId><executions>\
+             <execution><id>compile</id><goals><goal>compile</goal></goals>\
+             <configuration><sourceDirs>\
+             <sourceDir>{d}/src/main/kotlin</sourceDir>\
+             <sourceDir>{d}/src/main/java</sourceDir>\
+             </sourceDirs></configuration></execution>\
+             <execution><id>test-kapt</id><goals><goal>test-kapt</goal></goals>\
+             <configuration><sourceDirs>\
+             <sourceDir>{d}/src/test/kotlin</sourceDir>\
+             <sourceDir>{d}/src/test/java</sourceDir>\
+             </sourceDirs></configuration></execution>\
+             <execution><id>test-compile</id><goals><goal>test-compile</goal></goals>\
+             <configuration><sourceDirs>\
+             <sourceDir>{d}/src/test/kotlin</sourceDir>\
+             <sourceDir>{d}/src/test/java</sourceDir>\
+             </sourceDirs></configuration></execution>\
+             </executions></plugin>\
+             </plugins></build></project>"
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("deps.fixture"),
+        format!(
+            "\nThe following files have been resolved:\n   \
+             org.example:main-lib:jar:1.0:compile:{}\n   \
+             org.example:test-lib:jar:1.0:test:{}\n",
+            main_jar.display(),
+            test_jar.display(),
+        ),
+    )
+    .unwrap();
+
+    let options = SyncOptions::new(root.clone());
+    sync_maven(&root, &options).unwrap();
+    let loaded = crate::sync::load_project_config(&root)
+        .unwrap()
+        .expect("synced project model");
+    assert_eq!(loaded.modules.len(), 1);
+    let module = &loaded.modules[0];
+
+    let main = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "main")
+        .expect("main compilation");
+    let test = module
+        .compilations
+        .iter()
+        .find(|c| c.name == "test")
+        .expect("test compilation");
+
+    assert!(
+        !main
+            .source_roots
+            .iter()
+            .any(|r| r == "src/test/java" || r == "src/test/kotlin"),
+        "main compilation must not include test-kapt roots: {:?}",
+        main.source_roots
+    );
+    assert!(main.source_roots.iter().any(|r| r == "src/main/java"));
+    assert!(main.source_roots.iter().any(|r| r == "src/main/kotlin"));
+    assert!(test.source_roots.iter().any(|r| r == "src/test/java"));
+    assert!(test.source_roots.iter().any(|r| r == "src/test/kotlin"));
+
+    let main_idx = loaded
+        .jar_pool
+        .iter()
+        .position(|e| Path::new(&e.path) == main_jar.as_path())
+        .expect("main jar in pool");
+    let test_idx = loaded
+        .jar_pool
+        .iter()
+        .position(|e| Path::new(&e.path) == test_jar.as_path())
+        .expect("test jar in pool");
+    assert_eq!(main.classpath, [ClasspathItem::Archive { index: main_idx }]);
+    assert_eq!(
+        test.classpath,
+        [
+            ClasspathItem::Compilation {
+                module: module.id.clone(),
+                compilation: "main".into(),
+            },
+            ClasspathItem::Archive { index: main_idx },
+            ClasspathItem::Archive { index: test_idx },
+        ]
+    );
+}

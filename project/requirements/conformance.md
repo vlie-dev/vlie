@@ -1287,6 +1287,7 @@ own can leave its sources without their compile classpath.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/maven/compiler.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
 In a module that compiles Java and Kotlin together, a Java reference to
