@@ -764,12 +764,14 @@ wins for its own paths while staged edits to other files remain visible.
 When `paths` is empty, an overlay call checks the proposed files and
 their dependents in the working set; when `paths` is given, it checks
 workspace files matching those globs while keeping compilation-level
-diagnostics. Overlay diagnostics carry their own validated fixes so
-`file.fixes` returns them without re-analyzing disk, and diagnostic
-equality compares `(file, code, message, range)` regardless of `fixes`.
-Overlays are refused when combined with `base` or in a packaged
-transform with `applies_to` preconditions, and any invalid overlay stops
-the run with `ScriptError::InvalidOverlay`.
+diagnostics scoped to working-set modules (plus workspace-level
+configuration advisories `J33061`–`J33062`, `REQ-9907`). Overlay
+diagnostics carry their own validated fixes so `file.fixes` returns them
+without re-analyzing disk, and diagnostic equality compares
+`(file, code, message, range)` regardless of `fixes`. Overlays are
+refused when combined with `base` or in a packaged transform with
+`applies_to` preconditions, and any invalid overlay stops the run with
+`ScriptError::InvalidOverlay`.
 
 #### Exploring the API
 

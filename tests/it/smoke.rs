@@ -310,14 +310,11 @@ fn check_compilation_diagnostics_respect_working_set() {
     std::fs::write(root.join("core/pom.xml"), "<project/>").unwrap();
     std::fs::write(root.join("web/pom.xml"), "<project/>").unwrap();
     std::fs::write(core_src.join("Core.java"), "package core;\nclass Core {}\n").unwrap();
+    // Raw-type use triggers javac's `-Xlint:rawtypes` warning (`J09010`),
+    // which turns into `J33002` under `-Werror`.
     std::fs::write(
         web_src.join("Web.java"),
-        "package web;\nimport java.util.List;\nclass Web {}\n",
-    )
-    .unwrap();
-    std::fs::write(
-        root.join(".vlie.toml"),
-        "[lint.rules]\n\"J21001\" = \"warning\"\n",
+        "package web;\nimport java.util.List;\nclass Web { List l; }\n",
     )
     .unwrap();
 
@@ -387,8 +384,13 @@ fn check_compilation_diagnostics_respect_working_set() {
         "{stdout}"
     );
 
-    // 2. Only the excluded module has a compilation error; exit code is 0.
-    write_model(&[":core"], &[], &["-encoding", "BAD_WEB", "-Werror"]);
+    // 2. Only the excluded module has a compilation error and `-Werror` warning;
+    // exit code is 0 and neither `J33001` nor `J33002` is reported.
+    write_model(
+        &[":core"],
+        &[],
+        &["-encoding", "BAD_WEB", "-Xlint:rawtypes", "-Werror"],
+    );
     let (code, items, stdout) = run(&["--all"]);
     assert_eq!(code, Some(0), "{stdout}");
     assert!(
@@ -398,15 +400,31 @@ fn check_compilation_diagnostics_respect_working_set() {
         "{stdout}"
     );
 
-    // 3. `--file` on an excluded module does not widen the compilation module set
-    // (neither `:web`'s invalid option nor its `-Werror` is reported).
+    // 3. `--file` on an excluded module does not widen the compilation module set:
+    // `:web`'s raw-type warning (`J09010`) is reported on `Web.java`, while
+    // neither `:web`'s invalid option (`J33001`) nor its `-Werror` (`J33002`)
+    // is reported.
     let (code, items, stdout) = run(&["--file", web_src.join("Web.java").to_str().unwrap()]);
     assert_eq!(code, Some(0), "{stdout}");
+    assert!(
+        items.iter().any(|v| v["code"] == "J09010"),
+        "expected raw-type warning on Web.java: {stdout}"
+    );
     assert!(
         items
             .iter()
             .all(|v| v["code"] != "J33001" && v["code"] != "J33002"),
         "{stdout}"
+    );
+
+    // 3b. Positive `-Werror` control: when `:web` IS admitted into the working
+    // set, the same raw-type warning triggers `J33002` and exit code 1.
+    write_model(&[":web"], &[], &["-Xlint:rawtypes", "-Werror"]);
+    let (code, items, stdout) = run(&["--all"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(
+        items.iter().any(|v| v["code"] == "J33002"),
+        "expected J33002 when :web is admitted: {stdout}"
     );
 
     // 4. With no working set, both modules' compilation errors are reported.

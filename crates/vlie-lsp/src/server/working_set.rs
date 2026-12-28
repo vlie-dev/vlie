@@ -98,7 +98,11 @@ impl WorkingSets {
         let module = db
             .module_assignments()
             .and_then(|assignments| assignments.module_of(db, file));
-        selection.includes_module(module.as_deref())
+        let model_id = module.as_deref().map(|m| {
+            db.compiler_options()
+                .map_or(m, |opts| opts.model_module_id(db, m))
+        });
+        selection.includes_module(model_id)
     }
 }
 

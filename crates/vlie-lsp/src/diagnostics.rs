@@ -227,7 +227,8 @@ pub(crate) fn compilation_reports_in(
     let mut by_descriptor: BTreeMap<_, Vec<_>> = descriptors
         .iter()
         .filter(|(module, path)| {
-            working_sets.contains_module(Some(module.as_str()), Some(path.as_path()))
+            let model_id = options.model_module_id(db, module.as_str());
+            working_sets.contains_module(Some(model_id), Some(path.as_path()))
         })
         .map(|(_, path)| (path.clone(), Vec::new()))
         .collect();

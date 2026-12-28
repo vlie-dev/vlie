@@ -284,9 +284,15 @@ impl WorkspaceSession {
         let started = std::time::Instant::now();
         let (analyzed, scope_report) = match scope {
             CheckScope::Text(_) => (Vec::new(), None),
-            other => {
-                crate::scope::select_targets(db, vfs, project_dir, files_indexed, config, other)
-            }
+            other => crate::scope::select_targets(
+                db,
+                vfs,
+                project_dir,
+                files_indexed,
+                config,
+                working_set,
+                other,
+            ),
         };
         let selecting = started.elapsed();
         let stats = source_stats(db, &analyzed);

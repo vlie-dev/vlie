@@ -262,18 +262,21 @@ flowchart LR
   module-owned compilation findings are filtered by the folder's
   installed working-set selection before grouping by descriptor path
   (including shared descriptor paths) across push, workspace pull, and
-  document pull; workspace-level configuration advisories (`J33061` and
-  `J33062`) remain active. Push publishes descriptors without a document
-  version, emitting an empty report only to clear a prior non-empty one
-  (including when a reload removes a module from the working set). A
-  pending descriptor publication can arrive between source publications,
-  including a close and the ensuing closed-file recheck.
-  `workspace/diagnostic` and `textDocument/diagnostic` include
-  descriptor reports. Configuration advisories `J33061` and `J33062`
-  with no build descriptor are shown through `window/showMessage` once
-  per active fault in both delivery modes. `-Werror` (`J33002`) is
-  intentionally omitted because delivery does not evaluate
-  compilation-wide warning totals.
+  document pull, with duplicate module IDs across workspace folders kept
+  independent by root-qualified compilation keys; workspace-level
+  configuration advisories (`J33061` and `J33062`) remain active. Push
+  publishes descriptors only once `FullSemantic` is reached so an
+  incomplete index never clears live descriptor reports, emits
+  descriptors without a document version, and emits an empty report only
+  to clear a prior non-empty one (including when a reload removes a
+  module from the working set). A pending descriptor publication can
+  arrive between source publications, including a close and the ensuing
+  closed-file recheck. `workspace/diagnostic` and
+  `textDocument/diagnostic` include descriptor reports. Configuration
+  advisories `J33061` and `J33062` with no build descriptor are shown
+  through `window/showMessage` once per active fault in both delivery
+  modes. `-Werror` (`J33002`) is intentionally omitted because delivery
+  does not evaluate compilation-wide warning totals.
 - **Stale-model diagnostic (`staleness.rs`,
   `diagnostics.rs::descriptor_reports`, `REQ-1132`)**: A
   `"model freshness"` disk job computes each workspace folder's

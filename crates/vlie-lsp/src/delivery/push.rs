@@ -36,7 +36,10 @@ pub(super) enum Publish {
 struct Computed {
     generation: u64,
     reports: Vec<ComputedReport>,
-    descriptors: Vec<(PathBuf, FileReport)>,
+    /// Build-descriptor reports when the snapshot reached `FullSemantic`;
+    /// `None` at earlier startup levels so live descriptor publications are
+    /// not cleared on an incomplete index (`REQ-9907`).
+    descriptors: Option<Vec<(PathBuf, FileReport)>>,
     /// The files whose lists are published as documents, not as build files.
     documents: Vec<PathBuf>,
     scope: Publish,
@@ -94,13 +97,15 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
         .collect();
     spawn_resuming_job(state, "publish", Reruns::AFTER_INTERNAL, move |snapshots| {
         let (reports, mut descriptors) = compute(snapshots, &batch)?;
-        for path in &documents {
-            descriptors.take(path);
+        if let Some(descriptors) = &mut descriptors {
+            for path in &documents {
+                descriptors.take(path);
+            }
         }
         Some(Computed {
             generation,
             reports,
-            descriptors: descriptors.into_reports().collect(),
+            descriptors: descriptors.map(|d| d.into_reports().collect()),
             documents: documents.clone(),
             scope: scope.clone(),
         })
@@ -109,10 +114,15 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
 
 /// The reports of every target of `batch`, rendered on the snapshot of the
 /// round that finished clean, with what goes on the build files that aren't
-/// targets; `None` when the run's snapshots gave out first.
-fn compute(snapshots: &mut Snapshots, batch: &Batch) -> Option<(Vec<ComputedReport>, Descriptors)> {
+/// targets (only once `FullSemantic` is reached); `None` when the run's
+/// snapshots gave out first.
+fn compute(
+    snapshots: &mut Snapshots,
+    batch: &Batch,
+) -> Option<(Vec<ComputedReport>, Option<Descriptors>)> {
     let Analyzed { db, plan, reports } = batch.diagnostics(snapshots, |_, _, _| {})?;
-    let mut descriptors = batch.descriptors(&db);
+    let mut descriptors = (db.availability() >= vlie_salsa::AvailabilityLevel::FullSemantic)
+        .then(|| batch.descriptors(&db));
     let computed = batch
         .targets
         .iter()
@@ -123,7 +133,9 @@ fn compute(snapshots: &mut Snapshots, batch: &Batch) -> Option<(Vec<ComputedRepo
                 return None;
             }
             let mut report = batch.render(&db, &reports[range]);
-            if let Some(path) = uri::to_path(&target.uri) {
+            if let Some(path) = uri::to_path(&target.uri)
+                && let Some(descriptors) = &mut descriptors
+            {
                 descriptors.merge_into(&path, &mut report);
             }
             Some(ComputedReport {
@@ -144,7 +156,9 @@ pub(super) fn register(router: &mut Router<ServerState>) {
             return;
         }
         publish_computed(state, computed.reports);
-        publish_descriptors(state, &computed.documents, computed.descriptors);
+        if let Some(descriptors) = computed.descriptors {
+            publish_descriptors(state, &computed.documents, descriptors);
+        }
         if !matches!(computed.scope, Publish::WillSave(_)) {
             let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
             state.delivery.closed = state

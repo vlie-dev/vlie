@@ -19,7 +19,7 @@ use vlie_vfs::{
 use crate::scope::{ChangedSelection, select_changed_and_dependents};
 use crate::{
     ChangedMode, CheckScopeReport, FileDiagnostic, Loaded, Reporter, WatchScope,
-    compilation_reports_with_class_files, in_working_set, render_merged_files,
+    compilation_reports_with_class_files, in_working_set_with, render_merged_files,
 };
 
 /// How many files one analysis wave holds, so Salsa's LRU eviction runs
@@ -144,7 +144,7 @@ impl WatchSession {
         if synced {
             self.last_batch_whole_workspace = true;
             return (
-                in_working_set(&self.db, &self.project_dir, files),
+                in_working_set_with(&self.db, &self.working_set, files),
                 Some(CheckScopeReport::WholeWorkspaceFallback(
                     "project model was synced".to_owned(),
                 )),
@@ -154,6 +154,7 @@ impl WatchSession {
             &self.db,
             self.pipeline.vfs(),
             &self.project_dir,
+            &self.working_set,
             files,
             self.config,
             ChangedMode::WorkingTree,
@@ -175,7 +176,7 @@ impl WatchSession {
             ChangedSelection::WholeWorkspace(reason) => {
                 self.last_batch_whole_workspace = true;
                 (
-                    in_working_set(&self.db, &self.project_dir, files),
+                    in_working_set_with(&self.db, &self.working_set, files),
                     Some(CheckScopeReport::WholeWorkspaceFallback(reason)),
                 )
             }
@@ -197,13 +198,13 @@ impl WatchSession {
             WatchScope::Paths(paths) => crate::scope::path_targets(
                 &self.db,
                 self.pipeline.vfs(),
-                &self.project_dir,
+                &self.working_set,
                 files,
                 self.config,
                 paths,
             ),
             WatchScope::All | WatchScope::Changed => {
-                in_working_set(&self.db, &self.project_dir, files)
+                in_working_set_with(&self.db, &self.working_set, files)
             }
         }
     }
@@ -338,11 +339,31 @@ impl WatchSession {
             .map(|w| w.files(&self.db).to_vec())
             .unwrap_or_default();
 
+        // Refresh the active working set once per watch pass so source
+        // selection and compilation-level reporting always agree (`REQ-9907`).
+        let next_working_set = crate::working_set_of(&self.project_dir);
+        let working_set_changed = next_working_set != self.working_set;
+        if working_set_changed {
+            self.working_set = next_working_set;
+            let allowed: FxHashSet<FileId> = self.scope(&workspace_files).into_iter().collect();
+            let dropped: Vec<FileId> = self
+                .findings
+                .keys()
+                .copied()
+                .filter(|id| !allowed.contains(id))
+                .collect();
+            for id in dropped {
+                self.findings.remove(&id);
+                self.completed.forget_file(id);
+            }
+        }
+
         if self.watch_scope == WatchScope::Changed {
             match select_changed_and_dependents(
                 &self.db,
                 self.pipeline.vfs(),
                 &self.project_dir,
+                &self.working_set,
                 &workspace_files,
                 self.config,
                 ChangedMode::WorkingTree,
@@ -380,6 +401,7 @@ impl WatchSession {
                     let transitioning_to_whole = !self.last_batch_whole_workspace;
                     self.last_batch_whole_workspace = true;
                     let affected = if !transitioning_to_whole
+                        && !working_set_changed
                         && !summary.changed_membership()
                         && !declarations_changed
                     {
@@ -398,11 +420,12 @@ impl WatchSession {
             }
         }
 
-        let affected = if !summary.changed_membership() && !declarations_changed {
-            self.scope(&summary.modified)
-        } else {
-            self.scope(&workspace_files)
-        };
+        let affected =
+            if !working_set_changed && !summary.changed_membership() && !declarations_changed {
+                self.scope(&summary.modified)
+            } else {
+                self.scope(&workspace_files)
+            };
         Batch {
             unread: summary.unread,
             affected,
@@ -1361,5 +1384,43 @@ mod tests {
             .collect();
         assert_eq!(scoped_comp.len(), 1);
         assert!(scoped_comp[0].path.ends_with("core/pom.xml"));
+
+        // Editing `working_set` in `.vlie/project.json` during a running watch
+        // updates both source selection and compilation diagnostics together on
+        // the next change batch.
+        let updated_model = serde_json::json!({
+            "version": 2,
+            "build_system": "maven",
+            "working_set": [":web"],
+            "modules": [
+                {
+                    "id": ":core",
+                    "path": "core",
+                    "source_roots": [{"path": "core/src", "kind": "source", "language": "java"}],
+                    "compiler": {"java_compiler_args": ["-encoding", "BAD_CORE"]}
+                },
+                {
+                    "id": ":web",
+                    "path": "web",
+                    "source_roots": [{"path": "web/src", "kind": "source", "language": "java"}],
+                    "compiler": {"java_compiler_args": ["-encoding", "BAD_WEB"]}
+                }
+            ]
+        });
+        write(root, ".vlie/project.json", &updated_model.to_string());
+        let core_file = root.join("core/src/Core.java");
+        let batch = edit(&mut session, &core_file, "class Core { int x = 1; }\n");
+        let web_id = session.pipeline.vfs().lookup(&web_file).unwrap();
+        let core_id = session.pipeline.vfs().lookup(&core_file).unwrap();
+        assert!(batch.affected.contains(&web_id), "{:?}", batch.affected);
+        assert!(!batch.affected.contains(&core_id), "{:?}", batch.affected);
+        let after = check(&mut session, &batch.affected);
+        let after_comp: Vec<_> = after
+            .iter()
+            .filter(|d| d.diagnostic.kind == DiagnosticKind::UnsupportedEncoding)
+            .collect();
+        assert_eq!(after_comp.len(), 1);
+        assert!(after_comp[0].path.ends_with("web/pom.xml"));
+        assert!(after_comp[0].diagnostic.message().contains("BAD_WEB"));
     }
 }

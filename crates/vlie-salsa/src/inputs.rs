@@ -930,9 +930,19 @@ pub struct CompilerOptions {
     #[default]
     #[returns(ref)]
     pub unpinned_modules: BTreeSet<SmolStr>,
+    /// Original model module IDs for root-qualified keys introduced when
+    /// multiple workspace roots declare colliding module IDs (`REQ-9907`).
+    #[default]
+    #[returns(ref)]
+    pub module_names: BTreeMap<SmolStr, SmolStr>,
 }
 
 impl CompilerOptions {
+    /// Returns the original project-model module ID for a compilation module
+    /// key, unwrapping any multi-root disambiguation prefix.
+    pub fn model_module_id<'a>(self, db: &'a dyn crate::Db, key: &'a str) -> &'a str {
+        self.module_names(db).get(key).map_or(key, SmolStr::as_str)
+    }
     /// The archives of the processor path `javac` gives, in its order, or
     /// `None` when it gives none or names an entry no archive was read
     /// from: an entry the build itself makes, such as another project's

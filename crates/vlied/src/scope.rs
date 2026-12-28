@@ -151,11 +151,11 @@ fn decode_git_blob(bytes: &[u8]) -> Arc<str> {
 /// `--min-severity error` unbuilt-file skip when eligible.
 pub(crate) fn working_set_targets(
     db: &VlieDatabase,
-    project_dir: &Path,
+    working_set: &vlie_workspace::WorkingSet,
     files_indexed: &[FileId],
     config: DiagnosticsConfig,
 ) -> Vec<FileId> {
-    let mut set = crate::in_working_set(db, project_dir, files_indexed);
+    let mut set = crate::in_working_set_with(db, working_set, files_indexed);
     // REQ-9760 strips every default-Error diagnostic on unbuilt
     // catch-all files. Under `--min-severity error` with no rule
     // promoted to Error, an unbuilt file can never emit a reported
@@ -176,13 +176,13 @@ pub(crate) fn working_set_targets(
 pub(crate) fn path_targets(
     db: &VlieDatabase,
     vfs: &Vfs,
-    project_dir: &Path,
+    working_set: &vlie_workspace::WorkingSet,
     files_indexed: &[FileId],
     config: DiagnosticsConfig,
     paths: &[PathBuf],
 ) -> Vec<FileId> {
     let canonical: Vec<PathBuf> = paths.iter().map(|p| Vfs::canonical_path(p)).collect();
-    let working: FxHashSet<FileId> = working_set_targets(db, project_dir, files_indexed, config)
+    let working: FxHashSet<FileId> = working_set_targets(db, working_set, files_indexed, config)
         .into_iter()
         .collect();
     files_indexed
@@ -247,6 +247,7 @@ pub(crate) fn select_changed_and_dependents(
     db: &VlieDatabase,
     vfs: &Vfs,
     project_dir: &Path,
+    working_set: &vlie_workspace::WorkingSet,
     files_indexed: &[FileId],
     config: DiagnosticsConfig,
     mode: ChangedMode,
@@ -359,7 +360,7 @@ pub(crate) fn select_changed_and_dependents(
         }
     }
 
-    let working: FxHashSet<FileId> = working_set_targets(db, project_dir, files_indexed, config)
+    let working: FxHashSet<FileId> = working_set_targets(db, working_set, files_indexed, config)
         .into_iter()
         .collect();
     let files: Vec<FileId> = files_indexed
@@ -398,16 +399,17 @@ pub(crate) fn select_targets(
     project_dir: &Path,
     files_indexed: &[FileId],
     config: DiagnosticsConfig,
+    working_set: &vlie_workspace::WorkingSet,
     scope: CheckScope<'_>,
 ) -> (Vec<FileId>, Option<CheckScopeReport>) {
     match scope {
         CheckScope::WorkingSet | CheckScope::Text(_) => (
-            working_set_targets(db, project_dir, files_indexed, config),
+            working_set_targets(db, working_set, files_indexed, config),
             None,
         ),
         CheckScope::Hook { paths, before } => {
             let paths: Vec<_> = paths.iter().map(|path| Vfs::canonical_path(path)).collect();
-            let mut selected = path_targets(db, vfs, project_dir, files_indexed, config, &paths);
+            let mut selected = path_targets(db, vfs, working_set, files_indexed, config, &paths);
             if !before.is_empty() {
                 let changes: Vec<_> = before
                     .iter()
@@ -421,7 +423,7 @@ pub(crate) fn select_targets(
                     })
                     .collect();
                 let dependents = vlie_service::dependent_files(db, &changes);
-                let working = working_set_targets(db, project_dir, files_indexed, config);
+                let working = working_set_targets(db, working_set, files_indexed, config);
                 if dependents.whole_workspace_reason.is_some() {
                     selected.extend(working);
                 } else {
@@ -442,7 +444,7 @@ pub(crate) fn select_targets(
             (selected, None)
         }
         CheckScope::Paths(paths) => (
-            path_targets(db, vfs, project_dir, files_indexed, config, paths),
+            path_targets(db, vfs, working_set, files_indexed, config, paths),
             None,
         ),
         // A named file is analyzed whatever the working set, as an open file
@@ -462,13 +464,21 @@ pub(crate) fn select_targets(
         CheckScope::Changed { mode, synced } => {
             if synced {
                 return (
-                    working_set_targets(db, project_dir, files_indexed, config),
+                    working_set_targets(db, working_set, files_indexed, config),
                     Some(CheckScopeReport::WholeWorkspaceFallback(
                         "project model was synced".to_owned(),
                     )),
                 );
             }
-            match select_changed_and_dependents(db, vfs, project_dir, files_indexed, config, mode) {
+            match select_changed_and_dependents(
+                db,
+                vfs,
+                project_dir,
+                working_set,
+                files_indexed,
+                config,
+                mode,
+            ) {
                 ChangedSelection::Scoped {
                     files,
                     changed_files,
@@ -481,7 +491,7 @@ pub(crate) fn select_targets(
                     }),
                 ),
                 ChangedSelection::WholeWorkspace(reason) => (
-                    working_set_targets(db, project_dir, files_indexed, config),
+                    working_set_targets(db, working_set, files_indexed, config),
                     Some(CheckScopeReport::WholeWorkspaceFallback(reason)),
                 ),
             }
@@ -491,7 +501,7 @@ pub(crate) fn select_targets(
                 Ok(git) => git,
                 Err(reason) => {
                     return (
-                        working_set_targets(db, project_dir, files_indexed, config),
+                        working_set_targets(db, working_set, files_indexed, config),
                         Some(CheckScopeReport::WholeWorkspaceFallback(reason.to_string())),
                     );
                 }
@@ -500,7 +510,7 @@ pub(crate) fn select_targets(
                 Ok(paths) => paths,
                 Err(reason) => {
                     return (
-                        working_set_targets(db, project_dir, files_indexed, config),
+                        working_set_targets(db, working_set, files_indexed, config),
                         Some(CheckScopeReport::WholeWorkspaceFallback(reason.to_string())),
                     );
                 }
