@@ -143,6 +143,12 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::Language,
         opt_in_flag: None,
     },
+    KotlinFeature {
+        name: "ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases",
+        since: Some(KotlinVersion::V2_5),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: None,
+    },
 ];
 
 const _: () = assert!(KOTLIN_FEATURES.len() <= u64::BITS as usize);

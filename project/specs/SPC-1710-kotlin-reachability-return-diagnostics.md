@@ -16,7 +16,7 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 | Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                                        |
 | Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                                               |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                  |
-| Gold fixtures     | `29` (`K20001`: 8, `K20002`: 1, `K20003`: 4, both `K20001` and `K20003`: 1, clean: 14, resolution errors only: 1) |
+| Gold fixtures     | `33` (`K20001`: 8, `K20002`: 3, `K20003`: 4, both `K20001` and `K20003`: 1, clean: 16, resolution errors only: 1) |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`)                              |
 
 ## Scope
@@ -87,18 +87,26 @@ warning (`K20003`).
   (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) visits
   every `KT_FUN_DECL` with an `=` token and expression body. A written
   return type (a direct `KtType` child of the declaration) permits
-  explicit returns when `AllowReturnInExpressionBodyWithExplicitType`
-  is enabled in the compilation's `TargetVersions` (default from Kotlin
+  explicit returns when `AllowReturnInExpressionBodyWithExplicitType` is
+  enabled in the compilation's `TargetVersions` (default from Kotlin
   2.3, with named feature overrides). Otherwise the check descends from
   the expression body, skipping bodies that are themselves a nested
   return-frame boundary and stopping at nested `KT_LAMBDA_EXPR`,
   `KT_ANONYMOUS_FUN_EXPR`, `KT_FUN_DECL`, `KT_OBJECT_LITERAL`,
   `KT_CLASS_DECL`, `KT_OBJECT_DECL`, `KT_GETTER`, `KT_SETTER`,
   `KT_SECONDARY_CONSTRUCTOR`, and `KT_INIT_BLOCK` boundaries, and flags
-  every unlabeled `return` (`KT_JUMP_EXPR` with `KT_RETURN_KW` and no
-  `KT_LABEL`). Labeled `return@label` jumps are not flagged. Functions
-  with implicit return types remain subject to the check even when the
-  feature is enabled. (REQ-6552, REQ-9716)
+  eligible unlabeled `return` (`KT_JUMP_EXPR` with `KT_RETURN_KW` and no
+  `KT_LABEL`). Labeled `return@label` jumps are not flagged. A local
+  property (`KT_PROPERTY_DECL`, including a when-subject variable)
+  permits returns in its initializer when the enclosing function has a
+  written return type, at every language version. For implicit return
+  types, local-property returns produce K20002 only when both
+  `AllowReturnInExpressionBodyWithExplicitType` and
+  `ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (default
+  from Kotlin 2.5) are enabled. The compatibility phases before both
+  features are enabled produce no error-level K20002 on those returns.
+  Ordinary unlabeled returns in functions with implicit return types
+  remain subject to the check at every version. (REQ-6552, REQ-9716)
 - **Stage and range**: syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`); anchored
   on the `KT_JUMP_EXPR` node.

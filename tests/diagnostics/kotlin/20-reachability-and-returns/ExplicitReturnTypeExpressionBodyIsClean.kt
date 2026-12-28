@@ -11,3 +11,5 @@ fun testExprBodyReturn(flag: Boolean, x: Boolean?): Boolean =
 
 fun directBranch(flag: Boolean): Int =
     if (flag) return 5 else 0
+
+fun direct(): Int = return 42
