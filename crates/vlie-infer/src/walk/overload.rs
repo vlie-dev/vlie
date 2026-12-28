@@ -376,7 +376,7 @@ fn functional_shape<'db>(ctx: &InferenceContext<'db>, a: ExprId<'db>) -> Option<
                         && !matches!(ctx.bwsm.body.exprs[*body], vlie_hir::Expr::Block { .. })
                         && matches!(
                             ctx.expr_ty(*body),
-                            InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, t)
+                            InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, ctx.view, t)
                         ));
                 Some(LambdaShape {
                     value_ok,
@@ -399,7 +399,7 @@ fn functional_shape<'db>(ctx: &InferenceContext<'db>, a: ExprId<'db>) -> Option<
                 // declaration returns `void` is not potentially compatible with
                 // a value-returning functional interface.
                 let is_exact_void =
-                    exact_res.is_some_and(|t| crate::kotlin_view::is_unit(ctx.db, t));
+                    exact_res.is_some_and(|t| crate::kotlin_view::is_unit(ctx.db, ctx.view, t));
                 Some(LambdaShape {
                     value_ok: !is_exact_void,
                     void_ok: true,
@@ -639,7 +639,7 @@ fn shape_matches<'db>(
     {
         return false;
     }
-    if crate::kotlin_view::is_unit(ctx.db, sam_ret) {
+    if crate::kotlin_view::is_unit(ctx.db, ctx.view, sam_ret) {
         return shape.void_ok;
     }
     shape.value_ok
@@ -662,7 +662,7 @@ fn exact_method_ref_meets<'db>(
     // `void` is no parameter type, so a function type that names it comes
     // from an inference that failed upstream and says nothing here.
     let proper = |t: Type<'db>| {
-        !crate::kotlin_view::is_unit(ctx.db, t)
+        !crate::kotlin_view::is_unit(ctx.db, ctx.view, t)
             && !t.has_error(ctx.db)
             && !super::call::type_contains_any_postponed(ctx, t)
             && !names_type_variable(ctx.db, t)
@@ -2705,7 +2705,9 @@ pub(super) fn is_applicable<'db>(
     // signature-polymorphic return adaptation once selected.
     if sig.polymorphic_signature && sig.varargs {
         return phase == Phase::Strict
-            && !args.iter().any(|ty| crate::kotlin_view::is_unit(db, *ty))
+            && !args
+                .iter()
+                .any(|ty| crate::kotlin_view::is_unit(db, ctx.view, *ty))
             && !exprs
                 .iter()
                 .any(|&arg| functional_result(ctx, arg).is_some());
@@ -3081,7 +3083,7 @@ fn explicit_lambda_fits<'db>(
     {
         return false;
     }
-    if crate::kotlin_view::is_unit(db, function.ret) || function.ret.has_error(ctx.db) {
+    if crate::kotlin_view::is_unit(db, ctx.view, function.ret) || function.ret.has_error(ctx.db) {
         return true;
     }
     let mut checker = SubtypeChecker::new(db, ctx.view);
@@ -3489,7 +3491,7 @@ fn report_no_potentially_applicable<'db>(
             .filter_map(|((i, _), _)| params.get(i).map(|p| (i, *p)))
             .filter(|(_, p)| {
                 super::func::extract_sam_signature(*p, ctx)
-                    .is_some_and(|(_, ret)| !crate::kotlin_view::is_unit(ctx.db, ret))
+                    .is_some_and(|(_, ret)| !crate::kotlin_view::is_unit(ctx.db, ctx.view, ret))
             })
             .collect()
     };

@@ -1,0 +1,29 @@
+## Source
+//! kotlin-module-name: api
+//! verdict: javac 25.0.5 reject h=7717e6d7ea65e263 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:28 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@18:24
+// ===== file: Api.kt =====
+import java.util.function.Consumer
+
+class Bundle
+
+class Api {
+    fun withProperties(configure: Bundle.() -> Unit): Api = this
+
+    fun acceptVoid(consumer: Consumer<Bundle>): Api = this
+}
+// ===== file: Use.java =====
+public class Use {
+    public void check(Api api) {
+        api.withProperties(bundle -> {});
+//                         ^^^^^^^^^^^^ J08044 kotlin-unit-callback
+        api.acceptVoid(bundle -> {
+//                     ^ J08043 value-returned-to-void-target
+            return kotlin.Unit.INSTANCE;
+        });
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J08044    LambdaMissingReturnValue             Bad return type in lambda expression: missing return value. Return a value of the type the target's function type expects.  16:28..16:40  "bundle -> {}"
+J08043    LambdaReturnsValueForVoid            Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.  18:24..21:10  "bundle -> {\n//                     ^ J08043 value-returned-to-void-target\n            return kotlin.Unit.INSTANCE;\n        }"

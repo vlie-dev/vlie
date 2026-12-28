@@ -118,11 +118,16 @@ Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`,
 `Int`, `Long`, `Float`, and `Double` has `Comparable` of itself as a
 supertype, including in the classpath-less fallback.
 `vlie-infer::kotlin_view::value_type` constructs these Kotlin class
-types in the Kotlin view and JVM primitives in the Java view. When
-Kotlin reads a Java primitive, the conversion uses the reader's
-`ClassViewKey` through `kotlin_builtin_type_id_in_view`, selecting the
-visible declaration of the corresponding Kotlin class. If the view has
-no declaration, the conversion uses the modeled builtin identity, so the
+types in the Kotlin view and JVM primitives in the Java view. Likewise,
+`vlie-infer::kotlin_view::is_unit` treats both JVM `void`
+(`TypeKind::Unit`) and non-null `kotlin.Unit` as unit in the Kotlin
+view, while in the Java view only JVM `void` counts as unit so
+`kotlin.Unit` stays a regular reference class (such as the return type
+argument of `kotlin.jvm.functions.Function1<T, Unit>`). When Kotlin
+reads a Java primitive, the conversion uses the reader's `ClassViewKey`
+through `kotlin_builtin_type_id_in_view`, selecting the visible
+declaration of the corresponding Kotlin class. If the view has no
+declaration, the conversion uses the modeled builtin identity, so the
 primitive has the same type as references to that builtin in the Kotlin
 file. The reverse primitive classification uses the class's qualified
 Kotlin name, including for the modeled builtin.

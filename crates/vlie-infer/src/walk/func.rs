@@ -1559,7 +1559,7 @@ fn exact_method<'db>(
             let ty = as_member(owner, &receiver_args(owner), ty);
             let ty = method_ref_declared_result(ctx, tid, owner, name, ty);
             // `void` is a result no function type changes either.
-            (concrete(ctx, ty) || crate::kotlin_view::is_unit(db, ty)).then_some(ty)
+            (concrete(ctx, ty) || crate::kotlin_view::is_unit(db, ctx.view, ty)).then_some(ty)
         }
         _ => None,
     };
@@ -2729,7 +2729,7 @@ pub(super) fn is_kotlin_local_function<'db>(
 fn coerces_to_unit<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'db>, ret: Type<'db>) -> bool {
     !super::flow::is_java(ctx)
         && !is_kotlin_local_function(ctx, lambda)
-        && (crate::kotlin_view::is_unit(ctx.db, ret)
+        && (crate::kotlin_view::is_unit(ctx.db, ctx.view, ret)
             || ret.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinUnit))
 }
 
@@ -3785,8 +3785,15 @@ pub(super) fn check_java_lambda_congruence<'db>(ctx: &mut InferenceContext<'db>)
 /// [`check_java_lambda_congruence`] over each lambda, at the lambda.
 fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
     use vlie_hir::{HirNode, each_child};
-    let targets: Vec<(ExprId<'db>, Type<'db>)> =
+    let mut targets: Vec<(ExprId<'db>, Type<'db>)> =
         ctx.lambda_targets.iter().map(|(&l, &t)| (l, t)).collect();
+    // Deterministic source order independent of FxHashMap iteration order.
+    targets.sort_by_key(|(lambda, _)| {
+        (
+            ctx.expr_diagnostic_range(*lambda).start(),
+            lambda.into_raw(),
+        )
+    });
     for (lambda, target) in targets {
         if target.has_error(ctx.db) {
             continue;
@@ -3797,7 +3804,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
         let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
             continue;
         };
-        let void_target = crate::kotlin_view::is_unit(ctx.db, target);
+        let void_target = crate::kotlin_view::is_unit(ctx.db, ctx.view, target);
         let report = |ctx: &mut InferenceContext<'db>,
                       at: ExprId<'db>,
                       kind: vlie_common::DiagnosticKind| {
@@ -3862,11 +3869,14 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             }
             for &(ret, value) in &returns {
                 match (void_target, value) {
-                    (true, Some(v)) => report(
-                        ctx,
-                        v,
-                        vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
-                    ),
+                    (true, Some(v)) => {
+                        let at = if lone { lambda } else { v };
+                        report(
+                            ctx,
+                            at,
+                            vlie_common::DiagnosticKind::LambdaReturnsValueForVoid,
+                        );
+                    }
                     (false, None) => {
                         let at = if lone { lambda } else { ret };
                         report(
@@ -3907,8 +3917,7 @@ fn check_each_java_lambda<'db>(ctx: &mut InferenceContext<'db>) {
             continue;
         }
         let body_ty = ctx.expr_ty(body);
-        let body_is_void =
-            matches!(&body_ty, InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, *t));
+        let body_is_void = matches!(&body_ty, InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, ctx.view, *t));
         if void_target {
             let statement = matches!(
                 ctx.bwsm.body.exprs[body],

@@ -1314,7 +1314,8 @@ pub(super) fn reports_void_value<'db>(
     expr: ExprId<'db>,
     ty: &InferTy<'db>,
 ) -> bool {
-    let is_void = matches!(ty, InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, *t));
+    let is_void =
+        matches!(ty, InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, ctx.view, *t));
     if is_void {
         let range = ctx.expr_diagnostic_range(expr);
         ctx.in_progress
@@ -2741,7 +2742,7 @@ fn var_initializer_is_non_denotable<'db>(
         // A `void`-returning call (`var x = sysoutPrintln();`) has no value type.
         _ => matches!(
             init_ty,
-            InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, *t)
+            InferTy::Resolved(t) if crate::kotlin_view::is_unit(ctx.db, ctx.view, *t)
         ),
     }
 }

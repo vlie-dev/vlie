@@ -229,7 +229,7 @@ pub(super) fn reference_type<'db>(
             Some(omissible) if extra <= omissible => params.truncate(expected.len()),
             _ => {}
         }
-        if crate::kotlin_view::is_unit(ctx.db, expected_ret) {
+        if crate::kotlin_view::is_unit(ctx.db, ctx.view, expected_ret) {
             ret = expected_ret;
         }
     }

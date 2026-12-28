@@ -429,7 +429,7 @@ fn is_no_function_for<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, param: Ty
     match ty.kind(ctx.db) {
         TypeKind::Applied { .. }
             if crate::kotlin_view::primitive_of(ctx.db, ty).is_some()
-                || crate::kotlin_view::is_unit(ctx.db, ty)
+                || crate::kotlin_view::is_unit(ctx.db, ctx.view, ty)
                 || crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some() =>
         {
             true

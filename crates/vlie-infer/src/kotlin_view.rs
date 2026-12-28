@@ -111,11 +111,16 @@ pub(crate) fn kotlin_primitive_class<'db>(
     }
 }
 
-/// Whether `ty` is the type of what yields no value: Java's `void` or
-/// Kotlin's `Unit`.
-pub(crate) fn is_unit<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+/// Whether `ty` is the type of what yields no value to `view`'s reader:
+/// Java's `void` for Java, and `void` or non-null `kotlin.Unit` for Kotlin.
+///
+/// In Java, `kotlin.Unit` is an ordinary reference class (such as the return
+/// type argument of `kotlin.jvm.functions.Function1<T, Unit>`), not `void`.
+pub(crate) fn is_unit<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
     matches!(ty.kind(db), TypeKind::Unit)
-        || ty.nullability(db) != Nullability::Nullable && ty.is_bare(db, WellKnownType::KotlinUnit)
+        || (is_kotlin(view)
+            && ty.nullability(db) != Nullability::Nullable
+            && ty.is_bare(db, WellKnownType::KotlinUnit))
 }
 
 /// `ty` as Kotlin reads it where the outermost type is one only Java has or
@@ -506,7 +511,12 @@ mod tests {
         assert_eq!(unit_type(db, java), Type::new_unit(db));
         let int = value_type(db, kotlin, PrimitiveType::Int);
         assert!(int.is_bare(db, WellKnownType::KotlinInt));
-        assert!(unit_type(db, kotlin).is_bare(db, WellKnownType::KotlinUnit));
+        let kotlin_unit = unit_type(db, kotlin);
+        assert!(kotlin_unit.is_bare(db, WellKnownType::KotlinUnit));
+        assert!(is_unit(db, java, Type::new_unit(db)));
+        assert!(!is_unit(db, java, kotlin_unit));
+        assert!(is_unit(db, kotlin, Type::new_unit(db)));
+        assert!(is_unit(db, kotlin, kotlin_unit));
         assert_eq!(primitive_of(db, int), Some(PrimitiveType::Int));
         assert_eq!(
             primitive_of(db, crate::context::nullable_type(db, int)),

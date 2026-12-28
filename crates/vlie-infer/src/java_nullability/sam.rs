@@ -126,7 +126,7 @@ fn check_sam_constructor_flexibility<'db>(
         return;
     };
     if expected_ret.has_error(db)
-        || crate::kotlin_view::is_unit(db, expected_ret)
+        || crate::kotlin_view::is_unit(db, ctx.view, expected_ret)
         || expected_ret.nullability(db) != Nullability::NotNull
     {
         return;

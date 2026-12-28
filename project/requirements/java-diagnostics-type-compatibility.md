@@ -611,8 +611,10 @@ promotes to `int`.
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-28
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_kotlin_unit_callback.java]
 
 When a Java lambda's body doesn't give the result its target's function
 type expects, the inference MUST report J08009

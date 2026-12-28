@@ -23,7 +23,7 @@ impl<'db> InferenceContext<'db> {
                 TypeKind::Function { ret, .. } => Some(*ret),
                 _ => super::func::extract_sam_signature(ty, self).map(|(_, ret)| ret),
             };
-            ret.is_some_and(|ret| crate::kotlin_view::is_unit(self.db, ret))
+            ret.is_some_and(|ret| crate::kotlin_view::is_unit(self.db, self.view, ret))
         };
         self.bwsm
             .body

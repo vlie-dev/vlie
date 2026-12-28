@@ -267,7 +267,8 @@ fn merge_descriptors<'db>(
         r2.kind(ctx.db),
     ) {
         (TypeKind::Unit, _) | (_, TypeKind::Unit) => {
-            crate::kotlin_view::is_unit(ctx.db, r1) && crate::kotlin_view::is_unit(ctx.db, r2)
+            crate::kotlin_view::is_unit(ctx.db, ctx.view, r1)
+                && crate::kotlin_view::is_unit(ctx.db, ctx.view, r2)
         }
         (TypeKind::Primitive(a), TypeKind::Primitive(b)) => a == b,
         (TypeKind::Primitive(_), _) | (_, TypeKind::Primitive(_)) => false,
@@ -1185,7 +1186,7 @@ fn check_method_ref_result<'db>(
 ) {
     // An exact reference names its one method whatever the function type,
     // so the method's result is the reference's own (JLS 15.13.1).
-    if crate::kotlin_view::is_unit(ctx.db, function.ret)
+    if crate::kotlin_view::is_unit(ctx.db, ctx.view, function.ret)
         || !decidable(ctx, function.ret)
         || !super::func::method_ref_is_exact(ctx, mref)
     {
