@@ -16,10 +16,18 @@
 //! - **Declaration-site variance.** Bare arguments at `out`/`in` parameters
 //!   relax under subtyping via `ReductionOptions::declaration_site_variance`.
 //!
-//! Scheduling follows K2's `VariableFixationFinder` readiness order,
-//! simplified to the states this model can tell apart. Resolution prefers
-//! equality, then the least upper bound of lower bounds, then the first upper
-//! bound, settling integer literal types after resolution.
+//! - **Default upper bound.** `kotlin.Any?` (and unannotated Java `Object` /
+//!   platform `kotlin.Any!`) is filtered from declared upper bounds in
+//!   `initial_bounds`, while explicit non-null `kotlin.Any` is kept.
+//! - **Complete incorporation.** `InferenceSession::incorporate` propagates
+//!   inter-variable bounds on both sides and substitutes proper equalities
+//!   into all bounds mentioning them.
+//!
+//! Scheduling follows K2's `VariableReadinessCalculator` lexicographic
+//! readiness qualities (`FixationReadiness`), breaking ties by declaration
+//! order. Resolution prefers equality, then the least upper bound of lower
+//! bounds, then the first upper bound, settling integer literal types after
+//! resolution.
 
 use std::cmp::Reverse;
 
@@ -36,6 +44,8 @@ use super::constraints::{
     reduce_var_bound, resolve_lower_lub,
 };
 use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolution, StepSet};
+
+mod readiness;
 
 const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
     declaration_site_variance: true,
@@ -112,7 +122,7 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
     ) -> Vec<Bound<'db>> {
         declared
             .iter()
-            .filter(|b| !b.is_bare(db, WellKnownType::JavaLangObject))
+            .filter(|b| !is_default_upper_bound(db, **b))
             .map(|b| Bound::upper(*b, BoundSource::DeclaredBound))
             .collect()
     }
@@ -170,39 +180,28 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         self.reduce_core(db, sess, c, out)
     }
 
-    /// K2's `VariableFixationFinder`: fix the variable of greatest readiness.
-    /// K2 ranks a dozen readiness states; the ones this model can tell apart
-    /// are kept, highest first — a proper equality constraint, a proper lower
-    /// constraint, a proper upper constraint of the call's own, only the
-    /// declared upper bound, nothing proper at all. Ties go to declaration
-    /// order, as they do in K2.
+    /// K2's `VariableFixationFinder`: fix the variable of greatest
+    /// [`readiness::FixationReadiness`], computed lexicographically across K2's
+    /// readiness qualities. Ties go to declaration order, as K2's `maxByOrNull`
+    /// chooses the earliest candidate. Only when no open variable has any
+    /// proper non-declared constraint does a proper declared upper bound break
+    /// ties ahead of wholly unbounded variables.
     fn next_to_fix(
         &self,
         db: &'db dyn Db,
         sess: &InferenceSession<'db>,
     ) -> Option<(InferVarId, StepSet)> {
-        let proper = |b: &Bound<'db>| sess.is_ground(db, b.ty);
-        let readiness = |v: &InferVar<'db>| -> u8 {
-            if v.bounds.equal.iter().any(proper) {
-                4
-            } else if v.bounds.lower.iter().any(proper) {
-                3
-            } else if v
-                .bounds
-                .upper
-                .iter()
-                .any(|b| proper(b) && b.source != BoundSource::DeclaredBound)
-            {
-                2
-            } else if v.bounds.upper.iter().any(proper) {
-                1
-            } else {
-                0
-            }
-        };
+        let any_proper = sess
+            .open_vars()
+            .any(|v| readiness::fixation_readiness(db, sess, v).has_proper_constraints);
         sess.open_vars()
             .enumerate()
-            .max_by_key(|(i, v)| (readiness(v), Reverse(*i)))
+            .max_by_key(|(i, v)| {
+                let r = readiness::fixation_readiness(db, sess, v);
+                let declared_fallback =
+                    !any_proper && readiness::has_proper_declared_upper_bound(db, sess, v);
+                (r, declared_fallback, Reverse(*i))
+            })
             .map(|(_, v)| (v.id, StepSet::Eq))
     }
 
@@ -270,6 +269,14 @@ fn resolve_kotlin<'db>(
         return Resolution::Solved(upper);
     }
     Resolution::NoBound
+}
+
+/// Whether `ty` is Kotlin's implicit default upper bound (`kotlin.Any?`,
+/// platform `kotlin.Any!`, or `java.lang.Object`). Explicit non-null
+/// `kotlin.Any` (`<T : Any>`) is a real constraint and returns `false`.
+fn is_default_upper_bound<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    (ty.is_bare(db, WellKnownType::KotlinAny) && ty.nullability(db) != Nullability::NotNull)
+        || ty.is_bare(db, WellKnownType::JavaLangObject)
 }
 
 /// Whether `tid` is `kotlin.Any`.
@@ -415,141 +422,4 @@ fn settled_literal<'db>(
 }
 
 #[cfg(test)]
-mod tests {
-    use vlie_def::ClassViewKey;
-    use vlie_salsa::{Db, TestDb};
-    use vlie_types::{InferVarFlavour, Nullability, PrimitiveType, Type, TypeKind};
-
-    use super::super::bounds::{BoundKind, BoundSource};
-    use super::super::{Constraint, InferenceSession, Rel};
-    use super::KotlinPolicy;
-
-    fn function<'db>(
-        db: &'db dyn Db,
-        receiver: Option<Type<'db>>,
-        params: &[Type<'db>],
-        ret: Type<'db>,
-        suspend: bool,
-    ) -> Type<'db> {
-        let kind = TypeKind::Function {
-            receiver,
-            params: params.into(),
-            ret,
-            suspend,
-        };
-        Type::new(db, kind, Nullability::NotNull)
-    }
-
-    /// `A.(B) -> C` and `(A, B) -> C` bound each other's variables part by
-    /// part, the inputs from above and the result from below, or both equal.
-    /// A ground first parameter still has to meet the receiver, and a
-    /// `suspend` function type a `suspend` one.
-    #[test]
-    fn a_receiver_reduces_as_the_first_parameter() {
-        let db = TestDb::new();
-        let db = db.db();
-        let view = ClassViewKey::POOL;
-        let [int, long, char] = [PrimitiveType::Int, PrimitiveType::Long, PrimitiveType::Char]
-            .map(|p| crate::kotlin_view::value_type(db, view, p));
-        // `first`, then `long`, as a receiver function type or a plain one.
-        let shape = |extension: bool, first, ret, suspend| {
-            if extension {
-                function(db, Some(first), &[long], ret, suspend)
-            } else {
-                function(db, None, &[first, long], ret, suspend)
-            }
-        };
-        let cases = [false, true].into_iter().flat_map(|suspend| {
-            [(false, true), (true, false)].map(|(ground, open)| (suspend, ground, open))
-        });
-        for (suspend, ground_extension, open_extension) in cases {
-            for rel in [Rel::Subtype, Rel::Equal] {
-                let mut session = InferenceSession::new(view);
-                let flavour = InferVarFlavour::Invocation;
-                let [input, output] = [(); 2].map(|()| session.new_var(flavour));
-                let [a, r] = [input, output].map(|id| {
-                    Type::new(db, TypeKind::InferVar { id, flavour }, Nullability::NotNull)
-                });
-                let constraint = Constraint {
-                    lhs: shape(ground_extension, int, char, suspend),
-                    rhs: shape(open_extension, a, r, suspend),
-                    rel,
-                    source: BoundSource::Argument(0),
-                };
-                assert!(session.add_constraint(db, &KotlinPolicy, constraint));
-                let (input_bound, output_bound) = match rel {
-                    Rel::Equal => (BoundKind::Equal, BoundKind::Equal),
-                    _ => (BoundKind::Upper, BoundKind::Lower),
-                };
-                let bounds: Vec<_> = session
-                    .queue
-                    .iter()
-                    .map(|(id, bound)| (*id, bound.kind, bound.ty))
-                    .collect();
-                assert_eq!(
-                    bounds,
-                    [(input, input_bound, int), (output, output_bound, char)]
-                );
-
-                let mismatched_input = Constraint {
-                    rhs: function(db, None, &[a, char], r, suspend),
-                    lhs: shape(true, int, char, suspend),
-                    ..constraint
-                };
-                let mismatched_receiver = Constraint {
-                    rhs: function(db, Some(char), &[long], r, suspend),
-                    lhs: shape(false, int, char, suspend),
-                    ..constraint
-                };
-                let mismatched_suspend = Constraint {
-                    rhs: shape(open_extension, a, r, !suspend),
-                    ..constraint
-                };
-                for c in [mismatched_input, mismatched_receiver, mismatched_suspend] {
-                    assert!(!session.add_constraint(db, &KotlinPolicy, c));
-                }
-                assert_eq!(session.queue.len(), 2);
-            }
-        }
-    }
-
-    /// REQ-9766: `infer/kotlin.rs` imports nothing from `infer/java.rs`, and
-    /// the neutral module `infer/constraints/mod.rs` imports neither language
-    /// policy, so no Java-only rule is reachable from `KotlinPolicy`.
-    #[test]
-    fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
-        let kotlin = include_str!("kotlin.rs");
-        let (policy, _) = kotlin
-            .split_once("#[cfg(test)]")
-            .expect("the test module follows the policy");
-        for forbidden in [
-            "super::java",
-            "infer::java",
-            "java::",
-            "JavaPolicy",
-            "Lang::Java",
-        ] {
-            assert!(
-                !policy.contains(forbidden),
-                "infer/kotlin.rs must not reference `{forbidden}`"
-            );
-        }
-
-        let neutral = include_str!("constraints/mod.rs");
-        for forbidden in [
-            "super::java",
-            "infer::java",
-            "java::",
-            "JavaPolicy",
-            "super::kotlin",
-            "infer::kotlin",
-            "kotlin::",
-            "KotlinPolicy",
-        ] {
-            assert!(
-                !neutral.contains(forbidden),
-                "infer/constraints/mod.rs must stay language-neutral and not reference `{forbidden}`"
-            );
-        }
-    }
-}
+mod tests;

@@ -50,6 +50,10 @@ pub(crate) struct InferVar<'db> {
     /// The `throws α` bound of JLS 18.1.3: the variable stands for a type
     /// parameter the callee's `throws` clause names.
     pub throws: bool,
+    /// Kotlin `reified`: the variable stands for a `reified` type parameter
+    /// of an `inline` function, which K2's `VariableFixationFinder` prioritizes
+    /// when choosing the next variable to fix.
+    pub reified: bool,
     /// The capture bound `G<.., α, ..> = capture(G<.., A, ..>)` of JLS
     /// 18.1.3, when the variable stands for a wildcard argument `A`.
     pub capture: Option<CaptureOf<'db>>,
@@ -74,6 +78,7 @@ impl<'db> InferVar<'db> {
             bounds: VarBounds::default(),
             instantiation: None,
             throws: false,
+            reified: false,
             capture: None,
         }
     }
@@ -227,14 +232,6 @@ pub(crate) trait InferencePolicy<'db> {
         Type::new_error(db)
     }
 
-    /// How much of JLS 18.3 incorporation applies beyond what every policy
-    /// runs, the complementary pairs of one variable's bounds and the
-    /// capture-bound rules. K2 keeps a bound on the variable its reduction
-    /// gave it, so the default is [`Incorporation::PerVariable`].
-    fn incorporation(&self) -> Incorporation {
-        Incorporation::PerVariable
-    }
-
     /// JLS 18.4's second method for `var`, tried when the instantiation its
     /// proper bounds give contradicts the bound set: the type `var` takes as
     /// a fresh type variable, or `None` when the policy has no such retry.
@@ -247,26 +244,6 @@ pub(crate) trait InferencePolicy<'db> {
     ) -> Option<Type<'db>> {
         None
     }
-}
-
-/// Which incorporation rules a policy runs (JLS 18.3).
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Incorporation {
-    /// The complementary pairs of one variable's bounds (JLS 18.3.1) and the
-    /// capture-bound rules (JLS 18.3.2), with a bound kept on the variable
-    /// its reduction gave it: K2's incorporation.
-    PerVariable,
-    /// JLS 18.3 whole, as javac's `doIncorporation` runs it. Beyond
-    /// [`Self::PerVariable`]: a bound `α <: β` between two variables is kept
-    /// on both, as `β :> α` too (javac's `PropagateBounds`); an equality
-    /// `α = U` with `U` proper is substituted into every bound that mentions
-    /// `α` as soon as either arrives (JLS 18.3.1's last two rows); a bound
-    /// equal to its own variable is dropped; a conflict found through a
-    /// bound between two variables is the call's, not a declaration's, since
-    /// such a bound relates two variables rather than bounding one (javac's
-    /// `incompatible.bounds`, REQ-5849); and a queue that doesn't settle
-    /// leaves the session unsettled rather than answering.
-    Complete,
 }
 
 /// How much of the system a solve must complete.
@@ -348,10 +325,10 @@ pub(crate) struct InferenceSession<'db> {
     /// The class view the inferred code reads its library classes through,
     /// which every subtype check of a reduction takes (ADR-0620).
     pub view: vlie_def::ClassViewKey<'db>,
-    /// Complete incorporation (`Incorporation::Complete`) didn't reach a
-    /// fixpoint within its step limit. A fixpoint over a finite set of
-    /// bounds that never settles is a defect of the engine, so the session
-    /// gives no answer and the call reports an internal error.
+    /// Incorporation didn't reach a fixpoint within its step limit. A fixpoint
+    /// over a finite set of bounds that never settles is a defect of the
+    /// engine, so the session gives no answer and the call reports an internal
+    /// error.
     pub unsettled: bool,
 }
 
@@ -399,6 +376,13 @@ impl<'db> InferenceSession<'db> {
     pub(crate) fn mark_throws(&mut self, id: InferVarId) {
         if let Some(var) = self.var_mut(id) {
             var.throws = true;
+        }
+    }
+
+    /// Marks `id` as standing for a Kotlin `reified` type parameter.
+    pub(crate) fn mark_reified(&mut self, id: InferVarId) {
+        if let Some(var) = self.var_mut(id) {
+            var.reified = true;
         }
     }
 
@@ -485,23 +469,22 @@ impl<'db> InferenceSession<'db> {
     ///
     /// The queue holds one kind of action, a bound just derived for a
     /// variable, and processing it runs every rule that bound triggers, in
-    /// this order: the variable's proper upper bounds must still have a glb
-    /// (javac's `CheckUpperBounds`); a capture variable's proper bound
-    /// implies what JLS 18.3.2 says; the bound crossed with each bound the
-    /// variable already carries implies JLS 18.3.1's complementary-pair
-    /// constraint; and under [`Incorporation::Complete`] the bound is kept on
-    /// the other variable it names and substitution runs (JLS 18.3.1). Each
-    /// rule says what constraint holds, and the policy reduces it back into
-    /// further bounds, queued in turn; that round trip through reduction —
-    /// rather than recording a derived bound directly — is what keeps the
-    /// language-specific subtyping rules in one place. The memo of queued
-    /// bounds makes the closure the same whatever order the initial bounds
-    /// arrived in.
+    /// this order: a self-bound (`α REL α`) is dropped; the variable's proper
+    /// upper bounds must still have a glb (javac's `CheckUpperBounds`); a
+    /// capture variable's proper bound implies what JLS 18.3.2 says; the bound
+    /// crossed with each bound the variable already carries implies JLS
+    /// 18.3.1's / K2 `directWithVariable`'s complementary-pair constraint;
+    /// inter-variable bounds (`α <: β`, `α = β`) are kept on both variables;
+    /// and proper equalities (`α = U`) are substituted into every bound that
+    /// mentions `α`. Each rule says what constraint holds, and the policy
+    /// reduces it back into further bounds, queued in turn; that round trip
+    /// through reduction — rather than recording a derived bound directly — is
+    /// what keeps the language-specific subtyping rules in one place. The memo
+    /// of queued bounds makes the closure the same whatever order the initial
+    /// bounds arrived in.
     ///
-    /// The queue is bounded. Under [`Incorporation::Complete`] a queue that
-    /// hasn't settled within the bound marks the session unsettled, which the
-    /// call reports as an internal error; K2's incorporation stops there and
-    /// keeps what it has.
+    /// The queue is bounded: a queue that hasn't settled within the bound
+    /// marks the session unsettled rather than answering.
     pub(crate) fn incorporate(&mut self, db: &'db dyn Db, policy: &dyn InferencePolicy<'db>) {
         /// The most bounds one drain processes. Each step takes one queued
         /// bound, and `push_bound` queues each `(variable, kind, type)`
@@ -517,7 +500,6 @@ impl<'db> InferenceSession<'db> {
         /// tuning, and the corpus has not been surveyed for the largest
         /// count a settling session reaches.
         const MAX_STEPS: usize = 100_000;
-        let complete = policy.incorporation() == Incorporation::Complete;
         let mut steps = 0;
         // The variable's bounds before each step's bound, refilled every
         // step; one buffer serves the whole drain.
@@ -528,16 +510,14 @@ impl<'db> InferenceSession<'db> {
                 break;
             }
             if steps > MAX_STEPS {
-                if complete {
-                    self.unsettled = true;
-                    self.queue.clear();
-                }
+                self.unsettled = true;
+                self.queue.clear();
                 break;
             }
-            // javac's `UndetVar.addBound` drops a bound that is the variable
-            // itself, which fixing a variable to another one's type can
-            // leave behind (`β = α` rewritten after `α := β`).
-            if complete && self.var_of(db, bound.ty) == Some(id) {
+            // Drop a bound that is the variable itself (`α REL α`), which
+            // fixing a variable to another one's type can leave behind
+            // (`β = α` rewritten after `α := β`).
+            if self.var_of(db, bound.ty) == Some(id) {
                 continue;
             }
             existing.clear();
@@ -605,7 +585,7 @@ impl<'db> InferenceSession<'db> {
             // Complementary pairs — K2 `directWithVariable`, javac
             // `CheckBounds`.
             for &other in &existing {
-                let source = self.pair_source(db, complete, &bound, &other);
+                let source = self.pair_source(db, &bound, &other);
                 if bound.kind == bounds::BoundKind::Upper && other.kind == bounds::BoundKind::Upper
                 {
                     for (lhs, rhs) in policy.upper_bounds_imply(db, self.view, bound.ty, other.ty) {
@@ -630,32 +610,38 @@ impl<'db> InferenceSession<'db> {
                     break;
                 }
             }
-            if complete && !self.inconsistent {
+            if !self.inconsistent {
                 self.keep_on_both_sides(db, id, bound);
                 self.substitute_equalities(db, policy, id, bound);
             }
         }
     }
 
-    /// The source a constraint implied by the bounds `a` and `b` carries: a
-    /// declared bound's when either is one, so a contradiction it leads to
-    /// is the declaration's (J10003 / K10005), and an incorporated one's
-    /// otherwise. Under complete incorporation a declared bound that is
-    /// another variable, `U extends T`, relates two variables rather than
-    /// bounding one, so a conflict through it is the call's (J10002, javac's
-    /// `incompatible.bounds`, REQ-5849).
-    fn pair_source(
-        &self,
-        db: &'db dyn Db,
-        complete: bool,
-        a: &Bound<'db>,
-        b: &Bound<'db>,
-    ) -> BoundSource {
-        let declares = |x: &Bound<'db>| {
-            x.source == BoundSource::DeclaredBound && !(complete && self.var_of(db, x.ty).is_some())
+    /// The source a constraint implied by the bounds `a` and `b` carries:
+    /// - Two pure `DeclaredBound`s (such as `U <: T` and `T <: Animal`) yield
+    ///   `DeclaredBound` so pure declared-bound transitivity never fabricates
+    ///   call-site information.
+    /// - A non-variable declared bound (or one already incorporated from a
+    ///   declared bound) crossed with call-site information yields
+    ///   `IncorporatedFromDeclaredBound`, preserving declared-bound attribution
+    ///   for `J10003` / `K10005` while counting as information from the call
+    ///   and remaining distinguishable from direct argument bounds in K2's
+    ///   fixation readiness.
+    /// - A declared bound that is another variable (`U extends T`, `U : T`, or
+    ///   nullable `U : T?`) crossed with call-site information relates two
+    ///   variables rather than bounding one by a concrete type, so a conflict
+    ///   through it is the call's (`J10002` / `K10004`, REQ-5849):
+    ///   `Incorporated`.
+    fn pair_source(&self, db: &'db dyn Db, a: &Bound<'db>, b: &Bound<'db>) -> BoundSource {
+        if a.source == BoundSource::DeclaredBound && b.source == BoundSource::DeclaredBound {
+            return BoundSource::DeclaredBound;
+        }
+        let from_declared = |x: &Bound<'db>| {
+            x.source == BoundSource::IncorporatedFromDeclaredBound
+                || (x.source == BoundSource::DeclaredBound && self.any_var_of(db, x.ty).is_none())
         };
-        if declares(a) || declares(b) {
-            BoundSource::DeclaredBound
+        if from_declared(a) || from_declared(b) {
+            BoundSource::IncorporatedFromDeclaredBound
         } else {
             BoundSource::Incorporated
         }
@@ -733,7 +719,7 @@ impl<'db> InferenceSession<'db> {
             }
         }
         for (var, b, replaced, equality) in work {
-            let source = self.pair_source(db, true, &b, &equality);
+            let source = self.pair_source(db, &b, &equality);
             let ty = self.replace_var(db, b.ty, replaced, equality.ty);
             let this = if var == replaced {
                 equality.ty
@@ -773,6 +759,11 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
+    /// The variable `t` denotes, if it is one of this session's, regardless of
+    /// nullability (`α` or `α?`).
+    pub(crate) fn any_var_of(&self, db: &'db dyn Db, t: Type<'db>) -> Option<InferVarId> {
+        self.var_of(db, t).or_else(|| self.nullable_var_of(db, t))
+    }
     /// Fix `id` to `ty` and re-incorporate the consequences.
     pub(crate) fn fix(
         &mut self,
@@ -781,6 +772,28 @@ impl<'db> InferenceSession<'db> {
         id: InferVarId,
         ty: Type<'db>,
     ) {
+        // Whether `id` was constrained by call-site information rather than
+        // pure declared bounds alone. Substituting an informed variable's
+        // instantiation into another variable's `DeclaredBound` (`U : T` or
+        // `U : List<T>`) carries that call-site information forward with the
+        // same attribution `pair_source` would assign (`Incorporated` for a
+        // variable-to-variable bound, `IncorporatedFromDeclaredBound` for a
+        // compound bound); substituting an uninformed variable keeps
+        // `DeclaredBound`.
+        let fixed_informed = !matches!(ty.kind(db), TypeKind::Error)
+            && self.var(id).is_some_and(|v| {
+                v.bounds.all().any(|b| {
+                    matches!(
+                        b.source,
+                        BoundSource::Argument(_)
+                            | BoundSource::ExpectedType
+                            | BoundSource::Receiver
+                            | BoundSource::Explicit
+                            | BoundSource::Incorporated
+                            | BoundSource::IncorporatedFromDeclaredBound
+                    )
+                })
+            });
         if let Some(v) = self.var_mut(id) {
             v.instantiation = Some(ty);
         }
@@ -823,19 +836,45 @@ impl<'db> InferenceSession<'db> {
             v.bounds.equal.retain(|b| !stale(b));
         }
         for (vid, b) in pending {
+            let source = if b.source == BoundSource::DeclaredBound && fixed_informed {
+                if self.any_var_of(db, b.ty).is_some() {
+                    BoundSource::Incorporated
+                } else {
+                    BoundSource::IncorporatedFromDeclaredBound
+                }
+            } else {
+                b.source
+            };
             let substituted = Bound {
                 kind: b.kind,
                 ty: self.substitute(db, b.ty),
-                source: b.source,
+                source,
             };
             // The memo of incorporated pairs may hold the rewritten bound
             // already, from before another rewrite removed it as stale; the
             // variable must hold it again all the same, or `T :> Tuple2<α, β>`
-            // rewritten twice leaves `T` with no lower bound at all.
+            // rewritten twice leaves `T` with no lower bound at all. Keep
+            // distinct attribution classes (`DeclaredBound`,
+            // `IncorporatedFromDeclaredBound`, and call-site bounds) separate
+            // so a direct `Incorporated` rewrite is never discarded by an
+            // existing `IncorporatedFromDeclaredBound` (or `DeclaredBound`)
+            // with the same kind and type.
+            let source_class = |s: BoundSource| match s {
+                BoundSource::DeclaredBound => 0u8,
+                BoundSource::IncorporatedFromDeclaredBound => 1,
+                BoundSource::Argument(_)
+                | BoundSource::ExpectedType
+                | BoundSource::Receiver
+                | BoundSource::Explicit
+                | BoundSource::Incorporated => 2,
+            };
+            let new_class = source_class(substituted.source);
             let held = self.var(vid).is_some_and(|v| {
-                v.bounds
-                    .all()
-                    .any(|x| x.kind == substituted.kind && x.ty == substituted.ty)
+                v.bounds.all().any(|x| {
+                    x.kind == substituted.kind
+                        && x.ty == substituted.ty
+                        && source_class(x.source) == new_class
+                })
             });
             if held {
                 continue;

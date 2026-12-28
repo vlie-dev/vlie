@@ -594,11 +594,23 @@ fn solve_with<'db>(
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, p.owner, t, &var_tys);
     // JLS 18.1.3: a type parameter the callee's `throws` clause names gets the
-    // `throws α` bound.
+    // `throws α` bound; in Kotlin, mark `reified` parameters for K2 fixation
+    // readiness.
     if super::flow::is_java(ctx) {
         for index in &p.exceptions.throws {
             if let Some(id) = ids.get(usize::from(*index)) {
                 sess.mark_throws(*id);
+            }
+        }
+    } else {
+        for (index, tp) in vlie_hir::class_type_params(db, ctx.view, p.owner)
+            .iter()
+            .enumerate()
+        {
+            if tp.is_reified
+                && let Some(&id) = ids.get(index)
+            {
+                sess.mark_reified(id);
             }
         }
     }
@@ -947,13 +959,11 @@ fn solve_with<'db>(
             var.and_then(|v| v.instantiation)
                 .is_none_or(|t| is_denotable(db, &sess, t, &mut vec![*id])),
         );
-        // A variable's own declared bounds are upper bounds, so an equal or
-        // lower bound attributed to a declared bound was derived from another
-        // variable's: `C = List<String>` with `C extends Collection<T>` gives
-        // `T = String` (JLS 18.3.1), which the arguments inform. The one
-        // exception is the other side of a declared bound between two
-        // variables, `T :> U` for `U extends T`, which incorporation keeps
-        // on `T` and which says nothing about `T` by itself.
+        // Pure declared bounds (`DeclaredBound`, including pure declared-bound
+        // transitivity and inter-variable `T :> U` from `U : T`) say nothing
+        // about this call; bounds from arguments, target, or incorporation
+        // with call-site information (`Incorporated` /
+        // `IncorporatedFromDeclaredBound`) inform the variable.
         informed.push(var.is_some_and(|v| {
             v.bounds.all().any(|b| {
                 matches!(
@@ -961,9 +971,8 @@ fn solve_with<'db>(
                     BoundSource::Argument(_)
                         | BoundSource::ExpectedType
                         | BoundSource::Incorporated
-                ) || (b.source == BoundSource::DeclaredBound
-                    && b.kind != crate::infer::bounds::BoundKind::Upper
-                    && sess.var_of(db, b.ty).is_none())
+                        | BoundSource::IncorporatedFromDeclaredBound
+                )
             })
         }));
         // What a builder lambda's body recorded is exactly the information a
@@ -1017,7 +1026,7 @@ fn solve_with<'db>(
         inconsistent: sess.inconsistent,
         violates_declared_bound: sess
             .failure
-            .is_some_and(|c| c.source == BoundSource::DeclaredBound),
+            .is_some_and(|c| c.source.is_from_declared_bound()),
         denotable,
         mismatched_argument: match sess.stuck_failure {
             Some(BoundSource::Argument(k)) => Some(k),

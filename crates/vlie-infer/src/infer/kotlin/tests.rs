@@ -1,0 +1,487 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use vlie_def::ClassViewKey;
+use vlie_salsa::{Db, TestDb};
+use vlie_types::{InferVarFlavour, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
+
+use super::super::bounds::{Bound, BoundKind, BoundSource};
+use super::super::{Constraint, InferenceSession, Rel};
+use super::KotlinPolicy;
+
+fn function<'db>(
+    db: &'db dyn Db,
+    receiver: Option<Type<'db>>,
+    params: &[Type<'db>],
+    ret: Type<'db>,
+    suspend: bool,
+) -> Type<'db> {
+    let kind = TypeKind::Function {
+        receiver,
+        params: params.into(),
+        ret,
+        suspend,
+    };
+    Type::new(db, kind, Nullability::NotNull)
+}
+
+/// `A.(B) -> C` and `(A, B) -> C` bound each other's variables part by
+/// part, the inputs from above and the result from below, or both equal.
+/// A ground first parameter still has to meet the receiver, and a
+/// `suspend` function type a `suspend` one.
+#[test]
+fn a_receiver_reduces_as_the_first_parameter() {
+    let db = TestDb::new();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let [int, long, char] = [PrimitiveType::Int, PrimitiveType::Long, PrimitiveType::Char]
+        .map(|p| crate::kotlin_view::value_type(db, view, p));
+    // `first`, then `long`, as a receiver function type or a plain one.
+    let shape = |extension: bool, first, ret, suspend| {
+        if extension {
+            function(db, Some(first), &[long], ret, suspend)
+        } else {
+            function(db, None, &[first, long], ret, suspend)
+        }
+    };
+    let cases = [false, true].into_iter().flat_map(|suspend| {
+        [(false, true), (true, false)].map(|(ground, open)| (suspend, ground, open))
+    });
+    for (suspend, ground_extension, open_extension) in cases {
+        for rel in [Rel::Subtype, Rel::Equal] {
+            let mut session = InferenceSession::new(view);
+            let flavour = InferVarFlavour::Invocation;
+            let [input, output] = [(); 2].map(|()| session.new_var(flavour));
+            let [a, r] = [input, output]
+                .map(|id| Type::new(db, TypeKind::InferVar { id, flavour }, Nullability::NotNull));
+            let constraint = Constraint {
+                lhs: shape(ground_extension, int, char, suspend),
+                rhs: shape(open_extension, a, r, suspend),
+                rel,
+                source: BoundSource::Argument(0),
+            };
+            assert!(session.add_constraint(db, &KotlinPolicy, constraint));
+            let (input_bound, output_bound) = match rel {
+                Rel::Equal => (BoundKind::Equal, BoundKind::Equal),
+                _ => (BoundKind::Upper, BoundKind::Lower),
+            };
+            let bounds: Vec<_> = session
+                .queue
+                .iter()
+                .map(|(id, bound)| (*id, bound.kind, bound.ty))
+                .collect();
+            assert_eq!(
+                bounds,
+                [(input, input_bound, int), (output, output_bound, char)]
+            );
+
+            let mismatched_input = Constraint {
+                rhs: function(db, None, &[a, char], r, suspend),
+                lhs: shape(true, int, char, suspend),
+                ..constraint
+            };
+            let mismatched_receiver = Constraint {
+                rhs: function(db, Some(char), &[long], r, suspend),
+                lhs: shape(false, int, char, suspend),
+                ..constraint
+            };
+            let mismatched_suspend = Constraint {
+                rhs: shape(open_extension, a, r, !suspend),
+                ..constraint
+            };
+            for c in [mismatched_input, mismatched_receiver, mismatched_suspend] {
+                assert!(!session.add_constraint(db, &KotlinPolicy, c));
+            }
+            assert_eq!(session.queue.len(), 2);
+        }
+    }
+}
+
+/// REQ-9766: `infer/kotlin.rs` imports nothing from `infer/java.rs`, and
+/// the neutral module `infer/constraints/mod.rs` imports neither language
+/// policy, so no Java-only rule is reachable from `KotlinPolicy`.
+#[test]
+fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
+    let kotlin = include_str!("../kotlin.rs");
+    let (policy, _) = kotlin
+        .split_once("#[cfg(test)]")
+        .expect("the test module follows the policy");
+    let readiness_src = include_str!("readiness.rs");
+    let (readiness_impl, _) = readiness_src
+        .split_once("#[cfg(test)]")
+        .expect("the test module follows the readiness helper");
+    for (name, src) in [
+        ("infer/kotlin.rs", policy),
+        ("infer/kotlin/readiness.rs", readiness_impl),
+    ] {
+        for forbidden in [
+            "super::java",
+            "infer::java",
+            "java::",
+            "JavaPolicy",
+            "Lang::Java",
+        ] {
+            assert!(
+                !src.contains(forbidden),
+                "{name} must not reference `{forbidden}`"
+            );
+        }
+    }
+
+    let neutral = include_str!("../constraints/mod.rs");
+    for forbidden in [
+        "super::java",
+        "infer::java",
+        "java::",
+        "JavaPolicy",
+        "super::kotlin",
+        "infer::kotlin",
+        "kotlin::",
+        "KotlinPolicy",
+    ] {
+        assert!(
+            !neutral.contains(forbidden),
+            "infer/constraints/mod.rs must stay language-neutral and not reference `{forbidden}`"
+        );
+    }
+}
+
+fn applied<'db>(
+    db: &'db dyn Db,
+    base: vlie_salsa::TypeId<'db>,
+    args: Vec<vlie_types::TypeArg<'db>>,
+    nullability: Nullability,
+) -> Type<'db> {
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args: args.into_boxed_slice(),
+            outer: None,
+        },
+        nullability,
+    )
+}
+
+/// Complete incorporation under `KotlinPolicy` produces the same closed
+/// bound set whatever order bounds arrive in, propagates inter-variable
+/// bounds onto both variables, substitutes proper equalities into nested
+/// bounds, drops self-bounds, and detects transitive contradictions.
+#[test]
+fn complete_incorporation_propagates_inter_variable_bounds_and_equalities_regardless_of_order() {
+    let mut db = TestDb::new();
+    db.add_kotlin("class Foo\nclass Bar\nclass Box<T>(var value: T)");
+    db.seal_workspace();
+    let db = db.db();
+    let class_id = |name: &str| {
+        vlie_def::workspace_type_index(db)
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("class declared in fixture")
+    };
+    let foo = applied(db, class_id("Foo"), vec![], Nullability::NotNull);
+    let bar = applied(db, class_id("Bar"), vec![], Nullability::NotNull);
+    let box_id = class_id("Box");
+
+    let incorporate_in_order = |order: &[usize]| {
+        let mut sess = InferenceSession::new(ClassViewKey::POOL);
+        sess.nullable_occurrences = true;
+        let vars: Vec<_> = (0..4)
+            .map(|_| sess.new_var(InferVarFlavour::Invocation))
+            .collect();
+        let (a, b, g, d) = (vars[0], vars[1], vars[2], vars[3]);
+        let (tb, tg) = (sess.var_type(db, b), sess.var_type(db, g));
+        let source = BoundSource::Argument(0);
+        let box_g = applied(
+            db,
+            box_id,
+            vec![TypeArg::Invariant(tg)],
+            Nullability::NotNull,
+        );
+        let initial = [
+            (a, Bound::upper(tb, source)),
+            (b, Bound::upper(tg, source)),
+            (g, Bound::equal(foo, source)),
+            (d, Bound::lower(box_g, source)),
+            (a, Bound::lower(foo, source)),
+        ];
+        for &i in order {
+            sess.push_bound(initial[i].0, initial[i].1);
+        }
+        sess.incorporate(db, &KotlinPolicy);
+        assert!(!sess.inconsistent && !sess.unsettled, "order {order:?}");
+        let sets: Vec<rustc_hash::FxHashSet<(BoundKind, Type<'_>)>> = vars
+            .iter()
+            .map(|v| {
+                sess.var(*v)
+                    .expect("var exists")
+                    .bounds
+                    .all()
+                    .map(|bound| (bound.kind, bound.ty))
+                    .collect()
+            })
+            .collect();
+        (sets, vars)
+    };
+
+    let (forward, vars) = incorporate_in_order(&[0, 1, 2, 3, 4]);
+    for order in [[4, 3, 2, 1, 0], [2, 4, 0, 3, 1], [3, 0, 4, 2, 1]] {
+        let (other, _) = incorporate_in_order(&order);
+        assert_eq!(forward, other, "order {order:?} diverged");
+    }
+    let ta = Type::new(
+        db,
+        TypeKind::InferVar {
+            id: vars[0],
+            flavour: InferVarFlavour::Invocation,
+        },
+        Nullability::NotNull,
+    );
+    let box_foo = applied(
+        db,
+        box_id,
+        vec![TypeArg::Invariant(foo)],
+        Nullability::NotNull,
+    );
+    assert!(forward[0].contains(&(BoundKind::Upper, foo)));
+    assert!(forward[1].contains(&(BoundKind::Lower, ta)));
+    assert!(forward[3].contains(&(BoundKind::Lower, box_foo)));
+
+    // Transitive contradiction `Foo <: α <: β <: Bar` is caught in either
+    // arrival order.
+    for reverse in [false, true] {
+        let mut sess = InferenceSession::new(ClassViewKey::POOL);
+        sess.nullable_occurrences = true;
+        let [a, b] = [(); 2].map(|()| sess.new_var(InferVarFlavour::Invocation));
+        let tb = sess.var_type(db, b);
+        let mut bounds = [
+            (a, Bound::lower(foo, BoundSource::Argument(0))),
+            (a, Bound::upper(tb, BoundSource::DeclaredBound)),
+            (b, Bound::upper(bar, BoundSource::Argument(1))),
+        ];
+        if reverse {
+            bounds.reverse();
+        }
+        for (v, bound) in bounds {
+            sess.push_bound(v, bound);
+        }
+        sess.incorporate(db, &KotlinPolicy);
+        assert!(
+            sess.inconsistent,
+            "contradiction missed (reverse={reverse})"
+        );
+    }
+
+    // Pure declared-bound transitivity derives `Foo` immediately during
+    // incorporation and keeps `DeclaredBound` even after an uninformed `fix`,
+    // whereas crossing a concrete declared bound with call info derives
+    // `IncorporatedFromDeclaredBound`, nullable `B : A?` derives
+    // `Incorporated`, and an informed `fix` rewrites `U : T` to `Incorporated`
+    // and `V : Box<T>` to `IncorporatedFromDeclaredBound`.
+    let mut sess = InferenceSession::new(ClassViewKey::POOL);
+    sess.nullable_occurrences = true;
+    let [a, b] = [(); 2].map(|()| sess.new_var(InferVarFlavour::Invocation));
+    let ta = sess.var_type(db, a);
+    sess.push_bound(a, Bound::upper(foo, BoundSource::DeclaredBound));
+    sess.push_bound(b, Bound::upper(ta, BoundSource::DeclaredBound));
+    sess.incorporate(db, &KotlinPolicy);
+    assert!(
+        sess.var(b)
+            .expect("b")
+            .bounds
+            .upper
+            .iter()
+            .any(|bound| bound.ty == foo && bound.source == BoundSource::DeclaredBound),
+        "pure declared-bound transitivity must derive Foo with DeclaredBound before fix"
+    );
+    sess.fix(db, &KotlinPolicy, a, foo);
+    let b_uppers = &sess.var(b).expect("b").bounds.upper;
+    assert!(!b_uppers.is_empty(), "post-fix upper bounds must remain");
+    assert!(
+        b_uppers
+            .iter()
+            .all(|bound| bound.ty == foo && bound.source == BoundSource::DeclaredBound)
+    );
+
+    let mut sess = InferenceSession::new(ClassViewKey::POOL);
+    sess.nullable_occurrences = true;
+    let [a, b, c] = [(); 3].map(|()| sess.new_var(InferVarFlavour::Invocation));
+    let box_a = applied(
+        db,
+        box_id,
+        vec![TypeArg::Invariant(sess.var_type(db, a))],
+        Nullability::NotNull,
+    );
+    sess.push_bound(b, Bound::upper(box_a, BoundSource::DeclaredBound));
+    sess.push_bound(b, Bound::lower(box_foo, BoundSource::Argument(0)));
+    sess.push_bound(c, Bound::upper(bar, BoundSource::ExpectedType));
+    sess.incorporate(db, &KotlinPolicy);
+    assert!(
+        sess.var(a)
+            .expect("a")
+            .bounds
+            .equal
+            .iter()
+            .any(|x| { x.ty == foo && x.source == BoundSource::IncorporatedFromDeclaredBound })
+    );
+    assert_eq!(
+        super::super::InferencePolicy::next_to_fix(&KotlinPolicy, db, &sess)
+            .expect("open")
+            .0,
+        c
+    );
+
+    let mut sess = InferenceSession::new(ClassViewKey::POOL);
+    sess.nullable_occurrences = true;
+    let [a, b] = [(); 2].map(|()| sess.new_var(InferVarFlavour::Invocation));
+    let ta_null = Type::new(
+        db,
+        sess.var_type(db, a).kind(db).clone(),
+        Nullability::Nullable,
+    );
+    sess.push_bound(a, Bound::equal(foo, BoundSource::Argument(0)));
+    sess.push_bound(b, Bound::upper(ta_null, BoundSource::DeclaredBound));
+    sess.push_bound(b, Bound::lower(bar, BoundSource::Argument(1)));
+    sess.incorporate(db, &KotlinPolicy);
+    assert!(sess.inconsistent);
+    assert_eq!(
+        sess.failure.map(|f| f.source),
+        Some(BoundSource::Incorporated)
+    );
+
+    let mut sess = InferenceSession::new(ClassViewKey::POOL);
+    sess.nullable_occurrences = true;
+    let [t, u, v] = [(); 3].map(|()| sess.new_var(InferVarFlavour::Invocation));
+    let tt = sess.var_type(db, t);
+    let box_t = applied(
+        db,
+        box_id,
+        vec![TypeArg::Invariant(tt)],
+        Nullability::NotNull,
+    );
+    sess.push_bound(t, Bound::lower(foo, BoundSource::Argument(0)));
+    sess.push_bound(u, Bound::upper(tt, BoundSource::DeclaredBound));
+    sess.push_bound(v, Bound::upper(box_t, BoundSource::DeclaredBound));
+    sess.incorporate(db, &KotlinPolicy);
+    sess.fix(db, &KotlinPolicy, t, foo);
+    assert!(
+        sess.var(u)
+            .expect("u")
+            .bounds
+            .upper
+            .iter()
+            .any(|x| { x.ty == foo && x.source == BoundSource::Incorporated })
+    );
+    assert!(
+        sess.var(v)
+            .expect("v")
+            .bounds
+            .upper
+            .iter()
+            .any(|x| { x.ty == box_foo && x.source == BoundSource::IncorporatedFromDeclaredBound })
+    );
+
+    // Same-type rewrite collision: when `u` already holds `u <: Foo` with
+    // `IncorporatedFromDeclaredBound` and fixing informed `t := Foo` rewrites
+    // `u <: t` (`DeclaredBound`) to `u <: Foo` (`Incorporated`), both
+    // attribution classes survive so `u` gains quality 5 (independent of
+    // declared upper bounds) and beats a rival `w` with only an
+    // `IncorporatedFromDeclaredBound` constraint.
+    let mut sess = InferenceSession::new(ClassViewKey::POOL);
+    sess.nullable_occurrences = true;
+    let [t, w, u] = [(); 3].map(|()| sess.new_var(InferVarFlavour::Invocation));
+    let tt = sess.var_type(db, t);
+    sess.push_bound(t, Bound::lower(foo, BoundSource::Argument(0)));
+    sess.push_bound(u, Bound::upper(tt, BoundSource::DeclaredBound));
+    sess.push_bound(
+        u,
+        Bound::upper(foo, BoundSource::IncorporatedFromDeclaredBound),
+    );
+    sess.push_bound(
+        w,
+        Bound::upper(bar, BoundSource::IncorporatedFromDeclaredBound),
+    );
+    sess.incorporate(db, &KotlinPolicy);
+    sess.fix(db, &KotlinPolicy, t, foo);
+    let u_uppers = &sess.var(u).expect("u").bounds.upper;
+    assert!(
+        u_uppers
+            .iter()
+            .any(|x| x.ty == foo && x.source == BoundSource::IncorporatedFromDeclaredBound),
+        "existing IncorporatedFromDeclaredBound bound must be preserved"
+    );
+    assert!(
+        u_uppers
+            .iter()
+            .any(|x| x.ty == foo && x.source == BoundSource::Incorporated),
+        "rewritten direct Incorporated bound must not be discarded by IncorporatedFromDeclaredBound"
+    );
+    assert_eq!(
+        super::super::InferencePolicy::next_to_fix(&KotlinPolicy, db, &sess)
+            .expect("open")
+            .0,
+        u,
+        "direct Incorporated rewrite elevates u above earlier w on quality 5"
+    );
+}
+
+/// `KotlinPolicy::initial_bounds` filters `kotlin.Any?` (and platform
+/// `kotlin.Any!` / `java.lang.Object`) out of declared upper bounds while
+/// preserving explicit non-null `kotlin.Any` and real upper bounds.
+#[test]
+fn initial_bounds_filters_nullable_any_and_keeps_non_null_any() {
+    use super::super::{InferencePolicy, Resolution, StepSet};
+
+    let db = TestDb::new();
+    let db = db.db();
+    let view = ClassViewKey::POOL;
+    let any_non_null = crate::kotlin_view::builtin(db, view, "Any");
+    let any_nullable = Type::new(db, any_non_null.kind(db).clone(), Nullability::Nullable);
+    let any_platform = Type::new(db, any_non_null.kind(db).clone(), Nullability::Unknown);
+    let number = crate::kotlin_view::builtin(db, view, "Number");
+    let java_object = applied(
+        db,
+        vlie_salsa::TypeId::new(
+            db,
+            vlie_salsa::DeclOrigin::Error,
+            vlie_salsa::FqName::from_segments("java.lang", &["Object"]),
+        ),
+        vec![],
+        Nullability::Unknown,
+    );
+
+    let mut sess = InferenceSession::new(view);
+    sess.nullable_occurrences = true;
+    let v = sess.new_var(InferVarFlavour::Invocation);
+    let var = sess.var(v).expect("var exists");
+
+    assert!(
+        KotlinPolicy
+            .initial_bounds(db, var, &[any_nullable])
+            .is_empty()
+    );
+    assert!(
+        KotlinPolicy
+            .initial_bounds(db, var, &[any_platform, java_object])
+            .is_empty()
+    );
+    assert_eq!(
+        KotlinPolicy.initial_bounds(db, var, &[any_non_null]),
+        vec![Bound::upper(any_non_null, BoundSource::DeclaredBound)]
+    );
+    assert_eq!(
+        KotlinPolicy.initial_bounds(db, var, &[any_nullable, number]),
+        vec![Bound::upper(number, BoundSource::DeclaredBound)]
+    );
+
+    // A variable initialized only from `kotlin.Any?` resolves to `NoBound`.
+    for bound in KotlinPolicy.initial_bounds(db, var, &[any_nullable]) {
+        sess.push_bound(v, bound);
+    }
+    sess.incorporate(db, &KotlinPolicy);
+    assert!(matches!(
+        KotlinPolicy.resolve(db, &sess, sess.var(v).expect("var exists"), StepSet::All),
+        Resolution::NoBound
+    ));
+}

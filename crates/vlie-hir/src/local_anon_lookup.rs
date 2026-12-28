@@ -567,6 +567,7 @@ pub fn class_type_params<'db>(
                         name: tp.name.clone(),
                         bounds: tp.bounds.clone(),
                         variance: tp.variance,
+                        is_reified: tp.is_reified,
                     })
                     .collect()
             })
@@ -586,6 +587,7 @@ pub fn class_type_params<'db>(
                         name: tp.name.clone(),
                         bounds: tp.bounds.clone(),
                         variance: tp.variance,
+                        is_reified: tp.is_reified,
                     })
                     .collect(),
             )
