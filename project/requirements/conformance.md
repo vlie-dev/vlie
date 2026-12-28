@@ -513,7 +513,10 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotShadowSyntheticProperty.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldInstanceAccessSiblings.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotHideInheritedInstanceField.kt]
+  tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotHideInheritedInstanceField.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NestedConstructorParamInDelegate.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NestedNearerBindingsShadowOuterIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NestedLocalStatementScopeOrderIsFlagged.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and

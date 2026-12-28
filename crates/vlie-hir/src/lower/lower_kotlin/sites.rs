@@ -67,9 +67,16 @@ pub(crate) fn record<'db>(
                 receiver: None,
                 method_name,
                 ..
-            } if method_name.as_str() == IMPLICIT_PARAMETER => {
-                if let Some(lambda) = node_of(id).and_then(|node| lambdas.around(&node)) {
-                    sites.implicit_it.insert(id, lambda);
+            } => {
+                if let Some(node) = node_of(id) {
+                    if method_name.as_str() == IMPLICIT_PARAMETER
+                        && let Some(lambda) = lambdas.around(&node)
+                    {
+                        sites.implicit_it.insert(id, lambda);
+                    }
+                    if context_parameters.names(&node, method_name.as_str()) {
+                        sites.context_parameter_names.insert(id);
+                    }
                 }
                 continue;
             }
