@@ -34,6 +34,7 @@ mod kotlin_view;
 mod member_parameters;
 mod override_return;
 mod platform_reading;
+mod qualified_anonymous;
 mod refinements;
 mod subtype_checker;
 mod subtypes;
@@ -63,13 +64,15 @@ pub use member_parameters::{
     same_parameter_erasures,
 };
 pub use override_return::ReturnSubstitution;
+pub use qualified_anonymous::{
+    resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
+};
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
 pub use subtypes::{
     KnownSubtypes, file_named_types, known_subtypes, warm_subtypes, workspace_subtypes,
 };
 pub use supertypes::{
-    InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
-    supertypes_resolved,
+    direct_supertypes, is_raw_class_type, parameterized_supertypes, supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
 pub use walk::{
@@ -964,7 +967,6 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
                 scope.copied().unwrap_or(bwsm.scopes.root),
                 seg,
                 vlie_resolve::Namespace::Value,
-                &InferredSupertypes,
             );
             if !values.is_empty() {
                 continue;

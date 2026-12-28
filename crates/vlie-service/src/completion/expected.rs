@@ -209,7 +209,6 @@ fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'
                 &body,
                 scope,
                 path,
-                &vlie_infer::InferredSupertypes,
             ) {
                 match names.as_slice() {
                     [ResolvedName::Local(binding)] => {

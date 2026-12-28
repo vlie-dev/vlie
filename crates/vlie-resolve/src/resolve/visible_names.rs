@@ -275,7 +275,6 @@ fn collect_captured<'db>(
                 func,
                 &name,
                 super::lookup::Mode::Visible(Namespace::Value),
-                &super::WrittenSupertypes,
                 &|c| super::shared::filter_variables(db, map.file, c),
             );
             if let Some(kind) = targets.first().and_then(value_candidate) {

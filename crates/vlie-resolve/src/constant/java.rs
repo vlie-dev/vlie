@@ -344,7 +344,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             .unwrap_or(self.bwsm.scopes.root);
         if let [name] = segments {
             // Constant folding runs below inference, so a qualified anonymous
-            // class's inherited members are unseen here (`WrittenSupertypes`).
+            // class's inferred supertype is unseen here.
             let candidates = crate::resolve_name_in_body(
                 self.db,
                 self.fim,
@@ -353,7 +353,6 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 scope,
                 name.as_str(),
                 Namespace::Value,
-                &crate::WrittenSupertypes,
             );
             return match candidates.first()? {
                 ResolvedName::Local(binding) => self.local_operand(*binding),

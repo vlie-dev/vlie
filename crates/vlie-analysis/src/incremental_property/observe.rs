@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use vlie_common::{FileId, Language};
 use vlie_hir::{BindingId, Expr, FunctionLoc, ItemLoc};
-use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName, WrittenSupertypes};
+use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName};
 use vlie_salsa::{Db, SourceFile, TestDb, TypeId};
 
 use super::Observed;
@@ -176,7 +176,6 @@ fn observe_names<'db>(
                         &body,
                         scope,
                         method_name,
-                        &WrittenSupertypes,
                     );
                     out.push(format!("call {method_name} {}", render(&calls)));
                 }
@@ -191,26 +190,10 @@ fn observe_names<'db>(
                 names.insert(candidate.name);
             }
             for name in names {
-                let targets = vlie_resolve::resolve_name_in_body(
-                    db,
-                    &map,
-                    func,
-                    &body,
-                    scope,
-                    &name,
-                    ns,
-                    &WrittenSupertypes,
-                );
-                let any = vlie_resolve::resolve_name_in_body_any(
-                    db,
-                    &map,
-                    func,
-                    &body,
-                    scope,
-                    &name,
-                    ns,
-                    &WrittenSupertypes,
-                );
+                let targets =
+                    vlie_resolve::resolve_name_in_body(db, &map, func, &body, scope, &name, ns);
+                let any =
+                    vlie_resolve::resolve_name_in_body_any(db, &map, func, &body, scope, &name, ns);
                 out.push(format!(
                     "lookup {ns:?} {name} {} / {}",
                     render(&targets),

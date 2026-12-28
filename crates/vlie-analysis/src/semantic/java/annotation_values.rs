@@ -840,7 +840,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         match self.body {
             Some((func, scope)) => {
                 let body = vlie_hir::function_body(db, func);
-                vlie_resolve::resolve_name_in_body(
+                vlie_infer::resolve_name_in_body(
                     db,
                     &fim,
                     func,
@@ -848,7 +848,6 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                     scope,
                     name,
                     vlie_resolve::Namespace::Value,
-                    &vlie_infer::InferredSupertypes,
                 )
                 .first()
                 .cloned()
@@ -875,7 +874,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         let db = self.cx.db();
         let fim = self.cx.import_map();
         let body = vlie_hir::function_body(db, func);
-        vlie_resolve::resolve_name_in_body(
+        vlie_infer::resolve_name_in_body(
             db,
             &fim,
             func,
@@ -883,7 +882,6 @@ impl<'a, 'db> ValueScope<'a, 'db> {
             scope,
             name,
             vlie_resolve::Namespace::Type,
-            &vlie_infer::InferredSupertypes,
         )
         .iter()
         .any(|found| match found {

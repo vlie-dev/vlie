@@ -19,7 +19,7 @@ use vlie_common::SyntaxKind;
 use vlie_def::{MemberDeclKind, MemberItem, Name};
 use vlie_hir::{BindingId, FunctionLoc, ScopeIdx};
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_resolve::{Namespace, ResolvedName, WrittenSupertypes};
+use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Nullability, Type, TypeKind};
 
@@ -266,7 +266,6 @@ fn name_value<'db>(
         scope,
         segment.text(),
         Namespace::Value,
-        &WrittenSupertypes,
     );
     match resolved
         .iter()

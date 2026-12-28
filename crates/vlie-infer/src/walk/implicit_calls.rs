@@ -327,7 +327,6 @@ fn local_uses<'db>(
                         scope,
                         method_name,
                         Namespace::Value,
-                        &crate::InferredSupertypes,
                     );
                     Use::Call(local(&found)?)
                 }

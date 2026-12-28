@@ -720,7 +720,6 @@ fn scope_has_convention_candidate<'db>(
         scope,
         convention.as_str(),
         Namespace::Value,
-        &crate::InferredSupertypes,
     )
     .iter()
     .any(|cand| match cand {
@@ -1114,7 +1113,6 @@ fn value_in_scope<'db>(
         &ctx.bwsm,
         scope.unwrap_or(scopes.root),
         name,
-        &crate::InferredSupertypes,
     )
     .first()
     .filter(|callee| !is_local_function_declaration(ctx, callee))
@@ -1816,7 +1814,6 @@ pub(super) fn extensions_in_scope_matching<'db>(
         name,
         ctx.expr_position(expr),
         Namespace::Value,
-        &crate::InferredSupertypes,
         &accepts,
     );
     // Lexical lookup reads the classes around the body and no receiver that a
@@ -1886,13 +1883,9 @@ pub(super) fn receiver_miss<'db>(
             .unwrap_or(scopes.root),
     };
     let extensions = |accepts: &dyn Fn(&ResolvedName<'db>) -> bool| {
-        vlie_resolve::resolve_extension_in_written_scopes(
-            ctx.db,
-            &site,
-            name,
-            &crate::InferredSupertypes,
-            &|candidate| is_extension_function(ctx, candidate) && accepts(candidate),
-        )
+        vlie_resolve::resolve_extension_in_written_scopes(ctx.db, &site, name, &|candidate| {
+            is_extension_function(ctx, candidate) && accepts(candidate)
+        })
     };
     // A platform source set sees the `expect` functions its `actual` ones
     // stand for, and kotlinc counts each pair as the `actual` alone.
@@ -1911,7 +1904,6 @@ pub(super) fn receiver_miss<'db>(
         ctx.db,
         &site,
         name,
-        &crate::InferredSupertypes,
         &|candidate| counts(candidate) && extends_its_type_parameter(ctx, candidate),
     ));
     let Some(one) = nearest.first() else {
@@ -2015,7 +2007,6 @@ pub(super) fn hidden_extensions_in_scope<'db>(
                 .unwrap_or(scopes.root),
         },
         name,
-        &crate::InferredSupertypes,
         &|candidate| {
             is_extension_function(ctx, candidate) && takes_receiver(ctx, candidate, Some(receiver))
         },
@@ -2237,15 +2228,23 @@ fn extension_receiver<'db>(
         }
         return ExtensionReceiver::Library(receiver.map(library));
     }
-    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
-        return ExtensionReceiver::NotAFunction;
-    };
-    let member = ctx.db.lookup_file(file).and_then(|sf| {
-        let class = vlie_def::class_item_for_fqn(ctx.declarations(sf), &owner.fqn(ctx.db))?;
-        class.members.get(member_index as usize)
-    });
-    match member {
-        Some(MemberItem::Method(function)) => source(file, function),
+    match owner.origin(ctx.db) {
+        DeclOrigin::Source(file) => {
+            let member = ctx.db.lookup_file(file).and_then(|sf| {
+                let class = vlie_def::class_item_for_fqn(ctx.declarations(sf), &owner.fqn(ctx.db))?;
+                class.members.get(member_index as usize)
+            });
+            match member {
+                Some(MemberItem::Method(function)) => source(file, function),
+                _ => ExtensionReceiver::NotAFunction,
+            }
+        }
+        DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+            match vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index) {
+                Some(function) => source(file, &function),
+                None => ExtensionReceiver::NotAFunction,
+            }
+        }
         _ => ExtensionReceiver::NotAFunction,
     }
 }
@@ -2284,6 +2283,13 @@ pub(super) fn declared_extension_receiver<'db>(
     else {
         return None;
     };
+    if let DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } =
+        owner.origin(ctx.db)
+        && let Some(function) = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index)
+    {
+        let imports = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(file)?);
+        return Some((function.receiver_type?, Some(imports)));
+    }
     Some((
         ctx.type_decl(owner).kotlin_receiver_type(member_index)?,
         None,
@@ -3036,15 +3042,7 @@ fn infer_call<'db>(
         takes_call = callees.applicable;
         callees.names
     } else {
-        vlie_resolve::resolve_callee_in_body(
-            ctx.db,
-            ctx.fim(),
-            ctx.func,
-            &ctx.bwsm,
-            scope,
-            method_name,
-            &crate::InferredSupertypes,
-        )
+        crate::resolve_callee_in_body(ctx.db, ctx.fim(), ctx.func, &ctx.bwsm, scope, method_name)
     };
     if kotlin_caller
         && package_functions.is_empty()
@@ -3101,7 +3099,6 @@ fn infer_call<'db>(
             scope,
             method_name,
             vlie_resolve::Namespace::Value,
-            &crate::InferredSupertypes,
         );
         match hidden.first() {
             // The name is an extension's no implicit receiver fits.

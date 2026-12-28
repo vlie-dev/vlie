@@ -79,12 +79,8 @@ pub use shared::is_visible;
 /// the tree (REQ-7424); a raw index alone cannot distinguish two bodies.
 ///
 /// In a method of a local or anonymous class, the class's inherited members
-/// are those of the supertypes `supertypes` gives (see
-/// [`InnerClassSupertypes`]).
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameters not yet grouped; #865"
-)]
+/// are resolved through the tracked hierarchy queries
+/// ([`crate::resolved_superclass`] and [`crate::resolved_interfaces`]).
 pub fn resolve_name_in_body<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -93,7 +89,6 @@ pub fn resolve_name_in_body<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
     ns: Namespace,
-    supertypes: &dyn InnerClassSupertypes<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
@@ -105,7 +100,7 @@ pub fn resolve_name_in_body<'db>(
         accepts: None,
         default_imports: true,
     }
-    .resolve(name, supertypes)
+    .resolve(name)
 }
 
 /// Resolve the **callee** of an invocation (`f(…)`), which JLS §6.5.7.1 looks
@@ -132,7 +127,6 @@ pub fn resolve_callee_in_body<'db>(
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
-    supertypes: &dyn InnerClassSupertypes<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     let is_java = db
         .lookup_file(func.file(db))
@@ -146,7 +140,6 @@ pub fn resolve_callee_in_body<'db>(
             scope,
             name,
             Namespace::Value,
-            supertypes,
         );
     }
     let callable = lookup::Lookup {
@@ -159,7 +152,7 @@ pub fn resolve_callee_in_body<'db>(
         accepts: None,
         default_imports: true,
     }
-    .resolve(name, supertypes);
+    .resolve(name);
     if !callable.is_empty() {
         return callable;
     }
@@ -171,7 +164,6 @@ pub fn resolve_callee_in_body<'db>(
         scope,
         name,
         Namespace::Value,
-        supertypes,
     )
 }
 
@@ -194,10 +186,9 @@ pub fn resolve_extension_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
-    supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    resolve_matching_value_in_body(db, site, name, supertypes, accepts)
+    resolve_matching_value_in_body(db, site, name, accepts)
 }
 
 /// Resolve the nearest scope with a value-namespace declaration accepted by
@@ -206,7 +197,6 @@ pub fn resolve_matching_value_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
-    supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -219,7 +209,7 @@ pub fn resolve_matching_value_in_body<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name, supertypes)
+    .resolve(name)
 }
 
 /// A Kotlin lexical level, with the written block preferred where the scope
@@ -239,7 +229,6 @@ pub fn resolve_kotlin_call_in_body<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
     ns: Namespace,
-    supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     let locals = kotlin_call_locals(db, site, name, at, ns, false, accepts);
@@ -256,7 +245,7 @@ pub fn resolve_kotlin_call_in_body<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name, supertypes)
+    .resolve(name)
 }
 
 /// The first applicable lexical block of a Kotlin call, including constructors.
@@ -383,7 +372,6 @@ pub fn resolve_extension_in_written_scopes<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
-    supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -396,7 +384,7 @@ pub fn resolve_extension_in_written_scopes<'db>(
         accepts: Some(accepts),
         default_imports: false,
     }
-    .resolve(name, supertypes)
+    .resolve(name)
 }
 
 /// Resolve `name` to the extension functions `accepts` takes at `scope`, as
@@ -407,7 +395,6 @@ pub fn resolve_extension_in_body_any<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
-    supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -420,7 +407,7 @@ pub fn resolve_extension_in_body_any<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name, supertypes)
+    .resolve(name)
 }
 
 /// The extension properties named `name` on one dispatch receiver. Local
@@ -460,7 +447,6 @@ pub fn resolve_extension_property_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
-    supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -473,7 +459,7 @@ pub fn resolve_extension_property_in_body<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name, supertypes)
+    .resolve(name)
 }
 
 /// Like [`resolve_name_in_body`], but does not filter candidates by visibility.
@@ -488,10 +474,6 @@ pub fn resolve_extension_property_in_body<'db>(
 /// or a visibility filter (non-empty here) — see
 /// `project/specs/SPC-0600-name-resolution.md`'s
 /// Visibility section for the resolve-then-flag contract this implements.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameters not yet grouped; #865"
-)]
 pub fn resolve_name_in_body_any<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -500,7 +482,6 @@ pub fn resolve_name_in_body_any<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
     ns: Namespace,
-    supertypes: &dyn InnerClassSupertypes<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
@@ -512,7 +493,7 @@ pub fn resolve_name_in_body_any<'db>(
         accepts: None,
         default_imports: true,
     }
-    .resolve(name, supertypes)
+    .resolve(name)
 }
 
 // ── resolve_path ─────────────────────────────────────────────────────────────
@@ -537,7 +518,6 @@ pub fn resolve_path<'db>(
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     path: &Path,
-    supertypes: &dyn InnerClassSupertypes<'db>,
 ) -> PathResolution<'db> {
     let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
     crate::counters::PATHS_RESOLVED.incr();
@@ -546,18 +526,8 @@ pub fn resolve_path<'db>(
     };
 
     let from_file = func.file(db);
-    let find = |namespace| {
-        resolve_name_in_body(
-            db,
-            file_import_map,
-            func,
-            body,
-            scope,
-            first,
-            namespace,
-            supertypes,
-        )
-    };
+    let find =
+        |namespace| resolve_name_in_body(db, file_import_map, func, body, scope, first, namespace);
     let mut candidates = find(Namespace::Both);
     // A qualifier is no function: `Color.Red` beside a function `Color`
     // names the class.
@@ -834,192 +804,6 @@ fn walk_implicit_receivers<'db>(
     SmallVec::new()
 }
 
-/// The direct supertypes of a local or anonymous class, whose inherited
-/// members a simple name in the class's body finds before a local of the
-/// creating method the class captures (JLS 6.5.6.1, 15.9.5).
-///
-/// Name resolution runs below inference, and a qualified creation,
-/// `outer.new Inner() {}`, names a member class of the outer instance's type,
-/// which only the creating body's inference knows (JLS 15.9.1). A caller that
-/// has that inference passes its answer; one that hasn't passes
-/// [`WrittenSupertypes`].
-pub trait InnerClassSupertypes<'db> {
-    /// The direct supertypes of `class`, an anonymous or local class that
-    /// `creator`'s body declares, leaving out a supertype that doesn't resolve.
-    fn supertypes(
-        &self,
-        db: &'db dyn Db,
-        creator: FunctionLoc<'db>,
-        class: vlie_hir::InnerClass,
-    ) -> Vec<TypeId<'db>>;
-}
-
-/// The supertypes a local or anonymous class's declaration writes, resolved
-/// where it is written: the class or interface an anonymous class creation
-/// names, or a local class's `extends` and `implements` (JLS 15.9.5, 14.3).
-/// An anonymous class of a qualified creation has none here, because the
-/// class its creation names is a member of the outer instance's type, which
-/// a name read in the creating class's scope could mistake for another.
-#[derive(Copy, Clone, Debug)]
-pub struct WrittenSupertypes;
-
-impl<'db> InnerClassSupertypes<'db> for WrittenSupertypes {
-    fn supertypes(
-        &self,
-        db: &'db dyn Db,
-        creator: FunctionLoc<'db>,
-        class: vlie_hir::InnerClass,
-    ) -> Vec<TypeId<'db>> {
-        written_supertype_ids(db, creator, class)
-    }
-}
-
-/// The direct supertypes of the anonymous or local class whose method `func`
-/// is, as `supertypes` gives them. Empty for any other function.
-pub fn inner_class_supertype_ids<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    supertypes: &dyn InnerClassSupertypes<'db>,
-) -> Vec<TypeId<'db>> {
-    let Some(class) = func.inner_class(db) else {
-        return Vec::new();
-    };
-    let creator = vlie_hir::declaring_function(db, func);
-    supertypes.supertypes(db, creator, class)
-}
-
-/// [`WrittenSupertypes`] for `class`, an anonymous or local class that
-/// `creator`'s body declares, with the `Enum` a local enum extends and the
-/// `Record` a local record does, which neither writes (JLS 8.9, 8.10). The
-/// class body of an enum constant extends its own enum, whatever the enum's
-/// name resolves to (JLS 8.9.1).
-fn written_supertype_ids<'db>(
-    db: &'db dyn Db,
-    creator: FunctionLoc<'db>,
-    class: vlie_hir::InnerClass,
-) -> Vec<TypeId<'db>> {
-    use vlie_hir::InnerClass;
-    let creator_body = vlie_hir::function_body(db, creator);
-    let constant_body = match class {
-        InnerClass::Anonymous(index) => creator_body
-            .body
-            .anonymous_classes
-            .get(index as usize)
-            .is_some_and(vlie_hir::AnonymousClassInfo::is_enum_constant_body),
-        InnerClass::Local(_) => false,
-    };
-    if constant_body {
-        return vlie_hir::inner_class_type_id(db, creator)
-            .or_else(|| enclosing_type_ids(db, creator).first().copied())
-            .into_iter()
-            .collect();
-    }
-    let implicit = match class {
-        InnerClass::Local(index) => creator_body
-            .body
-            .local_classes
-            .get(index as usize)
-            .and_then(|info| match info.kind {
-                vlie_def::ClassKind::Enum => Some("Enum"),
-                vlie_def::ClassKind::Record => Some("Record"),
-                _ => None,
-            })
-            .and_then(|name| {
-                vlie_def::resolve_type_id_from(db, creator.file(db), "java.lang", name)
-            }),
-        InnerClass::Anonymous(_) => None,
-    };
-    let supertypes: Vec<vlie_def::TypeRef> = match class {
-        InnerClass::Anonymous(anon_idx) => creator_body
-            .body
-            .anonymous_classes
-            .get(anon_idx as usize)
-            .filter(|info| !info.qualified)
-            .map(|info| vec![info.base_type.clone()])
-            .unwrap_or_default(),
-        InnerClass::Local(local_index) => creator_body
-            .body
-            .local_classes
-            .get(local_index as usize)
-            .map(|info| {
-                info.superclass
-                    .iter()
-                    .chain(info.interfaces.iter())
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default(),
-    };
-    let Some(sf) = db.lookup_file(creator.file(db)) else {
-        return Vec::new();
-    };
-    let file_import_map = crate::import_map::file_import_map(db, sf);
-    // The supertype is written in the creating method's class, so a member
-    // type of that class or of a class around it is in scope (JLS 6.4.1).
-    let enclosing_class_path = enclosing_type_ids(db, creator)
-        .first()
-        .map(|class| class.fqn(db).class_path)
-        .unwrap_or_default();
-    supertypes
-        .iter()
-        .filter_map(|supertype| {
-            // A sibling or enclosing local class in the same method body is in
-            // scope for a local/anonymous class's extends/implements clause
-            // (`class Base {} class Sub extends Base {}`, JLS §6.3 / §6.5.5.1).
-            if let vlie_def::TypeRef::Named {
-                qualifier, name, ..
-            } = supertype.unannotated()
-                && qualifier.is_empty()
-            {
-                let self_local = match class {
-                    InnerClass::Local(idx) => Some(idx),
-                    InnerClass::Anonymous(_) => None,
-                };
-                let local_idx = self_local
-                    .and_then(|start| {
-                        std::iter::successors(Some(start), |&i| {
-                            creator_body
-                                .body
-                                .local_classes
-                                .get(i as usize)?
-                                .parent_local_index
-                        })
-                        .find_map(|i| {
-                            vlie_hir::local_member_type_index(&creator_body.body, i, name.as_str())
-                        })
-                    })
-                    .or_else(|| {
-                        creator_body
-                            .body
-                            .local_classes
-                            .iter()
-                            .enumerate()
-                            .find(|(i, info)| {
-                                Some(*i as u32) != self_local
-                                    && info.parent_local_index.is_none()
-                                    && info.parent_anonymous_index.is_none()
-                                    && info.name.as_str() == name.as_str()
-                            })
-                            .map(|(i, _)| i as u32)
-                    });
-                if let Some(idx) = local_idx
-                    && let Some(tid) =
-                        vlie_hir::local_class_type_id(db, &creator_body.body, creator, idx)
-                {
-                    return Some(tid);
-                }
-            }
-            crate::receivers::resolve_type_ref_to_id_in_class_scope(
-                db,
-                &file_import_map,
-                supertype,
-                &enclosing_class_path,
-            )
-        })
-        .chain(implicit)
-        .collect()
-}
-
 /// The scopes between a method of an anonymous or local class and the classes
 /// around it, innermost first (JLS 6.5.6.1, 8.1.3, 15.9.5): the class's own
 /// members, then what it inherits from the types it extends or implements,
@@ -1028,15 +812,15 @@ fn written_supertype_ids<'db>(
 ///
 /// `keep` narrows each scope's candidates to the namespace being sought, and a
 /// scope left with none hands the search to the next one out, so a member of
-/// the other namespace never hides a capture. Each class's supertypes are
-/// those `supertypes` gives.
+/// the other namespace never hides a capture. Each class's direct supertypes
+/// come from the tracked hierarchy queries ([`crate::resolved_superclass`] and
+/// [`crate::resolved_interfaces`]).
 fn anonymous_class_scope<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     name: &str,
     mode: lookup::Mode,
-    supertypes: &dyn InnerClassSupertypes<'db>,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     use vlie_hir::InnerClass;
@@ -1055,138 +839,38 @@ fn anonymous_class_scope<'db>(
     // captures come from.
     let mut outermost = class;
     for layer in class_layers(&creator_body.body, class) {
-        // Every own member of the name, each overload of a method among
-        // them, and whether they are methods.
-        let (own, are_methods): (SmallVec<[ResolvedName<'db>; 1]>, bool) = match layer {
+        let owner = match layer {
             InnerClass::Anonymous(anon_idx) => {
-                let owner = vlie_hir::anonymous_class_type_id(db, creator, anon_idx);
-                let mut are_methods = false;
-                let own = vlie_hir::local_or_anon_members(db, owner)
-                    .unwrap_or_default()
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| member_name(m) == Some(name))
-                    .map(|(i, m)| {
-                        are_methods |= matches!(m, vlie_def::MemberItem::Method(_));
-                        ResolvedName::Member {
-                            owner,
-                            member_index: i as u32,
-                        }
-                    })
-                    .collect();
-                (own, are_methods)
+                Some(vlie_hir::anonymous_class_type_id(db, creator, anon_idx))
             }
             InnerClass::Local(local_index) => {
-                let owner =
-                    vlie_hir::local_class_type_id(db, &creator_body.body, creator, local_index);
-                let item = owner.and_then(|owner| vlie_hir::local_class_item(db, owner));
-                let mut are_methods = false;
-                let own = match (owner, item.as_ref()) {
-                    (Some(owner), Some(item)) => item
-                        .members
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, m)| member_name(m) == Some(name))
-                        .map(|(i, m)| {
-                            are_methods |= matches!(m, vlie_def::MemberItem::Method(_));
-                            ResolvedName::Member {
-                                owner,
-                                member_index: i as u32,
-                            }
-                        })
-                        .collect(),
-                    _ => SmallVec::new(),
-                };
-                (own, are_methods)
+                vlie_hir::local_class_type_id(db, &creator_body.body, creator, local_index)
             }
         };
-        let mut own = own;
-        if kotlin_call_classifiers {
-            for (index, nested) in creator_body.body.local_classes.iter().enumerate() {
-                let belongs = match layer {
-                    InnerClass::Local(index) => nested.parent_local_index == Some(index),
-                    InnerClass::Anonymous(index) => nested.parent_anonymous_index == Some(index),
-                };
-                if belongs
-                    && nested.name == name
-                    && let Ok(index) = u32::try_from(index)
-                    && let Some(class) =
-                        vlie_hir::local_class_type_id(db, &creator_body.body, creator, index)
-                {
-                    own.push(ResolvedName::Type(class));
-                }
-            }
-        }
-        let own = keep(own);
-        if !own.is_empty() {
-            // A class's methods of a name include those it inherits (JLS
-            // 15.12.2.1), so `equals(a, b)` declared beside an `equals(Object)`
-            // override finds both; its own fields and types shadow.
-            if !are_methods {
-                return own;
-            }
-            let mut all = own;
-            // JLS §8.4.8 / §15.12.2.1: a method declared in an anonymous or
-            // local class overrides and hides any override-equivalent
-            // inherited method of the same erased signature.
-            let empty_subst = Substitution::default();
-            let mut own_shapes: rustc_hash::FxHashSet<(usize, bool, Vec<smol_str::SmolStr>)> =
-                rustc_hash::FxHashSet::default();
-            for r in &all {
-                if let ResolvedName::Member {
+        if let Some(owner) = owner {
+            let mut found =
+                members_over_type_closure_impl(db, owner, name, file, enforce_visibility);
+            if kotlin_call_classifiers {
+                let package = shared::package_to_string(&file_import_map.package);
+                let nested = crate::resolved_nested_types(
+                    db,
                     owner,
-                    member_index,
-                } = r
-                    && let Some(shape) = member_arity(
-                        db,
-                        file,
-                        *owner,
-                        *member_index,
-                        ParamKeys::Resolved,
-                        &empty_subst,
-                    )
-                {
-                    own_shapes.insert(shape);
-                }
-            }
-            for base in supertypes.supertypes(db, creator, layer) {
-                for inherited in keep(if kotlin_call_classifiers {
-                    kotlin_class_call_members(db, base, name, file, enforce_visibility)
-                } else {
-                    inherited_from(db, base, name, file, enforce_visibility)
-                }) {
-                    let overridden = match &inherited {
-                        ResolvedName::Member {
-                            owner,
-                            member_index,
-                        } => member_arity(
-                            db,
-                            file,
-                            *owner,
-                            *member_index,
-                            ParamKeys::Resolved,
-                            &empty_subst,
-                        )
-                        .is_some_and(|shape| own_shapes.contains(&shape)),
-                        _ => false,
-                    };
-                    if !overridden && !all.contains(&inherited) {
-                        all.push(inherited);
+                    vlie_salsa::Name::new(db, SmolStr::new(name)),
+                );
+                for &nested_tid in nested.iter() {
+                    if !enforce_visibility
+                        || matches!(nested_tid.origin(db), DeclOrigin::Local { .. })
+                        || type_is_visible(db, nested_tid, file, package.as_str())
+                    {
+                        found.push(ResolvedName::Type(nested_tid));
                     }
                 }
             }
-            return all;
-        }
-        for base in supertypes.supertypes(db, creator, layer) {
-            let inherited = keep(if kotlin_call_classifiers {
-                kotlin_class_call_members(db, base, name, file, enforce_visibility)
-            } else {
-                inherited_from(db, base, name, file, enforce_visibility)
-            });
-            if !inherited.is_empty() {
-                return inherited;
+            let found = keep(found);
+            if !found.is_empty() {
+                return found;
             }
-            let companions = companion_members(db, base, name, file, enforce_visibility, keep);
+            let companions = companion_members(db, owner, name, file, enforce_visibility, keep);
             if !companions.is_empty() {
                 return companions;
             }
@@ -1213,7 +897,7 @@ fn anonymous_class_scope<'db>(
     if !captured.is_empty() || creator.inner_class(db).is_none() {
         return captured;
     }
-    anonymous_class_scope(db, file_import_map, creator, name, mode, supertypes, keep)
+    anonymous_class_scope(db, file_import_map, creator, name, mode, keep)
 }
 
 /// The scope of `creator_body` whose locals a class declared in it
@@ -1303,38 +987,6 @@ pub fn captured_local<'db>(
         inner = site.owner;
     }
     None
-}
-
-/// The members named `name` that a class declared in a body inherits from
-/// its direct supertype `base`: `base`'s own and inherited members, less its
-/// private ones, which no subclass inherits (JLS 8.2) even where the code
-/// could access them, so an anonymous subclass of a nested class reads the
-/// enclosing class's field of the name, not the nested class's private one.
-/// The walk that ignores access keeps them, for the access error javac gives
-/// when nothing else of the name is in scope.
-fn inherited_from<'db>(
-    db: &'db dyn Db,
-    base: TypeId<'db>,
-    name: &str,
-    from_file: FileId,
-    enforce_visibility: bool,
-) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let mut found = members_over_type_closure_impl(db, base, name, from_file, enforce_visibility);
-    // JLS §8.4.8 / §9.4.1: static methods of an interface are never inherited
-    // by implementing classes (including anonymous classes).
-    found.retain(|r| match r {
-        ResolvedName::Member {
-            owner,
-            member_index,
-        } => vlie_def::type_decl_from(db, from_file, *owner)
-            .member(db, *member_index)
-            .is_none_or(|m| {
-                is_inherited(db, *owner, &m)
-                    && (!enforce_visibility || m.visibility != vlie_def::Visibility::Private)
-            }),
-        _ => true,
-    });
-    found
 }
 
 /// `class` and each class enclosing it within the method body, innermost
@@ -1564,6 +1216,17 @@ pub fn members_over_type_closure<'db>(
     members_over_type_closure_impl(db, owner, name, from_file, true)
 }
 
+/// Like [`members_over_type_closure`], without filtering candidates by
+/// visibility, for resolve-then-flag access diagnostics.
+pub fn members_over_type_closure_any<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    members_over_type_closure_impl(db, owner, name, from_file, false)
+}
+
 /// Whether a subtype of `owner` inherits its member `member`: every member
 /// but a static method of an interface, which belongs to that interface
 /// alone (JLS 8.4.8, 9.4.1), so `Gauge.builder` never reaches the
@@ -1597,19 +1260,9 @@ pub fn is_inherited_by<'db>(
     if !is_inherited(db, owner, member) {
         return false;
     }
-    let subtype_is_interface = matches!(
-        vlie_def::type_decl(db, subtype).kind(db),
-        vlie_def::DeclKind::Interface
-            | vlie_def::DeclKind::FunInterface
-            | vlie_def::DeclKind::AnnotationDecl
-    );
+    let subtype_is_interface = is_interface_type(db, subtype);
     if subtype_is_interface {
-        let owner_is_interface = matches!(
-            vlie_def::type_decl(db, owner).kind(db),
-            vlie_def::DeclKind::Interface
-                | vlie_def::DeclKind::FunInterface
-                | vlie_def::DeclKind::AnnotationDecl
-        );
+        let owner_is_interface = is_interface_type(db, owner);
         if !owner_is_interface
             && (member.visibility != vlie_def::Visibility::Public
                 || member.modifiers.contains(vlie_def::Modifiers::STATIC))
@@ -1618,6 +1271,57 @@ pub fn is_inherited_by<'db>(
         }
     }
     true
+}
+
+/// Whether `tid` is an interface or annotation declaration, including local
+/// interfaces declared inside a body.
+fn is_interface_type<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    if matches!(tid.origin(db), DeclOrigin::Local { .. }) {
+        return vlie_hir::local_class_item(db, tid).is_some_and(|class| {
+            matches!(
+                class.kind,
+                vlie_def::ClassKind::Interface | vlie_def::ClassKind::AnnotationDecl
+            )
+        });
+    }
+    matches!(
+        vlie_def::type_decl(db, tid).kind(db),
+        vlie_def::DeclKind::Interface
+            | vlie_def::DeclKind::FunInterface
+            | vlie_def::DeclKind::AnnotationDecl
+    )
+}
+
+/// Visibility, modifiers, and method flag of member `member_index` on `tid`
+/// for closure inheritance checks, handling both `type_decl` and body-local
+/// declarations uniformly.
+fn closure_member_flags<'db>(
+    db: &'db dyn Db,
+    from_file: FileId,
+    tid: TypeId<'db>,
+    member_index: u32,
+) -> Option<(vlie_def::Visibility, vlie_def::Modifiers, bool)> {
+    if matches!(
+        tid.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        let members = vlie_hir::local_or_anon_members(db, tid)?;
+        return match members.get(member_index as usize)? {
+            vlie_def::MemberItem::Method(f) => Some((f.visibility, f.modifiers, true)),
+            vlie_def::MemberItem::Field(f) => Some((f.visibility, f.modifiers, false)),
+            vlie_def::MemberItem::Property(p) => Some((p.visibility, p.modifiers, false)),
+            vlie_def::MemberItem::EnumConstant(_) => Some((
+                vlie_def::Visibility::Public,
+                vlie_def::Modifiers::STATIC | vlie_def::Modifiers::FINAL,
+                false,
+            )),
+            vlie_def::MemberItem::Nested(c) => Some((c.visibility, c.modifiers, false)),
+            _ => None,
+        };
+    }
+    let m = vlie_def::type_decl_from(db, from_file, tid).member(db, member_index)?;
+    let is_method = matches!(m.kind, vlie_def::MemberDeclKind::Method { .. });
+    Some((m.visibility, m.modifiers, is_method))
 }
 
 /// How a [`MemberShape`] keys a parameter's class.
@@ -1780,27 +1484,20 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
     // see [`ShapeClaim`].
     let mut claims: rustc_hash::FxHashMap<Shape, ShapeClaim<'db>> =
         rustc_hash::FxHashMap::default();
-    let mut any_seen: [bool; 2] = [false, false];
-    let owner_decl = vlie_def::type_decl_from(db, from_file, owner);
-    let owner_is_interface = matches!(
-        owner_decl.kind(db),
-        vlie_def::DeclKind::Interface
-            | vlie_def::DeclKind::FunInterface
-            | vlie_def::DeclKind::AnnotationDecl
-    );
+    let mut any_seen: [bool; 3] = [false, false, false];
+    let owner_is_interface = is_interface_type(db, owner);
     for (ns, sig, resolved) in own {
         any_seen[ns.idx()] = true;
         if let Some(shape) = sig {
             let claim = claims.entry(shape).or_default();
             if ns == MemberNamespace::Method && !owner_is_interface {
                 claim.by_class = true;
-                if owner_decl
-                    .member(db, resolved.member_index)
-                    .is_some_and(|m| {
-                        !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
-                            && !m.modifiers.contains(vlie_def::Modifiers::STATIC)
-                    })
-                {
+                if closure_member_flags(db, from_file, owner, resolved.member_index).is_some_and(
+                    |(_, modifiers, _)| {
+                        !modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+                            && !modifiers.contains(vlie_def::Modifiers::STATIC)
+                    },
+                ) {
                     claim.by_concrete_class = true;
                 }
             }
@@ -1877,13 +1574,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 Some(_) => continue,
             };
             visited.insert(tid, fields_hidden);
-            let decl = vlie_def::type_decl_from(db, from_file, tid);
-            let tid_is_interface = matches!(
-                decl.kind(db),
-                vlie_def::DeclKind::Interface
-                    | vlie_def::DeclKind::FunInterface
-                    | vlie_def::DeclKind::AnnotationDecl
-            );
+            let tid_is_interface = is_interface_type(db, tid);
             let hides_supertypes =
                 fields_hidden || (hiding && declares_field_named(db, from_file, tid, name));
             for (ns, sig, r) in visible_members_of(
@@ -1897,7 +1588,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 &subst,
             ) {
                 let walked = match ns {
-                    MemberNamespace::Value => !fields_hidden,
+                    MemberNamespace::Value | MemberNamespace::ExtensionProperty => !fields_hidden,
                     MemberNamespace::Method => !fields_only,
                 };
                 if !walked {
@@ -1909,18 +1600,28 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 // class: javac's access check fails it for that site, so the
                 // simple name reads on to the enclosing class's field.
                 let mut is_concrete_class_method = false;
-                if let Some(m) = decl.member(db, r.member_index) {
-                    if !is_inherited_by(db, owner, tid, &m)
-                        || enforce_visibility && m.visibility == vlie_def::Visibility::Private
+                if let Some((visibility, modifiers, is_method)) =
+                    closure_member_flags(db, from_file, tid, r.member_index)
+                {
+                    let interface_static_method = is_method
+                        && modifiers.contains(vlie_def::Modifiers::STATIC)
+                        && tid_is_interface;
+                    let non_public_object_member = owner_is_interface
+                        && !tid_is_interface
+                        && (visibility != vlie_def::Visibility::Public
+                            || modifiers.contains(vlie_def::Modifiers::STATIC));
+                    if interface_static_method
+                        || non_public_object_member
+                        || (enforce_visibility && visibility == vlie_def::Visibility::Private)
                     {
                         continue;
                     }
                     if ns == MemberNamespace::Method && !tid_is_interface {
                         // JLS 8.4.8.3: only a `public` concrete superclass
                         // method can override a `public` interface method.
-                        is_concrete_class_method = m.visibility == vlie_def::Visibility::Public
-                            && !m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)
-                            && !m.modifiers.contains(vlie_def::Modifiers::STATIC);
+                        is_concrete_class_method = visibility == vlie_def::Visibility::Public
+                            && !modifiers.contains(vlie_def::Modifiers::ABSTRACT)
+                            && !modifiers.contains(vlie_def::Modifiers::STATIC);
                     }
                 }
                 let claim = sig.as_ref().and_then(|shape| claims.get(shape));
@@ -2041,16 +1742,22 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
     out.into_iter().flatten().collect()
 }
 
-/// A member's key in a closure walk: its real (arity, trailing-vararg,
-/// parameter classes) shape.
-type Shape = (usize, bool, Vec<smol_str::SmolStr>);
+/// A member's key in a closure walk: its optional Kotlin extension receiver
+/// type, arity, trailing-vararg flag, and erased parameter classes.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct Shape {
+    receiver: Option<smol_str::SmolStr>,
+    arity: usize,
+    is_vararg: bool,
+    params: Vec<smol_str::SmolStr>,
+}
 
 /// What a closure walk has claimed of one [`Shape`], in
 /// [`members_over_type_closure_keyed`].
 #[derive(Default)]
 struct ShapeClaim<'db> {
     /// Whether a member of the shape was claimed, per [`MemberNamespace`].
-    seen: [bool; 2],
+    seen: [bool; 3],
     /// The inherited method the shape was first claimed by, as its position
     /// in the walk's output and its declaring type. A method a shallower
     /// path reaches first is still overridden by one a subtype of its
@@ -2116,6 +1823,17 @@ fn declares_field_named<'db>(
     tid: TypeId<'db>,
     name: &str,
 ) -> bool {
+    if matches!(
+        tid.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        return vlie_hir::local_or_anon_members(db, tid).is_some_and(|members| {
+            members.iter().any(|m| match m {
+                vlie_def::MemberItem::Field(f) => f.name.as_str() == name,
+                _ => false,
+            })
+        });
+    }
     vlie_def::source_facade_parts(db, tid)
         .into_iter()
         .any(|part| {
@@ -2126,15 +1844,15 @@ fn declares_field_named<'db>(
         })
 }
 
-/// The two member namespaces a bare name can occupy (JLS §6.5.6.1): a value
-/// expression using a simple name always resolves to a *field*, never a
-/// method of the same name, so the two never shadow each other during the
-/// supertype-closure walk above — only same-namespace shadowing (an
-/// overload of the same method, or a re-declared field) is real shadowing.
+/// The member namespaces a bare name can occupy (JLS §6.5.6.1 plus Kotlin
+/// extension properties): a value expression using a simple name resolves to
+/// a field/property, never a method of the same name, and an ordinary
+/// field/property never shadows a Kotlin extension property (or vice versa).
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MemberNamespace {
     Method,
     Value,
+    ExtensionProperty,
 }
 
 impl MemberNamespace {
@@ -2142,25 +1860,20 @@ impl MemberNamespace {
         match self {
             MemberNamespace::Method => 0,
             MemberNamespace::Value => 1,
+            MemberNamespace::ExtensionProperty => 2,
         }
     }
 }
 
 /// Direct super-types (superclass + interfaces) of `tid`, as the
-/// compilation of `from` reads it (ADR-0571).
+/// compilation of `from` reads it (ADR-0571). Local and anonymous classes
+/// read the tracked hierarchy queries.
 fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
-    match tid.origin(db) {
-        vlie_salsa::DeclOrigin::Local { .. } => {
-            if let Some((creator, idx)) = vlie_hir::declaring_body(db, tid) {
-                return written_supertype_ids(db, creator, vlie_hir::InnerClass::Local(idx));
-            }
-        }
-        vlie_salsa::DeclOrigin::Anonymous { .. } => {
-            if let Some((creator, idx)) = vlie_hir::declaring_body(db, tid) {
-                return written_supertype_ids(db, creator, vlie_hir::InnerClass::Anonymous(idx));
-            }
-        }
-        _ => {}
+    if matches!(
+        tid.origin(db),
+        vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. }
+    ) {
+        return crate::hierarchy::resolved_direct_supertypes(db, tid).into_vec();
     }
     let decl = vlie_def::type_decl_from(db, from, tid);
     let mut v: Vec<TypeId<'db>> = decl.interfaces(db).to_vec();
@@ -2353,15 +2066,18 @@ fn visible_members_of<'db>(
                 if member_name(m) != Some(name) {
                     continue;
                 }
-                let ns = if matches!(m, vlie_def::MemberItem::Method(_)) {
-                    MemberNamespace::Method
-                } else {
-                    MemberNamespace::Value
+                let ns = match m {
+                    vlie_def::MemberItem::Method(_) => MemberNamespace::Method,
+                    vlie_def::MemberItem::Property(p) if p.receiver_type.is_some() => {
+                        MemberNamespace::ExtensionProperty
+                    }
+                    _ => MemberNamespace::Value,
                 };
-                let shape = if ns == MemberNamespace::Method {
-                    member_arity(db, from_file, owner, i as u32, keys, subst)
-                } else {
-                    None
+                let shape = match ns {
+                    MemberNamespace::Method | MemberNamespace::ExtensionProperty => {
+                        member_arity(db, from_file, owner, i as u32, keys, subst)
+                    }
+                    MemberNamespace::Value => None,
                 };
                 found.push((
                     ns,
@@ -2408,10 +2124,13 @@ fn visible_members_of<'db>(
                         }
                 })
                 .map(|m| {
-                    let ns = if matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }) {
-                        MemberNamespace::Method
-                    } else {
-                        MemberNamespace::Value
+                    let ns = match m.kind {
+                        vlie_def::MemberDeclKind::Method { .. } => MemberNamespace::Method,
+                        vlie_def::MemberDeclKind::Property {
+                            receiver_type_index: Some(_),
+                            ..
+                        } => MemberNamespace::ExtensionProperty,
+                        _ => MemberNamespace::Value,
                     };
                     (
                         ns,
@@ -2439,7 +2158,14 @@ fn member_signature<'db>(
     keys: ParamKeys,
     subst: &Substitution,
 ) -> MemberShape {
-    if !matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }) {
+    if !matches!(
+        m.kind,
+        vlie_def::MemberDeclKind::Method { .. }
+            | vlie_def::MemberDeclKind::Property {
+                receiver_type_index: Some(_),
+                ..
+            }
+    ) {
         return None;
     }
     member_arity(db, from, owner, m.member_index, keys, subst)
@@ -2533,7 +2259,7 @@ fn member_arity<'db>(
     member_index: u32,
     param_keys: ParamKeys,
     subst: &Substitution,
-) -> Option<(usize, bool, Vec<smol_str::SmolStr>)> {
+) -> Option<Shape> {
     let file = match owner.origin(db) {
         DeclOrigin::Source(f) => f,
         DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
@@ -2549,16 +2275,25 @@ fn member_arity<'db>(
                 None => vlie_hir::local_or_anon_members(db, owner)?,
             };
             let member = members.get(member_index as usize)?;
-            let params: &[vlie_def::ParamItem] = match member {
-                vlie_def::MemberItem::Method(f) => &f.params,
-                vlie_def::MemberItem::Constructor(c) => &c.params,
-                _ => return None,
-            };
+            let (params, receiver_type): (&[vlie_def::ParamItem], Option<&vlie_def::TypeRef>) =
+                match member {
+                    vlie_def::MemberItem::Method(f) => (&f.params, f.receiver_type.as_ref()),
+                    vlie_def::MemberItem::Constructor(c) => (&c.params, None),
+                    vlie_def::MemberItem::Property(p) if p.receiver_type.is_some() => {
+                        (&[], p.receiver_type.as_ref())
+                    }
+                    _ => return None,
+                };
             let is_vararg = params
                 .last()
                 .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
             let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
                 vlie_def::MemberItem::Method(f) => f
+                    .type_params
+                    .iter()
+                    .map(|tp| (tp.name.as_str(), &*tp.bounds))
+                    .collect(),
+                vlie_def::MemberItem::Property(p) => p
                     .type_params
                     .iter()
                     .map(|tp| (tp.name.as_str(), &*tp.bounds))
@@ -2584,11 +2319,18 @@ fn member_arity<'db>(
                 )
                 .map(|tid| class_key(&tid.fqn(db)))
             };
+            let receiver =
+                receiver_type.map(|r| erased_param_key(r, &method_tps, &cls_tps, subst, &named));
             let keys = params
                 .iter()
                 .map(|p| erased_param_key(&p.type_ref, &method_tps, &cls_tps, subst, &named))
                 .collect();
-            return Some((params.len(), is_vararg, keys));
+            return Some(Shape {
+                receiver,
+                arity: params.len(),
+                is_vararg,
+                params: keys,
+            });
         }
         _ => return bytecode_member_arity(db, from, owner, member_index, param_keys, subst),
     };
@@ -2597,62 +2339,27 @@ fn member_arity<'db>(
         vlie_def::declarations_in(db, vlie_def::ClassViewKey::of_file(db, from), source_file);
     let owner_fqn = owner.fqn(db);
 
-    // `owner_fqn`'s `class_path` names `owner`'s full nesting chain
-    // (`DynamicType.Builder.AbstractBase.UsingTypeWriter`, not just
-    // `UsingTypeWriter`) — a single-segment top-level scan here missed every
-    // nested class's own members entirely (`Option::None`, the same gap
-    // `enclosing_class_members` once had), and the caller's shadowing
-    // fallback for an undeterminable shape (`None => any_seen`) then treated
-    // *every* same-named member on a nested owner as shadowed by whatever
-    // was already found shallower — even when the two have unrelated arity
-    // (Byte Buddy's `AbstractBase.UsingTypeWriter.toTypeWriter(TypePool)`
-    // silently dropped from the candidate set of a bare call whose own class
-    // declared only the unrelated 0-arg `toTypeWriter()` overload, J11001).
     let cls = vlie_def::class_item_for_fqn(tree, &owner_fqn)?;
-
-    // `member_index` is the member's raw position in `cls.members` — a
-    // `Nested`/`TypeAlias` entry still occupies a slot even though
-    // `SourceTypeDecl::build_members` emits no `MemberDecl` for it (see that
-    // function's own indexing comment). This must therefore index
-    // `cls.members` directly, not re-derive a "callable/data members
-    // only" ordinal that skips those slots — doing so drifts the index
-    // by one past every `Nested`/`TypeAlias` sibling declared before
-    // `member_index`, silently returning the arity of a *different*,
-    // later member (e.g. a class declaring a nested `TestTemplateProvider`
-    // helper type before an overridden `assertThat(Iterable<T>)`
-    // resolved that override's own shape as some unrelated later
-    // method's, so it never matched the inherited overload's shape and
-    // both stayed in the candidate set as a spurious ambiguity).
     let member = cls.members.get(member_index as usize)?;
-    let params: &[vlie_def::ParamItem] = match member {
-        vlie_def::MemberItem::Method(f) => &f.params,
-        vlie_def::MemberItem::Constructor(c) => &c.params,
+    let (params, receiver_type): (&[vlie_def::ParamItem], Option<&vlie_def::TypeRef>) = match member
+    {
+        vlie_def::MemberItem::Method(f) => (&f.params, f.receiver_type.as_ref()),
+        vlie_def::MemberItem::Constructor(c) => (&c.params, None),
+        vlie_def::MemberItem::Property(p) if p.receiver_type.is_some() => {
+            (&[], p.receiver_type.as_ref())
+        }
         _ => return None,
     };
     let is_vararg = params
         .last()
         .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
-    // JLS §8.4.2: an override's signature is compared against the
-    // *erasure* of the inherited one, so a parameter written as a type
-    // variable must key as its erasure — not as the letter `T`. For a
-    // *class* type parameter, that erasure is whatever concrete type the
-    // subtype's `extends`/`implements` clause actually substitutes for
-    // it along the path from the walk's root down to `owner` (`subst`,
-    // built by `supertype_edges_of`); a method's own type parameter is
-    // never substituted that way (it is fresh at every call), and a
-    // class type parameter `subst` has no entry for (the walk's root
-    // used raw, with a genuinely free parameter of its own) falls back
-    // to its first declared bound, or `Object` when unbounded. Without
-    // some erasure here, an override written `ser(Object v, …)` of an
-    // inherited `ser(T v, …)` keyed differently, stayed unshadowed, and
-    // the two showed up as a spurious J11006 ambiguity on every call —
-    // and keying every class type parameter by its *declared* bound
-    // alone (ignoring `subst`) still keyed a `deserialize(EnumMap)`
-    // override differently than the inherited `deserialize(T)` whose `T`
-    // the subtype had concretely substituted to `EnumMap<?,?>`, for the
-    // same spurious-ambiguity reason.
     let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
         vlie_def::MemberItem::Method(f) => f
+            .type_params
+            .iter()
+            .map(|tp| (tp.name.as_str(), &*tp.bounds))
+            .collect(),
+        vlie_def::MemberItem::Property(p) => p
             .type_params
             .iter()
             .map(|tp| (tp.name.as_str(), &*tp.bounds))
@@ -2672,11 +2379,17 @@ fn member_arity<'db>(
         crate::receivers::resolve_type_ref_to_id_in_class_scope(db, map, tr, &owner_fqn.class_path)
             .map(|tid| class_key(&tid.fqn(db)))
     };
+    let receiver = receiver_type.map(|r| erased_param_key(r, &method_tps, &cls_tps, subst, &named));
     let keys = params
         .iter()
         .map(|p| erased_param_key(&p.type_ref, &method_tps, &cls_tps, subst, &named))
         .collect();
-    Some((params.len(), is_vararg, keys))
+    Some(Shape {
+        receiver,
+        arity: params.len(),
+        is_vararg,
+        params: keys,
+    })
 }
 
 /// Real `(arity, trailing-vararg, per-param type-name keys)` shape of a
@@ -2715,13 +2428,22 @@ fn bytecode_member_arity<'db>(
     member_index: u32,
     param_keys: ParamKeys,
     subst: &Substitution,
-) -> Option<(usize, bool, Vec<smol_str::SmolStr>)> {
+) -> Option<Shape> {
     let decl = vlie_def::type_decl_from(db, from, owner);
     let member = decl.members(db).get(member_index as usize)?.clone();
-    if !matches!(
+    let is_ext_prop = matches!(
         member.kind,
-        vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
-    ) {
+        vlie_def::MemberDeclKind::Property {
+            receiver_type_index: Some(_),
+            ..
+        }
+    );
+    if !is_ext_prop
+        && !matches!(
+            member.kind,
+            vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
+        )
+    {
         return None;
     }
     let param_refs = decl.member_param_type_refs(db, member_index);
@@ -2739,16 +2461,28 @@ fn bytecode_member_arity<'db>(
         .iter()
         .map(|tp| (tp.name.as_str(), &*tp.bounds))
         .collect();
-    let keys = param_refs
-        .iter()
-        .map(|tr| match param_keys {
-            ParamKeys::Resolved => {
-                erased_param_key(tr, &method_tps, &cls_tps, subst, &bytecode_named_key)
-            }
-            ParamKeys::Written => erased_param_key(tr, &method_tps, &cls_tps, subst, &|_| None),
-        })
-        .collect();
-    Some((param_refs.len(), is_vararg, keys))
+    let key_of = |tr: &vlie_def::TypeRef| match param_keys {
+        ParamKeys::Resolved => {
+            erased_param_key(tr, &method_tps, &cls_tps, subst, &bytecode_named_key)
+        }
+        ParamKeys::Written => erased_param_key(tr, &method_tps, &cls_tps, subst, &|_| None),
+    };
+    let kt_receiver = decl.kotlin_receiver_type(member_index);
+    let receiver = kt_receiver.as_ref().map(&key_of);
+    let value_params = if is_ext_prop {
+        &[][..]
+    } else if kt_receiver.is_some() && !param_refs.is_empty() {
+        &param_refs[1..]
+    } else {
+        param_refs.as_ref()
+    };
+    let keys = value_params.iter().map(&key_of).collect();
+    Some(Shape {
+        receiver,
+        arity: value_params.len(),
+        is_vararg,
+        params: keys,
+    })
 }
 
 /// What a lookup through a file's imports asks of them.

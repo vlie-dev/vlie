@@ -442,10 +442,29 @@ ancestors. Other type forms return an empty slice.
   the clause's enclosing type), whereas `supertype_view` passes
   `class: None` and builds no enclosing type for clause arguments to
   avoid infinite recursion with `enclosing_type_of`.
-- **Local and anonymous classes**: Resolved directly from their HIR body
-  records (`local_supertypes`, `anonymous_supertypes`) against file
-  imports, enclosing class and method type parameters, and sibling local
-  classes, substituting the local class's own type arguments.
+- **Local and anonymous classes**: For non-qualified local and anonymous
+  classes, direct supertype identities come from `vlie-resolve`'s
+  tracked hierarchy queries (`resolved_superclass` and
+  `resolved_interfaces`), while `local_supertypes` and
+  `anonymous_clause_supertypes` resolve written clause arguments in the
+  declaration's own header scope (`header_scope_name`, with
+  `lexically_enclosing_class` as the enclosing class) and attach
+  resolved arguments directly to each tracked edge, substituting the
+  local class's own type arguments. `resolve_direct_supertypes`
+  assembles direct supertypes and completeness by combining
+  `vlie-resolve::resolved_supertypes_complete` with three inference
+  cases: (1) a qualified Java anonymous creation
+  (`outer.new Inner() {}`) reads its inferred supertype from the
+  creating body's `inference`, falling back to the implicit root with
+  `complete = false` until resolved (and requiring settled diamond
+  arguments when also a diamond); (2) a local or anonymous class
+  lexically enclosed by a qualified creation
+  (`depends_on_qualified_anonymous`) resolves its direct supertypes and
+  completeness through its inference-layer header scope so member types
+  inherited from the qualified parent stay visible; and (3) a
+  non-qualified diamond anonymous creation requires both
+  `resolved_supertypes_complete` and settled, error-free inferred
+  arguments whenever its direct supertype declares type parameters.
 - A diamond anonymous class creation retains its own
   `DeclOrigin::Anonymous` `TypeId` (never substituted with the inferred
   superclass type, so anonymous-only members such as

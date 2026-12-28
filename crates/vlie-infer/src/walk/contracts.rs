@@ -143,7 +143,6 @@ pub(super) fn record_in_place_lambda_args<'db>(
             &ctx.bwsm,
             scope,
             shape.method_name,
-            &crate::InferredSupertypes,
         );
         expand_contract_candidates(ctx, &resolved, &shape)
     };

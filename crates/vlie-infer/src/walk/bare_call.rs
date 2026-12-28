@@ -351,7 +351,6 @@ fn in_scope<'db>(
         name,
         ctx.expr_position(expr),
         vlie_resolve::Namespace::Value,
-        &crate::InferredSupertypes,
         accepts,
     )
 }
@@ -374,7 +373,6 @@ fn in_call_scope<'db>(
         call.method_name,
         ctx.expr_position(call.expr_id),
         vlie_resolve::Namespace::Both,
-        &crate::InferredSupertypes,
         accepts,
     )
 }
