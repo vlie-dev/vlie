@@ -582,8 +582,14 @@ material.
   lets a new Rust release fail the gate on `main` with no commit to
   blame. Move the pin to each new stable release in its own `chore`
   commit that also fixes the lints it brings, so they never land inside
-  the change under review. Declare no `rust-version`, because Vlie ships
-  a binary and no crate depends on it.
+  the change under review. Declare `rust-version` in
+  `[workspace.package]` and inherit `rust-version.workspace = true` in
+  every workspace crate so `cargo install` enforces the minimum
+  supported Rust toolchain (`REQ-0966`). The `msrv` job in
+  `.github/workflows/build-and-test.yml` builds `vlie` and `vlied` with
+  that declared toolchain. Keep `rust-version` at or below the
+  `rust-toolchain.toml` pin, and raise it only when a language feature,
+  standard library API, or dependency requires a newer compiler.
 
 ## Advice Vlie doesn't follow
 

@@ -78,6 +78,7 @@ codegen-units = 1
 [workspace.package]
 version = "0.0.4-pre-alpha"
 edition = "2024"
+rust-version = "1.100.1"
 license = "Apache-2.0"
 repository = "https://github.com/vlie-dev/vlie"
 # Vlie ships binaries; no crate goes to crates.io.
@@ -135,6 +136,7 @@ semicolon_if_nothing_returned = "deny"
 name = "vlie"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true

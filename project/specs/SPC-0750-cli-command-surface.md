@@ -2119,11 +2119,12 @@ to editor targets.
 The release workflow runs a Java and Kotlin CLI and LSP smoke test on
 all eight native pairs before packaging and again on both macOS and
 Windows architectures after extraction from the assembled archives.
-Publication requires those checks and the Linux acceptance scenario to
-pass. The acceptance job installs the assembled pair into an empty home,
-checks trusted Maven and Gradle projects, exercises the packaged editor
-clients and queries cross-language callers through MCP (`SPC-0884`,
-`REQ-9960`).
+Publication requires those checks, the Linux acceptance scenario, and
+the source-install check (`verify-cargo-install`) on Linux, macOS, and
+Windows to pass. The acceptance job installs the assembled pair into an
+empty home, checks trusted Maven and Gradle projects, exercises the
+packaged editor clients and queries cross-language callers through MCP
+(`SPC-0884`, `REQ-9960`, `REQ-0966`).
 
 | Platform            | Rust target                  | Runner             | Archive format | Runtime requirements                        |
 | ------------------- | ---------------------------- | ------------------ | -------------- | ------------------------------------------- |

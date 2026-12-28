@@ -35,6 +35,21 @@ $ vlie version
 vlie ...
 ```
 
+### From source with Cargo
+
+With Rust 1.100.1 or later (the `rust-version` declared in
+`Cargo.toml`), install or upgrade both `vlie` and `vlied` from a release
+tag in one command:
+
+```sh
+cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied
+```
+
+A source build has no profile-guided optimization (PGO) profile or
+release attestation, so the prebuilt [server archives](#server-archive)
+are the faster and verifiable choice when one is available for your
+platform.
+
 ## Sync your project
 
 Run this in the root of a Maven or Gradle project:
