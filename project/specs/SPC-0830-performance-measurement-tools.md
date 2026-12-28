@@ -108,6 +108,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                  | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
 | `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                 | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
 | `cargo xtask bench flow`                               | `vlie-bench/src/bench/flow.rs`                                                  | In-process per-body latency of CFG construction, definite assignment, liveness and reachability (p50/p95/p99/max vs. budget)                                                                                                           |
+| `cargo xtask bench infer`                              | `vlie-bench/src/bench/infer.rs`                                                 | In-process per-body cold type inference latency (p50/p95/p99/max vs. 1 ms target)                                                                                                                                                      |
 | `cargo xtask bench format`                             | `vlie-bench/src/bench/format.rs`                                                | In-process formatting latency of one file, parse through print, against the 100 ms budget for 1,000 lines                                                                                                                              |
 | `cargo xtask bench keystroke`                          | `vlie-bench/src/bench/keystroke.rs`                                             | In-process incremental reparse latency (`Full` and `Diet` trees, p50/p95 vs. whole parse, declined count)                                                                                                                              |
 | `cargo xtask bench workspace` + `vlie bench workspace` | `vlie-bench/src/bench/workspace.rs`, `crates/vlied/src/bench.rs`                | Workspace startup against the 50,000-file targets, peak/closed RSS, edit re-analysis time, and per-file retained bytes for never-evicted queries                                                                                       |
@@ -800,6 +801,22 @@ flowchart LR
   the spread, and the body count, against the 1 ms, 0.5 ms, 0.5 ms and
   0.1 ms budgets. The budgets gate nothing. Writes
   `target/bench/<revision>-<label>.json`.
+- **`bench infer`:** Times `vlie_infer::inference` on every function
+  body in each probe project, in process (a declaration with no body is
+  not counted) (`REQ-3901`). It loads each project once via
+  `vlied::Session::open` on a thread with the analysis stack and, for
+  each timed run (`--runs`, default `3`), rebuilds a fresh
+  `VlieDatabase` from the loaded inputs via `VlieDatabase::rebuild_into`
+  so every `inference_acyclic` and `inference_cyclic` memo starts cold.
+  On each run's database it warms item trees, the declaration index and
+  shared queries, file import maps, declared type declarations, and
+  supertypes (decoding referenced classpath stubs) untimed, and warms
+  each body's `file_import_map` and `function_body` untimed immediately
+  before timing `vlie_infer::inference`. It reports the median (`p50`,
+  the typical function), 95th and 99th percentile and maximum of its
+  per-body latencies, the minimum of each over the runs, the spread, and
+  the body count, against the 1 ms target (`BUDGET = 0.001`). The target
+  gates nothing. Writes `target/bench/<revision>-<label>.json`.
 - **`bench format`:** Times `vlie_formatter::format_source`, the whole
   parse, lowering and print pass, in process (`REQ-3902`, `REQ-8200`).
   By default it formats a generated Java file and a generated Kotlin

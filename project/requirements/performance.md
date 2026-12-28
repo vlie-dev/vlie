@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: performance
-revised: 2026-12-26
+revised: 2026-12-28
 ---
 
 # Performance requirements
@@ -23,8 +23,9 @@ under 20 ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/infer.rs]
 
 Type inference for a typical function MUST complete in under 1 ms.
 

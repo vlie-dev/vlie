@@ -13,7 +13,8 @@
 //! `keystroke` times one keystroke's incremental reparse in process, and
 //! `format` times formatting one file in process, `delta` times finding what
 //! differs between two worktrees, `flow` times each flow pass on every
-//! function body, and `api-change` compares a verified transaction with text
+//! function body, `infer` times type inference on every function body, and
+//! `api-change` compares a verified transaction with text
 //! edits on real projects.
 
 mod api_change;
@@ -26,6 +27,7 @@ mod delta;
 mod edit;
 mod flow;
 mod format;
+mod infer;
 mod keystroke;
 mod lsp;
 mod memory;
@@ -71,6 +73,9 @@ enum BenchCommand {
     /// Time formatting a 1,000-line Java and Kotlin file against the 100 ms
     /// budget, in process (REQ-3902).
     Format(format::FormatArgs),
+    /// Time type inference on every function body in the probe set against the
+    /// 1 ms target, in process (REQ-3901).
+    Infer(infer::InferArgs),
     /// Compare two saved runs and flag regressions under REQ-3918.
     Compare(compare::CompareArgs),
     /// Measure memory and latency on a 100,000-file workspace built from
@@ -102,6 +107,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<()> {
         BenchCommand::Parse(args) => parse::run(args),
         BenchCommand::Flow(args) => flow::run(args),
         BenchCommand::Format(args) => format::run(args),
+        BenchCommand::Infer(args) => infer::run(args),
         BenchCommand::Compare(args) => compare::run(&args),
         BenchCommand::Workspace(args) => workspace::run(&args),
         BenchCommand::Lsp(args) => lsp::run(args),
