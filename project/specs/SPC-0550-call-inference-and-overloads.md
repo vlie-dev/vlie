@@ -106,7 +106,16 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   with it and the implicit-return edge of a Kotlin override (`SPC-1610`)
   all come from that one candidate. A getter the code can access comes
   before a hidden one of the same property.
-- **`walk/invoke.rs`**: Types a Kotlin call of a value. In a bare call
+- **`walk/invoke.rs`**: Types a Kotlin call of a value. A value takes
+  part in a call only when an `invoke` of it, its own or an extension,
+  takes the arguments, or its members aren't all known. Otherwise the
+  functions of its name are asked, those of an implicit receiver
+  included. Scheduling a call with a lambda argument and selection ask
+  this one question (`invoke_applicable`), with an explicit receiver as
+  without one: the `invoke` is accessible, its parameters can take the
+  lambdas' shapes, and it takes the types of the arguments typed so far.
+  When no function of the name takes the arguments' shape either, the
+  value stays the callee that the call is judged against. In a bare call
   the property of a receiver's Java getter whose value is a function, or
   has an `invoke` that takes the arguments, comes before a function
   declared further out than the receiver. A value that needs an

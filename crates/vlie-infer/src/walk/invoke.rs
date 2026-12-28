@@ -5,12 +5,14 @@
 //! type is a function type or has an `invoke` operator, its own or an
 //! extension's (SPC-0600).
 
+use vlie_hir::{Expr, ExprId};
 use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
 use super::call::{ReceiverCall, SelectionLookup};
+use super::candidate::Candidate;
 use super::implicit_it::ImplicitIt;
 use super::java_property::{Getters, JavaProperty};
 use super::kotlin_call::{ArityFallback, type_receiver_call};
@@ -196,7 +198,71 @@ pub(super) fn invokes_itself<'db>(
                     )
             })
         })
-        .any(|invoke| super::bare_call::takes_arguments(ctx, call, invoke.candidate))
+        .any(|invoke| {
+            takes_callback_shapes(ctx, call, invoke.candidate.clone())
+                && super::bare_call::takes_arguments(ctx, call, invoke.candidate)
+        })
+}
+
+/// Whether an `invoke` of a value of type `value`, its own or an extension,
+/// takes the arguments of `call`.
+pub(super) fn invoke_applicable<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> bool {
+    let invoke = ReceiverCall {
+        method_name: ConventionName::Invoke.as_str(),
+        ..*call
+    };
+    invokes_itself(ctx, &invoke, value)
+        || super::extension::call_names(ctx, &invoke, value, ArityFallback::Refused)
+            .iter()
+            .any(|name| {
+                super::extension::candidate(ctx, call.expr_id, name)
+                    .is_none_or(|candidate| takes_callback_shapes(ctx, call, candidate))
+            })
+}
+
+/// [`invoke_applicable`] for the call `expr_id` while it is scheduled, with
+/// the types its arguments have so far. One not yet typed fits any parameter.
+pub(super) fn applicable_so_far<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    value: Type<'db>,
+) -> bool {
+    let Expr::Call {
+        method_name,
+        args,
+        type_args,
+        ..
+    } = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return false;
+    };
+    let arg_tys: Vec<_> = args
+        .iter()
+        .map(|&arg| super::integer_literal::given_type(ctx, arg))
+        .collect();
+    let call = ReceiverCall {
+        expr_id,
+        method_name,
+        args,
+        arg_tys: &arg_tys,
+        type_args,
+    };
+    invoke_applicable(ctx, &call, value)
+}
+
+/// Whether the parameters of `candidate` can take the lambdas and references
+/// among the arguments of `call`, which hold before their types are known.
+fn takes_callback_shapes<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    candidate: Candidate<'db>,
+) -> bool {
+    super::func::map_kotlin_candidate(ctx, call.expr_id, call.args, candidate)
+        .is_some_and(|candidate| super::func::potentially_applicable(ctx, &candidate, call.args))
 }
 
 /// Type an applicable extension-property call. A function or member invoke

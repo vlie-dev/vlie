@@ -4455,6 +4455,26 @@ pub(super) fn invoke_callback_candidates<'db>(
     }
 }
 
+/// Whether a function of the name takes the shape of the arguments `args` of
+/// the call `expr_id`, before the types of its callbacks are known.
+pub(super) fn function_takes_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) -> bool {
+    let known = vec![None; args.len()];
+    match call_candidates(ctx, expr_id, receiver_ty, method_name, args, &known) {
+        CallCandidates::SamConstructor(_) => true,
+        CallCandidates::Functions(candidates) | CallCandidates::Extensions(candidates) => {
+            candidates
+                .iter()
+                .any(|candidate| potentially_applicable(ctx, candidate, args))
+        }
+    }
+}
+
 /// The expected type at each argument of the Kotlin call `expr_id` to
 /// `method_name`, pushed into the arguments so a lambda gets its parameter
 /// types and a builder lambda its receiver (PCLA, G2): the parameter types
@@ -4937,7 +4957,7 @@ pub(super) fn candidate_fits_known_args<'db>(
 
 /// Projects `candidate`'s parameters into the order of `args` for a Kotlin
 /// call, returning `None` when Kotlin argument mapping rejects `args`.
-fn map_kotlin_candidate<'db>(
+pub(super) fn map_kotlin_candidate<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     args: &[ExprId<'db>],
