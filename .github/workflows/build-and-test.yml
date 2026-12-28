@@ -1,5 +1,5 @@
 # Tests `vlie`, `vlied` and the rest of the Rust workspace. `ci.yml` and
-# `nightly.yml` call it, and `ci.yml` turns the memory budgets on or off.
+# `nightly.yml` call it, and only `nightly.yml` checks the memory budgets.
 #
 # `full` runs every test, on what `binaries.yml` built, and compiles nothing.
 # Without it, as on a pull request, `selected-tests` runs the tests
@@ -19,8 +19,8 @@ on:
         type: boolean
       memory:
         description: "Check the memory budgets"
-        required: true
         type: boolean
+        default: false
       standalone:
         description: "Build the binaries first, as no other workflow has"
         type: boolean

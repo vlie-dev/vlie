@@ -5,9 +5,11 @@ name: CI
 # The nightly run (`nightly.yml`) starts the same workflows itself.
 #
 # A merge group runs a job only when its paths can change that job's result.
-# The extension manifest fuzz run and the memory budgets always run at night and
-# in the manual run a release needs; a merge group runs them for the paths
-# listed in `changes`.
+# The extension manifest fuzz run always runs at night and in the manual run a
+# release needs; a merge group runs it for the paths listed in `changes`.
+#
+# Everything here is built in the debug profile. What needs release binaries, as
+# the memory budgets do, runs at night.
 on:
   # A stacked pull request is based on its parent's branch, not on `main`.
   pull_request:
@@ -53,7 +55,6 @@ jobs:
       full: ${{ steps.filter.outputs.full }}
       quick: ${{ steps.filter.outputs.quick }}
       fuzz: ${{ steps.filter.outputs.fuzz }}
-      memory: ${{ steps.filter.outputs.memory }}
       deny: ${{ steps.filter.outputs.deny }}
       grammars: ${{ steps.filter.outputs.grammars }}
       editors: ${{ steps.filter.outputs.editors }}
@@ -77,7 +78,6 @@ jobs:
           rust=true
           full=true
           fuzz=true
-          memory=true
           deny=false
           grammars=false
           vscode=false
@@ -98,7 +98,6 @@ jobs:
               # change; the merge queue runs every test.
               full=false
               fuzz=false
-              memory=false
               ;;
             push | workflow_dispatch)
               queue_run=
@@ -110,7 +109,6 @@ jobs:
                 quick=false
                 rust=false
                 fuzz=false
-                memory=false
                 printf 'Full CI for %s passed in the [merge queue run](%s).\n' \
                   "$CURRENT_SHA" "$queue_run" >> "$GITHUB_STEP_SUMMARY"
               else
@@ -170,7 +168,6 @@ jobs:
               if [ "$EVENT" = merge_group ]; then
                 if [ -n "$paths" ] && ! grep -Evq "$no_rust" <<< "$paths" && ! grep -Eq "$rust_workflows" <<< "$paths"; then rust=false; fi
                 if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|code-checks)\.yml$)' <<< "$paths"; then fuzz=false; fi
-                if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|binaries|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
               fi
               # The verified commands run the built `vlie`, so a change to it
               # runs them too.
@@ -197,8 +194,8 @@ jobs:
           if [ "$clients" = true ]; then editors+=" neovim emacs helix sublime"; fi
           if [ "$vim" = true ]; then editors+=" vim"; fi
           if [ "$zed" = true ]; then editors+=" zed"; fi
-          printf 'quick=%s\nrust=%s\nfull=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\nguide=%s\n' \
-            "$quick" "$rust" "$full" "$fuzz" "$memory" "$deny" "$grammars" "${editors# }" "$guide" >> "$GITHUB_OUTPUT"
+          printf 'quick=%s\nrust=%s\nfull=%s\nfuzz=%s\ndeny=%s\ngrammars=%s\neditors=%s\nguide=%s\n' \
+            "$quick" "$rust" "$full" "$fuzz" "$deny" "$grammars" "${editors# }" "$guide" >> "$GITHUB_OUTPUT"
 
   policies:
     name: Policies
@@ -230,13 +227,8 @@ jobs:
       contains(needs.changes.outputs.editors, 'vim')
     uses: ./.github/workflows/binaries.yml
     with:
-      debug: ${{ needs.changes.outputs.guide == 'true' || contains(needs.changes.outputs.editors, 'vim') }}
+      debug: ${{ needs.changes.outputs.guide == 'true' || contains(needs.changes.outputs.editors, 'vscode') || contains(needs.changes.outputs.editors, 'vim') }}
       tests: ${{ needs.changes.outputs.rust == 'true' && needs.changes.outputs.full == 'true' }}
-      release: >-
-        ${{ (contains(needs.changes.outputs.editors, 'vscode')
-          || contains(needs.changes.outputs.editors, 'neovim')
-          || (needs.changes.outputs.rust == 'true' && needs.changes.outputs.memory == 'true')) && 'Linux' || '' }}
-      bench: ${{ needs.changes.outputs.rust == 'true' && needs.changes.outputs.memory == 'true' }}
 
   build-and-test:
     name: Build and test
@@ -245,7 +237,6 @@ jobs:
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
-      memory: ${{ needs.changes.outputs.memory == 'true' }}
 
   grammars:
     name: Grammars

@@ -107,15 +107,14 @@ has a **Checks** job, and an end-to-end job for Java, Kotlin, and mixed
 projects. A job that isn't written yet is a skipped placeholder that
 names its issue.
 
-The nightly CI run and the manual run before a release also run the
-reference workspace memory gate in the release build profile and fuzz
-the extension manifest parser for 30 seconds. Merge Queue runs the
-memory gate for changes to `crates/vlie-bench/`, `Cargo.toml` and
-`rust-toolchain.toml`, and the fuzz run for changes to the extension
-engine and `fuzz/`. A change to `ci.yml` runs both, one to
-`binaries.yml` or `build-and-test.yml` the memory gate, and one to
-`code-checks.yml` the fuzz run. The job summary records the three server
-RSS checkpoints and the batch peak RSS against the budgets in SPC-0830.
+CI builds everything in the debug profile. The nightly run alone builds
+release binaries: it checks the reference workspace memory budgets with
+them and opens the editors against them.
+
+The nightly CI run and the manual run before a release also fuzz the
+extension manifest parser for 30 seconds. Merge Queue does so for
+changes to the extension engine and `fuzz/`, and to `ci.yml` or
+`code-checks.yml`.
 
 A push to `main` links to a successful merge group CI run for the exact
 commit when available. CI runs the full gate when the commit needs

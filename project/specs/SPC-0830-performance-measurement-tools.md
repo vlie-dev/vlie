@@ -170,14 +170,12 @@ under `--label` (default `delta`). It gates nothing.
 
 The `memory` job of `.github/workflows/build-and-test.yml` runs
 `vlie-bench bench memory` on Ubuntu 24.04 with the `release` profile. It
-runs each night, in the manual run before a release, and in the merge
-queue for changes to `crates/vlie-bench/`, `Cargo.toml`,
-`rust-toolchain.toml`, `ci.yml` and `build-and-test.yml`. The driver
-generates 500 packages of 50 pairs of Java and Kotlin sources. Every
-file has a method body, and each Kotlin file calls the Java method in
-its pair. The server and batch check each get a fresh directory,
-workspace store, and user cache. The server's background analysis is
-capped at two workers, and batch analysis uses two workers.
+runs each night. The driver generates 500 packages of 50 pairs of Java
+and Kotlin sources. Every file has a method body, and each Kotlin file
+calls the Java method in its pair. The server and batch check each get a
+fresh directory, workspace store, and user cache. The server's
+background analysis is capped at two workers, and batch analysis uses
+two workers.
 
 The driver starts `vlie` without the daemon (`VLIE_NO_DAEMON=1`), so
 `vlie` runs the `vlied` beside it in the same process and each reading
