@@ -131,9 +131,11 @@ rather than inspecting raw source trees or `.class` files directly
 ## Behaviour
 
 Data classes expose `componentN` and `copy` for their constructor
-properties. Enums expose `values`, `valueOf` and `entries`. These
-declarations use the source class or corresponding constructor property
-for navigation.
+properties. Enums expose `values`, `valueOf` and `entries`, and supply
+themselves as the type argument to their implicit `Enum` superclass
+(`kotlin.Enum` in Kotlin declared views, `java.lang.Enum` in Java and
+JVM-projected views). These declarations use the source class or
+corresponding constructor property for navigation.
 
 Kotlin declarations preserve primary constructor properties, explicit
 accessors, initializer blocks and type-alias modifiers. The declaration

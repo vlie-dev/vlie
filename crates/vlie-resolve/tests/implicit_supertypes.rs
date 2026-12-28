@@ -7,8 +7,13 @@
 mod common;
 
 use common::ty;
-use vlie_def::{DeclKind, kotlin_builtin_type_id, type_decl, workspace_type_index};
-use vlie_resolve::{resolved_interfaces, resolved_superclass, resolved_superclass_in};
+use vlie_def::{
+    ClassViewKey, DeclKind, SupertypeTypeArg, kotlin_builtin_type_id, type_decl, type_decl_in,
+    workspace_type_index,
+};
+use vlie_resolve::{
+    resolved_interfaces, resolved_superclass, resolved_superclass_in, resolved_supertypes_complete,
+};
 use vlie_salsa::TestDb;
 
 #[test]
@@ -226,4 +231,68 @@ fn java_annotation_decl_implicitly_implements_annotation_interface() {
         interfaces.contains(&annotation_id),
         "@interface Foo must implicitly implement java.lang.annotation.Annotation"
     );
+}
+
+#[test]
+fn kotlin_enum_with_explicit_interface_retains_implicit_enum_superclass() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        "interface Tagged { val tag: String }\n\
+         enum class JavaVersion : Comparable<JavaVersion>, Tagged {\n\
+             A, B;\n\
+             override val tag: String get() = name\n\
+         }",
+    );
+    db.seal_workspace();
+
+    let version = ty(db.db(), "", "JavaVersion");
+    let comparable = kotlin_builtin_type_id(db.db(), "Comparable").unwrap();
+    let tagged = ty(db.db(), "", "Tagged");
+    assert_eq!(
+        resolved_superclass(db.db(), version),
+        kotlin_builtin_type_id(db.db(), "Enum")
+    );
+    assert_eq!(
+        resolved_interfaces(db.db(), version).as_ref(),
+        &[comparable, tagged]
+    );
+    assert!(resolved_supertypes_complete(db.db(), version));
+}
+
+#[test]
+fn kotlin_enum_with_unresolved_interface_retains_implicit_enum_superclass() {
+    let mut db = TestDb::new();
+    db.add_kotlin("enum class Broken : MissingInterface { A, B }");
+    db.seal_workspace();
+
+    let broken = ty(db.db(), "", "Broken");
+    assert_eq!(
+        resolved_superclass(db.db(), broken),
+        kotlin_builtin_type_id(db.db(), "Enum")
+    );
+    assert!(resolved_interfaces(db.db(), broken).is_empty());
+    assert!(!resolved_supertypes_complete(db.db(), broken));
+}
+
+#[test]
+fn kotlin_enum_jvm_view_supplies_self_type_arg_for_java_lang_enum() {
+    let mut fixture = TestDb::new();
+    let (_, java) = fixture.add_java("package java.lang; public class Enum<E extends Enum<E>> {}");
+    fixture.add_kotlin("enum class JavaVersion : Comparable<JavaVersion> { A, B }");
+    fixture.seal_workspace();
+
+    let db = fixture.db();
+    let java_view = ClassViewKey::of_file(db, java);
+    let java_enum = ty(db, "java.lang", "Enum");
+    let version = ty(db, "", "JavaVersion");
+    assert_eq!(
+        resolved_superclass_in(db, java_view, version),
+        Some(java_enum)
+    );
+    assert!(matches!(
+        type_decl_in(db, java_view, version)
+            .supertype_type_args(db, java_enum)
+            .as_ref(),
+        [SupertypeTypeArg::Concrete(arg, _, _)] if *arg == version
+    ));
 }

@@ -1115,9 +1115,10 @@ impl DeclProvider for SourceTypeDecl {
         // `compareTo(other)` inside the enum then compared its argument against
         // a bare `E` (checkstyle's `Scope.isIn`, inventory row 21).
         let implicit_enum = || {
-            if db
-                .lookup_file(self.file)
-                .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java)
+            if self.jvm_projection
+                || db
+                    .lookup_file(self.file)
+                    .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java)
             {
                 crate::resolve_type_id_from(db, self.file, "java.lang", "Enum")
             } else {
