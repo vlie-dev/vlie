@@ -410,6 +410,16 @@ Each entry records the observed location and diagnostic code. It carries
 no diagnostic message, compiler verdict, source construct, or
 attribution to the analyzer mechanism that caused it. The report derives
 per-code counts by counting every entry, including repeated identities.
+Baseline review uses a fresh uncached run and accounts for every error
+by its cause and corresponding tracked defect or reference compiler
+verdict. A project with any uncovered error is ineligible for a baseline
+update. The review record accompanies the baseline change so that the
+location and code entries remain traceable to their evidence. The
+`spring-integration` baseline records reviewed Kotlin callback and
+overload inference discrepancies. The `assertj` baseline records
+reviewed Java generic navigation and Kotlin callback inference
+discrepancies. The `spring-ai` baseline records reviewed Java covariant
+clone resolution and unchecked generic inference discrepancies.
 
 The committed baseline directories are the inventory of projects with
 baselines. A new or updated baseline requires a fresh measurement and a

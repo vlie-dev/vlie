@@ -1,0 +1,150 @@
+{
+  "entries": [
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/AbstractKotlinRouterSpec.kt",
+      "line": 40,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinEnricherSpec.kt",
+      "line": 66,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinFilterEndpointSpec.kt",
+      "line": 40,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 332,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 362,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 448,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 448,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 462,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 462,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 474,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 487,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 508,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 517,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 751,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 763,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
+      "line": 789,
+      "code": "K10004"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinRecipientListRouterSpec.kt",
+      "line": 69,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinRecipientListRouterSpec.kt",
+      "line": 73,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinRecipientListRouterSpec.kt",
+      "line": 77,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinRouterSpec.kt",
+      "line": 52,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-core/src/test/kotlin/org/springframework/integration/dsl/KotlinDslTests.kt",
+      "line": 273,
+      "code": "K06008"
+    },
+    {
+      "file": "spring-integration-core/src/test/kotlin/org/springframework/integration/function/FunctionsTests.kt",
+      "line": 206,
+      "code": "K06008"
+    },
+    {
+      "file": "spring-integration-core/src/test/kotlin/org/springframework/integration/function/FunctionsTests.kt",
+      "line": 223,
+      "code": "K06008"
+    },
+    {
+      "file": "spring-integration-core/src/test/kotlin/org/springframework/integration/function/FunctionsTests.kt",
+      "line": 265,
+      "code": "K11002"
+    },
+    {
+      "file": "spring-integration-jms/src/test/kotlin/org/springframework/integration/jms/dsl/JmsDslKotlinTests.kt",
+      "line": 87,
+      "code": "K06008"
+    },
+    {
+      "file": "spring-integration-kafka/src/test/kotlin/org/springframework/integration/kafka/dsl/kotlin/KafkaDslKotlinTests.kt",
+      "line": 231,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-kafka/src/test/kotlin/org/springframework/integration/kafka/dsl/kotlin/KafkaDslKotlinTests.kt",
+      "line": 254,
+      "code": "K10006"
+    },
+    {
+      "file": "spring-integration-kafka/src/test/kotlin/org/springframework/integration/kafka/dsl/kotlin/KafkaDslKotlinTests.kt",
+      "line": 326,
+      "code": "K06008"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "bb4993f8267048099d9bbf43fcbaeea4",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
