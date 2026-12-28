@@ -6,11 +6,13 @@
 use super::{HirCheck, HirFileCheck};
 
 mod literal_misuse;
+mod optin;
 mod unused_imports;
 
 /// Every Kotlin body-level HIR check.
 pub(super) fn body_checks() -> &'static [&'static dyn HirCheck] {
     &[
+        &optin::KotlinOptInUsageCheck,
         &literal_misuse::DivisionByZero,
         &literal_misuse::EmptyRange,
         &literal_misuse::TrimMarginBlankPrefix,

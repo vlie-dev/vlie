@@ -5,4 +5,4 @@ annotation class Unstable
 fun unstableApi() {}
 
 fun caller() = unstableApi()
-            // ^^^^^^^^^^^^^ K15001
+            // ^^^^^^^^^^^^^ K15001 top-level-call

@@ -52,7 +52,7 @@ mod type_aliases;
 pub use api_declarations::{alias_declaration, class_declaration, declared_member_declaration};
 pub use ast_ids::{DeclarationNodeTable, declaration_node, declaration_nodes};
 pub(crate) use canonical::source_refs_depend_on_reader;
-pub use canonical::{canonical_in_view, has_reader_dependent_sources};
+pub use canonical::{canonical_in_view, has_reader_dependent_sources, resolve_binary_class};
 pub use collector::{
     class_item_from_node, java_anonymous_class_members, java_constructor_item_from_node,
     java_field_items_from_node, kotlin_constructor_item_from_node, kotlin_object_literal_members,

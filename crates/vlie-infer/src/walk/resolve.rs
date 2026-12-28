@@ -1283,6 +1283,32 @@ pub(super) fn kotlin_member_hidden<'db>(
                 .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
 }
 
+/// Select the declared value member, preferring the Kotlin property over its
+/// JVM backing field when both have the same name. The property carries the
+/// source visibility, type and annotations; Java reads the JVM field.
+fn declared_value_member<'a>(
+    ctx: &InferenceContext<'_>,
+    decl: &'a vlie_def::TypeDecl,
+    name: &str,
+) -> Option<&'a vlie_def::MemberDecl> {
+    use vlie_def::MemberDeclKind as Kind;
+    let kotlin = ctx.fim().language.is_kotlin();
+    decl.members_by_name(ctx.db, &vlie_def::Name::new(name))
+        .iter()
+        .filter(|m| {
+            !matches!(
+                m.kind,
+                Kind::Method { .. }
+                    | Kind::Constructor { .. }
+                    | Kind::Property {
+                        receiver_type_index: Some(_),
+                        ..
+                    }
+            )
+        })
+        .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
+}
+
 /// Whether the property `name` that a receiver of type `receiver` has is
 /// hidden from the Kotlin body under inference ([`kotlin_member_hidden`]). The
 /// property's type isn't read, as it can depend on the body.
@@ -1296,18 +1322,10 @@ pub(super) fn kotlin_property_hidden<'db>(
             return None;
         };
         let decl = ctx.type_decl(*base);
-        let members = decl.members(ctx.db);
-        let member = members.iter().find(|m| {
-            m.name.as_str() == name
-                && matches!(
-                    m.kind,
-                    vlie_def::MemberDeclKind::Field { .. }
-                        | vlie_def::MemberDeclKind::Property {
-                            receiver_type_index: None,
-                            ..
-                        }
-                )
-        })?;
+        let member = declared_value_member(ctx, &decl, name)?;
+        if matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
+            return None;
+        }
         Some((*base, member.member_index))
     };
     super::receivers::member_classes(ctx, receiver)
@@ -3940,62 +3958,46 @@ pub(super) fn lookup_field_in_type<'db>(
             // `isEmpty()` is a getter read, which `java_property::find`
             // decides by kotlinc's rules (REQ-9917).
             let decl = ctx.type_decl(tid);
-            return decl
-                .members(ctx.db)
-                .iter()
-                .find(|m| {
-                    m.name.as_str() == field_name
-                        && !matches!(
-                            m.kind,
-                            vlie_def::MemberDeclKind::Method { .. }
-                                | vlie_def::MemberDeclKind::Constructor { .. }
-                                | vlie_def::MemberDeclKind::Property {
-                                    receiver_type_index: Some(_),
-                                    ..
-                                }
+            return declared_value_member(ctx, &decl, field_name).and_then(|m| {
+                // A class file's field typed by one of its class's type
+                // variables (AssertJ's `protected final ACTUAL actual`)
+                // names that variable, which the receiver's arguments
+                // then substitute, as a source field's does.
+                //
+                // A Kotlin read of a property takes the type its
+                // `@Metadata` declares, as `member_type_from_index`
+                // does. A `@Metadata`-only property has no JVM field or
+                // getter to give a type reference; its type is then
+                // unknown (`Error`), not "no member". A Java read finds
+                // no such property at all: javac sees only the class
+                // file's own fields.
+                let kotlin = ctx.view.source_view() == vlie_def::SourceView::Declared;
+                let type_ref = kotlin
+                    .then(|| decl.kotlin_return_type(m.member_index))
+                    .flatten()
+                    .or_else(|| decl.member_type_ref(ctx.db, m.member_index));
+                let ty = match type_ref {
+                    Some(type_ref) => {
+                        let resolved = crate::context::resolve_type_ref_with_owner(
+                            ctx.db,
+                            ctx.fim(),
+                            &type_ref,
+                            Some(tid),
+                        );
+                        let canonical =
+                            crate::context::canonicalize_type_in_view(ctx.db, ctx.view, resolved);
+                        crate::java_nullability::enhance_java_field_type(
+                            ctx,
+                            tid,
+                            m.member_index,
+                            canonical,
                         )
-                })
-                .and_then(|m| {
-                    // A class file's field typed by one of its class's type
-                    // variables (AssertJ's `protected final ACTUAL actual`)
-                    // names that variable, which the receiver's arguments
-                    // then substitute, as a source field's does.
-                    //
-                    // A Kotlin read of a property takes the type its
-                    // `@Metadata` declares, as `member_type_from_index`
-                    // does. A `@Metadata`-only property has no JVM field or
-                    // getter to give a type reference; its type is then
-                    // unknown (`Error`), not "no member". A Java read finds
-                    // no such property at all: javac sees only the class
-                    // file's own fields.
-                    let kotlin = ctx.view.source_view() == vlie_def::SourceView::Declared;
-                    let type_ref = kotlin
-                        .then(|| decl.kotlin_return_type(m.member_index))
-                        .flatten()
-                        .or_else(|| decl.member_type_ref(ctx.db, m.member_index));
-                    let ty = match type_ref {
-                        Some(type_ref) => {
-                            let resolved = crate::context::resolve_type_ref_with_owner(
-                                ctx.db,
-                                ctx.fim(),
-                                &type_ref,
-                                Some(tid),
-                            );
-                            let canonical = crate::context::canonicalize_type_in_view(
-                                ctx.db, ctx.view, resolved,
-                            );
-                            crate::java_nullability::enhance_java_field_type(
-                                ctx,
-                                tid,
-                                m.member_index,
-                                canonical,
-                            )
-                        }
-                        None if kotlin => Type::new_error(ctx.db),
-                        None => return None,
-                    };
-                    Some((ty, m.member_index))
-                });
+                    }
+                    None if kotlin => Type::new_error(ctx.db),
+                    None => return None,
+                };
+                Some((ty, m.member_index))
+            });
         }
     };
     let sf = ctx.db.lookup_file(file_id)?;
