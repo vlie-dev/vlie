@@ -1,0 +1,16 @@
+## Source
+// ===== file: Plain.kt =====
+fun interface Plain {
+    fun run()
+}
+// ===== file: Use.java =====
+class Missing implements Plain {} //~ J13008 kotlin-fun-interface
+class Done implements Plain {
+    public void run() {}
+}
+class Wrong extends Plain {} //~ J14030
+
+## Diagnostics
+  (count: 2)
+J13008    AbstractMethodNotImplemented         'Missing' is not abstract and does not override abstract method 'run' in 'Plain'. Implement 'run', or declare 'Missing' abstract.  6:1..6:14     "class Missing"
+J14030    NoInterfaceExpected                  'Plain' is an interface, not a class. Use 'implements Plain' instead of 'extends'.  10:21..10:26  "Plain"
