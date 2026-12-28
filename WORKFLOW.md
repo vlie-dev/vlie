@@ -49,10 +49,10 @@ merge commit, including applicable dependency, grammar, and editor
 checks. It skips the Rust jobs for a change that no Rust test reads. The
 required check is **CI**, and all of its jobs run on Linux. `ci.yml`
 selects what a change can affect and calls one workflow per area:
-`policies.yml`, `build-and-test.yml`, `grammars.yml`, and `editors.yml`.
-CodeQL code scanning is off: its analyses held the runners the merge
-queue needs. Use `workflow_dispatch` of `ci.yml` for a full main
-verification run before tagging.
+`policies.yml`, `build-and-test.yml`, `grammars.yml`, `editors.yml`, and
+`guide.yml`. CodeQL code scanning is off: its analyses held the runners
+the merge queue needs. Use `workflow_dispatch` of `ci.yml` for a full
+main verification run before tagging.
 
 `nightly.yml` is the only scheduled workflow. When `main` has moved, it
 runs the full CI and everything the merge queue doesn't: the editors on
@@ -73,6 +73,7 @@ and you can start by hand:
 | `policies.yml`       | Contribution, static checks, and dependencies      |
 | `editors.yml`        | Every editor integration, or the ones you name     |
 | `grammars.yml`       | The grammars and editing rules                     |
+| `guide.yml`          | The user guide's links and verified commands       |
 | `lsp-budgets.yml`    | Language server latency and editing memory         |
 | `oracle.yml`         | Agreement with the compilers' own diagnostic tests |
 | `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios    |
@@ -225,6 +226,12 @@ package's first version is published by hand from an owner's interactive
 whatever tag it was published with, so the owner decides which version
 that is (REQ-6064). Do this before you turn publishing on, or the
 `npm-coc-vlie` job fails after the GitHub release is public.
+
+The release workflow also publishes the user guide to `vlie.dev` while
+the repository variable `PUBLISH_SITE` is `true`. An owner sets that up
+once: GitHub Pages with the GitHub Actions source and the custom domain
+`vlie.dev`, and a `github-pages` environment that admits `v*` tags
+(SPC-0884). The guide replaces whatever the domain serves before that.
 
 Each release asset has a CycloneDX SBOM and signed attestations. After
 downloading a release into one directory with `SHA256SUMS`, run

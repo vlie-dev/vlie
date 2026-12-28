@@ -79,6 +79,12 @@ jobs:
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/grammars.yml
 
+  guide:
+    name: User guide
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/guide.yml
+
   platforms:
     name: Platform tests
     needs: [gate]
@@ -113,6 +119,7 @@ jobs:
       - build-and-test
       - editors
       - grammars
+      - guide
       - platforms
       - lsp-budgets
       - corpora

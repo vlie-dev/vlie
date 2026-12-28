@@ -38,6 +38,20 @@ fn release_acceptance_assembled_artifacts_and_acceptance_gate_publication() -> R
 }
 
 #[test]
+fn the_user_guide_publishes_after_the_github_release() -> Result<()> {
+    let workflow = release_workflows()?;
+    let jobs = workflow_jobs(&workflow)?;
+    let site = jobs["site"];
+    assert!(site.contains("needs: [release]"));
+    assert!(site.contains("if: vars.PUBLISH_SITE == 'true'"));
+    assert!(site.contains("mise run guide-links"));
+    assert!(site.contains("path: target/guide"));
+    assert!(site.contains("actions/deploy-pages@"));
+    assert!(jobs["publish"].contains("pages: write"));
+    Ok(())
+}
+
+#[test]
 fn release_acceptance_maven_model_cache_retries_using_the_mirror() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();

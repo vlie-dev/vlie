@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: 2026 Vlie Development Team
+# SPDX-License-Identifier: Apache-2.0
+#
+# The user guide, published at https://vlie.dev. `mise run guide` builds it,
+# checks its links and runs its verified commands.
+
+[book]
+title = "Vlie user guide"
+language = "en"
+src = "src"
+
+[build]
+build-dir = "../target/guide"
+# A table of contents entry with no page is an error, not a new empty page.
+create-missing = false
+
+[output.html]
+site-url = "/"
+git-repository-url = "https://github.com/vlie-dev/vlie"

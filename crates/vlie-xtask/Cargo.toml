@@ -22,6 +22,8 @@ base64 = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 jiff = "1"
 percent-encoding = "2"
+# The fenced blocks of the user guide, which `guide-test` runs.
+pulldown-cmark = { workspace = true }
 regex = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
