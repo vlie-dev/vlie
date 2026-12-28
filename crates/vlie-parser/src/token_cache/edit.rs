@@ -9,7 +9,7 @@ use std::sync::Arc;
 use vlie_common::{DiagnosticKind, Language, SyntaxKind};
 
 use super::splice::{incremental_relex_and_splice, rebase_diagnostic, shift_u32};
-use super::{Checkpoint, Edit, EditResult, TokenSnapshot, token_stream_in_range};
+use super::{Checkpoint, Edit, EditResult, TokenSnapshot, lex_slice_in_range};
 
 /// Validated edit span normalized into original and post-edit coordinates.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -341,7 +341,7 @@ fn try_single_token_fast_path(
         return None;
     }
 
-    let lexed = token_stream_in_range(
+    let lexed = lex_slice_in_range(
         language,
         new_source,
         tok_start as usize..new_tok_end as usize,

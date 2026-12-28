@@ -216,7 +216,15 @@ fn relex_java(
                 synced_old_idx,
             })
         })();
-        crate::lexer::java::record_lexed_run(lexed_tokens);
+        if restart_token_idx == 0
+            && output
+                .as_ref()
+                .is_some_and(|relex| relex.synced_old_idx.is_none())
+        {
+            crate::lexer::java::record_lexed_run(lexed_tokens);
+        } else {
+            crate::lexer::java::record_lexed_window(lexed_tokens);
+        }
         output
     })
 }
@@ -319,7 +327,15 @@ fn relex_kotlin(
                 synced_old_idx,
             })
         })();
-        crate::lexer::kotlin::record_lexed_run(lexed_tokens);
+        if restart_token_idx == 0
+            && output
+                .as_ref()
+                .is_some_and(|relex| relex.synced_old_idx.is_none())
+        {
+            crate::lexer::kotlin::record_lexed_run(lexed_tokens);
+        } else {
+            crate::lexer::kotlin::record_lexed_window(lexed_tokens);
+        }
         output
     })
 }

@@ -9494,3 +9494,215 @@ async fn a_client_is_asked_to_watch_custom_and_external_inputs() {
         }
     }
 }
+
+/// REQ-8017: a comment edit between two members sent through `didChange`
+/// reuses the cached token snapshot even though the parse falls back to a full
+/// parse: `files_lexed` does not increase and `tokens_lexed` grows by at most
+/// the re-lexed window.
+#[tokio::test]
+async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
+    use std::fmt::Write as _;
+
+    // Parser counters are process-wide.
+    if !in_restart_child("did_change_comment_edit_between_members_reuses_cached_tokens") {
+        return;
+    }
+
+    let java_source = {
+        let mut text = String::from("class Big {\n");
+        for i in 0..220 {
+            let _ = writeln!(text, "    int field{i} = {i};");
+        }
+        text.push_str("    // member gap\n");
+        text.push_str("    int targetField = 42;\n}\n");
+        text
+    };
+    let kotlin_source = {
+        let mut text = String::from("class Big {\n");
+        for i in 0..220 {
+            let _ = writeln!(text, "    val field{i}: Int = {i}");
+        }
+        text.push_str("    // member gap\n");
+        text.push_str("    val targetField: Int = 42\n}\n");
+        text
+    };
+
+    for (language, file_name, initial_text, comment_line) in [
+        ("java", "Big.java", java_source, 221u32),
+        ("kotlin", "Big.kt", kotlin_source, 221u32),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let sources = workspace.path().join("src");
+        std::fs::create_dir(&sources).unwrap();
+        let file = sources.join(file_name);
+        std::fs::write(&file, &initial_text).unwrap();
+        let model = json!({"version": 2, "modules": [{
+            "id": ":app", "path": ".", "dependencies": [],
+            "source_roots": [{"path": "src", "kind": "source", "language": language}]
+        }]});
+        std::fs::create_dir(workspace.path().join(".vlie")).unwrap();
+        std::fs::write(
+            workspace.path().join(".vlie/project.json"),
+            model.to_string(),
+        )
+        .unwrap();
+
+        let root = vlie_lsp::uri::from_path(workspace.path()).0;
+        let uri = vlie_lsp::uri::from_path(&file).0;
+        let (mut client, server) = start();
+        let mut id = 0i64;
+        let mut req = async |client: &mut TestClient, method: &str, params: Value| {
+            id += 1;
+            let response = client.request(id, method, params).await;
+            assert!(response.get("error").is_none(), "{response}");
+            response["result"].clone()
+        };
+
+        req(
+            &mut client,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": root,
+                "trace": "messages",
+                "capabilities": {"textDocument": {"diagnostic": {}}}
+            }),
+        )
+        .await;
+        client.notify("initialized", json!({})).await;
+        usages_collected(&mut client).await;
+
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {
+                    "uri": uri,
+                    "languageId": language,
+                    "version": 1,
+                    "text": initial_text,
+                }}),
+            )
+            .await;
+        let _ = req(
+            &mut client,
+            "vlie/syntaxTree",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+
+        let metrics_before = req(&mut client, "vlie/metrics", Value::Null).await;
+        let files_before = metrics_before["workCounts"]["files_lexed"]
+            .as_u64()
+            .unwrap();
+        let tokens_before = metrics_before["workCounts"]["tokens_lexed"]
+            .as_u64()
+            .unwrap();
+        let full_parses_before = metrics_before["workCounts"]["full_parses"]
+            .as_u64()
+            .unwrap();
+
+        // 1. Edit an existing line comment between two members.
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": uri, "version": 2},
+                    "contentChanges": [{
+                        "range": {
+                            "start": {"line": comment_line, "character": 17},
+                            "end": {"line": comment_line, "character": 17}
+                        },
+                        "text": " updated"
+                    }]
+                }),
+            )
+            .await;
+        let tree = req(
+            &mut client,
+            "vlie/syntaxTree",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+        assert!(
+            tree.as_str().unwrap().contains("// member gap updated"),
+            "{language}: syntax tree must reflect updated comment"
+        );
+
+        let metrics_after = req(&mut client, "vlie/metrics", Value::Null).await;
+        let files_after = metrics_after["workCounts"]["files_lexed"].as_u64().unwrap();
+        let tokens_after = metrics_after["workCounts"]["tokens_lexed"]
+            .as_u64()
+            .unwrap();
+        let full_parses_after = metrics_after["workCounts"]["full_parses"].as_u64().unwrap();
+
+        assert_eq!(
+            files_after, files_before,
+            "{language}: comment edit between members must not run a full-file lex"
+        );
+        assert!(
+            tokens_after - tokens_before <= 384,
+            "{language}: comment edit lexed {} tokens (expected incremental window)",
+            tokens_after - tokens_before
+        );
+        assert!(
+            full_parses_after > full_parses_before,
+            "{language}: edit outside a body must still exercise the full-parse fallback"
+        );
+
+        // 2. Insert a brand-new comment between two members (exercises checkpoint splice).
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": uri, "version": 3},
+                    "contentChanges": [{
+                        "range": {
+                            "start": {"line": comment_line + 1, "character": 4},
+                            "end": {"line": comment_line + 1, "character": 4}
+                        },
+                        "text": "// second gap\n    "
+                    }]
+                }),
+            )
+            .await;
+        let tree2 = req(
+            &mut client,
+            "vlie/syntaxTree",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+        assert!(
+            tree2.as_str().unwrap().contains("// second gap"),
+            "{language}: syntax tree must reflect inserted comment"
+        );
+
+        let metrics_after_insert = req(&mut client, "vlie/metrics", Value::Null).await;
+        let files_after_insert = metrics_after_insert["workCounts"]["files_lexed"]
+            .as_u64()
+            .unwrap();
+        let tokens_after_insert = metrics_after_insert["workCounts"]["tokens_lexed"]
+            .as_u64()
+            .unwrap();
+        let full_parses_after_insert = metrics_after_insert["workCounts"]["full_parses"]
+            .as_u64()
+            .unwrap();
+
+        assert_eq!(
+            files_after_insert, files_after,
+            "{language}: inserting a comment between members must not run a full-file lex"
+        );
+        assert!(
+            tokens_after_insert - tokens_after <= 384,
+            "{language}: inserting a comment lexed {} tokens (expected incremental window)",
+            tokens_after_insert - tokens_after
+        );
+        assert!(
+            full_parses_after_insert > full_parses_after,
+            "{language}: inserted comment outside a body must still exercise full-parse fallback"
+        );
+
+        req(&mut client, "shutdown", Value::Null).await;
+        client.notify("exit", Value::Null).await;
+        assert_eq!(server.await.unwrap(), 0);
+    }
+}

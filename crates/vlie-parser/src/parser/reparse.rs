@@ -168,8 +168,8 @@ fn parse_body(
     mode: ParseMode,
 ) -> Option<(GreenNode, Vec<Diagnostic>)> {
     let lexed = match language {
-        Language::Java => lexer::java::token_stream(text),
-        Language::Kotlin | Language::KotlinScript => lexer::kotlin::token_stream(text),
+        Language::Java => lexer::java::lex_slice(text),
+        Language::Kotlin | Language::KotlinScript => lexer::kotlin::lex_slice(text),
         Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => return None,
     };
     let tokens = lexed.tokens;

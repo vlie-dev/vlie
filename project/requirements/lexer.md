@@ -448,7 +448,9 @@ source and `corpus check` reports no round-trip failure.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-parser/src/token_cache/tests.rs,
-  crates/vlie-parser/tests/it/token_cache.rs]
+  crates/vlie-parser/tests/it/token_cache.rs,
+  crates/vlie-parser/src/queries/token_cache_tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 When an edit to an open file changes only trivia (whitespace or
 comments), the lexer MUST NOT re-lex the whole file.

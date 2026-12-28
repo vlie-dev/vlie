@@ -449,8 +449,9 @@ pub struct Edit {
 pub enum EditResult {
     /// The source text was unchanged and the previous snapshot was retained.
     Unchanged,
-    /// Non-trivia tokens and lexer diagnostics were unchanged; the cache holds
-    /// the updated snapshot without requiring parser invalidation.
+    /// Non-trivia tokens and lexer diagnostics in the replaced region were
+    /// unchanged; the cache holds the updated snapshot. The CST is lossless,
+    /// so parsing still runs over the updated tokens.
     Trivial,
     /// Incremental reuse could not be proved (or was disallowed by a guard),
     /// so the file was lexed once from scratch and installed in the cache.
@@ -478,6 +479,21 @@ pub fn token_stream_in_range(
         Language::Kotlin | Language::KotlinScript => {
             Some(crate::lexer::kotlin::token_stream(input))
         }
+        Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => None,
+    }
+}
+
+/// Lex an incremental `range` slice of `source` without counting a full-file
+/// lex in `FILES_LEXED`.
+pub(super) fn lex_slice_in_range(
+    language: Language,
+    source: &str,
+    range: Range<usize>,
+) -> Option<LexOutput> {
+    let input = source.get(range)?;
+    match language {
+        Language::Java => Some(crate::lexer::java::lex_slice(input)),
+        Language::Kotlin | Language::KotlinScript => Some(crate::lexer::kotlin::lex_slice(input)),
         Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => None,
     }
 }

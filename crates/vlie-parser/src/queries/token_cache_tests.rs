@@ -603,3 +603,448 @@ fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
     );
     assert_matches_fresh(&db, java_sf, "Escapes.java");
 }
+
+fn trivia_fixture(language: Language) -> String {
+    let mut out = String::new();
+    match language {
+        Language::Java => {
+            out.push_str("package com.example;\n\n");
+            out.push_str("import java.util.List;\n");
+            out.push_str("// import note\n");
+            out.push_str("import java.util.Map;\n\n");
+            out.push_str("class Big {\n");
+            for i in 0..220 {
+                let _ = writeln!(out, "    int field{i} = {i};");
+            }
+            out.push_str("    // member note\n");
+            out.push_str("    int targetField = 42;\n");
+            out.push_str("    int compute(int left, /* sig note */ int right) {\n");
+            out.push_str("        // body note\n");
+            out.push_str("        int localVal = left + right;\n");
+            out.push_str("        return localVal;\n");
+            out.push_str("    }\n");
+            out.push_str("}\n");
+        }
+        Language::Kotlin => {
+            out.push_str("package com.example\n\n");
+            out.push_str("import kotlin.math.abs\n");
+            out.push_str("// import note\n");
+            out.push_str("import kotlin.math.max\n\n");
+            out.push_str("class Big {\n");
+            for i in 0..220 {
+                let _ = writeln!(out, "    val field{i}: Int = {i}");
+            }
+            out.push_str("    // member note\n");
+            out.push_str("    val targetField: Int = 42\n");
+            out.push_str("    fun compute(left: Int, /* sig note */ right: Int): Int {\n");
+            out.push_str("        // body note\n");
+            out.push_str("        val localVal = left + right\n");
+            out.push_str("        return localVal\n");
+            out.push_str("    }\n");
+            out.push_str("}\n");
+        }
+        Language::KotlinScript => {
+            out.push_str("import kotlin.math.abs\n");
+            out.push_str("// import note\n");
+            out.push_str("import kotlin.math.max\n\n");
+            for i in 0..220 {
+                let _ = writeln!(out, "val field{i}: Int = {i}");
+            }
+            out.push_str("// top level note\n");
+            out.push_str("val scriptValue = 1 + 2\n");
+            out.push_str("class Helper {\n");
+            out.push_str("    val first: Int = 1\n");
+            out.push_str("    // member note\n");
+            out.push_str("    val second: Int = 2\n");
+            out.push_str("    fun compute(left: Int, /* sig note */ right: Int): Int {\n");
+            out.push_str("        // body note\n");
+            out.push_str("        val localVal = left + right\n");
+            out.push_str("        return localVal\n");
+            out.push_str("    }\n");
+            out.push_str("}\n");
+        }
+        _ => {}
+    }
+    out
+}
+
+struct TriviaEditCase {
+    label: &'static str,
+    needle: &'static str,
+    replacement: &'static str,
+    expect_full_parse: bool,
+}
+
+fn assert_trivia_edit_reuses_cached_tokens(
+    db: &mut VlieDatabase,
+    sf: SourceFile,
+    path: &str,
+    case: &TriviaEditCase,
+    total_tokens: u64,
+) {
+    let language = sf.language(db);
+    let label = case.label;
+    let current = sf.content(db).to_string();
+    let edit = replace_substring(&current, case.needle, case.replacement);
+
+    let files_before = crate::counters::FILES_LEXED.get();
+    let tokens_before = crate::counters::TOKENS_LEXED.get();
+    let full_parses_before = crate::counters::FULL_PARSES.get();
+
+    edit_open_document(db, sf, &edit);
+    let after_lex = lexed(db, sf);
+    let _ = (
+        lexer_diagnostics(db, sf),
+        diet_cst(db, sf),
+        full_cst(db, sf),
+    );
+
+    let files_delta = crate::counters::FILES_LEXED.get() - files_before;
+    let tokens_delta = crate::counters::TOKENS_LEXED.get() - tokens_before;
+    let full_parses_delta = crate::counters::FULL_PARSES.get() - full_parses_before;
+
+    let base = sf
+        .reparse_base(db)
+        .expect("trivia edit must keep ReparseBase");
+    let base_tokens = base
+        .tokens
+        .as_ref()
+        .expect("trivia edit must keep TokenCacheSnapshot");
+    assert!(
+        Arc::ptr_eq(after_lex.tokens_arc(), &base_tokens.tokens),
+        "{language:?} [{label}]: lexed must reuse ReparseBase's cached token slice"
+    );
+    assert_eq!(
+        files_delta, 0,
+        "{language:?} [{label}]: trivia-only edit must not run a full-file lex (FILES_LEXED grew by {files_delta})"
+    );
+    assert!(
+        tokens_delta <= 384 && tokens_delta < total_tokens / 4,
+        "{language:?} [{label}]: trivia-only edit lexed {tokens_delta} tokens out of {total_tokens}"
+    );
+    if case.expect_full_parse {
+        assert!(
+            full_parses_delta >= 1,
+            "{language:?} [{label}]: edit outside body should exercise full-parse fallback"
+        );
+    }
+    assert_matches_fresh(db, sf, path);
+}
+
+/// REQ-8017: whitespace and comment edits anywhere in an open Java, Kotlin, or
+/// KotlinScript file — in a body, between members, in a signature, among
+/// imports, and at Kotlin script top level — reuse the cached token snapshot
+/// without running a full-file lex, even when the parse falls back to a full
+/// parse, and match a fresh lex and parse.
+#[test]
+fn trivia_only_edits_anywhere_reuse_cached_tokens_across_languages() {
+    let cases: &[(u32, Language, &str, &[TriviaEditCase])] = &[
+        (
+            60,
+            Language::Java,
+            "Trivia.java",
+            &[
+                // Among imports (whitespace + existing comment + newly inserted comment)
+                TriviaEditCase {
+                    label: "imports whitespace",
+                    needle: "import java.util.List;\n",
+                    replacement: "import java.util.List;   \n",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "imports comment edit",
+                    needle: "// import note",
+                    replacement: "// import note updated",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "imports new comment",
+                    needle: "import java.util.Map;",
+                    replacement: "/* extra import comment */ import java.util.Map;",
+                    expect_full_parse: true,
+                },
+                // Between members (whitespace + existing comment + newly inserted comment)
+                TriviaEditCase {
+                    label: "between members whitespace",
+                    needle: "    int targetField = 42;",
+                    replacement: "        int targetField = 42;",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "between members comment edit",
+                    needle: "// member note",
+                    replacement: "// member note updated",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "between members new comment",
+                    needle: "        int targetField = 42;",
+                    replacement: "        // added between members\n        int targetField = 42;",
+                    expect_full_parse: true,
+                },
+                // In a signature (whitespace + block comment edit + newly inserted comment)
+                TriviaEditCase {
+                    label: "signature whitespace",
+                    needle: "int compute(int left,",
+                    replacement: "int compute(  int left,",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "signature comment edit",
+                    needle: "/* sig note */",
+                    replacement: "/* sig note updated */",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "signature new comment",
+                    needle: "int right)",
+                    replacement: "/* param */ int right)",
+                    expect_full_parse: true,
+                },
+                // In a body (whitespace + comment edit + newly inserted comment)
+                TriviaEditCase {
+                    label: "body whitespace",
+                    needle: "int localVal = left + right;",
+                    replacement: "int localVal = left   + right;",
+                    expect_full_parse: false,
+                },
+                TriviaEditCase {
+                    label: "body comment edit",
+                    needle: "// body note",
+                    replacement: "// body note updated",
+                    expect_full_parse: false,
+                },
+                TriviaEditCase {
+                    label: "body new comment",
+                    needle: "return localVal;",
+                    replacement: "/* returning */ return localVal;",
+                    expect_full_parse: false,
+                },
+            ],
+        ),
+        (
+            61,
+            Language::Kotlin,
+            "Trivia.kt",
+            &[
+                TriviaEditCase {
+                    label: "imports whitespace",
+                    needle: "import kotlin.math.abs\n",
+                    replacement: "import kotlin.math.abs   \n",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "imports comment edit",
+                    needle: "// import note",
+                    replacement: "// import note updated",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "imports new comment",
+                    needle: "import kotlin.math.max",
+                    replacement: "/* extra import comment */ import kotlin.math.max",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "between members whitespace",
+                    needle: "    val targetField: Int = 42",
+                    replacement: "        val targetField: Int = 42",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "between members comment edit",
+                    needle: "// member note",
+                    replacement: "// member note updated",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "between members new comment",
+                    needle: "        val targetField: Int = 42",
+                    replacement: "        // added between members\n        val targetField: Int = 42",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "signature whitespace",
+                    needle: "fun compute(left: Int,",
+                    replacement: "fun compute(  left: Int,",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "signature comment edit",
+                    needle: "/* sig note */",
+                    replacement: "/* sig note updated */",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "signature new comment",
+                    needle: "right: Int)",
+                    replacement: "/* param */ right: Int)",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "body whitespace",
+                    needle: "val localVal = left + right",
+                    replacement: "val localVal = left   + right",
+                    expect_full_parse: false,
+                },
+                TriviaEditCase {
+                    label: "body comment edit",
+                    needle: "// body note",
+                    replacement: "// body note updated",
+                    expect_full_parse: false,
+                },
+                TriviaEditCase {
+                    label: "body new comment",
+                    needle: "return localVal",
+                    replacement: "/* returning */ return localVal",
+                    expect_full_parse: false,
+                },
+            ],
+        ),
+        (
+            62,
+            Language::KotlinScript,
+            "trivia.kts",
+            &[
+                TriviaEditCase {
+                    label: "imports whitespace",
+                    needle: "import kotlin.math.abs\n",
+                    replacement: "import kotlin.math.abs   \n",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "imports comment edit",
+                    needle: "// import note",
+                    replacement: "// import note updated",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "top level whitespace",
+                    needle: "val scriptValue = 1 + 2",
+                    replacement: "val scriptValue = 1   + 2",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "top level comment edit",
+                    needle: "// top level note",
+                    replacement: "// top level note updated",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "top level new comment",
+                    needle: "val scriptValue = 1   + 2",
+                    replacement: "// added at top level\nval scriptValue = 1   + 2",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "between members whitespace",
+                    needle: "    val second: Int = 2",
+                    replacement: "        val second: Int = 2",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "between members comment edit",
+                    needle: "// member note",
+                    replacement: "// member note updated",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "signature whitespace",
+                    needle: "fun compute(left: Int,",
+                    replacement: "fun compute(  left: Int,",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "signature comment edit",
+                    needle: "/* sig note */",
+                    replacement: "/* sig note updated */",
+                    expect_full_parse: true,
+                },
+                TriviaEditCase {
+                    label: "body whitespace",
+                    needle: "val localVal = left + right",
+                    replacement: "val localVal = left   + right",
+                    expect_full_parse: false,
+                },
+                TriviaEditCase {
+                    label: "body comment edit",
+                    needle: "// body note",
+                    replacement: "// body note updated",
+                    expect_full_parse: false,
+                },
+            ],
+        ),
+    ];
+
+    for &(id, language, path, edits) in cases {
+        let mut db = setup_db();
+        let source = trivia_fixture(language);
+        let sf = add_file(&mut db, id, path, &source, language);
+        let total_tokens = lexed(&db, sf).tokens().len() as u64;
+        assert!(
+            total_tokens > 1_500,
+            "{language:?}: fixture must span multiple checkpoints, got {total_tokens}"
+        );
+        let _ = (
+            lexer_diagnostics(&db, sf),
+            diet_cst(&db, sf),
+            full_cst(&db, sf),
+        );
+
+        for case in edits {
+            assert_trivia_edit_reuses_cached_tokens(&mut db, sf, path, case, total_tokens);
+        }
+    }
+}
+
+/// Sibling check for REQ-8017: `module-info.java` always falls back to a full
+/// module parse, and trivia-only edits between directives or in the header
+/// still reuse the cached token snapshot without running a full-file lex.
+#[test]
+fn module_info_trivia_only_edits_reuse_cached_tokens() {
+    let mut source = String::from("module com.example.big {\n");
+    for i in 0..220 {
+        let _ = writeln!(source, "    exports com.example.pkg{i};");
+    }
+    source.push_str("    // exports note\n");
+    source.push_str("    exports com.example.targetPkg;\n}\n");
+
+    let mut db = setup_db();
+    let sf = add_file(&mut db, 63, "m/module-info.java", &source, Language::Java);
+    let total_tokens = lexed(&db, sf).tokens().len() as u64;
+    assert!(total_tokens > 1_500);
+    let _ = (
+        lexer_diagnostics(&db, sf),
+        diet_cst(&db, sf),
+        full_cst(&db, sf),
+    );
+
+    for case in [
+        TriviaEditCase {
+            label: "module header whitespace",
+            needle: "module com.example.big {",
+            replacement: "module   com.example.big {",
+            expect_full_parse: true,
+        },
+        TriviaEditCase {
+            label: "module comment edit",
+            needle: "// exports note",
+            replacement: "// exports note updated",
+            expect_full_parse: true,
+        },
+        TriviaEditCase {
+            label: "module new comment",
+            needle: "exports com.example.targetPkg;",
+            replacement: "/* added */ exports com.example.targetPkg;",
+            expect_full_parse: true,
+        },
+    ] {
+        assert_trivia_edit_reuses_cached_tokens(
+            &mut db,
+            sf,
+            "m/module-info.java",
+            &case,
+            total_tokens,
+        );
+    }
+}
