@@ -4,16 +4,18 @@
 //! Resolved Kotlin call-argument inlining for non-local control flow.
 
 use vlie_def::{Item, MemberItem, Modifiers, queries::item_tree};
-use vlie_hir::{Body, BodySourceMap, Expr, ExprId};
+use vlie_hir::{Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId};
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
-/// Whether a lambda literal supplied to a resolved Kotlin call can make a
-/// non-local return or jump. The language-level gate and whether the
-/// argument is a lambda literal belong to the consuming walk.
+/// Whether a lambda literal supplied to a resolved Kotlin call in `file` can
+/// make a non-local return or jump. Callee declarations are read in `file`'s
+/// compilation view so bytecode member indices match the copy inference
+/// resolved against. The language-level gate and whether the argument is a
+/// lambda literal belong to the consuming walk.
 pub fn inline_argument_is_transparent<'db>(
     db: &'db dyn Db,
-    body: &Body<'db>,
-    source_map: &BodySourceMap<'db>,
+    file: vlie_common::FileId,
+    bwsm: &BodyWithSourceMap<'db>,
     call: ExprId<'db>,
     arg_index: usize,
     selected: Option<(TypeId<'db>, u32)>,
@@ -21,14 +23,16 @@ pub fn inline_argument_is_transparent<'db>(
 ) -> Option<bool> {
     InlineArgument {
         db,
-        body,
-        source_map,
+        file,
+        body: &bwsm.body,
+        source_map: &bwsm.source_map,
     }
     .resolve(call, arg_index, selected, type_of)
 }
 
 struct InlineArgument<'a, 'db> {
     db: &'db dyn Db,
+    file: vlie_common::FileId,
     body: &'a Body<'db>,
     source_map: &'a BodySourceMap<'db>,
 }
@@ -71,7 +75,7 @@ impl<'db> InlineArgument<'_, 'db> {
         if let Some((owner, member_index)) = selected {
             match owner.origin(self.db) {
                 DeclOrigin::Bytecode => {
-                    let decl = vlie_def::type_decl(self.db, owner);
+                    let decl = vlie_def::type_decl_from(self.db, self.file, owner);
                     let param_index = match decl.member_kotlin_value_params(self.db, member_index) {
                         Some(params) => {
                             self.map_call_arg_to_param(call_expr, &params, arg_index)?
@@ -118,18 +122,19 @@ impl<'db> InlineArgument<'_, 'db> {
     ) -> Option<bool> {
         let sf = self.db.lookup_file(file)?;
         let tree = item_tree(self.db, sf);
-        let f = if vlie_def::type_decl(self.db, owner).is_kotlin_file_facade(self.db) {
-            match tree.items.get(member_index as usize)? {
-                Item::Function(f) => f,
-                _ => return None,
-            }
-        } else {
-            let cls = vlie_def::class_item_for_fqn(tree, &owner.fqn(self.db))?;
-            match cls.members.get(member_index as usize)? {
-                MemberItem::Method(f) => f,
-                _ => return None,
-            }
-        };
+        let f =
+            if vlie_def::type_decl_from(self.db, self.file, owner).is_kotlin_file_facade(self.db) {
+                match tree.items.get(member_index as usize)? {
+                    Item::Function(f) => f,
+                    _ => return None,
+                }
+            } else {
+                let cls = vlie_def::class_item_for_fqn(tree, &owner.fqn(self.db))?;
+                match cls.members.get(member_index as usize)? {
+                    MemberItem::Method(f) => f,
+                    _ => return None,
+                }
+            };
         if !f.modifiers.is_inline() {
             return Some(false);
         }

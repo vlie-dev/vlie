@@ -660,13 +660,15 @@ Kotlin flow builds the CFG with empty `BodyConstants` and empty
   `fun { ... }`, which is a hard boundary and never inline-transparent
   for `break`/`continue`), leaving local and anonymous function jump
   errors to structural `K19001`/`K19002`. `Walker` uses the resolved
-  inline-argument policy in `vlie-infer::inline_argument` and treats
-  unresolved callees as non-transparent (`false`). Inference records
-  reachable non-local loop jumps keyed by each crossed lambda. The CFG
-  propagates abrupt edges through the enclosing callback graphs to the
-  identified loop targets alongside normal callback completion. Each
-  edge passes through enclosing `finally` blocks and carries the
-  definite-assignment state at its abrupt completion.
+  inline-argument policy in `vlie-infer::inline_argument` (reading
+  callee declarations in the caller's compilation view via
+  `vlie_def::type_decl_from`) and treats unresolved callees as
+  non-transparent (`false`). Inference records reachable non-local loop
+  jumps keyed by each crossed lambda. The CFG propagates abrupt edges
+  through the enclosing callback graphs to the identified loop targets
+  alongside normal callback completion. Each edge passes through
+  enclosing `finally` blocks and carries the definite-assignment state
+  at its abrupt completion.
 - **Placement and language gating**: The walker lives in
   `vlie-cfg::flow_diagnostics` as a Kotlin-only built-in rather than in
   `vlie-parser` syntax analysis (validity depends on the resolved

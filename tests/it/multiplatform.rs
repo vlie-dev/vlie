@@ -8,6 +8,8 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
+mod inline_callables;
+
 /// A file each source root of a project holds beside the test's own, with one
 /// error, which [`check`] expects of every root.
 const PROBE: &str = "Probe.kt";
@@ -649,4 +651,13 @@ fn a_class_name_is_a_value_by_the_companion_the_reader_sees() {
             "app/jvmMain/Jvm.kt:16 K06009"
         ]
     );
+}
+
+/// A platform view (`jvmMain`, `androidMain`) refining a shared source set
+/// (`javaMain`) resolves inline callables from its own archive copy before
+/// diagnosing K19009: valid non-local returns in inline lambdas stay clean,
+/// while non-inline and `crossinline` lambdas keep K19009 in every view.
+#[test]
+fn a_platform_view_resolves_inline_callable_for_non_local_return() {
+    inline_callables::run_non_local_return_check();
 }
