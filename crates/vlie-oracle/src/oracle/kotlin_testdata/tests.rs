@@ -1,0 +1,262 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Unit tests for Kotlin `testData` discovery, sharding, and staging (REQ-9707).
+
+use super::*;
+
+fn fake_stdlib(dir: &Path) -> KotlinStdlib {
+    KotlinStdlib {
+        jar: dir.join("kotlin-stdlib.jar"),
+        version: "2.4.20".to_string(),
+        annotations: Some(dir.join("annotations-13.0.jar")),
+    }
+}
+
+#[test]
+fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("pure.kt"),
+        "fun f(): Int = <!TYPE_MISMATCH!>\"a\"<!>\n",
+    )
+    .unwrap();
+    fs::write(
+        src.join("mixed.kt"),
+        "// FILE: J.java\npublic class J {}\n// FILE: K.kt\nclass K : J()\n",
+    )
+    .unwrap();
+    fs::write(
+        src.join("js_only.kt"),
+        "// TARGET_BACKEND: JS_IR\nfun js() {}\n",
+    )
+    .unwrap();
+
+    let stdlib = fake_stdlib(dir.path());
+    let (all, skipped_all, _) = stage_tests(
+        std::slice::from_ref(&src),
+        KotlinSuite::All,
+        Shard::ALL,
+        &dir.path().join("w_all"),
+        &stdlib,
+    )
+    .unwrap();
+    assert_eq!(all.len(), 2);
+    assert_eq!(skipped_all, 1);
+
+    let (kotlin, skipped_kt, _) = stage_tests(
+        std::slice::from_ref(&src),
+        KotlinSuite::Kotlin,
+        Shard::ALL,
+        &dir.path().join("w_kt"),
+        &stdlib,
+    )
+    .unwrap();
+    assert_eq!(kotlin.len(), 1);
+    assert_eq!(skipped_kt, 2);
+    assert!(!kotlin[0].bundle.is_mixed());
+
+    let (mixed, skipped_mx, _) = stage_tests(
+        &[src],
+        KotlinSuite::Mixed,
+        Shard::ALL,
+        &dir.path().join("w_mx"),
+        &stdlib,
+    )
+    .unwrap();
+    assert_eq!(mixed.len(), 1);
+    assert_eq!(skipped_mx, 2);
+    assert!(mixed[0].bundle.is_mixed());
+}
+
+/// The shards of one suite run every matching test exactly once between
+/// them, and none counts another shard's tests as skipped.
+#[test]
+fn shards_partition_the_matching_tests() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    for i in 0..7 {
+        fs::write(src.join(format!("t{i}.kt")), format!("fun f{i}() {{}}\n")).unwrap();
+    }
+    fs::write(
+        src.join("js_only.kt"),
+        "// TARGET_BACKEND: JS_IR\nfun js() {}\n",
+    )
+    .unwrap();
+    let stdlib = fake_stdlib(dir.path());
+
+    let mut seen = Vec::new();
+    for k in 1..=3 {
+        let shard: Shard = format!("{k}/3").parse().unwrap();
+        let (tests, skipped, _) = stage_tests(
+            std::slice::from_ref(&src),
+            KotlinSuite::All,
+            shard,
+            &dir.path().join(format!("w{k}")),
+            &stdlib,
+        )
+        .unwrap();
+        assert_eq!(skipped, 1, "shard {shard}");
+        seen.extend(tests.into_iter().map(|t| t.modules[0].files[0].0.clone()));
+    }
+    seen.sort();
+    let expected: Vec<String> = (0..7).map(|i| format!("t{i}.kt")).collect();
+    assert_eq!(seen, expected);
+}
+
+#[test]
+fn a_shard_is_written_k_of_n() {
+    assert_eq!("2/8".parse::<Shard>().unwrap().to_string(), "2/8");
+    assert_eq!("1/1".parse::<Shard>().unwrap(), Shard::ALL);
+    for bad in ["0/4", "5/4", "4", "a/b", "1/0"] {
+        assert!(bad.parse::<Shard>().is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn staged_multimodule_bundle_records_deps_and_compiler_args() {
+    let dir = tempfile::tempdir().unwrap();
+    let raw = "\
+// LANGUAGE: +ContextParameters
+// LANGUAGE_VERSION: 2.2
+// MODULE: lib
+// FILE: Lib.kt
+class Lib
+// MODULE: app(lib)
+// FILE: App.kt
+fun use(l: Lib) = l
+";
+    let bundle = parse_kotlin_testdata(raw, "multi.kt");
+    let staged = stage_one_bundle(
+        &dir.path().join("p"),
+        "multi.kt",
+        bundle,
+        &fake_stdlib(dir.path()),
+    )
+    .unwrap();
+    let config = vlie_project::load_project_config(&staged.project_dir)
+        .unwrap()
+        .unwrap();
+    assert_eq!(config.modules.len(), 2);
+    assert_eq!(config.modules[0].id, ":lib");
+    assert_eq!(config.modules[1].id, ":app");
+    assert_eq!(config.modules[1].module_deps.len(), 1);
+    assert_eq!(config.modules[1].module_deps[0].id, ":lib");
+    let compiler = config.modules[1].compiler.as_ref().unwrap();
+    assert_eq!(compiler.kotlin_language_version.as_deref(), Some("2.2"));
+    assert!(
+        compiler
+            .kotlin_compiler_args
+            .iter()
+            .any(|a| a == "-XXLanguage:+ContextParameters")
+    );
+}
+
+#[test]
+fn staged_kmp_bundle_records_kmp_depends_on_and_builds_fragment_args() {
+    let dir = tempfile::tempdir().unwrap();
+    let raw = "\
+// LANGUAGE: +MultiPlatformProjects
+// MODULE: m1-common
+// FILE: common.kt
+expect class Foo
+// MODULE: m2-jvm()()(m1-common)
+// FILE: jvm.kt
+actual class Foo
+";
+    let bundle = parse_kotlin_testdata(raw, "kmp.kt");
+    let staged = stage_one_bundle(
+        &dir.path().join("p"),
+        "kmp.kt",
+        bundle,
+        &fake_stdlib(dir.path()),
+    )
+    .unwrap();
+
+    let config = vlie_project::load_project_config(&staged.project_dir)
+        .unwrap()
+        .unwrap();
+    assert_eq!(config.modules.len(), 1);
+    let comps = &config.modules[0].compilations;
+    assert_eq!(comps.len(), 2);
+    assert_eq!(comps[0].name, "m1-common");
+    assert_eq!(comps[0].target_platform, TargetPlatform::Common);
+    assert!(comps[0].kmp_depends_on.is_empty());
+    assert_eq!(comps[1].name, "m2-jvm");
+    assert_eq!(comps[1].target_platform, TargetPlatform::Jvm);
+    assert_eq!(comps[1].kmp_depends_on, vec!["m1-common"]);
+
+    let units = runs::compilation_units(&staged.modules);
+    assert_eq!(units.len(), 1);
+    assert!(units[0].is_multiplatform);
+    let classes = staged.project_dir.join("classes/u0");
+    let args: Vec<String> =
+        runs::kotlinc_args_for_unit(&staged, &units[0], &runs::PriorOutputs::default(), &classes)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+    let common_path = staged.modules[0].files[0].1.to_string_lossy().into_owned();
+    let jvm_path = staged.modules[1].files[0].1.to_string_lossy().into_owned();
+    assert!(args.contains(&"-Xmulti-platform".to_string()), "{args:?}");
+    assert!(
+        args.contains(&"-Xfragments=m1-common,m2-jvm".to_string()),
+        "{args:?}"
+    );
+    assert!(
+        args.contains(&"-Xfragment-refines=m2-jvm:m1-common".to_string()),
+        "{args:?}"
+    );
+    assert!(
+        args.contains(&format!("-Xfragment-sources=m1-common:{common_path}")),
+        "{args:?}"
+    );
+    assert!(
+        args.contains(&format!("-Xfragment-sources=m2-jvm:{jvm_path}")),
+        "{args:?}"
+    );
+    assert!(args.contains(&common_path), "{args:?}");
+    assert!(args.contains(&jvm_path), "{args:?}");
+}
+
+#[test]
+fn staged_friend_bundle_records_friend_compilations_and_skips_non_jvm_kmp() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(
+        src.join("friends.kt"),
+        "// MODULE: m1\n// FILE: a.kt\ninternal class A\n// MODULE: m2()(m1)\n// FILE: b.kt\nfun f(a: A) = a\n",
+    )
+    .unwrap();
+    fs::write(
+        src.join("js_kmp.kt"),
+        "// MODULE: m1-common\nexpect class A\n// MODULE: m2-js()()(m1-common)\nactual class A\n",
+    )
+    .unwrap();
+
+    let (staged, skipped, _) = stage_tests(
+        &[src],
+        KotlinSuite::All,
+        Shard::ALL,
+        &dir.path().join("w"),
+        &fake_stdlib(dir.path()),
+    )
+    .unwrap();
+    assert_eq!(staged.len(), 1);
+    assert_eq!(skipped, 1);
+
+    let config = vlie_project::load_project_config(&staged[0].project_dir)
+        .unwrap()
+        .unwrap();
+    assert_eq!(config.modules.len(), 1);
+    let comps = &config.modules[0].compilations;
+    assert_eq!(comps.len(), 2);
+    assert_eq!(comps[1].name, "m2");
+    assert_eq!(comps[1].depends_on, vec!["m1"]);
+    assert_eq!(comps[1].friend_compilations, vec!["m1"]);
+    assert!(comps[1].kmp_depends_on.is_empty());
+}

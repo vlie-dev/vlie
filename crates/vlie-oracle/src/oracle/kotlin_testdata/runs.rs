@@ -4,19 +4,20 @@
 //! Runs `kotlinc` and `vlie check` on staged Kotlin compiler tests and decides
 //! which runs hold a verdict (REQ-9701, REQ-9705).
 
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Language;
 
 use super::super::check_command;
 use super::super::parse::{Level, ToolDiagnostic, parse_kotlinc_line, parse_vlie_line};
 use super::super::report::FailedRun;
 use super::super::test_dependencies::kotlinc_classpath;
-use super::StagedTest;
+use super::{StagedModule, StagedTest};
 
 /// What one tool run on one staged test yields: the diagnostics it printed
 /// and, when the run can't stand as that tool's verdict, why.
@@ -53,9 +54,190 @@ fn abnormal_exit(status: std::process::ExitStatus, valid: &[i32]) -> Option<Stri
     }
 }
 
+/// One `kotlinc` invocation unit: either a single non-multiplatform module or
+/// a connected component of modules linked by `refines` edges.
+pub(super) struct CompilationUnit<'a> {
+    pub(super) modules: Vec<&'a StagedModule>,
+    pub(super) is_multiplatform: bool,
+}
+
+/// Partitions `modules` into `kotlinc` compilation units.
+///
+/// Modules linked by `refines` edges form one multiplatform compilation unit
+/// compiled in a single `kotlinc -Xmulti-platform` invocation; modules without
+/// `refines` edges each form a single-module unit. Units are ordered by their
+/// highest declaration index so earlier `deps` and `friends` compile first.
+pub(super) fn compilation_units(modules: &[StagedModule]) -> Vec<CompilationUnit<'_>> {
+    let by_name: FxHashMap<&str, usize> = modules
+        .iter()
+        .enumerate()
+        .map(|(idx, m)| (m.name.as_str(), idx))
+        .collect();
+    let mut adjacency: Vec<Vec<usize>> = vec![Vec::new(); modules.len()];
+    for (idx, module) in modules.iter().enumerate() {
+        for parent in &module.refines {
+            if let Some(&parent_idx) = by_name.get(parent.as_str())
+                && parent_idx != idx
+            {
+                adjacency[idx].push(parent_idx);
+                adjacency[parent_idx].push(idx);
+            }
+        }
+    }
+
+    let mut visited = vec![false; modules.len()];
+    let mut components: Vec<Vec<usize>> = Vec::new();
+    for start in 0..modules.len() {
+        if visited[start] {
+            continue;
+        }
+        let mut stack = vec![start];
+        let mut component = Vec::new();
+        visited[start] = true;
+        while let Some(node) = stack.pop() {
+            component.push(node);
+            for &next in &adjacency[node] {
+                if !visited[next] {
+                    visited[next] = true;
+                    stack.push(next);
+                }
+            }
+        }
+        component.sort_unstable();
+        components.push(component);
+    }
+    components.sort_by_key(|c| c.last().copied().unwrap_or(0));
+
+    components
+        .into_iter()
+        .map(|indices| {
+            let unit_modules: Vec<&StagedModule> = indices.iter().map(|&i| &modules[i]).collect();
+            let is_multiplatform =
+                unit_modules.len() > 1 || unit_modules.iter().any(|m| !m.refines.is_empty());
+            CompilationUnit {
+                modules: unit_modules,
+                is_multiplatform,
+            }
+        })
+        .collect()
+}
+
+/// Outputs and Java-only source roots produced by earlier compilation units.
+#[derive(Default)]
+pub(super) struct PriorOutputs<'a> {
+    /// Compiled class output directory per earlier module name.
+    pub(super) classes: FxHashMap<&'a str, PathBuf>,
+    /// Source root directory per earlier Java-only module name.
+    pub(super) java_roots: FxHashMap<&'a str, PathBuf>,
+}
+
+/// Builds the `kotlinc` argument list for one [`CompilationUnit`].
+pub(super) fn kotlinc_args_for_unit(
+    test: &StagedTest,
+    unit: &CompilationUnit<'_>,
+    prior: &PriorOutputs<'_>,
+    classes: &Path,
+) -> Result<Vec<OsString>> {
+    let mut args: Vec<OsString> = Vec::new();
+    args.push(OsString::from("-Xrender-internal-diagnostic-names"));
+    args.extend(
+        test.bundle
+            .directives
+            .kotlinc_args()
+            .into_iter()
+            .map(OsString::from),
+    );
+
+    if unit.is_multiplatform {
+        args.push(OsString::from("-Xmulti-platform"));
+        let unit_names: FxHashSet<&str> = unit.modules.iter().map(|m| m.name.as_str()).collect();
+        let fragments: Vec<&str> = unit.modules.iter().map(|m| m.name.as_str()).collect();
+        args.push(OsString::from(format!(
+            "-Xfragments={}",
+            fragments.join(",")
+        )));
+        for module in &unit.modules {
+            for parent in &module.refines {
+                if parent != &module.name && unit_names.contains(parent.as_str()) {
+                    args.push(OsString::from(format!(
+                        "-Xfragment-refines={}:{parent}",
+                        module.name
+                    )));
+                }
+            }
+            for (_, path, _) in &module.files {
+                args.push(OsString::from(format!(
+                    "-Xfragment-sources={}:{}",
+                    module.name,
+                    path.display()
+                )));
+            }
+        }
+    }
+
+    let mut dep_paths: Vec<PathBuf> = Vec::new();
+    let mut friend_paths: Vec<PathBuf> = Vec::new();
+    let mut java_dep_roots: Vec<PathBuf> = Vec::new();
+    for module in &unit.modules {
+        for dep in module.deps.iter().chain(&module.friends) {
+            if let Some(path) = prior.classes.get(dep.as_str())
+                && !dep_paths.contains(path)
+            {
+                dep_paths.push(path.clone());
+            }
+            if let Some(root) = prior.java_roots.get(dep.as_str())
+                && !java_dep_roots.contains(root)
+            {
+                java_dep_roots.push(root.clone());
+            }
+        }
+        for friend in &module.friends {
+            if let Some(path) = prior.classes.get(friend.as_str())
+                && !friend_paths.contains(path)
+            {
+                friend_paths.push(path.clone());
+            }
+        }
+    }
+
+    let classpath = kotlinc_classpath(test.annotations.as_deref(), &dep_paths);
+    if !classpath.is_empty() {
+        let joined =
+            std::env::join_paths(&classpath).context("joining module classpath for kotlinc")?;
+        args.push(OsString::from("-cp"));
+        args.push(joined);
+    }
+    if !friend_paths.is_empty() {
+        let friends: Vec<String> = friend_paths
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        args.push(OsString::from(format!(
+            "-Xfriend-paths={}",
+            friends.join(",")
+        )));
+    }
+    for root in &java_dep_roots {
+        args.push(OsString::from(format!(
+            "-Xjava-source-roots={}",
+            root.display()
+        )));
+    }
+
+    args.push(OsString::from("-d"));
+    args.push(classes.as_os_str().to_os_string());
+    for module in &unit.modules {
+        for (_, path, _) in &module.files {
+            args.push(path.as_os_str().to_os_string());
+        }
+    }
+    Ok(args)
+}
+
 /// Compiles every module of `test` with `kotlinc` in dependency order, passing
 /// both `.kt` and `.java` files of each module so `kotlinc` checks mixed
-/// Java+Kotlin tests against Java declarations.
+/// Java+Kotlin tests against Java declarations. Modules connected by `refines`
+/// edges compile in one `-Xmulti-platform` invocation.
 ///
 /// The compiler's verdict stands only when it exits `0`, or exits `1` after
 /// printing an error on a staged source file. Any other exit, such as `2` for
@@ -63,54 +245,46 @@ fn abnormal_exit(status: std::process::ExitStatus, valid: &[i32]) -> Option<Stri
 /// run that holds no verdict.
 pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<ToolRun> {
     let mut diagnostics = Vec::new();
-    let mut outputs: FxHashMap<&str, PathBuf> = FxHashMap::default();
-    let directive_args = test.bundle.directives.kotlinc_args();
+    let mut prior = PriorOutputs::default();
+    let units = compilation_units(&test.modules);
 
-    for (idx, module) in test.modules.iter().enumerate() {
-        let has_kt = module.files.iter().any(|(_, _, l)| *l == Language::Kotlin);
+    for (idx, unit) in units.iter().enumerate() {
+        let has_kt = unit
+            .modules
+            .iter()
+            .flat_map(|m| m.files.iter())
+            .any(|(_, _, l)| *l == Language::Kotlin);
         if !has_kt {
+            let has_java = unit
+                .modules
+                .iter()
+                .flat_map(|m| m.files.iter())
+                .any(|(_, _, l)| *l == Language::Java);
+            if has_java {
+                for module in &unit.modules {
+                    prior
+                        .java_roots
+                        .insert(module.name.as_str(), module.root.clone());
+                }
+            }
             continue;
         }
         let classes = test.project_dir.join("classes").join(format!("m{idx}"));
         fs::create_dir_all(&classes)?;
 
-        let mut command = Command::new(kotlinc);
-        command.arg("-Xrender-internal-diagnostic-names");
-        command.args(&directive_args);
-
-        let dep_paths: Vec<PathBuf> = module
-            .deps
-            .iter()
-            .filter_map(|dep| outputs.get(dep.as_str()).cloned())
-            .collect();
-        let classpath = kotlinc_classpath(test.annotations.as_deref(), &dep_paths);
-        if !classpath.is_empty() {
-            let joined =
-                std::env::join_paths(&classpath).context("joining module classpath for kotlinc")?;
-            command.arg("-cp").arg(&joined);
-        }
-        if !dep_paths.is_empty() {
-            let friends: Vec<String> = dep_paths
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            command.arg(format!("-Xfriend-paths={}", friends.join(",")));
-        }
-
-        command.arg("-d").arg(&classes);
-        for (_, path, _) in &module.files {
-            command.arg(path);
-        }
-
-        let output = command
+        let args = kotlinc_args_for_unit(test, unit, &prior, &classes)?;
+        let output = Command::new(kotlinc)
+            .args(&args)
             .output()
             .context("running kotlinc — is it on PATH?")?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         let mut source_error = false;
         for line in stderr.lines() {
             if let Some(mut diagnostic) = parse_kotlinc_line(line)
-                && let Some((report_name, _, lang)) =
-                    find_staged_file(module.files.iter(), &diagnostic.file)
+                && let Some((report_name, _, lang)) = find_staged_file(
+                    unit.modules.iter().flat_map(|m| m.files.iter()),
+                    &diagnostic.file,
+                )
             {
                 source_error |= diagnostic.level == Level::Error;
                 if *lang == Language::Kotlin {
@@ -131,7 +305,9 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
                 first_line(&stderr)
             )));
         }
-        outputs.insert(module.name.as_str(), classes);
+        for module in &unit.modules {
+            prior.classes.insert(module.name.as_str(), classes.clone());
+        }
     }
 
     Ok(ToolRun {
@@ -270,334 +446,5 @@ fn normal_components(path: &Path) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-
-    use vlie_common::parse_kotlin_testdata;
-
-    use super::super::super::keymap::KeyMap;
-    use super::super::super::report;
-    use super::super::StagedModule;
-    use super::*;
-
-    /// A diagnostic cut from `vlie check`'s list would read as compiler-only,
-    /// so the run asks for the whole list: the stand-in `vlie` reports its
-    /// finding only then.
-    #[cfg(unix)]
-    #[test]
-    fn a_kotlin_test_run_asks_vlie_for_every_diagnostic() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.kt");
-        let vlie = dir.path().join("vlie");
-        fs::write(
-            &vlie,
-            r#"#!/bin/sh
-case "$*" in *"--limit 0"*) ;; *) exit 0 ;; esac
-echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}'
-"#,
-        )
-        .unwrap();
-        fs::set_permissions(&vlie, fs::Permissions::from_mode(0o755)).unwrap();
-        let test = StagedTest {
-            name: "a.kt".to_string(),
-            project_dir: dir.path().to_path_buf(),
-            bundle: parse_kotlin_testdata("fun f() {}\n", "a.kt"),
-            annotations: None,
-            modules: vec![StagedModule {
-                name: "main".to_string(),
-                deps: Vec::new(),
-                root: dir.path().to_path_buf(),
-                files: vec![("a.kt".to_string(), file, Language::Kotlin)],
-            }],
-        };
-
-        let found = run_vlie_test(&vlie, &test, &dir.path().join("stdlib.jar")).unwrap();
-        assert_eq!(found.diagnostics.len(), 1);
-    }
-
-    #[test]
-    fn a_printed_path_names_a_staged_file_by_whole_components_only() {
-        let file =
-            |name: &str, path: &str| (name.to_string(), PathBuf::from(path), Language::Kotlin);
-        let files = [file("a", "/w/src/m0/a.kt"), file("ba", "/w/src/m0/ba.kt")];
-        let found = |printed: &str| find_staged_file(files.iter(), printed).map(|f| f.0.as_str());
-        assert_eq!(found("/w/src/m0/a.kt"), Some("a"));
-        assert_eq!(found("src/m0/ba.kt"), Some("ba"));
-        assert_eq!(found("./a.kt"), Some("a"));
-        assert_eq!(found("a.kt"), Some("a"));
-        assert_eq!(found("c.kt"), None);
-        assert_eq!(found("m0"), None);
-        assert_eq!(found(""), None);
-
-        let twins = [file("x", "/w/x/a.kt"), file("y", "/w/y/a.kt")];
-        assert_eq!(find_staged_file(twins.iter(), "a.kt"), None);
-        assert_eq!(
-            find_staged_file(twins.iter(), "y/a.kt").map(|f| f.0.as_str()),
-            Some("y")
-        );
-    }
-
-    /// Staged one-file bundles with stand-in `kotlinc` and `vlie` tools that
-    /// exit as scripted.
-    #[cfg(unix)]
-    struct Scripted {
-        dir: tempfile::TempDir,
-        tests: Vec<StagedTest>,
-        kotlinc: Vec<PathBuf>,
-        vlie: Vec<PathBuf>,
-    }
-
-    /// A `kotlinc` body that prints `stderr`, with `$FILE` the last argument,
-    /// and exits with `code`.
-    #[cfg(unix)]
-    fn kotlinc_says(stderr: &str, code: i32) -> String {
-        format!("for a; do FILE=$a; done\ncat >&2 <<EOF\n{stderr}\nEOF\nexit {code}")
-    }
-
-    #[cfg(unix)]
-    const KOTLINC_ERROR: &str = "$FILE:1:1: error: [TYPE_MISMATCH] mismatch";
-
-    /// A `vlie` body that prints one error on `file` and exits with `code`.
-    #[cfg(unix)]
-    fn vlie_says(file: &str, code: i32) -> String {
-        format!(
-            r#"echo '{{"file":"{file}","severity":"error","code":"K08001","range":{{"start":{{"line":0,"character":0}},"end":{{"line":0,"character":1}}}}}}'
-exit {code}"#
-        )
-    }
-
-    #[cfg(unix)]
-    impl Scripted {
-        fn new() -> Self {
-            Self {
-                dir: tempfile::tempdir().unwrap(),
-                tests: Vec::new(),
-                kotlinc: Vec::new(),
-                vlie: Vec::new(),
-            }
-        }
-
-        fn tool(dir: &Path, name: &str, body: &str) -> PathBuf {
-            use std::os::unix::fs::PermissionsExt;
-
-            let path = dir.join(name);
-            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-            path
-        }
-
-        /// Stages bundle `name` with one Kotlin file per module, each module
-        /// depending on the one before, and the given tool bodies.
-        fn bundle(&mut self, name: &str, files: &[&str], kotlinc: &str, vlie: &str) {
-            let project_dir = self.dir.path().join(name);
-            fs::create_dir_all(&project_dir).unwrap();
-            let modules = files
-                .iter()
-                .enumerate()
-                .map(|(idx, file)| StagedModule {
-                    name: format!("m{idx}"),
-                    deps: idx
-                        .checked_sub(1)
-                        .map(|p| format!("m{p}"))
-                        .into_iter()
-                        .collect(),
-                    root: project_dir.clone(),
-                    files: vec![(
-                        format!("{name}/{file}"),
-                        project_dir.join(format!("m{idx}")).join(file),
-                        Language::Kotlin,
-                    )],
-                })
-                .collect();
-            self.tests.push(StagedTest {
-                name: name.to_string(),
-                bundle: parse_kotlin_testdata("fun f() {}\n", files[0]),
-                modules,
-                project_dir: project_dir.clone(),
-                annotations: None,
-            });
-            self.kotlinc.push(if kotlinc.is_empty() {
-                project_dir.join("no-such-kotlinc")
-            } else {
-                Self::tool(&project_dir, "kotlinc", kotlinc)
-            });
-            self.vlie.push(Self::tool(&project_dir, "vlie", vlie));
-        }
-
-        fn compare(&self) -> report::Report {
-            let jar = self.dir.path().join("stdlib.jar");
-            let compiler = (self.tests.iter().zip(&self.kotlinc))
-                .map(|(test, tool)| run_kotlinc_test(tool, test))
-                .collect();
-            let analyzer = (self.tests.iter().zip(&self.vlie))
-                .map(|(test, tool)| run_vlie_test(tool, test, &jar))
-                .collect();
-            let runs = collect_runs(&self.tests, compiler, analyzer);
-            let mut report = report::compare(
-                &runs.file_names,
-                &runs.compiler,
-                &runs.vlie,
-                &KeyMap::from_entries(&[], &[], &[]),
-                BTreeMap::new(),
-            );
-            report.failed_runs = runs.failed;
-            report
-        }
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_file_both_tools_accept_is_a_valid_agreeing_comparison() {
-        let mut s = Scripted::new();
-        s.bundle("ok", &["a.kt"], &kotlinc_says("", 0), "exit 0");
-        let report = s.compare();
-        assert!(report.failed_runs.is_empty());
-        assert_eq!(report.summary.files_compiler_accepts, 1);
-        assert_eq!(report.summary.acceptance_agree, 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_ordinary_compilation_error_is_a_valid_comparison() {
-        let mut s = Scripted::new();
-        s.bundle(
-            "both",
-            &["a.kt"],
-            &kotlinc_says(KOTLINC_ERROR, 1),
-            &vlie_says("a.kt", 1),
-        );
-        s.bundle(
-            "missed",
-            &["a.kt"],
-            &kotlinc_says(KOTLINC_ERROR, 1),
-            "exit 0",
-        );
-        let report = s.compare();
-        assert!(report.failed_runs.is_empty());
-        assert_eq!(report.summary.files_compiler_accepts, 0);
-        assert_eq!(report.summary.acceptance_agree, 1);
-        assert_eq!(report.summary.acceptance_false_negative, 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn failed_runs_enter_no_figure_beside_the_valid_comparisons() {
-        let mut s = Scripted::new();
-        // Valid: both accept, and both reject.
-        s.bundle("accepted", &["a.kt"], &kotlinc_says("", 0), "exit 0");
-        s.bundle(
-            "rejected",
-            &["a.kt"],
-            &kotlinc_says(KOTLINC_ERROR, 1),
-            &vlie_says("a.kt", 1),
-        );
-        // A valid compiler error, but the analyzer crashed after printing one.
-        s.bundle(
-            "analyzer-crash",
-            &["a.kt"],
-            &kotlinc_says(KOTLINC_ERROR, 1),
-            &vlie_says("a.kt", 101),
-        );
-        // A crashed compiler with a valid analyzer diagnostic, which follows a
-        // parsed diagnostic as on `javaInheritsPrivateKtClassDisabled.kt`.
-        s.bundle(
-            "compiler-crash",
-            &["a.kt"],
-            &kotlinc_says(&format!("{KOTLINC_ERROR}\nexception: backend failed"), 2),
-            &vlie_says("a.kt", 1),
-        );
-        // The second module crashes after the first emitted an error.
-        s.bundle(
-            "late-crash",
-            &["a.kt", "b.kt"],
-            &format!(
-                "case \"$*\" in */classes/m1*) echo 'backend exception' >&2; exit 2;; esac\n{}",
-                kotlinc_says(KOTLINC_ERROR, 1)
-            ),
-            &vlie_says("a.kt", 1),
-        );
-        s.bundle("killed", &["a.kt"], "kill -9 $$", "exit 0");
-        // An error exit holding only a warning has no source error.
-        s.bundle(
-            "warning-only",
-            &["a.kt"],
-            &kotlinc_says("$FILE:1:1: warning: [UNUSED_VARIABLE] unused", 1),
-            &vlie_says("a.kt", 1),
-        );
-        // An error naming an unrelated source is no source error either.
-        s.bundle(
-            "unrelated",
-            &["ba.kt"],
-            &kotlinc_says("a.kt:1:1: error: [TYPE_MISMATCH] m", 1),
-            "exit 0",
-        );
-        // The compiler didn't start.
-        s.bundle("not-started", &["a.kt"], "", "exit 0");
-
-        let report = s.compare();
-
-        let failed: Vec<_> = report
-            .failed_runs
-            .iter()
-            .map(|f| (f.bundle.as_str(), f.tool))
-            .collect();
-        assert_eq!(
-            failed,
-            [
-                ("analyzer-crash", "vlie"),
-                ("compiler-crash", "kotlinc"),
-                ("late-crash", "kotlinc"),
-                ("killed", "kotlinc"),
-                ("warning-only", "kotlinc"),
-                ("unrelated", "kotlinc"),
-                ("not-started", "kotlinc"),
-            ]
-        );
-        let reasons: Vec<&str> = report
-            .failed_runs
-            .iter()
-            .map(|f| f.reason.as_str())
-            .collect();
-        assert!(reasons[0].contains("status 101"));
-        assert!(reasons[1].contains("status 2"));
-        assert!(reasons[2].contains("status 2") && reasons[2].contains("backend exception"));
-        assert!(reasons[3].contains("signal"));
-        assert!(reasons[4].contains("no source error"));
-        assert!(reasons[5].contains("no source error"));
-        assert!(reasons[6].contains("running kotlinc"));
-        let json = serde_json::to_value(&report.failed_runs).unwrap();
-        assert_eq!(json[0]["bundle"], "analyzer-crash");
-        assert_eq!(json[0]["tool"], "vlie");
-
-        // Only the two valid comparisons count, in every figure.
-        let files: Vec<_> = report.files.iter().map(|f| f.file.as_str()).collect();
-        assert_eq!(files, ["accepted/a.kt", "rejected/a.kt"]);
-        let s = &report.summary;
-        assert_eq!(s.files_compiler_accepts, 1);
-        assert_eq!(s.acceptance_agree, 2);
-        assert_eq!(s.acceptance_false_positive + s.acceptance_false_negative, 0);
-        assert_eq!(s.position_paired, 1);
-        assert_eq!(s.position_compiler_only, 0);
-        assert_eq!(s.position_vlie_only, 0);
-        assert_eq!(s.code_unmapped, 1);
-        assert_eq!(s.code_match + s.code_differ, 0);
-        assert_eq!(report.lines.len(), 1);
-        assert_eq!(report.lines[0].file, "rejected/a.kt");
-        assert_eq!(report.unmapped_keys.get("TYPE_MISMATCH"), Some(&1));
-        assert_eq!(report.unmapped_keys.len(), 1);
-        assert!(report.vlie_only.is_empty());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn both_tools_failing_names_both_runs() {
-        let mut s = Scripted::new();
-        s.bundle("both", &["a.kt"], &kotlinc_says("", 2), "exit 2");
-        let report = s.compare();
-        let tools: Vec<_> = report.failed_runs.iter().map(|f| f.tool).collect();
-        assert_eq!(tools, ["kotlinc", "vlie"]);
-        assert!(report.files.is_empty());
-    }
-}
+#[path = "runs_tests.rs"]
+mod tests;

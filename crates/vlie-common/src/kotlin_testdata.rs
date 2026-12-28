@@ -95,9 +95,17 @@ pub struct KotlinTestModule {
     /// Module identifier from `// MODULE: <name>` or `"main"` for tests with
     /// no module headers.
     pub name: String,
-    /// Names of earlier modules this module depends on, from `// MODULE:
-    /// name(dep1, dep2)(friend1)` parenthesized dependency groups.
+    /// Names of earlier modules this module depends on, from the first
+    /// parenthesized group of `// MODULE: name(deps)(friends)(refines)`.
     pub deps: Vec<String>,
+    /// Names of earlier modules whose `internal` declarations this module can
+    /// access, from the second parenthesized group of
+    /// `// MODULE: name(deps)(friends)(refines)`.
+    pub friends: Vec<String>,
+    /// Names of common or intermediate fragments this module refines
+    /// (`dependsOn` edges), from the third parenthesized group of
+    /// `// MODULE: name(deps)(friends)(refines)`.
+    pub refines: Vec<String>,
     /// Files belonging to this module, in document order.
     pub files: Vec<KotlinTestFile>,
 }
@@ -138,6 +146,63 @@ impl KotlinTestBundle {
     pub fn is_empty(&self) -> bool {
         self.modules.iter().all(|m| m.files.is_empty())
     }
+
+    /// Whether any module in the bundle refines another module (`dependsOn`
+    /// edge in the third parenthesized group of `// MODULE:`).
+    pub fn has_refines(&self) -> bool {
+        self.modules.iter().any(|m| !m.refines.is_empty())
+    }
+
+    /// Whether this multiplatform bundle declares a non-JVM platform fragment
+    /// (such as `m2-js`, `js`, `commonJS`, `m2-native`, or `wasmJs`).
+    pub fn has_non_jvm_platform_fragment(&self) -> bool {
+        self.has_refines()
+            && self
+                .modules
+                .iter()
+                .any(|m| is_non_jvm_fragment_name(&m.name))
+    }
+}
+
+/// Whether a multiplatform fragment name identifies a non-JVM platform
+/// fragment by splitting on `-`, `_`, and camelCase boundaries.
+fn is_non_jvm_fragment_name(name: &str) -> bool {
+    let mut token = String::new();
+    let mut prev_lower = false;
+    let is_non_jvm_token = |t: &str| {
+        matches!(
+            t,
+            "js" | "native"
+                | "wasm"
+                | "wasmjs"
+                | "wasmwasi"
+                | "ios"
+                | "macos"
+                | "linux"
+                | "mingw"
+                | "tvos"
+                | "watchos"
+        )
+    };
+    for ch in name.chars() {
+        if ch == '-' || ch == '_' {
+            if is_non_jvm_token(&token) {
+                return true;
+            }
+            token.clear();
+            prev_lower = false;
+            continue;
+        }
+        if prev_lower && ch.is_ascii_uppercase() {
+            if is_non_jvm_token(&token) {
+                return true;
+            }
+            token.clear();
+        }
+        token.push(ch.to_ascii_lowercase());
+        prev_lower = ch.is_ascii_lowercase();
+    }
+    is_non_jvm_token(&token)
 }
 
 /// Strip the Kotlin compiler `testData` inline diagnostic markers from Kotlin
@@ -262,6 +327,8 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
             modules: vec![KotlinTestModule {
                 name: "main".to_string(),
                 deps: Vec::new(),
+                friends: Vec::new(),
+                refines: Vec::new(),
                 files: vec![KotlinTestFile {
                     name: default_file_name.to_string(),
                     language: Language::Kotlin,
@@ -279,7 +346,12 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
     } in sections
     {
         if kind == KotlinTestSectionKind::Module {
-            let (name, deps) = parse_module_header(&tag);
+            let ParsedModuleHeader {
+                name,
+                deps,
+                friends,
+                refines,
+            } = parse_module_header(&tag);
             let mut files = Vec::new();
             let stripped = strip_kotlin_diagnostic_markers(&body);
             if has_non_comment_code(&stripped) {
@@ -289,7 +361,13 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
                     content: stripped,
                 });
             }
-            modules.push(KotlinTestModule { name, deps, files });
+            modules.push(KotlinTestModule {
+                name,
+                deps,
+                friends,
+                refines,
+                files,
+            });
             continue;
         }
         if tag.ends_with(".kts") {
@@ -303,6 +381,8 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
             modules.push(KotlinTestModule {
                 name: "main".to_string(),
                 deps: Vec::new(),
+                friends: Vec::new(),
+                refines: Vec::new(),
                 files: Vec::new(),
             });
         }
@@ -314,7 +394,13 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
             });
         }
     }
-    modules.retain(|m| !m.files.is_empty());
+    let refined_names: Vec<String> = modules
+        .iter()
+        .flat_map(|m| m.refines.iter().cloned())
+        .collect();
+    modules.retain(|m| {
+        !m.files.is_empty() || !m.refines.is_empty() || refined_names.iter().any(|r| r == &m.name)
+    });
 
     KotlinTestBundle {
         directives,
@@ -322,31 +408,53 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
     }
 }
 
-/// Parses `name(dep1, dep2)(friend1)` into `(name, [dep1, dep2, friend1])`.
-fn parse_module_header(raw: &str) -> (String, Vec<String>) {
+/// Parsed components of a `// MODULE: name(deps)(friends)(refines)` header.
+struct ParsedModuleHeader {
+    name: String,
+    deps: Vec<String>,
+    friends: Vec<String>,
+    refines: Vec<String>,
+}
+
+/// Parses `name(deps)(friends)(refines)` into its named components.
+fn parse_module_header(raw: &str) -> ParsedModuleHeader {
     let raw = raw.trim();
     let Some((name, rest)) = raw.split_once('(') else {
         let name = raw.split_whitespace().next().unwrap_or("main");
-        return (name.to_string(), Vec::new());
+        return ParsedModuleHeader {
+            name: name.to_string(),
+            deps: Vec::new(),
+            friends: Vec::new(),
+            refines: Vec::new(),
+        };
     };
     let name = name.trim();
     let name = if name.is_empty() { "main" } else { name };
-    let mut deps = Vec::new();
+    let mut groups: [Vec<String>; 3] = Default::default();
     let mut tail = format!("({rest}");
-    while let Some(open) = tail.find('(') {
+    for group in &mut groups {
+        let Some(open) = tail.find('(') else {
+            break;
+        };
         let after = &tail[open + 1..];
         let Some(close) = after.find(')') else {
             break;
         };
-        for dep in after[..close].split([',', ' ']) {
-            let dep = dep.trim();
-            if !dep.is_empty() && !deps.iter().any(|d| d == dep) {
-                deps.push(dep.to_string());
+        for item in after[..close].split([',', ' ']) {
+            let item = item.trim();
+            if !item.is_empty() && !group.iter().any(|existing| existing == item) {
+                group.push(item.to_string());
             }
         }
         tail = after[close + 1..].to_string();
     }
-    (name.to_string(), deps)
+    let [deps, friends, refines] = groups;
+    ParsedModuleHeader {
+        name: name.to_string(),
+        deps,
+        friends,
+        refines,
+    }
 }
 
 fn classify_file(name: &str, body: &str) -> Option<(Language, String)> {
@@ -537,13 +645,116 @@ fun g() {}
 ";
         let bundle = parse_kotlin_testdata(raw, "test.kt");
         assert!(!bundle.is_mixed());
+        assert!(!bundle.has_refines());
         assert_eq!(bundle.modules.len(), 3);
         assert_eq!(bundle.modules[0].name, "m1");
         assert!(bundle.modules[0].deps.is_empty());
+        assert!(bundle.modules[0].friends.is_empty());
+        assert!(bundle.modules[0].refines.is_empty());
         assert_eq!(bundle.modules[1].name, "m2");
-        assert_eq!(bundle.modules[1].deps, vec!["m1"]);
+        assert!(bundle.modules[1].deps.is_empty());
+        assert_eq!(bundle.modules[1].friends, vec!["m1"]);
+        assert!(bundle.modules[1].refines.is_empty());
         assert_eq!(bundle.modules[2].name, "m3");
         assert_eq!(bundle.modules[2].deps, vec!["m1", "m2"]);
+        assert!(bundle.modules[2].friends.is_empty());
+        assert!(bundle.modules[2].refines.is_empty());
+    }
+
+    #[test]
+    fn parses_module_header_deps_friends_and_refines_groups() {
+        let raw = "\
+// MODULE: m0
+// FILE: m0.kt
+class M0
+// MODULE: m1(m0)
+// FILE: m1.kt
+class M1
+// MODULE: m2()(m0, m1)
+// FILE: m2.kt
+class M2
+// MODULE: m3()()(m0, m1)
+// FILE: m3.kt
+class M3
+// MODULE: m4(m0)(m1)()
+// FILE: m4.kt
+class M4
+// MODULE: m5(m0)()(m1)
+// FILE: m5.kt
+class M5
+// MODULE: m6()(m0)(m1)
+// FILE: m6.kt
+class M6
+// MODULE: m7(m0, m1)(m2)(m3, m4)
+// FILE: m7.kt
+class M7
+// MODULE: m8()()()
+// FILE: m8.kt
+class M8
+";
+        let bundle = parse_kotlin_testdata(raw, "groups.kt");
+        assert!(bundle.has_refines());
+        assert!(!bundle.has_non_jvm_platform_fragment());
+        assert_eq!(bundle.modules.len(), 9);
+        let check = |idx: usize, name: &str, deps: &[&str], friends: &[&str], refines: &[&str]| {
+            let m = &bundle.modules[idx];
+            assert_eq!(m.name, name);
+            assert_eq!(m.deps, deps);
+            assert_eq!(m.friends, friends);
+            assert_eq!(m.refines, refines);
+        };
+        check(0, "m0", &[], &[], &[]);
+        check(1, "m1", &["m0"], &[], &[]);
+        check(2, "m2", &[], &["m0", "m1"], &[]);
+        check(3, "m3", &[], &[], &["m0", "m1"]);
+        check(4, "m4", &["m0"], &["m1"], &[]);
+        check(5, "m5", &["m0"], &[], &["m1"]);
+        check(6, "m6", &[], &["m0"], &["m1"]);
+        check(7, "m7", &["m0", "m1"], &["m2"], &["m3", "m4"]);
+        check(8, "m8", &[], &[], &[]);
+    }
+
+    #[test]
+    fn retains_empty_kmp_fragment_modules_and_detects_non_jvm_fragments() {
+        let empty_platform = "\
+// MODULE: common
+// FILE: common.kt
+expect class Missing
+// MODULE: platform()()(common)
+";
+        let bundle = parse_kotlin_testdata(empty_platform, "empty_platform.kt");
+        assert!(bundle.has_refines());
+        assert!(!bundle.has_non_jvm_platform_fragment());
+        assert_eq!(bundle.modules.len(), 2);
+        assert_eq!(bundle.modules[0].name, "common");
+        assert_eq!(bundle.modules[1].name, "platform");
+        assert_eq!(bundle.modules[1].refines, vec!["common"]);
+        assert!(bundle.modules[1].files.is_empty());
+
+        for non_jvm in [
+            "// MODULE: m1-common\nexpect class A\n// MODULE: m2-js()()(m1-common)\nactual class A\n",
+            "// MODULE: common\nexpect class A\n// MODULE: commonJS()()(common)\nactual class A\n",
+            "// MODULE: common\nexpect class A\n// MODULE: js()()(common)\nactual class A\n",
+            "// MODULE: m1-common\nexpect class A\n// MODULE: m2-native()()(m1-common)\nactual class A\n",
+            "// MODULE: m1-common\nexpect class A\n// MODULE: wasmJs()()(m1-common)\nactual class A\n",
+        ] {
+            let b = parse_kotlin_testdata(non_jvm, "non_jvm.kt");
+            assert!(
+                b.has_non_jvm_platform_fragment(),
+                "expected non-JVM: {non_jvm}"
+            );
+        }
+
+        let jvm = "\
+// MODULE: m1-common
+expect class A
+// MODULE: intermediate()()(m1-common)
+// MODULE: m2-jvm()()(intermediate)
+actual class A
+";
+        let b = parse_kotlin_testdata(jvm, "jvm.kt");
+        assert!(b.has_refines());
+        assert!(!b.has_non_jvm_platform_fragment());
     }
 
     #[test]

@@ -228,7 +228,7 @@ hides which one moved.
 - revised: 2026-11-02
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs,
-  crates/vlie-oracle/src/oracle/kotlin_testdata/runs.rs]
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
 MUST report whether `javac` or `kotlinc` accepts the file and whether
@@ -287,7 +287,7 @@ can't be compared with a later one.
 - revised: 2026-11-02
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/report.rs,
-  crates/vlie-oracle/src/oracle/kotlin_testdata/runs.rs]
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs]
 
 A conformance figure computed only from code that compiles MUST be
 reported as a false-positive measure.
@@ -312,9 +312,12 @@ agrees with Vlie by construction.
 
 - class: functional
 - status: approved
-- revised: 2026-11-02
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs,
+- tests: [crates/vlie-common/src/kotlin_testdata.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/tests.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs_tests.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
   crates/vlie-oracle/src/oracle/test_dependencies.rs,
   crates/vlie-oracle/tests/kotlin_testdata.rs]
 
