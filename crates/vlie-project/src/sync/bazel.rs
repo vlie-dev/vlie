@@ -144,16 +144,20 @@ fn extract_with_bazel(
         target_patterns.join(" ")
     ));
 
-    let mut output = run_aspect_build(
+    let build = AspectBuild {
         bazel,
         root,
-        &aspect_dir,
-        &bep_path,
-        initial_mode,
-        scoped,
-        &target_patterns,
-        options,
-    )?;
+        aspect_dir: &aspect_dir,
+        repo_mode: initial_mode,
+        aspect_name: if scoped {
+            SCOPED_ASPECT_NAME
+        } else {
+            FULL_ASPECT_NAME
+        },
+        target_patterns: &target_patterns,
+        bep_path: &bep_path,
+    };
+    let mut output = build.run(options)?;
 
     // When `bazel info release` did not report a version (for example, a
     // development build) and Bazel rejects `--inject_repository`, fall back
@@ -164,16 +168,12 @@ fn extract_with_bazel(
     {
         let _ = fs::remove_file(&bep_path);
         let legacy_dir = prepare_aspect_repo(&aspect_source(false), options)?;
-        output = run_aspect_build(
-            bazel,
-            root,
-            &legacy_dir,
-            &bep_path,
-            AspectRepoMode::OverrideCanonical,
-            scoped,
-            &target_patterns,
-            options,
-        )?;
+        output = AspectBuild {
+            aspect_dir: &legacy_dir,
+            repo_mode: AspectRepoMode::OverrideCanonical,
+            ..build
+        }
+        .run(options)?;
     }
 
     let elapsed = started.elapsed();
@@ -399,63 +399,67 @@ fn write_if_changed(path: &Path, content: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal helper passing Bazel invocation parameters"
-)]
-fn run_aspect_build(
-    bazel: &Path,
-    root: &Path,
-    aspect_dir: &Path,
-    bep_path: &Path,
-    mode: AspectRepoMode,
-    scoped: bool,
-    target_patterns: &[&str],
-    options: &SyncOptions,
-) -> Result<Output, SyncError> {
-    let aspect_name = if scoped {
-        SCOPED_ASPECT_NAME
-    } else {
-        FULL_ASPECT_NAME
-    };
-    let (repo_flag, repo_prefix) = match mode {
-        AspectRepoMode::Inject => (
-            format!(
-                "--inject_repository={ASPECT_REPO_NAME}={}",
-                aspect_dir.display()
+/// One `bazel build` that runs the bundled aspect over a workspace.
+#[derive(Copy, Clone)]
+struct AspectBuild<'a> {
+    bazel: &'a Path,
+    root: &'a Path,
+    /// The repository that holds the bundled aspect.
+    aspect_dir: &'a Path,
+    repo_mode: AspectRepoMode,
+    aspect_name: &'a str,
+    target_patterns: &'a [&'a str],
+    /// The file Bazel writes its build events to.
+    bep_path: &'a Path,
+}
+
+impl AspectBuild<'_> {
+    fn run(&self, options: &SyncOptions) -> Result<Output, SyncError> {
+        let (repo_flag, repo_prefix) = match self.repo_mode {
+            AspectRepoMode::Inject => (
+                format!(
+                    "--inject_repository={ASPECT_REPO_NAME}={}",
+                    self.aspect_dir.display()
+                ),
+                "@",
             ),
-            "@",
-        ),
-        AspectRepoMode::OverrideApparent => (
-            format!(
-                "--override_repository={ASPECT_REPO_NAME}={}",
-                aspect_dir.display()
+            AspectRepoMode::OverrideApparent => (
+                format!(
+                    "--override_repository={ASPECT_REPO_NAME}={}",
+                    self.aspect_dir.display()
+                ),
+                "@",
             ),
-            "@",
-        ),
-        AspectRepoMode::OverrideCanonical => (
-            format!(
-                "--override_repository={ASPECT_REPO_NAME}={}",
-                aspect_dir.display()
+            AspectRepoMode::OverrideCanonical => (
+                format!(
+                    "--override_repository={ASPECT_REPO_NAME}={}",
+                    self.aspect_dir.display()
+                ),
+                "@@",
             ),
-            "@@",
-        ),
-    };
-    let aspect_spec = format!("{repo_prefix}{ASPECT_REPO_NAME}//:vlie_aspect.bzl%{aspect_name}");
-    let mut cmd = Command::new(bazel);
-    cmd.current_dir(root)
-        .arg("build")
-        .arg(repo_flag)
-        .arg(format!("--aspects={aspect_spec}"))
-        .arg("--output_groups=vlie_info,vlie_artifacts")
-        .arg("--keep_going")
-        .arg(format!("--build_event_json_file={}", bep_path.display()));
-    if options.offline {
-        cmd.arg("--nofetch");
+        };
+        let aspect_spec = format!(
+            "{repo_prefix}{ASPECT_REPO_NAME}//:vlie_aspect.bzl%{}",
+            self.aspect_name
+        );
+        let mut cmd = Command::new(self.bazel);
+        cmd.current_dir(self.root)
+            .arg("build")
+            .arg(repo_flag)
+            .arg(format!("--aspects={aspect_spec}"))
+            .arg("--output_groups=vlie_info,vlie_artifacts")
+            .arg("--keep_going")
+            .arg(format!(
+                "--build_event_json_file={}",
+                self.bep_path.display()
+            ));
+        if options.offline {
+            cmd.arg("--nofetch");
+        }
+        cmd.arg("--");
+        cmd.args(self.target_patterns);
+        tool::run(&mut cmd, BuildTool::Bazel, options)
     }
-    cmd.arg("--");
-    cmd.args(target_patterns);
-    tool::run(&mut cmd, BuildTool::Bazel, options)
 }
 
 fn unrecognized_inject_flag(output: &Output) -> bool {

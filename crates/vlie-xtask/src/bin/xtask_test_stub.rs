@@ -89,6 +89,21 @@ fn read_content_length(input: &mut impl BufRead) -> Result<Option<Value>> {
     }
 }
 
+/// The value `message` holds under `key`, which can be null. Indexing reads an
+/// absent key as null, so a check through it passes on a message without one.
+fn field<'a>(message: &'a Value, key: &str) -> Result<&'a Value> {
+    message
+        .get(key)
+        .with_context(|| format!("missing `{key}` in {message}"))
+}
+
+/// The id of `request`, which its client counts up.
+fn request_id(request: &Value) -> Result<i64> {
+    field(request, "id")?
+        .as_i64()
+        .with_context(|| format!("`id` is not a number in {request}"))
+}
+
 fn write_content_length(output: &mut impl Write, message: &Value) -> Result<()> {
     let body = serde_json::to_vec(message)?;
     write!(output, "Content-Length: {}\r\n\r\n", body.len())?;
@@ -215,7 +230,7 @@ fn run_smoke() -> Result<ExitCode> {
     if mode == "initialize-cancelled" {
         write_jsonrpc_cl(
             &mut writer,
-            json!({"id": init["id"], "error": {"code": -32802, "message": "injected error"}}),
+            json!({"id": field(&init, "id")?, "error": {"code": -32802, "message": "injected error"}}),
         )?;
         return Ok(ExitCode::SUCCESS);
     }
@@ -225,7 +240,7 @@ fn run_smoke() -> Result<ExitCode> {
     }
     write_jsonrpc_cl(
         &mut writer,
-        json!({"id": init["id"], "result": {"capabilities": {"diagnosticProvider": {}}}}),
+        json!({"id": field(&init, "id")?, "result": {"capabilities": {"diagnosticProvider": {}}}}),
     )?;
     read_method(&mut reader, "initialized")?.context("missing initialized")?;
     write_jsonrpc_cl(
@@ -255,7 +270,7 @@ fn run_smoke() -> Result<ExitCode> {
         if mode == "pull-error" {
             write_jsonrpc_cl(
                 &mut writer,
-                json!({"id": request["id"], "error": {"code": -32603, "message": "injected error"}}),
+                json!({"id": field(&request, "id")?, "error": {"code": -32603, "message": "injected error"}}),
             )?;
             return Ok(ExitCode::SUCCESS);
         }
@@ -265,13 +280,13 @@ fn run_smoke() -> Result<ExitCode> {
             loop {
                 write_jsonrpc_cl(
                     &mut writer,
-                    json!({"id": request["id"], "error": {"code": -32802, "message": "injected error"}}),
+                    json!({"id": field(&request, "id")?, "error": {"code": -32802, "message": "injected error"}}),
                 )?;
                 let Some(retry) = read_method(&mut reader, "textDocument/diagnostic")? else {
                     return Ok(ExitCode::SUCCESS);
                 };
                 ensure!(
-                    retry["id"].as_i64() > request["id"].as_i64(),
+                    request_id(&retry)? > request_id(&request)?,
                     "retry id did not increase: {retry}"
                 );
                 ensure!(retry["params"] == request["params"]);
@@ -293,12 +308,15 @@ fn run_smoke() -> Result<ExitCode> {
         };
         write_jsonrpc_cl(
             &mut writer,
-            json!({"id": request["id"], "result": {"kind": "full", "items": items}}),
+            json!({"id": field(&request, "id")?, "result": {"kind": "full", "items": items}}),
         )?;
     }
 
     let shutdown = read_method(&mut reader, "shutdown")?.context("missing shutdown")?;
-    write_jsonrpc_cl(&mut writer, json!({"id": shutdown["id"], "result": null}))?;
+    write_jsonrpc_cl(
+        &mut writer,
+        json!({"id": field(&shutdown, "id")?, "result": null}),
+    )?;
     read_method(&mut reader, "exit")?.context("missing exit")?;
     Ok(ExitCode::from(if mode == "lsp-exit" { 3 } else { 0 }))
 }
@@ -405,10 +423,8 @@ fn run_pgo_engine() -> Result<ExitCode> {
     } else if command == "mcp" {
         while let Some(msg) = read_newline_json(&mut reader)? {
             let mut reply = answer(&msg);
-            if let Some(obj) = reply.as_object_mut()
-                && let Some(id) = msg.get("id")
-            {
-                obj.insert("id".into(), id.clone());
+            if let Some(obj) = reply.as_object_mut() {
+                obj.insert("id".into(), field(&msg, "id")?.clone());
             }
             write_newline_json(&mut writer, &reply)?;
         }
@@ -460,7 +476,10 @@ fn run_pgo_trace() -> Result<ExitCode> {
                 "method": msg.get("method").cloned().unwrap_or(Value::Null),
                 "params": msg.get("params").cloned().unwrap_or(Value::Null),
             }));
-            write_newline_json(&mut writer, &json!({"id": msg["id"], "result": {}}))?;
+            write_newline_json(
+                &mut writer,
+                &json!({"id": field(&msg, "id")?, "result": {}}),
+            )?;
         }
     }
 
@@ -490,14 +509,14 @@ fn run_server_lsp_retries() -> Result<ExitCode> {
     let req1 = read_content_length(&mut reader)?.context("missing req1")?;
     write_content_length(
         &mut writer,
-        &json!({"id": req1["id"], "error": {"code": -32801, "message": "modified"}}),
+        &json!({"id": field(&req1, "id")?, "error": {"code": -32801, "message": "modified"}}),
     )?;
 
     // 2nd attempt: ServerCancelled (-32802)
     let req2 = read_content_length(&mut reader)?.context("missing req2")?;
     write_content_length(
         &mut writer,
-        &json!({"id": req2["id"], "error": {"code": -32802, "message": "cancelled"}}),
+        &json!({"id": field(&req2, "id")?, "error": {"code": -32802, "message": "cancelled"}}),
     )?;
 
     // 3rd attempt: server-to-client requests before reply
@@ -518,13 +537,13 @@ fn run_server_lsp_retries() -> Result<ExitCode> {
     )?;
     let reg_reply = read_content_length(&mut reader)?.context("missing reg_reply")?;
     ensure!(
-        reg_reply["id"] == json!(901) && reg_reply["result"].is_null(),
+        reg_reply["id"] == json!(901) && reg_reply.get("result") == Some(&Value::Null),
         "unexpected registerCapability reply: {reg_reply}"
     );
 
     write_content_length(
         &mut writer,
-        &json!({"id": req3["id"], "result": {"ok": true}}),
+        &json!({"id": field(&req3, "id")?, "result": {"ok": true}}),
     )?;
     write_content_length(
         &mut writer,
@@ -546,7 +565,7 @@ fn run_server_mcp_echo() -> Result<ExitCode> {
     while let Some(msg) = read_newline_json(&mut reader)? {
         write_newline_json(
             &mut writer,
-            &json!({"id": msg["id"], "result": {"echo": msg["method"]}}),
+            &json!({"id": field(&msg, "id")?, "result": {"echo": field(&msg, "method")?}}),
         )?;
     }
     Ok(ExitCode::SUCCESS)
@@ -561,7 +580,7 @@ fn run_server_mcp_cancel() -> Result<ExitCode> {
     while let Some(msg) = read_newline_json(&mut reader)? {
         write_newline_json(
             &mut writer,
-            &json!({"id": msg["id"], "error": {"code": -32802, "message": "busy"}}),
+            &json!({"id": field(&msg, "id")?, "error": {"code": -32802, "message": "busy"}}),
         )?;
     }
     Ok(ExitCode::SUCCESS)

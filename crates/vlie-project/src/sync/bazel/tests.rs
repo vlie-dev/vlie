@@ -850,6 +850,25 @@ exit 0
     let logged = fs::read_to_string(&args_log).unwrap();
     assert!(logged.contains("--inject_repository="), "{logged}");
     assert!(logged.contains("--override_repository="), "{logged}");
+
+    // The retry changes the aspect repository alone: a scoped sync keeps its
+    // aspect and its target patterns.
+    fs::remove_file(&args_log).unwrap();
+    let options = trusted_options(root)
+        .with_bazel_targets(vec!["//app/...".to_owned(), "-//app/old/...".to_owned()]);
+    extract_with_bazel(&fake_bazel, root, &options).unwrap();
+    let logged = fs::read_to_string(&args_log).unwrap();
+    let builds: Vec<&str> = logged.lines().filter(|l| l.starts_with("build ")).collect();
+    assert_eq!(builds.len(), 2, "{logged}");
+    for (build, repository, aspect) in [
+        (builds[0], "--inject_repository=", "@vlie_bazel_aspect"),
+        (builds[1], "--override_repository=", "@@vlie_bazel_aspect"),
+    ] {
+        assert!(build.contains(repository), "{build}");
+        let aspect = format!("--aspects={aspect}//:vlie_aspect.bzl%vlie_java_scoped_aspect ");
+        assert!(build.contains(&aspect), "{build}");
+        assert!(build.ends_with(" -- //app/... -//app/old/..."), "{build}");
+    }
 }
 
 /// Direct model-builder tests: shell-escaped `javac_options` tokenization,
