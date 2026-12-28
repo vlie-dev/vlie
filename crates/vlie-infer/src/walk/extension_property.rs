@@ -58,47 +58,43 @@ pub(super) fn on_receiver_matching<'db>(
     if receiver.has_error(ctx.db) {
         return None;
     }
-    taking(ctx, expr, name, receiver, accepts).or_else(|| {
+    taking_receiver(ctx, expr, name, receiver, accepts).or_else(|| {
         // Recovery for a nullable receiver no property takes: the access
         // itself reports it.
         (receiver.nullability(ctx.db) == Nullability::Nullable).then(|| {
             let not_null = Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull);
-            taking(ctx, expr, name, not_null, accepts)
+            taking_receiver(ctx, expr, name, not_null, accepts)
         })?
     })
 }
 
-/// The extension property of the nearest level that takes `receiver` as it is
-/// written, a nullable one included.
+/// The accepted extension property of the nearest level that takes `receiver`
+/// as it is written, a nullable one included (Kotlin specification, "Overload
+/// resolution": a candidate is applicable only when the receiver is a subtype
+/// of the one it declares). Only the chosen property's type counts as used.
 pub(super) fn taking_receiver<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-    name: &str,
-    receiver: Type<'db>,
-) -> Option<Property<'db>> {
-    taking(ctx, expr, name, receiver, &|_| true)
-}
-
-fn taking<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     receiver: Type<'db>,
     accepts: &dyn Fn(&Property<'db>) -> bool,
 ) -> Option<Property<'db>> {
-    let read = |name: &ResolvedName<'db>, dispatch| {
+    let probe = |name: &ResolvedName<'db>, dispatch| {
         let property = Candidate::extension_property(ctx, name, dispatch)?;
-        let ty = super::delegate::extension_result(ctx, &property, receiver)?;
-        Some(Property {
+        let result = super::delegate::extension_probe(ctx, &property, receiver)?;
+        let property = Property {
             name: name.clone(),
-            ty,
+            ty: result.probe(),
             dispatch,
-        })
+        };
+        Some((property, result))
     };
     let level = in_scope(ctx, expr, name, &|candidate, dispatch| {
-        ctx.reads_if(|| read(candidate, dispatch).is_some_and(|property| accepts(&property)))
+        ctx.reads_if(|| probe(candidate, dispatch).is_some_and(|(property, _)| accepts(&property)))
     })?;
-    read(&most_specific(ctx, &level, receiver), level.dispatch)
+    let (mut property, result) = probe(&most_specific(ctx, &level, receiver), level.dispatch)?;
+    property.ty = result.read(ctx);
+    Some(property)
 }
 
 /// The accepted properties of the nearest level of the tower that has one.
@@ -110,8 +106,9 @@ struct Level<'db> {
 }
 
 /// The property of `level` whose extension receiver is the most specific, by
-/// the rule that selects among overloaded functions. The first one stands for
-/// an ambiguous level.
+/// the rule that selects among overloaded functions (Kotlin specification,
+/// "Choosing the most specific candidate from the overload candidate set").
+/// The first one stands for an ambiguous level.
 fn most_specific<'db>(
     ctx: &InferenceContext<'db>,
     level: &Level<'db>,

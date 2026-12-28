@@ -351,10 +351,31 @@ pub(super) fn body_class_property_type<'db>(
     class: TypeId<'db>,
     property: &PropertyItem,
 ) -> Option<Type<'db>> {
+    match body_class_property_source(ctx, class, property)? {
+        BodyClassType::Written(ty) => Some(ty),
+        BodyClassType::Inferred(body) => ctx.implicit_return_type(body),
+    }
+}
+
+/// Where the type of a property of a class declared in a body comes from.
+pub(super) enum BodyClassType<'db> {
+    /// The type the property declares.
+    Written(Type<'db>),
+    /// The body that types a property declaring none.
+    Inferred(FunctionLoc<'db>),
+}
+
+/// The source of the type of `property` of the body class `class`, found
+/// without recording that this body uses it.
+pub(super) fn body_class_property_source<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    property: &PropertyItem,
+) -> Option<BodyClassType<'db>> {
     let file = ctx.func.file(ctx.db);
     if let Some(ty) = read_type_ref(ctx, Some(class), file, property) {
-        return Some(super::resolve::resolve_body_class_signature_type(
-            ctx, class, ty,
+        return Some(BodyClassType::Written(
+            super::resolve::resolve_body_class_signature_type(ctx, class, ty),
         ));
     }
     let (declaring, index) = vlie_hir::declaring_body(ctx.db, class)?;
@@ -385,5 +406,5 @@ pub(super) fn body_class_property_type<'db>(
         return None;
     };
     let value = declaring.child(ctx.db, InnerStep { class, member });
-    ctx.implicit_return_type(value)
+    Some(BodyClassType::Inferred(value))
 }
