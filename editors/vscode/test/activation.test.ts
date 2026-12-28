@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     serverOptions: { command: string; args: string[]; options?: { env?: NodeJS.ProcessEnv } };
     stop: ReturnType<typeof vi.fn>;
     dispose: ReturnType<typeof vi.fn>;
+    disposeStateSubscription: ReturnType<typeof vi.fn>;
   }[],
   settings: new Map<string, unknown>(),
   features: [] as { fillClientCapabilities(capabilities: object): void }[],
@@ -68,6 +69,9 @@ vi.mock("vscode-languageclient/node", () => ({
     dispose = vi.fn(() => Promise.resolve());
     serverOptions: { command: string; args: string[]; options?: { env?: NodeJS.ProcessEnv } };
     private changed: ((event: { newState: number }) => void) | undefined;
+    disposeStateSubscription = vi.fn(() => {
+      this.changed = undefined;
+    });
     constructor(
       _id: string,
       _name: string,
@@ -85,7 +89,7 @@ vi.mock("vscode-languageclient/node", () => ({
     onNotification() {}
     onDidChangeState(callback: (event: { newState: number }) => void) {
       this.changed = callback;
-      return { dispose() {} };
+      return { dispose: this.disposeStateSubscription };
     }
     start() {
       const protocol = state.protocols.shift() ?? 2;
@@ -138,6 +142,19 @@ beforeEach(async () => {
 });
 
 describe("initialize lifecycle", () => {
+  it("disposes retired clients' state subscriptions on restart (REQ-0928)", async () => {
+    state.lookup.mockResolvedValue({ found: found("bundled"), tried: [] });
+    await activate(context());
+    await state.commands.get("vlie.restartServer")?.();
+    await state.commands.get("vlie.restartServer")?.();
+
+    expect(state.clients).toHaveLength(3);
+    expect(state.clients[0]?.dispose).toHaveBeenCalledOnce();
+    expect(state.clients[1]?.dispose).toHaveBeenCalledOnce();
+    expect(state.clients[0]?.disposeStateSubscription).toHaveBeenCalledOnce();
+    expect(state.clients[1]?.disposeStateSubscription).toHaveBeenCalledOnce();
+    expect(state.clients[2]?.disposeStateSubscription).not.toHaveBeenCalled();
+  });
   it("falls back after incompatible local initialize and warns only once on repeated discovery", async () => {
     state.protocols.push(1, 2, 1, 2);
     state.lookup.mockImplementation((input: { source: string }) =>
