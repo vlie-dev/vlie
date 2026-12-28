@@ -1,0 +1,650 @@
+{
+  "entries": [
+    {
+      "file": "clients/graphql-kotlin-client-serialization/src/main/kotlin/com/expediagroup/graphql/client/serialization/GraphQLClientKotlinxSerializer.kt",
+      "line": 83,
+      "code": "K11003"
+    },
+    {
+      "file": "clients/graphql-kotlin-client-serialization/src/main/kotlin/com/expediagroup/graphql/client/serialization/serializers/AnyKSerializer.kt",
+      "line": 70,
+      "code": "K10006"
+    },
+    {
+      "file": "clients/graphql-kotlin-client-serialization/src/test/kotlin/com/expediagroup/graphql/client/serialization/data/scalars/JsonObjectSerializer.kt",
+      "line": 40,
+      "code": "K06008"
+    },
+    {
+      "file": "clients/graphql-kotlin-client-serialization/src/test/kotlin/com/expediagroup/graphql/client/serialization/data/scalars/UUIDSerializer.kt",
+      "line": 40,
+      "code": "K06008"
+    },
+    {
+      "file": "clients/graphql-kotlin-ktor-client/src/main/kotlin/com/expediagroup/graphql/client/ktor/GraphQLKtorClient.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "clients/graphql-kotlin-ktor-client/src/main/kotlin/com/expediagroup/graphql/client/ktor/GraphQLKtorClient.kt",
+      "line": 106,
+      "code": "K06004"
+    },
+    {
+      "file": "clients/graphql-kotlin-ktor-client/src/main/kotlin/com/expediagroup/graphql/client/ktor/GraphQLKtorClient.kt",
+      "line": 107,
+      "code": "K06004"
+    },
+    {
+      "file": "executions/graphql-kotlin-automatic-persisted-queries/src/main/kotlin/com/expediagroup/graphql/apq/provider/AutomaticPersistedQueriesExtension.kt",
+      "line": 4,
+      "code": "K16016"
+    },
+    {
+      "file": "executions/graphql-kotlin-automatic-persisted-queries/src/main/kotlin/com/expediagroup/graphql/apq/provider/AutomaticPersistedQueriesExtension.kt",
+      "line": 5,
+      "code": "K16016"
+    },
+    {
+      "file": "executions/graphql-kotlin-dataloader-instrumentation/src/test/kotlin/com/expediagroup/graphql/dataloader/instrumentation/syncexhaustion/DataLoaderSyncExecutionExhaustedCacheHitTest.kt",
+      "line": 206,
+      "code": "K06008"
+    },
+    {
+      "file": "executions/graphql-kotlin-dataloader-instrumentation/src/test/kotlin/com/expediagroup/graphql/dataloader/instrumentation/syncexhaustion/DataLoaderSyncExecutionExhaustedCacheHitTest.kt",
+      "line": 218,
+      "code": "K06008"
+    },
+    {
+      "file": "executions/graphql-kotlin-dataloader-instrumentation/src/test/kotlin/com/expediagroup/graphql/dataloader/instrumentation/syncexhaustion/DataLoaderSyncExecutionExhaustedCacheHitTest.kt",
+      "line": 247,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-federation/src/main/kotlin/com/expediagroup/graphql/generator/federation/FederatedSchemaGeneratorHooks.kt",
+      "line": 192,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-federation/src/main/kotlin/com/expediagroup/graphql/generator/federation/extensions/EntitiesResultsExtensions.kt",
+      "line": 28,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/annotations/GraphQLDirective.kt",
+      "line": 39,
+      "code": "K08001"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/execution/FunctionDataFetcher.kt",
+      "line": 98,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/execution/convertArgumentValue.kt",
+      "line": 129,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/execution/convertArgumentValue.kt",
+      "line": 142,
+      "code": "K12010"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateDirective.kt",
+      "line": 53,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateDirective.kt",
+      "line": 64,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateEnum.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateEnum.kt",
+      "line": 61,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateInterface.kt",
+      "line": 38,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateInterface.kt",
+      "line": 61,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateObject.kt",
+      "line": 41,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateObject.kt",
+      "line": 64,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateUnion.kt",
+      "line": 65,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/main/kotlin/com/expediagroup/graphql/generator/internal/types/generateUnion.kt",
+      "line": 76,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 156,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 157,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 158,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 159,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 160,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 161,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 170,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 171,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 172,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 182,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 184,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 192,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 193,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 202,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 203,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 204,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 205,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 215,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 216,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 262,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/ToSchemaTest.kt",
+      "line": 264,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/execution/CustomDataFetcherTests.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/execution/FunctionDataFetcherTest.kt",
+      "line": 226,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/execution/FunctionDataFetcherTest.kt",
+      "line": 245,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/execution/FunctionDataFetcherTest.kt",
+      "line": 249,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/hooks/FlowSubscriptionSchemaGeneratorHooksTest.kt",
+      "line": 59,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/hooks/SchemaGeneratorHooksTest.kt",
+      "line": 300,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/hooks/SchemaGeneratorHooksTest.kt",
+      "line": 385,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KCallableExtensionsKtTest.kt",
+      "line": 44,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KCallableExtensionsKtTest.kt",
+      "line": 45,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 298,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 298,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 300,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 300,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 302,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 307,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 307,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 309,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/extensions/KClassExtensionsTest.kt",
+      "line": 309,
+      "code": "K11003"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/filters/SuperclassFiltersKtTest.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/state/TypesCacheTest.kt",
+      "line": 144,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/state/TypesCacheTest.kt",
+      "line": 175,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/state/TypesCacheTest.kt",
+      "line": 220,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/state/TypesCacheTest.kt",
+      "line": 236,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/state/TypesCacheTest.kt",
+      "line": 254,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateArgumentTest.kt",
+      "line": 121,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateArgumentTest.kt",
+      "line": 122,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateGraphQLTypeKtTest.kt",
+      "line": 43,
+      "code": "K06011"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateGraphQLTypeKtTest.kt",
+      "line": 43,
+      "code": "K11002"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GeneratePropertyTest.kt",
+      "line": 259,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateSubscriptionTest.kt",
+      "line": 192,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateUnionTest.kt",
+      "line": 132,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateUnionTest.kt",
+      "line": 144,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateUnionTest.kt",
+      "line": 158,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/internal/types/GenerateUnionTest.kt",
+      "line": 173,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/semantic/SemanticIntrospectionTest.kt",
+      "line": 150,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/semantic/SemanticIntrospectionTest.kt",
+      "line": 152,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/semantic/SemanticIntrospectionTest.kt",
+      "line": 164,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/semantic/SemanticIntrospectionTest.kt",
+      "line": 262,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomFieldTypeTest.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 48,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/CustomUnionAnnotationTest.kt",
+      "line": 86,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/InterfaceOfInterfaceTest.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/NodeGraphTest.kt",
+      "line": 44,
+      "code": "K06008"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/OptionalInputSchemaTest.kt",
+      "line": 72,
+      "code": "K12004"
+    },
+    {
+      "file": "generator/graphql-kotlin-schema-generator/src/test/kotlin/com/expediagroup/graphql/generator/test/integration/OptionalInputSchemaTest.kt",
+      "line": 73,
+      "code": "K12004"
+    },
+    {
+      "file": "plugins/client/graphql-kotlin-client-generator/src/main/kotlin/com/expediagroup/graphql/plugin/client/generator/types/generateInterfaceTypeSpec.kt",
+      "line": 120,
+      "code": "K08001"
+    },
+    {
+      "file": "plugins/client/graphql-kotlin-client-generator/src/test/kotlin/com/expediagroup/graphql/plugin/client/generator/GraphQLTestUtils.kt",
+      "line": 85,
+      "code": "K06008"
+    },
+    {
+      "file": "plugins/graphql-kotlin-gradle-plugin/src/main/kotlin/com/expediagroup/graphql/plugin/gradle/tasks/GraphQLGenerateSDLTask.kt",
+      "line": 121,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/graphql-kotlin-gradle-plugin/src/main/kotlin/com/expediagroup/graphql/plugin/gradle/tasks/GraphQLGraalVmMetadataTask.kt",
+      "line": 90,
+      "code": "K06004"
+    },
+    {
+      "file": "servers/graphql-kotlin-ktor-server/src/main/kotlin/com/expediagroup/graphql/server/ktor/GraphQLRoutes.kt",
+      "line": 89,
+      "code": "K06004"
+    },
+    {
+      "file": "servers/graphql-kotlin-ktor-server/src/test/kotlin/com/expediagroup/graphql/server/ktor/GraphQLPluginTest.kt",
+      "line": 62,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/main/kotlin/com/expediagroup/graphql/server/execution/GraphQLRequestHandler.kt",
+      "line": 167,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/main/kotlin/com/expediagroup/graphql/server/extensions/requestExtensions.kt",
+      "line": 45,
+      "code": "K10006"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/test/kotlin/com/expediagroup/graphql/server/execution/GraphQLRequestHandlerTest.kt",
+      "line": 407,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/test/kotlin/com/expediagroup/graphql/server/execution/GraphQLServerTest.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/test/kotlin/com/expediagroup/graphql/server/execution/GraphQLServerTest.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/test/kotlin/com/expediagroup/graphql/server/execution/GraphQLServerTest.kt",
+      "line": 73,
+      "code": "K06004"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/test/kotlin/com/expediagroup/graphql/server/execution/subscription/GraphQLWebSocketServerTest.kt",
+      "line": 342,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/test/kotlin/com/expediagroup/graphql/server/execution/subscription/GraphQLWebSocketServerTest.kt",
+      "line": 352,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-server/src/test/kotlin/com/expediagroup/graphql/server/execution/subscription/GraphQLWebSocketServerTest.kt",
+      "line": 377,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/main/kotlin/com/expediagroup/graphql/server/spring/execution/SpringDataFetcher.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/main/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionSessionState.kt",
+      "line": 111,
+      "code": "K12004"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/main/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionSessionState.kt",
+      "line": 112,
+      "code": "K12004"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/test/kotlin/com/expediagroup/graphql/server/spring/routes/RouteConfigurationIT.kt",
+      "line": 124,
+      "code": "K06004"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/test/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionProtocolHandlerTest.kt",
+      "line": 304,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/test/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionProtocolHandlerTest.kt",
+      "line": 336,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/test/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionProtocolHandlerTest.kt",
+      "line": 367,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/test/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionProtocolHandlerTest.kt",
+      "line": 401,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/test/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionProtocolHandlerTest.kt",
+      "line": 434,
+      "code": "K06008"
+    },
+    {
+      "file": "servers/graphql-kotlin-spring-server/src/test/kotlin/com/expediagroup/graphql/server/spring/subscriptions/ApolloSubscriptionProtocolHandlerTest.kt",
+      "line": 510,
+      "code": "K06008"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
