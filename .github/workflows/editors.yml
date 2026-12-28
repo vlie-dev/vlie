@@ -4,7 +4,9 @@
 # - Checks: format, lint, types, unit tests and package, as far as the editor
 #   has them.
 # - Java, Kotlin and Mixed end-to-end: open Maven and Gradle projects of that
-#   type in the editor, against a server built from the same commit.
+#   type in the editor, against a server built from the same commit. On Linux
+#   alone, as in `ci.yml`, that is the debug build. The nightly run opens them on
+#   every system against the release build.
 #
 # Vim also has Plugin tests, which run ALE and coc.nvim in headless Vim. A job
 # that isn't written yet is skipped and names its issue. The jobs run the
@@ -56,7 +58,7 @@ jobs:
     uses: ./.github/workflows/binaries.yml
     with:
       debug: true
-      release: ${{ inputs.systems }}
+      release: ${{ inputs.systems != 'Linux' && inputs.systems || '' }}
 
   vscode:
     name: VS Code
