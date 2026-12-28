@@ -9,10 +9,9 @@ use super::super::config::{ModuleCoordinates, SourceRootConfig};
 use super::ant::{
     SourceCopy, UnpackedArchive, parse_unpacked_archives, source_copies, xml_child_text,
 };
-use super::compiler::{
-    JavaLevel, parse_project_model, parse_test_java_level, source_root_config_impl,
-};
+use super::compiler::{JavaLevel, parse_project_model, parse_test_java_level};
 use super::extras::{ExtraCompileExecution, parse_compiler_extras};
+use super::generated::groovy_generated_dirs;
 use super::toolchain::{derive_gav_from_repository_path, toolchain_requirements};
 
 /// A `<repository>` declared in an effective POM, preserved when materializing
@@ -250,8 +249,9 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
         .unwrap_or_default();
     let declared_java_module = parse_declared_java_module(build, &dir);
     let declares_source_processor = module_declares_source_processor(build, &dir);
-    let (custom_generated_dirs, extra_executions) =
+    let (mut custom_generated_dirs, extra_executions) =
         parse_compiler_extras(project, build, &dir, &level);
+    custom_generated_dirs.extend(groovy_generated_dirs(build, &dir, &build_dir));
     let mut roots = main;
     roots.extend(test);
     let output = |name: &str, default: &str| {
@@ -720,45 +720,6 @@ pub(super) fn reactor_member(
     Some((index, compilation))
 }
 
-pub(super) fn dir_has_source(dir: &Path) -> bool {
-    walkdir::WalkDir::new(dir)
-        .into_iter()
-        .filter_map(Result::ok)
-        .any(|e| {
-            e.path()
-                .extension()
-                .is_some_and(|x| x == "java" || x == "kt")
-        })
-}
-
-pub(super) fn generated_roots(
-    build_dir: &Path,
-    known: &[SourceRootConfig],
-) -> Vec<SourceRootConfig> {
-    let mut roots = Vec::new();
-    for (parent, kind) in [
-        ("generated-sources", "source"),
-        ("generated-test-sources", "test"),
-    ] {
-        let Ok(entries) = std::fs::read_dir(build_dir.join(parent)) else {
-            continue;
-        };
-        let mut dirs: Vec<PathBuf> = entries
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.is_dir())
-            .collect();
-        dirs.sort();
-        for dir in dirs {
-            let path = dir.to_string_lossy().into_owned();
-            if dir_has_source(&dir) && !known.iter().any(|r| r.path == path) {
-                roots.push(source_root_config_impl(&path, kind, true));
-            }
-        }
-    }
-    roots
-}
-
 #[cfg(test)]
 pub(super) fn conventional_source_roots(
     module_root: &Path,
@@ -864,19 +825,6 @@ mod tests {
             Some((0, None))
         );
         assert_eq!(reactor_member(&reactor, other), None);
-    }
-
-    #[test]
-    fn generated_directories_are_roots() {
-        let tmp = tempfile::TempDir::new().unwrap();
-        let target = tmp.path().join("target");
-        let parser = target.join("generated-sources/javacc/p");
-        std::fs::create_dir_all(&parser).unwrap();
-        std::fs::write(parser.join("P.java"), "").unwrap();
-        std::fs::create_dir_all(target.join("generated-sources/empty")).unwrap();
-        let roots = generated_roots(&target, &[]);
-        assert_eq!(roots.len(), 1);
-        assert!(roots[0].generated);
     }
 
     #[test]

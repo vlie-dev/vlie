@@ -14,6 +14,7 @@ mod effective_tests;
 mod extras;
 #[cfg(all(test, unix))]
 mod failure_tests;
+mod generated;
 #[cfg(test)]
 mod lifecycle_tests;
 mod pom;
@@ -46,9 +47,9 @@ use build::{built_since_last_change, compile_processors, previous_roots};
 #[cfg(test)]
 use compiler::JavaLevel;
 use compiler::{source_root_config, source_root_config_impl};
+use generated::{dir_has_source, generated_roots};
 use pom::{
-    ReactorProject, dir_has_source, generated_roots, module_coordinates, module_id, parse_reactor,
-    reactor_member, read_pom_modules,
+    ReactorProject, module_coordinates, module_id, parse_reactor, reactor_member, read_pom_modules,
 };
 use recovery::reactor_classpaths;
 use toolchain::{HostJdk, LocalRepository, Toolchains, dependency_config};
@@ -175,13 +176,32 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         options.check_cancelled()?;
         let mut source_roots = project_info.roots.clone();
         ant::recover_copies(root, &project_info.source_copies, &mut source_roots);
-        source_roots.extend(generated_roots(&project_info.build_dir, &source_roots));
         for (dir, kind) in &project_info.custom_generated_dirs {
             let path = dir.to_string_lossy().into_owned();
             if dir.is_dir() && !source_roots.iter().any(|r| r.path == path) && dir_has_source(dir) {
                 source_roots.push(source_root_config_impl(&path, kind, true));
             }
         }
+        // Each declared root reserves its boundary, including roots that are
+        // empty or belong only to an extra compiler execution.
+        let known: Vec<&Path> = source_roots
+            .iter()
+            .map(|r| Path::new(&r.path))
+            .chain(
+                project_info
+                    .custom_generated_dirs
+                    .iter()
+                    .map(|(dir, _)| dir.as_path()),
+            )
+            .chain(
+                project_info
+                    .extra_executions
+                    .iter()
+                    .flat_map(|extra| extra.source_roots.iter().map(Path::new)),
+            )
+            .collect();
+        let discovered = generated_roots(&project_info.build_dir, &known);
+        source_roots.extend(discovered);
         let default_roots: FxHashSet<String> =
             source_roots.iter().map(|r| r.path.clone()).collect();
         for extra in &project_info.extra_executions {

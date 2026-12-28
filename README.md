@@ -610,7 +610,9 @@ last sync's choice.
 
 Generated sources, such as `target/generated-sources/` and
 `build/generated/`, are indexed for completion, navigation, and
-resolution, and their compilation errors are always reported. Lints and
+resolution, and their compilation errors are always reported. Maven sync
+assigns GMavenPlus-generated Java stubs to the main or test compilation
+according to the stub-generation or root-registration goal. Lints and
 compiler warnings on them are off unless `.vlie.toml` sets
 `[lint] generated = true`. Configure diagnostic groups, categories, and
 rules in `.vlie.toml` under `[lint.groups]`, `[lint.categories]`, and
