@@ -26,7 +26,7 @@ use crate::subtype_checker::SubtypeChecker;
 
 use super::candidate::{Candidate, OwnTypeParams, TypeArgFit};
 use super::drive::{PostStep, Step, push_post, sched_child_with_expected};
-use super::solve::{Joined, JoinedKind, JoinedLambda, LambdaResult, NestedCall};
+use super::solve::{Joined, JoinedKind, JoinedLambda, JoinedReference, LambdaResult, NestedCall};
 
 /// Schedules the Java invocation `expr_id` in the walk: its outer instance
 /// and receiver, each a standalone expression (JLS 15.12, 8.8.7.1), then each
@@ -119,8 +119,8 @@ pub(super) struct Arguments<'db> {
     /// The index of the argument each pair belongs to.
     pub(super) positions: Vec<usize>,
     /// The pairs whose expression adds more than its type: a nested
-    /// invocation's open context, an attributed lambda, or a reference to a
-    /// generic method.
+    /// invocation's open context, an attributed lambda, or an attributed
+    /// method reference.
     pub(super) joined: Vec<Joined<'db>>,
     /// The callee's variables resolved before an argument that waited on
     /// them was attributed, each with its instantiation.
@@ -470,8 +470,8 @@ pub(super) fn attribute_in_order<'db>(
 /// What attributing one waiting argument adds to its invocation's bound
 /// set.
 enum Added<'db> {
-    /// Its joined form: an attributed lambda, or a reference to a generic
-    /// method whose variables join the invocation's.
+    /// Its joined form: an attributed lambda or a method reference whose
+    /// compatibility constraints join the invocation's.
     Joined(JoinedKind<'db>),
     /// Its type, which meets the parameter as an argument's does.
     Type(Type<'db>),
@@ -509,15 +509,22 @@ fn attribute_waiting<'db>(
                 }));
             }
             if let Some(method) = ctx.nested_method_refs.get(&arg) {
-                return Added::Joined(JoinedKind::MethodRef(method.clone()));
+                return Added::Joined(JoinedKind::MethodRef(JoinedReference::Generic(
+                    method.clone(),
+                )));
             }
             match ty {
-                Some(t)
-                    if (matches!(t.kind(ctx.db), TypeKind::Function { .. }) || t == target)
-                        && !t.has_error(ctx.db)
-                        && !t.mentions_type_param_of(ctx.db, owner) =>
-                {
-                    Added::Type(t)
+                Some(t) if !t.has_error(ctx.db) && !t.mentions_type_param_of(ctx.db, owner) => {
+                    match t.kind(ctx.db) {
+                        TypeKind::Function { params, ret, .. } => {
+                            Added::Joined(JoinedKind::MethodRef(JoinedReference::Signature {
+                                params: params.clone(),
+                                ret: *ret,
+                            }))
+                        }
+                        _ if t == target => Added::Type(t),
+                        _ => Added::Nothing,
+                    }
                 }
                 _ => Added::Nothing,
             }

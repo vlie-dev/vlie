@@ -2,7 +2,7 @@
 id: SPC-1220
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-28
 states:
   [
     REQ-6031,
@@ -336,6 +336,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10002` | `fixed-variable-bound-rewritten`                               | near miss: pmd's `assertThat(annots, equalTo(Collections.singleton(new Value())))`: fixing `singleton`'s `S` rewrites `equalTo`'s lower bound `Set<S>` to `Set<Value>` in place, so `T` is the lub of `PSet<Annot>` and `Set<Value>` (JLS 18.4, REQ-5766)                                  |
 | `J10002` | `receiver-call-ignores-the-enclosing-method`                   | near miss: `spec.uri(u).exchange((req, resp) -> resp)` on a captured `S extends Spec<S>`, inside a method also named `exchange`, takes `Spec`'s `exchange` as the target: a receiver call names a member of the receiver's bound, never of the enclosing scope (JLS 15.12.1)               |
 | `J10002` | `exact-reference-bounds-its-input`                             | `each(Probe::one, 1)` for `<T> void each(Consumer<T>, T)` and the one `one(String)`: an exact reference's own parameter bounds `T` by `String` (JLS 18.2.1); near miss: `each(Probe::one, "text")`                                                                                         |
+| `J10002` | `overloaded-reference-unboxes-and-widens`                      | near miss: an overloaded inexact reference to a method taking `long` accepts a generic callback input inferred as `Integer`, including from an `int` argument (JLS 5.3, 18.5.2.2); constructor, varargs, bound wildcard and multi-argument references use the same conversion.             |
+| `J10002` | `overloaded-reference-result-bounds`                           | an inexact callback returning `List<String>` gives `R = String` while a separate argument gives `Integer <: R`, or two callbacks give `R = String` and `R = Long` (JLS 18.3)                                                                                                               |
+| `J10002` | `deferred-callback-result-bounds`                              | a generic method reference or implicitly typed lambda determines an invariant callback result `List<String>` while another argument gives the same element variable an incompatible `Integer` lower bound (JLS 18.3, 18.5.2.2)                                                             |
 | `J10002` | `capture-keeps-a-narrower-type-variable`                       | near miss: `upstream.cached().flatMap(f)` for `Stream<? extends T>` with `<T extends Node>` and a `Function<? super T, ...>`: the capture is bounded by `T`, the narrower of `T` and the declared `Node`, whatever nullness each spells (JLS 4.1, 5.1.10)                                  |
 | `J10002` | `capture-meets-an-unrelated-variable`                          | near miss: `upstream.head()` returned as `B` and `upstream.flatMap(f)` for `Stream<? extends B>` with an unbounded `B` and `Stream<T extends Node>`: the capture is bounded by `B & Node`, since neither bound is a subtype of the other (JLS 5.1.10)                                      |
 | `J10002` | `distinct-caller-variables-in-an-equality`                     | `same(x, y)` for `<A> void same(Box<A>, Box<A>)` with a `Box<Cursor<X>>` and a `Box<Cursor<Y>>`: two distinct caller type variables give `A` incompatible equality bounds (JLS 18.2.4); near miss: `same(x, again)` with two `Box<Cursor<X>>`                                              |

@@ -352,8 +352,8 @@ pub(crate) struct InferenceSession<'db> {
     /// The constraints of lambdas and method references waiting for their
     /// input variables (javac's `STUCK` edges).
     stuck: Vec<Stuck<'db>>,
-    /// The source of the stuck atom whose reduction made a consistent system
-    /// inconsistent, when one did: that argument fails its parameter.
+    /// The source of a released constraint that itself failed reduction in
+    /// a consistent system: that argument fails its parameter.
     pub stuck_failure: Option<BoundSource>,
     /// A capture variable took a bound its wildcard rules out (JLS 18.3.2):
     /// the capture can't stand for the type the bound names.
@@ -1203,22 +1203,23 @@ impl<'db> InferenceSession<'db> {
             return false;
         }
         for atom in ready {
-            let consistent = !self.inconsistent;
-            let source = atom.constraints.first().map(|c| c.source);
             for c in atom.constraints {
                 let c = Constraint {
                     lhs: self.substitute(db, c.lhs),
                     rhs: self.substitute(db, c.rhs),
                     ..c
                 };
-                self.add_constraint(db, policy, c);
+                let consistent = !self.inconsistent;
+                let reduced = self.add_constraint(db, policy, c);
+                // A constraint that reduces to false is an argument
+                // mismatch. Bounds produced by successful reductions can
+                // still conflict during incorporation (JLS 18.3), which is
+                // an inference failure rather than an argument mismatch.
+                if consistent && !reduced {
+                    self.stuck_failure = Some(c.source);
+                }
             }
             self.incorporate(db, policy);
-            // The argument whose own constraints a consistent system can't
-            // meet doesn't fit its parameter: javac's argument mismatch.
-            if consistent && self.inconsistent {
-                self.stuck_failure = self.stuck_failure.or(source);
-            }
         }
         true
     }

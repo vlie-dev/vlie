@@ -675,8 +675,12 @@ instantiation and joint solving read the same signature:
   and returns the SAM interface type (REQ-2310). When the SAM return
   contains an unsolved outer inference variable, builds a `Function`
   from the referenced method's signature with class and method type
-  parameters solved from the SAM parameters (JLS §18.5.2, REQ-2311). For
-  a constructor reference `C::new` with an unsolved SAM return,
+  parameters solved from the SAM parameters (JLS §18.5.2, REQ-2311).
+  During attribution of an inexact Java reference, the enclosing call
+  checks this signature against the target with its input types already
+  instantiated, which permits an `Integer` input to a `long` parameter
+  by unboxing and widening (JLS 5.3, 18.5.2.2). For a constructor
+  reference `C::new` with an unsolved SAM return,
   `constructor_ref_signature` returns the constructor's parameters and
   created class type with generic class type arguments inferred from the
   SAM parameters as for a diamond (`REQ-5745`); in the check phase, raw
@@ -699,9 +703,11 @@ instantiation and joint solving read the same signature:
   parameters (JLS 4.8, 15.13.1).
 - **Exactness and ambiguity**: `exact_method` and `exact_constructor`
   implement JLS §15.13.1 exactness; `overload::search_is_ambiguous`
-  detects ambiguous compile-time declarations; inexact generic method
-  references join the enclosing call's constraint set via
-  `JoinedKind::MethodRef`.
+  detects ambiguous compile-time declarations; inexact method references
+  join the enclosing call's constraint set via `JoinedKind::MethodRef`,
+  with fresh method variables for generic references whose result
+  depends on them, or an attributed signature for references whose
+  method type is already resolved.
 
 ### Lambda and method-reference body-shape narrowing
 

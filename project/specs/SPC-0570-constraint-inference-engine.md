@@ -106,8 +106,9 @@ analysis path.
   (`throws` type parameters and callback checked exceptions).
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
   `solve_joint` (joins
-  `JoinedKind::{Call(Box<NestedCall>), Lambda(JoinedLambda), MethodRef(ReferencedMethod)}`
-  with `Retry::{WithoutTarget, Never}` and
+  `JoinedKind::{Call(Box<NestedCall>), Lambda(JoinedLambda), MethodRef(JoinedReference)}`
+  where `JoinedReference` is `Generic(ReferencedMethod)` or
+  `Signature { params, ret }`, with `Retry::{WithoutTarget, Never}` and
   `Minimize::{Whole, ToReturn, ToCheck}`), `solve_kotlin_call` (runs
   K2's `KotlinCallMode::{Full, Partial, AutoPartial, PclaPostponedCall}`
   with joined partially completed Kotlin nested calls),
@@ -227,13 +228,15 @@ flowchart LR
 - Unsatisfiability sets `sess.inconsistent = true` and records the first
   failing `Constraint` in `sess.failure`.
 - When a `Stuck` atom (a joined inexact method reference or implicitly
-  typed lambda) is released after its input variables resolve and its
-  reduction makes an otherwise consistent session inconsistent,
-  `InferenceSession::stuck_failure` records `BoundSource::Argument(k)`
-  and maps it to `Solution::mismatched_argument` (`REQ-5825`), so
-  `walk/java_call.rs` emits `J11003` (`ArgumentTypeMismatch`) and types
-  the invocation `Error` rather than reporting a generic `J10002`
-  inference error.
+  typed lambda) is released after its input variables resolve, a
+  constraint that itself reduces to false in an otherwise consistent
+  session records its source in `InferenceSession::stuck_failure`.
+  `BoundSource::Argument(k)` maps to `Solution::mismatched_argument`
+  (`REQ-5825`), so `walk/java_call.rs` emits `J11003`
+  (`ArgumentTypeMismatch`) and types the invocation `Error`. A
+  contradiction found during incorporation of successfully reduced
+  bounds is an inference failure (`J10002` or `J10003`), including when
+  two callback result types impose conflicting equality bounds.
 - **`incorporate`**: Runs complete incorporation to an order-independent
   fixpoint over one LIFO queue for both `JavaPolicy` and `KotlinPolicy`,
   draining `(InferVarId, Bound<'db>)` items up to `MAX_STEPS = 100_000`

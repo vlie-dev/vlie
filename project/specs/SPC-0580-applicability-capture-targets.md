@@ -527,8 +527,8 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   `InferenceSession::add_stuck` on the function type's input variables
   (JLS §18.5.2.2) so `STUCK` edges schedule inputs first. A reference
   passed to a non-generic call, or whose return type names none of its
-  own type parameters, solves from the function type's parameters alone
-  without joining.
+  own type parameters, solves the method's own type variables from the
+  function type's parameters alone.
 - **Multi-round callback attribution and check-phase completion**:
 - `attribute_in_order` iteratively solves the joint context (with
   `Retry::Never`) and uses `Solution::influence`
@@ -540,6 +540,15 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   `attribute_in_order` breaks the cycle by resolving the first waiting
   callback's inputs from its bounds (`Object` when unbounded, JLS
   §18.5.2.2, `REQ-5826`).
+- An attributed inexact method reference whose signature has no own open
+  type variables also joins through `JoinedKind::MethodRef`. Its input
+  compatibility constraints wait until the SAM input variables are
+  instantiated, including when a boxed input unboxes and widens to a
+  primitive method parameter (JLS 5.3, 18.2.2, 18.5.2.2). Its return
+  constraint informs the enclosing invocation. A directly incompatible
+  input or result conversion is an argument mismatch. Conflicts between
+  bounds contributed by the reference and other arguments are inference
+  failures (JLS 18.3).
 - Each lambda body is attributed once; explicitly typed lambdas keep
   their declared parameter types (`REQ-5833`), captures stay captured
   through input resolution (`REQ-5835`), inexact raw generic constructor
