@@ -15,6 +15,13 @@ use super::super::config::{FailedBuild, ProjectConfig};
 use super::super::options::{SyncError, SyncOptions};
 use super::{invoke_gradle, missing_protoc_plugins, prefixed_lines};
 
+#[path = "generation_tasks.rs"]
+mod tasks;
+
+use tasks::collect_failed_generator_tasks;
+#[cfg(test)]
+use tasks::is_compile_task;
+
 /// The most tasks one generation run leaves out before it gives up.
 const MAX_EXCLUDED_TASKS: usize = 16;
 
@@ -149,6 +156,19 @@ pub(crate) fn remove_raw_files(output_path: &Path) {
     let _ = std::fs::remove_file(state_path_for(output_path));
 }
 
+struct GenerationContext<'a> {
+    gradle: &'a Path,
+    root: &'a Path,
+    java_home: &'a str,
+    options: &'a SyncOptions,
+}
+
+#[derive(Default)]
+struct TaskGraphMetadata {
+    owners: FxHashMap<String, Vec<(String, String)>>,
+    deps: FxHashMap<String, Vec<String>>,
+}
+
 /// Runs `vlieGenerate` before `vlieProjectModel` so generated sources exist on
 /// disk when the model is extracted, attributing every failed, unplannable, or
 /// skipped generator to its owning compilation(s).
@@ -164,6 +184,12 @@ pub(super) fn run_generation(
     options: &SyncOptions,
     state: &mut GenerationState,
 ) -> Result<Option<std::process::Output>, SyncError> {
+    let ctx = GenerationContext {
+        gradle,
+        root,
+        java_home,
+        options,
+    };
     let mut args: Vec<PathBuf> = model_args
         .iter()
         .map(|a| {
@@ -175,16 +201,8 @@ pub(super) fn run_generation(
         })
         .chain(std::iter::once(PathBuf::from("--continue")))
         .collect();
-    let mut task_owners: FxHashMap<String, Vec<(String, String)>> = FxHashMap::default();
-    match plan_generation(
-        gradle,
-        &mut args,
-        root,
-        java_home,
-        options,
-        &mut task_owners,
-        state,
-    ) {
+    let mut graph = TaskGraphMetadata::default();
+    match plan_generation(&ctx, &mut args, &mut graph, state) {
         Ok(output) => {
             if !output.status.success() {
                 let stderr = String::from_utf8_lossy(&output.stderr);
@@ -192,7 +210,7 @@ pub(super) fn run_generation(
                 if !missing.is_empty() && !has_skip_native_codegen(model_args) {
                     record_missing_protoc_plugins(
                         &missing,
-                        &task_owners,
+                        &graph.owners,
                         &mut state.skipped_native,
                     );
                     options.report_warn(&format!(
@@ -202,15 +220,7 @@ pub(super) fn run_generation(
                     ));
                     let mut fallback = args.clone();
                     fallback.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
-                    match plan_generation(
-                        gradle,
-                        &mut fallback,
-                        root,
-                        java_home,
-                        options,
-                        &mut task_owners,
-                        state,
-                    ) {
+                    match plan_generation(&ctx, &mut fallback, &mut graph, state) {
                         Ok(retry) if retry.status.success() => {
                             model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
                             state.outcome.merge_from(&state.skipped_native);
@@ -219,11 +229,18 @@ pub(super) fn run_generation(
                         Err(e) if e.ends_sync() => return Err(e),
                         Ok(retry) => {
                             state.outcome.merge_from(&state.skipped_native);
-                            collect_failed_generator_tasks(
+                            let retry_summary = collect_failed_generator_tasks(
                                 &retry,
-                                &task_owners,
+                                &graph.owners,
+                                &graph.deps,
                                 &mut state.outcome,
                             );
+                            if retry_summary.generator_failures == 0
+                                && retry_summary.ignored_compile_failures > 0
+                            {
+                                model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
+                                return Ok(Some(retry));
+                            }
                         }
                         Err(e) => {
                             state.outcome.merge_from(&state.skipped_native);
@@ -235,18 +252,28 @@ pub(super) fn run_generation(
                     }
                 }
                 let before = state.outcome.has_attribution();
-                collect_failed_generator_tasks(&output, &task_owners, &mut state.outcome);
-                if !state.outcome.has_attribution() && !before {
-                    state.outcome.all_failed = true;
+                let summary = collect_failed_generator_tasks(
+                    &output,
+                    &graph.owners,
+                    &graph.deps,
+                    &mut state.outcome,
+                );
+                let only_user_compile_errors = !before
+                    && summary.generator_failures == 0
+                    && summary.ignored_compile_failures > 0;
+                if !only_user_compile_errors {
+                    if !state.outcome.has_attribution() && !before {
+                        state.outcome.all_failed = true;
+                    }
+                    state.outcome.record_reason(
+                        "some of the build's source generators failed; their output is missing"
+                            .to_owned(),
+                    );
+                    options.report_warn(
+                        "Warning: some of the build's source generators failed; their output is \
+                         missing from the model.",
+                    );
                 }
-                state.outcome.record_reason(
-                    "some of the build's source generators failed; their output is missing"
-                        .to_owned(),
-                );
-                options.report_warn(
-                    "Warning: some of the build's source generators failed; their output is \
-                     missing from the model.",
-                );
             }
             if has_skip_native_codegen(model_args) {
                 state.outcome.merge_from(&state.skipped_native);
@@ -269,28 +296,26 @@ pub(super) fn run_generation(
 
 /// Runs `vlieGenerate`, leaving out each task Gradle cannot plan.
 fn plan_generation(
-    gradle: &Path,
+    ctx: &GenerationContext<'_>,
     args: &mut Vec<PathBuf>,
-    root: &Path,
-    java_home: &str,
-    options: &SyncOptions,
-    task_owners: &mut FxHashMap<String, Vec<(String, String)>>,
+    graph: &mut TaskGraphMetadata,
     state: &mut GenerationState,
 ) -> Result<std::process::Output, SyncError> {
     let mut excluded = 0;
     loop {
-        let output = invoke_gradle(gradle, args, root, java_home, options)?;
+        let output = invoke_gradle(ctx.gradle, args, ctx.root, ctx.java_home, ctx.options)?;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        collect_task_owners(&stderr, task_owners);
+        collect_task_owners(&stderr, &mut graph.owners);
+        collect_generator_deps(&stderr, &mut graph.deps);
         collect_skipped_generators(
             &stderr,
-            task_owners,
+            &graph.owners,
             &mut state.outcome,
             &mut state.skipped_native,
         );
         for warning in prefixed_lines(&stderr, "vlie-generator-warning: ") {
-            record_generator_warning(warning, task_owners, &mut state.outcome);
-            report_once(warning, &mut state.reported, options);
+            record_generator_warning(warning, &graph.owners, &mut state.outcome);
+            report_once(warning, &mut state.reported, ctx.options);
         }
         if output.status.success() || excluded == MAX_EXCLUDED_TASKS {
             return Ok(output);
@@ -305,14 +330,14 @@ fn plan_generation(
         if args.iter().any(|arg| arg.as_os_str() == task) {
             return Ok(output);
         }
-        attribute_task_failure(task, task_owners, &mut state.outcome);
+        attribute_task_failure(task, &graph.owners, &mut state.outcome);
         state.outcome.record_reason(format!(
             "source generation left out task {task}, which cannot be planned: {cause}"
         ));
         report_once(
             &format!("source generation left out task {task}, which cannot be planned: {cause}"),
             &mut state.reported,
-            options,
+            ctx.options,
         );
         args.push(PathBuf::from("--exclude-task"));
         args.push(PathBuf::from(task));
@@ -336,6 +361,19 @@ fn collect_task_owners(stderr: &str, owners: &mut FxHashMap<String, Vec<(String,
         let pair = (module.to_owned(), source_set.to_owned());
         if !entry.contains(&pair) {
             entry.push(pair);
+        }
+    }
+}
+
+fn collect_generator_deps(stderr: &str, deps: &mut FxHashMap<String, Vec<String>>) {
+    for line in prefixed_lines(stderr, "vlie-generator-dep: ") {
+        let mut parts = line.split_whitespace();
+        let (Some(owner), Some(dep)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        let entry = deps.entry(dep.to_owned()).or_default();
+        if !entry.iter().any(|existing| existing == owner) {
+            entry.push(owner.to_owned());
         }
     }
 }
@@ -467,35 +505,6 @@ fn record_generator_warning(
     {
         outcome.record_compilation(proj.to_owned(), ss.to_owned());
         outcome.record_reason(warning.to_owned());
-    }
-}
-
-fn collect_failed_generator_tasks(
-    output: &std::process::Output,
-    task_owners: &FxHashMap<String, Vec<(String, String)>>,
-    outcome: &mut GenerationOutcome,
-) {
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    for line in stdout.lines().chain(stderr.lines()) {
-        let trimmed = line.trim();
-        let task = trimmed
-            .strip_prefix("> Task ")
-            .and_then(|rest| rest.strip_suffix(" FAILED"))
-            .or_else(|| {
-                trimmed
-                    .strip_prefix("Execution failed for task '")
-                    .and_then(|rest| rest.split_once('\''))
-                    .map(|(task, _)| task)
-            });
-        if let Some(task) = task {
-            if task == ":vlieGenerate" || task.ends_with(":vlieGenerate") {
-                record_vlie_generate_failure(task, outcome);
-            } else {
-                attribute_task_failure(task, task_owners, outcome);
-                outcome.record_reason(format!("source generator task {task} failed"));
-            }
-        }
     }
 }
 
@@ -639,62 +648,5 @@ fn unplannable_vlie_generate(stderr: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn apply_generation_outcome_preserves_one_line_per_module_root_report() {
-        let mut model: ProjectConfig = serde_json::from_str(
-            r#"{
-                "version": 2,
-                "failed_builds": [{
-                    "path": ".",
-                    "error": "module :processor: 1 unresolved or skipped dependency: org.missing:p:1 (annotationProcessor)",
-                    "unresolved_only": true
-                }],
-                "modules": [
-                    {
-                        "id": ":processor",
-                        "path": "processor",
-                        "source_roots": [{"path": "processor/src/main/java", "kind": "source", "language": "java"}],
-                        "compilations": [{"name": "main", "source_roots": ["processor/src/main/java"], "scopes": ["compile"]}]
-                    },
-                    {
-                        "id": ":gen",
-                        "path": "gen",
-                        "source_roots": [
-                            {"path": "gen/src/main/java", "kind": "source", "language": "java"},
-                            {"path": "gen/src/test/java", "kind": "test", "language": "java"}
-                        ],
-                        "compilations": [
-                            {"name": "main", "source_roots": ["gen/src/main/java"], "scopes": ["compile"]},
-                            {"name": "test", "source_roots": ["gen/src/test/java"], "scopes": ["test"]}
-                        ]
-                    }
-                ]
-            }"#,
-        )
-        .unwrap();
-
-        let mut outcome = GenerationOutcome::default();
-        outcome.record_compilation(":processor".into(), "main".into());
-        outcome.record_reason("source generator task :processor:compileJava failed".into());
-        apply_generation_outcome(&mut model, &outcome);
-
-        // Already-reported module must not add duplicate lines to the root entry.
-        assert_eq!(model.failed_builds.len(), 1);
-        assert_eq!(model.failed_builds[0].error.lines().count(), 1);
-        assert!(model.modules[0].compilations[0].generated_sources_incomplete);
-
-        // A module not already listed gets one concise module-prefixed line.
-        let mut extra = GenerationOutcome::default();
-        extra.record_compilation(":gen".into(), "test".into());
-        apply_generation_outcome(&mut model, &extra);
-
-        let lines: Vec<&str> = model.failed_builds[0].error.lines().collect();
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert_eq!(lines[1], "module :gen: source generation failed (test)");
-        assert!(!model.modules[1].compilations[0].generated_sources_incomplete);
-        assert!(model.modules[1].compilations[1].generated_sources_incomplete);
-    }
-}
+#[path = "generation_tests.rs"]
+mod tests;

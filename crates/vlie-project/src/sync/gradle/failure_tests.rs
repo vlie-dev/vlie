@@ -842,3 +842,289 @@ fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks(
         );
     }
 }
+
+/// A compile task that fails on the user's own Java, Kotlin, or mixed sources
+/// during `vlieGenerate` must not mark the model or compilation incomplete,
+/// while a real generator task failing in the same run still marks its owning
+/// compilation incomplete.
+#[cfg(unix)]
+#[test]
+fn compile_task_failing_on_user_sources_does_not_mark_model_incomplete() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let run_case = |label: &str, raw_model: &str, generate_body: &str| {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let wrapper = root.join("gradlew");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\n\
+                 case \"$*\" in\n\
+                   *vlieGenerate*)\n\
+                     {generate_body}\n\
+                     ;;\n\
+                   *vlieProjectModel*)\n\
+                     {}\n\
+                     exit 0\n\
+                     ;;\n\
+                 esac\n",
+                writes(raw_model)
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms())
+            .unwrap_or_else(|e| panic!("{label}: sync failed: {e}"))
+    };
+
+    // Case 1: Java module whose :app:compileJava fails on a user type error.
+    let java_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [{
+            "id": ":app",
+            "path": "app",
+            "source_roots": [{"path": "app/src/main/java", "kind": "source", "language": "java"}],
+            "compilations": [{"name": "main", "source_roots": ["app/src/main/java"], "scopes": ["compile"]}]
+        }]
+    }"#;
+    let synced = run_case(
+        "java",
+        java_model,
+        "cat >&2 <<'EOF'\n\
+         FAILURE: Build failed with an exception.\n\
+         \n\
+         * What went wrong:\n\
+         Execution failed for task ':app:compileJava'.\n\
+         > Compilation failed; see the compiler output below.\n\
+           /p/app/src/main/java/example/App.java:6: error: incompatible types: String cannot be converted to int\n\
+               int broken = \"wrong\";\n\
+                            ^\n\
+           1 error\n\
+         EOF\n\
+         exit 1",
+    );
+    assert!(
+        synced.is_complete(),
+        "Java compile error on user sources must not make model incomplete: {:?}",
+        synced.failed_builds
+    );
+    assert!(synced.incomplete_compilations().is_empty());
+
+    // Case 2: Kotlin module whose :app:compileKotlin fails on a user type error.
+    let kotlin_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [{
+            "id": ":app",
+            "path": "app",
+            "source_roots": [{"path": "app/src/main/kotlin", "kind": "source", "language": "kotlin"}],
+            "compilations": [{"name": "main", "source_roots": ["app/src/main/kotlin"], "scopes": ["compile"]}]
+        }]
+    }"#;
+    let synced = run_case(
+        "kotlin",
+        kotlin_model,
+        "cat >&2 <<'EOF'\n\
+         e: file:///p/app/src/main/kotlin/App.kt:3:14 Initializer type mismatch: expected 'Int', actual 'String'.\n\
+         \n\
+         FAILURE: Build failed with an exception.\n\
+         \n\
+         * What went wrong:\n\
+         Execution failed for task ':app:compileKotlin'.\n\
+         > A failure occurred while executing org.jetbrains.kotlin.compilerRunner.GradleCompilerRunnerWithWorkers$GradleKotlinCompilerWorkAction\n\
+            > Compilation error. See log for more details\n\
+         EOF\n\
+         exit 1",
+    );
+    assert!(
+        synced.is_complete(),
+        "Kotlin compile error on user sources must not make model incomplete: {:?}",
+        synced.failed_builds
+    );
+    assert!(synced.incomplete_compilations().is_empty());
+
+    // Case 3: Mixed Java + Kotlin root module (like tools/acceptance/gradle)
+    // where :compileJava fails on a user type error.
+    let mixed_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [{
+            "id": ":",
+            "path": ".",
+            "source_roots": [
+                {"path": "src/main/java", "kind": "source", "language": "java"},
+                {"path": "src/main/kotlin", "kind": "source", "language": "kotlin"}
+            ],
+            "compilations": [{
+                "name": "main",
+                "source_roots": ["src/main/java", "src/main/kotlin"],
+                "scopes": ["compile"]
+            }]
+        }]
+    }"#;
+    let synced = run_case(
+        "mixed",
+        mixed_model,
+        "cat >&2 <<'EOF'\n\
+         FAILURE: Build failed with an exception.\n\
+         \n\
+         * What went wrong:\n\
+         Execution failed for task ':compileJava'.\n\
+         > Compilation failed; see the compiler output below.\n\
+           /p/src/main/java/example/App.java:10: error: incompatible types: String cannot be converted to int\n\
+               int broken = \"wrong\";\n\
+                            ^\n\
+           1 error\n\
+         EOF\n\
+         exit 1",
+    );
+    assert!(
+        synced.is_complete(),
+        "mixed Java/Kotlin module with Java compile error must stay complete: {:?}",
+        synced.failed_builds
+    );
+    assert!(synced.incomplete_compilations().is_empty());
+
+    // Case 4: Combined run where :clean:compileJava fails on user sources and
+    // :gen:generateSources (a real generator) fails in the same build.
+    let combined_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [
+            {
+                "id": ":clean",
+                "path": "clean",
+                "source_roots": [{"path": "clean/src/main/java", "kind": "source", "language": "java"}],
+                "compilations": [{"name": "main", "source_roots": ["clean/src/main/java"], "scopes": ["compile"]}]
+            },
+            {
+                "id": ":gen",
+                "path": "gen",
+                "source_roots": [{"path": "gen/src/main/java", "kind": "source", "language": "java"}],
+                "compilations": [{"name": "main", "source_roots": ["gen/src/main/java"], "scopes": ["compile"]}]
+            }
+        ]
+    }"#;
+    let synced = run_case(
+        "combined",
+        combined_model,
+        "cat >&2 <<'EOF'\n\
+         vlie-generator-owner: :gen:generateSources :gen main\n\
+         FAILURE: Build completed with 2 failures.\n\
+         \n\
+         1: Task failed with an exception.\n\
+         -----------\n\
+         * What went wrong:\n\
+         Execution failed for task ':clean:compileJava'.\n\
+         > Compilation failed; see the compiler output below.\n\
+           /p/clean/src/main/java/App.java:3: error: incompatible types\n\
+         ==============================================================================\n\
+         \n\
+         2: Task failed with an exception.\n\
+         -----------\n\
+         * What went wrong:\n\
+         Execution failed for task ':gen:generateSources'.\n\
+         > generator failed\n\
+         ==============================================================================\n\
+         EOF\n\
+         exit 1",
+    );
+    assert!(!synced.is_complete());
+    let incomplete = synced.incomplete_compilations();
+    assert!(
+        incomplete.contains(&(":gen".into(), "main".into())),
+        "failed real generator task must mark its owning compilation incomplete: {incomplete:?}"
+    );
+    assert!(
+        !incomplete.contains(&(":clean".into(), "main".into())),
+        "user Java compile error must not mark :clean incomplete beside a real generator failure: {incomplete:?}"
+    );
+}
+
+/// When the `-PvlieSkipNativeCodegen=true` generation retry fails solely on a
+/// user compile error, the skip flag stays in the subsequent `vlieProjectModel`
+/// arguments and only the skipped proto compilation is marked incomplete.
+#[cfg(unix)]
+#[test]
+fn native_codegen_retry_ignoring_user_compile_error_keeps_skip_flag() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let raw_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [
+            {
+                "id": ":proto",
+                "path": "proto",
+                "source_roots": [{"path": "proto/src/main/java", "kind": "source", "language": "java"}],
+                "compilations": [{"name": "main", "source_roots": ["proto/src/main/java"], "scopes": ["compile"]}]
+            },
+            {
+                "id": ":app",
+                "path": "app",
+                "source_roots": [{"path": "app/src/main/java", "kind": "source", "language": "java"}],
+                "compilations": [{"name": "main", "source_roots": ["app/src/main/java"], "scopes": ["compile"]}]
+            }
+        ]
+    }"#;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n\
+             echo \"$*\" >> \"$(dirname \"$0\")/calls.log\"\n\
+             case \"$*\" in\n\
+               *vlieGenerate*)\n\
+                 case \"$*\" in\n\
+                   *vlieSkipNativeCodegen*)\n\
+                     cat >&2 <<'EOF'\n\
+                     vlie-generator-skipped: :proto:generateProto main\n\
+                     FAILURE: Build failed with an exception.\n\
+                     \n\
+                     * What went wrong:\n\
+                     Execution failed for task ':app:compileJava'.\n\
+                     > Compilation failed; see the compiler output below.\n\
+                       /p/app/src/main/java/App.java:3: error: incompatible types\n\
+                     EOF\n\
+                     exit 1\n\
+                     ;;\n\
+                   *)\n\
+                     echo 'vlie-generator-owner: :proto:generateProto :proto main' >&2\n\
+                     echo 'vlie-native-codegen: :proto:generateProto grpc' >&2\n\
+                     exit 1\n\
+                     ;;\n\
+                 esac\n\
+                 ;;\n\
+               *vlieProjectModel*)\n\
+                 {}\n\
+                 exit 0\n\
+                 ;;\n\
+             esac\n",
+            writes(raw_model)
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert!(!synced.is_complete());
+    let incomplete = synced.incomplete_compilations();
+    assert!(incomplete.contains(&(":proto".into(), "main".into())));
+    assert!(
+        !incomplete.contains(&(":app".into(), "main".into())),
+        "user Java compile error during native-codegen retry must not mark :app incomplete: {incomplete:?}"
+    );
+    let calls = std::fs::read_to_string(root.join("calls.log")).unwrap();
+    let model_call = calls
+        .lines()
+        .find(|l| l.contains("vlieProjectModel"))
+        .expect("vlieProjectModel call");
+    assert!(
+        model_call.contains("-PvlieSkipNativeCodegen=true"),
+        "skip flag must remain in model_args after compile-only retry failure: {model_call}"
+    );
+}

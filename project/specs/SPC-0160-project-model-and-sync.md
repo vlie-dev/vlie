@@ -774,13 +774,30 @@ markers (`vlie-generator-owner`) and skipped native codegen markers
 failed, could not be created or planned, or skipped a missing native
 protoc plugin (even when the fallback retry succeeds or a later model
 retry runs) is marked `generated_sources_incomplete: true` and recorded
-in the root `failed_builds` entry. Global generation invocation errors
-or root `:vlieGenerate` planning failures mark all compilations in the
-build `generated_sources_incomplete: true`. Generation failure
-attribution is persisted beside `.vlie/sync-output.json` in
-`.vlie/sync-generation.json` until publication or discard so interrupted
-model recovery preserves generator incompleteness. Android boot archives
-carry a path without Maven coordinates.
+in the root `failed_builds` entry. A Java or Kotlin compile task
+(`compileJava`, `compileKotlin`, and source-set, KMP, or Android
+variants) that fails solely on user source compilation errors (including
+`-Werror`) does not mark its compilation or the build incomplete.
+Non-analyzed language compilers such as `compileGroovy` and
+`compileScala` still mark their compilation
+`generated_sources_incomplete: true` when they fail, because their
+compiled bytecode is their only declaration source. Processor-bearing
+`JavaCompile` tasks run with `-XDrawDiagnostics` during `vlieGenerate`
+so annotation processor failures (uncaught exceptions, processor loading
+errors, and both located and unlocated `Messager` errors reported under
+`compiler.err.proc.*`) and non-compilation task failures still mark
+their owning compilation `generated_sources_incomplete: true`. When an
+ignored compile failure prevents Gradle from starting a downstream
+registered generator or processor-bearing compile task (recorded via
+`vlie-generator-dep` task-graph edges), only that blocked owner task's
+compilation is marked `generated_sources_incomplete: true`. Global
+generation invocation errors or root `:vlieGenerate` planning failures
+mark all compilations in the build `generated_sources_incomplete: true`.
+Generation failure attribution is persisted beside
+`.vlie/sync-output.json` in `.vlie/sync-generation.json` until
+publication or discard so interrupted model recovery preserves generator
+incompleteness. Android boot archives carry a path without Maven
+coordinates.
 
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
 compiler versions, arguments, JVM target, plugins and plugin options and
