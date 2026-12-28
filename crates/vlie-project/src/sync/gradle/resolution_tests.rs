@@ -1009,3 +1009,139 @@ fn current_gradle_writes_model() {
     }
     assert_gradle_writes_model(Command::new(gradle.unwrap()));
 }
+
+/// Real Gradle sync with annotation processors and a source generator:
+/// - `:user-err` has a passing annotation processor and a user Java compile
+///   error; its `main` compilation must remain complete.
+/// - `:ap-err` has an annotation processor that fails; its `main` compilation
+///   must be marked `generated_sources_incomplete`.
+/// - `:gen-err` has a real source generator task that fails; its `main`
+///   compilation must be marked `generated_sources_incomplete`.
+#[test]
+fn compile_error_keeps_dependencies_known_while_failed_processor_and_generator_mark_incomplete() {
+    let ok_processor = r#"package proc;
+import java.util.Set;
+import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.RoundEnvironment;
+import javax.annotation.processing.SupportedAnnotationTypes;
+import javax.annotation.processing.SupportedSourceVersion;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.TypeElement;
+
+@SupportedAnnotationTypes("*")
+@SupportedSourceVersion(SourceVersion.RELEASE_17)
+public class OkProcessor extends AbstractProcessor {
+    @Override
+    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        return false;
+    }
+}
+"#;
+    let bad_processor = r#"package proc;
+import java.util.Set;
+import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.RoundEnvironment;
+import javax.annotation.processing.SupportedAnnotationTypes;
+import javax.annotation.processing.SupportedSourceVersion;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.TypeElement;
+
+@SupportedAnnotationTypes("*")
+@SupportedSourceVersion(SourceVersion.RELEASE_17)
+public class BadProcessor extends AbstractProcessor {
+    @Override
+    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        throw new RuntimeException("annotation processor boom");
+    }
+}
+"#;
+    let gen_build = r#"plugins { id 'java' }
+def gen = tasks.register('generateSources') {
+    def outDir = layout.buildDirectory.dir('generated/sources/gen')
+    outputs.dir(outDir)
+    doLast {
+        throw new GradleException('generator failed')
+    }
+}
+sourceSets.main.java.srcDir(gen)
+"#;
+    let Some((_tmp, _root, config)) = sync_build(&[
+        (
+            "settings.gradle",
+            "rootProject.name = 'compile-vs-gen'\n\
+             include 'ok-proc', 'bad-proc', 'user-err', 'ap-err', 'gen-err'\n",
+        ),
+        ("ok-proc/build.gradle", "plugins { id 'java' }\n"),
+        ("ok-proc/src/main/java/proc/OkProcessor.java", ok_processor),
+        (
+            "ok-proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
+            "proc.OkProcessor\n",
+        ),
+        ("bad-proc/build.gradle", "plugins { id 'java' }\n"),
+        (
+            "bad-proc/src/main/java/proc/BadProcessor.java",
+            bad_processor,
+        ),
+        (
+            "bad-proc/src/main/resources/META-INF/services/javax.annotation.processing.Processor",
+            "proc.BadProcessor\n",
+        ),
+        (
+            "user-err/build.gradle",
+            "plugins { id 'java' }\n\
+             dependencies { annotationProcessor project(':ok-proc') }\n",
+        ),
+        (
+            "user-err/src/main/java/p/App.java",
+            "package p;\npublic class App { int broken = \"wrong\"; }\n",
+        ),
+        (
+            "ap-err/build.gradle",
+            "plugins { id 'java' }\n\
+             dependencies { annotationProcessor project(':bad-proc') }\n",
+        ),
+        (
+            "ap-err/src/main/java/p/Valid.java",
+            "package p;\npublic class Valid {}\n",
+        ),
+        ("gen-err/build.gradle", gen_build),
+        (
+            "gen-err/src/main/java/p/Valid.java",
+            "package p;\npublic class Valid {}\n",
+        ),
+    ]) else {
+        return;
+    };
+
+    let main_gen_incomplete = |module_id: &str| {
+        config
+            .modules
+            .iter()
+            .find(|m| m.id == module_id)
+            .unwrap_or_else(|| panic!("missing module {module_id}"))
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .unwrap_or_else(|| panic!("missing main compilation in {module_id}"))
+            .generated_sources_incomplete
+    };
+
+    assert!(
+        !main_gen_incomplete(":user-err"),
+        "a compile task failing on user Java sources must not mark :user-err incomplete; failed_builds={:?}",
+        config.failed_builds
+    );
+    assert!(
+        main_gen_incomplete(":ap-err"),
+        "a compile task whose annotation processor fails must mark :ap-err incomplete"
+    );
+    assert!(
+        main_gen_incomplete(":gen-err"),
+        "a real generator task that fails must mark :gen-err incomplete"
+    );
+    let report = report(&config, ".");
+    assert!(
+        !report.contains(":user-err"),
+        "root failure report must not blame :user-err for a user compile error: {report}"
+    );
+}
