@@ -5679,9 +5679,12 @@ fn type_contains_postponed<'db>(
 pub(super) fn type_contains_any_postponed<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     match ty.kind(ctx.db) {
         TypeKind::InferVar { .. } => true,
-        TypeKind::Applied { args, .. } => args
-            .iter()
-            .any(|a| type_arg_inner(a).is_some_and(|t| type_contains_any_postponed(ctx, t))),
+        TypeKind::Applied { args, outer, .. } => {
+            args.iter()
+                .filter_map(type_arg_inner)
+                .any(|t| type_contains_any_postponed(ctx, t))
+                || outer.is_some_and(|t| type_contains_any_postponed(ctx, t))
+        }
         TypeKind::Array(elem) => type_contains_any_postponed(ctx, *elem),
         TypeKind::Function {
             receiver,

@@ -304,12 +304,20 @@ flowchart LR
   variance, and javac reads a Kotlin `Producer<out T>` or the standard
   library's `Pair<out A, out B>` as invariant, so a Java call over them
   infers and reports `J10002` as javac does.
-- Java ground equality checks mutual subtyping with the type parameters
-  of both operands held rigid and distinct, including parameters nested
-  inside invariant arguments: two type variables are one type only when
-  they have the same owner and index. Thus neither `Cursor<X>` and
-  `Cursor<Cursor<X>>` nor `Cursor<X>` and `Cursor<Y>` can both solve one
-  inference variable.
+- Java ground constraints check subtyping, equality, or assignment
+  compatibility with the type parameters of both operands held rigid and
+  distinct, including parameters nested inside invariant arguments: two
+  type variables are one type only when they have the same owner and
+  index. Thus neither `Cursor<X>` and `Cursor<Cursor<X>>` nor
+  `Cursor<X>` and `Cursor<Y>` can both solve one inference variable.
+  When `ReductionOptions::strict_wildcard_containment` is enabled
+  (`JavaPolicy`), type-argument equality also distinguishes invariant
+  arguments from wildcard arguments; `?` equals `? extends Object`.
+  Applicability rejects an uncaptured wildcard in an invariant argument
+  position (JLS 18.2.3–4).
+- `InferenceSession::mentions` and therefore groundness, dependency
+  scheduling, and context minimization include inference variables in
+  the enclosing type of a member class.
 
 ### `InferencePolicy` and language policies
 
@@ -346,24 +354,24 @@ five defaulted hooks (overridden only by `JavaPolicy`):
 | `fresh_type_variable`               | Default (`None`)        | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                           |
 
 Both policies reduce two function types with the same number of inputs
-part by part (`reduce_with`). A Kotlin extension function type's
-receiver is its first input, so `A.(B) -> C` and `(A, B) -> C` bound
-each other's variables. Under equality, as between two invariant type
-arguments, the inputs and the results are equal. Under subtyping the
-inputs relate contravariantly and the results covariantly, both by
-compatibility, and a `Unit` or `void` result on the supertype side asks
-nothing of the other result. A `suspend` function type and a plain one
-contradict each other. Kotlin converts a plain function value passed as
-an argument to a `suspend` parameter before it is constrained
-(`suspend_converted` in `walk/solve.rs`), which leaves function types
-nested in either side unchanged.
+part by part (`constraints::reduce_structural`). A Kotlin extension
+function type's receiver is its first input, so `A.(B) -> C` and
+`(A, B) -> C` bound each other's variables. Under equality, as between
+two invariant type arguments, the inputs and the results are equal.
+Under subtyping the inputs relate contravariantly and the results
+covariantly, both by compatibility, and a `Unit` or `void` result on the
+supertype side asks nothing of the other result. A `suspend` function
+type and a plain one contradict each other. Kotlin converts a plain
+function value passed as an argument to a `suspend` parameter before it
+is constrained (`suspend_converted` in `walk/solve.rs`), which leaves
+function types nested in either side unchanged.
 
 - **Neutral constraint module (`infer/constraints/mod.rs`)**: Owns the
   language-neutral bound algebra shared by both policies, with no
   imports from `infer/java.rs` or `infer/kotlin.rs`: variable-bound
   recording (`reduce_var_bound`), structural constraint decomposition
   (`reduce_structural`, parameterized by
-  `ReductionOptions { declaration_site_variance, skip_nested_functional_return }`),
+  `ReductionOptions { declaration_site_variance, strict_wildcard_containment, skip_nested_functional_return }`),
   type-argument containment (`reduce_type_argument`), declared
   type-variable reduction (`reduce_type_variable`), proper-bound
   selection (`preferring_proper`), lower-bound least upper bound

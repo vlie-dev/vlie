@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 25.0.5 reject h=0feff572c357c4dc compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@4:18
+class A<T extends Number> {
+    void m(T value) {
+        long n = value;
+//               ^^^^^ J08001
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J08001    TypeMismatch                         Incompatible types: 'T' cannot be converted to 'long'. Convert the value, or change the declared type.  4:18..4:23    "value"

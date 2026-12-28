@@ -369,6 +369,9 @@ Defined in `crates/vlie-hir/src/expr.rs`:
 | `StringConcat(Box<[ExprId]>)` / `Spread(ExprId)` / `Annotated { expr, annotations }`          | Kotlin string templates, spread `*expr`, and annotated expressions.                                                                                                                                                                                                                        |
 | `SuspendPoint`, `Dynamic`, `Opaque { expr, repr }`, `Foreign(CstPtr)`                         | Reserved / unrecognized CST fallback nodes.                                                                                                                                                                                                                                                |
 
+Java lambda parameter types retain array dimensions after the parameter
+name (JLS 10.2) as well as variable-arity dimensions (JLS 15.27.1).
+
 `BinaryOp` variants are `Add`, `Sub`, `Mul`, `Div`, `Mod`, `And`, `Or`,
 `BitAnd`, `BitOr`, `Xor`, `Shl`, `Shr`, `UShr`, `Eq`, `Ne`, `RefEq`,
 `RefNe`, `Lt`, `Gt`, `Le`, `Ge`, `In`, and `NotIn`. `RefEq` and `RefNe`

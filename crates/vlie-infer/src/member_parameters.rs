@@ -213,8 +213,8 @@ fn member_owner_name<'db>(
 /// The parameter types of the method at `member_index` of `owner`, read as
 /// a member of `class`, a subtype of `owner` or `owner` itself: `owner`'s
 /// type variables take the arguments `class` gives it through its supertype
-/// chain (JLS 4.5.2, 8.4.8). `fim` resolves a class file's signatures,
-/// whose names are qualified; a source method's own file resolves its own.
+/// chain (JLS 4.5.2, 8.4.8). `fim` identifies the reading view. Class-file
+/// signatures resolve in that view; source signatures use their own imports.
 ///
 /// When `class` reaches `owner` only through a raw type, each parameter type
 /// is the erasure of the declared one, and a generic method's type
@@ -230,7 +230,25 @@ pub fn member_parameters<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<MemberParameters<'db>> {
-    let result = clash_parameters(db, fim, class, owner, member_index)?;
+    member_parameters_in_view(
+        db,
+        vlie_def::ClassViewKey::of_file(db, fim.file),
+        class,
+        owner,
+        member_index,
+    )
+}
+
+/// The parameter types of a member in a class view, including class-file
+/// interfaces and source declarations belonging to another compilation.
+pub(crate) fn member_parameters_in_view<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<MemberParameters<'db>> {
+    let result = clash_parameters_in_view(db, view, class, owner, member_index)?;
     (!result.types.iter().any(|&ty| mentions_error(db, ty))).then_some(result)
 }
 
@@ -243,14 +261,29 @@ pub fn clash_parameters<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<MemberParameters<'db>> {
-    read_as_member(db, fim, class, owner, member_index, |read| {
+    clash_parameters_in_view(
+        db,
+        vlie_def::ClassViewKey::of_file(db, fim.file),
+        class,
+        owner,
+        member_index,
+    )
+}
+
+fn clash_parameters_in_view<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<MemberParameters<'db>> {
+    read_as_member_in_view(db, view, class, owner, member_index, |read| {
         let types = read
             .signature
             .params
             .iter()
             .map(|r| (read.resolve_partial)(r))
             .collect::<Option<Box<[_]>>>()?;
-        let view = vlie_def::ClassViewKey::of_file(db, fim.file);
         if read.raw {
             return Some(MemberParameters {
                 types,
@@ -308,8 +341,24 @@ fn read_as_member<'db, R>(
     member_index: u32,
     read: impl FnOnce(MemberRead<'_, 'db>) -> Option<R>,
 ) -> Option<R> {
-    let from = fim.file;
-    let view = vlie_def::ClassViewKey::of_file(db, from);
+    read_as_member_in_view(
+        db,
+        vlie_def::ClassViewKey::of_file(db, fim.file),
+        class,
+        owner,
+        member_index,
+        read,
+    )
+}
+
+fn read_as_member_in_view<'db, R>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    read: impl FnOnce(MemberRead<'_, 'db>) -> Option<R>,
+) -> Option<R> {
     let decl = vlie_def::type_decl_in(db, view, owner);
     let member_name: SmolStr = if let Some(member) = decl.member(db, member_index) {
         SmolStr::new(member.name.as_str())
@@ -327,9 +376,14 @@ fn read_as_member<'db, R>(
         return None;
     };
     let signature = declared_signature(db, view, owner, member_index)?;
-    let reading = OwnerReading::new(db, fim, class, owner)?;
-    let method_owner =
-        vlie_def::method_type_param_owner(db, from, owner, member_index, member_name.as_str());
+    let reading = OwnerReading::new(db, view, class, owner)?;
+    let method_owner = vlie_def::method_type_param_owner_in_view(
+        db,
+        view,
+        owner,
+        member_index,
+        member_name.as_str(),
+    );
     let method_names: Vec<(&str, u16)> = signature
         .type_params
         .iter()
@@ -357,15 +411,13 @@ fn read_as_member<'db, R>(
 /// of `owner`'s own file, `owner`'s type variables taking the arguments
 /// `class` gives it through its supertype chain, or erased where `class`
 /// reaches `owner` raw.
-struct OwnerReading<'a, 'db> {
+struct OwnerReading<'db> {
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     owner: TypeId<'db>,
     /// The imports of `owner`'s file, for a source, local or anonymous
     /// `owner`; a class file's types arrive qualified.
     owner_imports: Option<std::sync::Arc<FileImportMap<'db>>>,
-    /// The imports of the file that reads the member.
-    reader_imports: &'a FileImportMap<'db>,
     /// `owner`'s type variables, by name and position.
     class_names: Vec<(String, u16)>,
     /// The arguments `class` gives `owner`'s type variables, `None` when it
@@ -379,15 +431,14 @@ struct OwnerReading<'a, 'db> {
     enclosing: Option<Type<'db>>,
 }
 
-impl<'a, 'db> OwnerReading<'a, 'db> {
+impl<'db> OwnerReading<'db> {
     /// `None` when `class` doesn't reach `owner`, or `owner`'s file is gone.
     fn new(
         db: &'db dyn Db,
-        fim: &'a FileImportMap<'db>,
+        view: vlie_def::ClassViewKey<'db>,
         class: TypeId<'db>,
         owner: TypeId<'db>,
     ) -> Option<Self> {
-        let view = vlie_def::ClassViewKey::of_file(db, fim.file);
         let owner_imports = match owner.origin(db) {
             DeclOrigin::Source(file)
             | DeclOrigin::Local { file, .. }
@@ -407,7 +458,6 @@ impl<'a, 'db> OwnerReading<'a, 'db> {
             view,
             owner,
             owner_imports,
-            reader_imports: fim,
             class_names,
             args: owner_arguments(db, view, class, owner)?,
             enclosing: crate::override_return::owner_enclosing(db, view, class, owner),
@@ -434,15 +484,19 @@ impl<'a, 'db> OwnerReading<'a, 'db> {
         method_owner: TypeId<'db>,
     ) -> Type<'db> {
         let db = self.db;
-        let fim = self.owner_imports.as_deref().unwrap_or(self.reader_imports);
-        resolve_type_ref_with_type_params(
-            db,
-            fim,
-            r,
-            method_names,
-            method_owner,
-            Some((class_names, self.owner)),
-        )
+        let enclosing = Some((class_names, self.owner));
+        if let Some(fim) = self.owner_imports.as_deref() {
+            resolve_type_ref_with_type_params(db, fim, r, method_names, method_owner, enclosing)
+        } else {
+            crate::context::resolve_classfile_type_ref(
+                db,
+                self.view,
+                r,
+                method_names,
+                method_owner,
+                enclosing,
+            )
+        }
     }
 
     fn instantiate(&self, ty: Type<'db>) -> Option<Type<'db>> {
@@ -518,7 +572,7 @@ pub fn member_field_type<'db>(
             }
         }
     };
-    let reading = OwnerReading::new(db, fim, *class, owner)?;
+    let reading = OwnerReading::new(db, view, *class, owner)?;
     let declared = reading.resolve_declared(&declared, &reading.class_names(), &[], owner);
     let ty = reading
         .instantiate(declared)

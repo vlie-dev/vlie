@@ -1502,6 +1502,35 @@ impl<'db> SubtypeChecker<'db> {
             return self.check_assignable(upper, target);
         }
 
+        // A type variable unboxes through its upper bounds, including
+        // a bound that is another type variable (JLS 5.1.8).
+        if let TypeKind::Primitive(target_primitive) = tgt_kind
+            && matches!(src_kind, TypeKind::TypeParam { .. })
+            && [
+                PrimitiveType::Boolean,
+                PrimitiveType::Byte,
+                PrimitiveType::Short,
+                PrimitiveType::Char,
+                PrimitiveType::Int,
+                PrimitiveType::Long,
+                PrimitiveType::Float,
+                PrimitiveType::Double,
+            ]
+            .iter()
+            .any(|&primitive| {
+                let boxed = boxed_type(primitive, self.db, self.view);
+                (primitive == *target_primitive
+                    || can_widen_primitive(primitive, *target_primitive))
+                    && !boxed.has_error(self.db)
+                    && self.check_subtype(
+                        source.with_platform_nullability(self.db),
+                        boxed.with_platform_nullability(self.db),
+                    )
+            })
+        {
+            return true;
+        }
+
         // 4. Unboxing: Applied(Integer) → Primitive(Int) (warn: possible NPE)
         if let TypeKind::Primitive(tgt_p) = &tgt_kind
             && let TypeKind::Applied { base, .. } = &src_kind

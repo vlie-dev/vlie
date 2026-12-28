@@ -257,7 +257,15 @@ pub(super) fn infer_method_ref_combine<'db>(
                 !bound
                     && method_name != "new"
                     && match q.kind(ctx.db) {
-                        TypeKind::Applied { args, .. } if !args.is_empty() => true,
+                        TypeKind::Applied { args, outer, .. }
+                            if !args.is_empty()
+                                || (outer.is_some()
+                                    && !crate::supertypes::is_raw_class_type(
+                                        ctx.db, ctx.view, *q,
+                                    )) =>
+                        {
+                            true
+                        }
                         TypeKind::Applied { .. } => {
                             !crate::supertypes::is_raw_class_type(ctx.db, ctx.view, *q)
                                 && sam_params
@@ -465,8 +473,8 @@ pub(super) fn infer_method_ref_combine<'db>(
 /// parameters a function type of `arity` parameters can use (JLS 15.12.2.1):
 /// `arity` itself for a bound reference, a constructor reference or a static
 /// method, one less for an unbound instance method. A variable-arity method
-/// takes any number, whether a source parameter or a class file's
-/// `ACC_VARARGS` says so. `None` when the qualifier's type isn't known, or has
+/// takes at least its fixed parameters, whether a source parameter or a
+/// class file's `ACC_VARARGS` says so. `None` when the qualifier's type isn't known, or has
 /// no method of the name, or names an interface for `new`: those find no
 /// compile-time declaration for any arity, which isn't an arity's fault, so
 /// the reference can't rule a target out.
@@ -488,19 +496,9 @@ pub(super) fn method_ref_admits_arity<'db>(
         return None;
     }
     if site.bound {
-        if site
-            .arities
-            .iter()
-            .any(|m| m.varargs && m.is_static != Some(true) && site.considers(m))
-        {
-            return Some(true);
-        }
         // JLS §15.13.1: a bound method reference (`expr::m`) denotes only an
         // instance method, never a `static` method.
         return Some(site.has_arity(arity, Some(false)));
-    }
-    if site.any_variable_arity() {
-        return Some(true);
     }
     if site.name == "new" {
         return Some(site.has_arity(arity, None));
@@ -818,13 +816,18 @@ impl<'db> ReferenceSite<'db> {
             .map(|m| m.member)
     }
 
-    /// Whether a member the reference may denote declares `arity`
-    /// parameters, static or not as `require_static` asks when it asks; a
+    /// Whether a member the reference may denote admits `arity` arguments,
+    /// including variable arity, static or not as `require_static` asks; a
     /// class that declares no constructor has the implicit one, which takes
     /// none (JLS 8.8.9).
     fn has_arity(&self, arity: usize, require_static: Option<bool>) -> bool {
-        self.member_of_arity(arity, require_static).is_some()
-            || (self.name == "new" && self.candidates.is_empty() && arity == 0)
+        self.arities.iter().any(|m| {
+            self.considers(m)
+                && arity_admits(m.arity, m.varargs, arity)
+                && require_static
+                    .zip(m.is_static)
+                    .is_none_or(|(want, is)| want == is)
+        }) || (self.name == "new" && self.candidates.is_empty() && arity == 0)
     }
 
     /// Whether a member the reference [considers](Self::considers) is
@@ -1531,18 +1534,19 @@ fn exact_method<'db>(
         .and_then(|params| {
             let receiver = if bound || is_static {
                 None
+            } else if concrete(ctx, qualifier) {
+                // The receiver is the qualifier as written, including the
+                // enclosing arguments of a non-generic member class (JLS 15.13.1).
+                Some(Type::new(
+                    db,
+                    qualifier.kind(db).clone(),
+                    Nullability::Unknown,
+                ))
             } else if vlie_hir::class_type_params(db, ctx.view, tid).is_empty() {
                 Some(crate::supertypes::erased_class_type(
                     db,
                     ctx.view,
                     tid,
-                    Nullability::Unknown,
-                ))
-            } else if concrete(ctx, qualifier) {
-                // A parameterized qualifier is the receiver as written.
-                Some(Type::new(
-                    db,
-                    qualifier.kind(db).clone(),
                     Nullability::Unknown,
                 ))
             } else {
@@ -1930,6 +1934,11 @@ fn member_class_args<'db>(
             .find(is_owner)
     });
     match applied.map(|a| a.kind(ctx.db).clone()) {
+        Some(TypeKind::Applied { args, .. }) if super::flow::is_java(ctx) => {
+            // A wildcard receiver gives a member its declared capture bound
+            // (JLS 5.1.10, 15.13.1), not an unconditional Object.
+            super::resolve::type_args_as_solved(ctx, owner, &args)
+        }
         Some(TypeKind::Applied { args, .. }) => args
             .iter()
             .map(|a| type_arg_inner(a).unwrap_or_else(|| object_type(ctx.db, ctx.view)))
@@ -2020,11 +2029,21 @@ fn referenced_method<'db>(
     // The class's type variables take the arguments of the type the method
     // is a member of; with nothing to give them, they stay unknown, as
     // `Error`.
-    let cls_solved = member_class_args(
-        ctx,
-        owner_tid,
-        member_receiver(!is_static, unbound_instance, member_of, sam_params),
-    );
+    let receiver = member_receiver(!is_static, unbound_instance, member_of, sam_params);
+    if super::flow::is_java(ctx)
+        && receiver.is_some_and(|recv| super::overload::member_of_raw_type(ctx, owner_tid, recv))
+    {
+        let erase = |ty| super::overload::erasure(ctx, ty);
+        let params = declared.params.into_iter().map(erase).collect();
+        return Some(ReferencedMethod {
+            owner: owner_tid,
+            declared_bounds: Vec::new(),
+            params: invoked_params(ctx, params, declared.varargs, actuals)?,
+            ret: erase(declared.result.read(ctx)),
+            receiver: unbound_instance.then(|| member_of.unwrap_or(sam_params[0])),
+        });
+    }
+    let cls_solved = member_class_args(ctx, owner_tid, receiver);
     let class_count = vlie_hir::class_type_params(ctx.db, ctx.view, owner_tid).len();
     let class_args = if cls_solved.is_empty() {
         vec![Type::new_error(ctx.db); class_count]

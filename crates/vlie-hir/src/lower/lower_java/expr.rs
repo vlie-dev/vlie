@@ -1203,7 +1203,9 @@ fn lower_lambda_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Expr
         .map(|p| {
             let declared = java_type_ref(&p.children().find(|c| is_java_type(c.kind()))?);
             // A variable-arity parameter `T... xs` has the type `T[]` (JLS 15.27.1).
-            Some(vlie_def::java_variable_arity(&declared, p).unwrap_or(declared))
+            let declared = vlie_def::java_variable_arity(&declared, p).unwrap_or(declared);
+            // A dimension after the parameter name is part of its type (JLS 10.2).
+            Some(vlie_def::java_trailing_dimensions(declared, p))
         })
         .collect();
 

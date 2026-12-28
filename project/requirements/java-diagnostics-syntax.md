@@ -125,6 +125,7 @@ that cannot start a type, the parser MUST report J01007 ExpectedType.
   tests/diagnostics/java/01-syntax/ExpectedExpr.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_002.java,
   tests/diagnostics/java/01-syntax/ExpectedExpr_local_empty_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_annotation_trailing_comma.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_003.java]
 
 When a position that requires an expression holds a token that cannot

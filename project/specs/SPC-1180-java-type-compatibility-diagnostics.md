@@ -463,9 +463,11 @@ operator table answers "not applicable" for a unary, binary, compound
 assignment, or increment/decrement operator and its operand types,
 typing the expression as `TypeKind::Error` so downstream checks do not
 cascade (REQ-9735). Compound assignment `E1 op= E2` checks `E1 op E2`
-followed by the implicit JLS 15.26.2 narrowing cast (`String +=` is the
-sole string-conversion case; `i += "a"` on `int` reports `J08001`), and
-`++`/`--` require a numeric operand after unboxing (JLS 15.14, 15.15).
+followed by the implicit JLS 15.26.2 narrowing cast. String
+concatenation under `+=` accepts a result that can cast to the left-hand
+type, including `Object` and `CharSequence`; `i += "a"` on `int` reports
+`J08001`. The operators `++`/`--` require a numeric operand after
+unboxing (JLS 15.14, 15.15).
 
 ### J08009 LambdaReturnNotConvertible
 
@@ -774,9 +776,11 @@ non-interface component other than `Object` (REQ-5469, JLS 9.9, 15.16).
 Fires in `vlie-infer` (`walk/functional.rs` and `walk/overload.rs`) at a
 lambda whose parameter count or explicit (non-`var`) parameter types
 differ from its target function type, compared by mutual subtyping
-(REQ-5470, JLS 15.27.3). Also fires during overload selection when a
-lambda argument's arity mismatches the function type of the sole
-candidate taking the call's argument count (REQ-5683, `SPC-1240`).
+(REQ-5470, JLS 15.27.3). Dimensions after a Java lambda parameter's name
+are part of its declared array type (JLS 10.2), so `int x[]` matches
+`int[]`. Also fires during overload selection when a lambda argument's
+arity mismatches the function type of the sole candidate taking the
+call's argument count (REQ-5683, `SPC-1240`).
 
 ### J08027 MethodReferenceReturnIncompatible
 

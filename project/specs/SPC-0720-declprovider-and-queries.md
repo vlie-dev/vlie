@@ -221,8 +221,9 @@ Notes on specific providers:
   `DeclOrigin::Bytecode` (which carries no archive identity),
   `BytecodeMethodTypeParams` retains
   `(jar_index, class_path, member_index)` because `member_index` indexes
-  a single archive copy's member list; `method_type_param_owner` mints
-  it from the copy that listed the method.
+  a single archive copy's member list; `method_type_param_owner_in_view`
+  mints it from the copy that listed the method in the reading class
+  view. `method_type_param_owner` delegates using the file's view.
 
 ### Declaration and visibility queries
 

@@ -327,7 +327,9 @@ fn annotation_elements(node: &SyntaxNode, out: &mut Vec<Diagnostic>) {
         return;
     }
     for element in &elements {
-        if !element.children().any(|c| c.kind() == NAME_REF) {
+        // A missing value (for example after a trailing comma) is an empty
+        // recovery node. Its syntax diagnostic already points at the token.
+        if !element.text_range().is_empty() && !element.children().any(|c| c.kind() == NAME_REF) {
             // javac reports it at the value's own position, the operator of
             // `name == "fred"`, so an error inside the value, such as the
             // unresolved `name`, keeps its position (ADR-0531).

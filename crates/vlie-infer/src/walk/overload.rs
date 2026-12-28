@@ -4528,7 +4528,9 @@ fn same_args<'db>(
             };
             s.bounds.len() == t.bounds.len()
                 && s.bounds.iter().zip(&t.bounds).all(|(sb, tb)| {
-                    sb.len() == tb.len() && sb.iter().zip(tb).all(|(x, y)| *x == rename(*y))
+                    sb.len() == tb.len()
+                        && tb.iter().all(|y| sb.contains(&rename(*y)))
+                        && sb.iter().all(|x| tb.iter().any(|y| *x == rename(*y)))
                 })
                 && s.params
                     .iter()

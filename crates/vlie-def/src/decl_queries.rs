@@ -2095,9 +2095,26 @@ pub fn method_type_param_owner<'db>(
     member_index: u32,
     method_name: &str,
 ) -> TypeId<'db> {
+    method_type_param_owner_in_view(
+        db,
+        ClassViewKey::of_file(db, from),
+        class,
+        member_index,
+        method_name,
+    )
+}
+
+/// The method's type-parameter owner in a declaration view, including when
+/// the reader has no source file of its own.
+pub fn method_type_param_owner_in_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    member_index: u32,
+    method_name: &str,
+) -> TypeId<'db> {
     let origin = match class.origin(db) {
         DeclOrigin::Source(file) => db.lookup_file(file).and_then(|sf| {
-            let view = ClassViewKey::of_file(db, from);
             let loc = locate_class_path(declarations_in(db, view, sf), &class.fqn(db).class_path)?;
             // A method's type parameters are always its Kotlin
             // declaration's, so a projected member names the Kotlin
@@ -2121,7 +2138,7 @@ pub fn method_type_param_owner<'db>(
                 member_index,
             })
         }),
-        DeclOrigin::Bytecode => class_copy_from(db, from, class)
+        DeclOrigin::Bytecode => class_copy_in(db, view, class)
             .or_else(|| class_copies(db, class).first().cloned())
             .map(|copy| DeclOrigin::BytecodeMethodTypeParams {
                 jar_index: copy.jar_index,

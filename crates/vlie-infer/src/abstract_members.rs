@@ -59,6 +59,32 @@ pub fn first_unimplemented_abstract<'db>(
     // `m`'s with arguments a raw `class` erases (JLS 8.4.8.1): a raw
     // subclass of `Enum` still inherits `compareTo` implemented.
     let overrides = |d: &Method<'db>, m: &Method<'db>, erasures: &[String]| {
+        if std::ptr::eq(d, m) || d.name != m.name || d.is_static {
+            return false;
+        }
+        if d.owner == m.owner {
+            if d.erasures.as_deref().is_some_and(|e| e != erasures) {
+                return false;
+            }
+            // Substitution can make sibling overloads override-equivalent,
+            // but equal erasures alone do not prove a subsignature (JLS 8.4.2).
+            if let Some(file) = db.lookup_file(from) {
+                let fim = vlie_resolve::file_import_map(db, file);
+                let read = |method: &Method<'db>| {
+                    crate::member_parameters::member_parameters(
+                        db,
+                        &fim,
+                        class,
+                        method.owner,
+                        method.index,
+                    )
+                };
+                if let (Some(a), Some(b)) = (read(d), read(m)) {
+                    return a.subsignature(db, class, &b).unwrap_or(true);
+                }
+            }
+            return d.erasures.as_deref().is_none_or(|e| e == erasures);
+        }
         let as_declared = || {
             let own = crate::member_parameters::erased_parameter_names(
                 db,
@@ -76,10 +102,7 @@ pub fn first_unimplemented_abstract<'db>(
             );
             matches!((own, overridden), (Some(a), Some(b)) if a == b)
         };
-        !std::ptr::eq(d, m)
-            && d.name == m.name
-            && !d.is_static
-            && (d.erasures.as_deref().is_none_or(|e| e == erasures) || as_declared())
+        d.erasures.as_deref().is_none_or(|e| e == erasures) || as_declared()
     };
     // javac searches the class, and an abstract class or interface it
     // reaches through others of those kinds alone: a concrete superclass is
@@ -114,13 +137,16 @@ pub fn first_unimplemented_abstract<'db>(
         // chain, lowest first, that overrides `m`, abstract or not; `m`
         // itself when its own class comes first.
         let in_class = chain.iter().find_map(|&c| {
-            if c == m.owner {
-                return Some(false);
+            let implemented = methods.iter().any(|d| {
+                d.owner == c && (c != m.owner || !d.is_abstract) && overrides(d, m, erasures)
+            });
+            // Substitution can make a concrete sibling overload implement
+            // the abstract declaration in this instantiation (JLS 8.4.8).
+            if implemented || c == m.owner {
+                Some(implemented)
+            } else {
+                None
             }
-            methods
-                .iter()
-                .any(|d| d.owner == c && overrides(d, m, erasures))
-                .then_some(true)
         });
         // javac's `interfaceCandidates`: a method of an interface that is a
         // subtype of `m`'s owner, a default or one that redeclares `m`.

@@ -189,7 +189,8 @@ interface no type parameters, and javac 25 rejects them with
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation.java,
-  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_single_abstract_method_negative.java]
+  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_single_abstract_method_negative.java,
+  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_distinct_substituted_signatures.java]
 
 A type declaration annotated `@FunctionalInterface` that is no
 functional interface MUST report J15011

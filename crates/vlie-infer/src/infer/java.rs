@@ -29,6 +29,7 @@ use super::{
 
 const JAVA_REDUCTION: ReductionOptions = ReductionOptions {
     declaration_site_variance: false,
+    strict_wildcard_containment: true,
     skip_nested_functional_return: true,
 };
 
@@ -754,21 +755,16 @@ fn reduce_ground<'db>(
         c.lhs.with_nullability_stripped(db),
         c.rhs.with_nullability_stripped(db),
     );
-    let mut checker = SubtypeChecker::new(db, view);
+    // A proper Java constraint has no inference variables of this session.
+    // Its declared variables stand for fixed, distinct types, including in
+    // subtyping and compatibility (JLS 18.2.2–4, 4.10.2).
+    let mut owners = rustc_hash::FxHashSet::default();
+    collect_type_variable_owners(db, l, &mut owners);
+    collect_type_variable_owners(db, r, &mut owners);
+    let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
     match c.rel {
         Rel::Subtype => checker.is_subtype(l, r),
-        Rel::Equal => {
-            // In a proper equality the caller's variables are fixed, even
-            // inside an invariant argument, and each is one type of its own:
-            // neither Cursor<X> and Cursor<Cursor<X>> nor Cursor<X> and
-            // Cursor<Y> for distinct X and Y are one instantiation of the
-            // same inference variable (JLS 18.2.4, 4.10.2).
-            let mut owners = rustc_hash::FxHashSet::default();
-            collect_type_variable_owners(db, l, &mut owners);
-            collect_type_variable_owners(db, r, &mut owners);
-            let mut rigid = SubtypeChecker::with_distinct_rigid(db, view, owners);
-            rigid.is_subtype(l, r) && rigid.is_subtype(r, l)
-        }
+        Rel::Equal => checker.is_subtype(l, r) && checker.is_subtype(r, l),
         // §18.2.2: two proper types are compatible when `S` converts to `T` in
         // a loose invocation context — subtyping, widening, boxing, unboxing.
         Rel::Compatible => checker.is_assignable(l, r),
