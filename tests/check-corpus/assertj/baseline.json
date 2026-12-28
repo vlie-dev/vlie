@@ -3,7 +3,7 @@
     {
       "file": "assertj-core/src/main/java/org/assertj/core/api/AbstractBigDecimalAssert.java",
       "line": 551,
-      "code": "J08001"
+      "code": "J10002"
     },
     {
       "file": "assertj-core/src/main/java/org/assertj/core/api/AbstractIterableAssert.java",
@@ -16,38 +16,13 @@
       "code": "J08001"
     },
     {
-      "file": "assertj-tests/assertj-integration-tests/assertj-core-kotlin/src/test/kotlin/org/assertj/tests/core/kotlin/api/array/ObjectArrayAssert_extracting_Test.kt",
-      "line": 40,
-      "code": "K10003"
-    },
-    {
       "file": "assertj-tests/assertj-integration-tests/assertj-core-kotlin/src/test/kotlin/org/assertj/tests/core/kotlin/api/array/ObjectArrayAssert_flatExtracting_Test.kt",
       "line": 40,
       "code": "K10003"
     },
     {
-      "file": "assertj-tests/assertj-integration-tests/assertj-core-kotlin/src/test/kotlin/org/assertj/tests/core/kotlin/api/array/ObjectArrayAssert_flatExtracting_Test.kt",
-      "line": 40,
-      "code": "K10003"
-    },
-    {
-      "file": "assertj-tests/assertj-integration-tests/assertj-core-kotlin/src/test/kotlin/org/assertj/tests/core/kotlin/api/atomic/AtomicReferenceArrayAssert_extracting_Test.kt",
-      "line": 41,
-      "code": "K10003"
-    },
-    {
       "file": "assertj-tests/assertj-integration-tests/assertj-core-kotlin/src/test/kotlin/org/assertj/tests/core/kotlin/api/atomic/AtomicReferenceArrayAssert_flatExtracting_Test.kt",
       "line": 41,
-      "code": "K10003"
-    },
-    {
-      "file": "assertj-tests/assertj-integration-tests/assertj-core-kotlin/src/test/kotlin/org/assertj/tests/core/kotlin/api/atomic/AtomicReferenceArrayAssert_flatExtracting_Test.kt",
-      "line": 41,
-      "code": "K10003"
-    },
-    {
-      "file": "assertj-tests/assertj-integration-tests/assertj-core-kotlin/src/test/kotlin/org/assertj/tests/core/kotlin/api/iterable/IterableAssert_extracting_Test.kt",
-      "line": 40,
       "code": "K10003"
     },
     {
