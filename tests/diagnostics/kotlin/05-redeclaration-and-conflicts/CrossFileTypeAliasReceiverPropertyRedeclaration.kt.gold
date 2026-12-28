@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=316907e46d013d02 REDECLARATION@6:9 REDECLARATION@10:11
+//! verdict: kotlinc 2.4.20 reject h=c725b884f3e0307b REDECLARATION@6:9 REDECLARATION@10:11
 // ===== file: First.kt =====
 package p
 
@@ -9,7 +9,7 @@ val Int.unit: Long get() = 1L
 package p
 
 val MyInt.unit: Long get() = 2L
-       // ^^^^ K05001
+       // ^^^^ K05001 typealias-expanded-receiver
 
 ## Diagnostics
   (count: 1)

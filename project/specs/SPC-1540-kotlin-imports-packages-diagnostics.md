@@ -54,14 +54,13 @@ whole-catalog contract lives in `SPC-1500`.
   missing-dependency classpath imports report `K06013` and `K06014`
   (theme `06`).
 - `K03007` is specific to Kotlin and has no Java counterpart because
-  Java's cross-file `J05001` (`DuplicateClass`) already flags duplicate
-  top-level declarations (so an import-site diagnostic would cascade on
-  the same root cause) and Java reports on-demand or inherited type
-  ambiguity at the use site (`J06003`). If Kotlin's `K05002`
-  (`KotlinClassifierRedeclarationCheck`) is extended to check across
-  files and syntax trees, cross-file duplicates are flagged at their
-  declarations and `K03007` becomes a cascade of `K05002` to reconsider
-  or retire.
+  Java's cross-file `J05001` (`DuplicateClass`) flags duplicate
+  top-level declarations (and Java reports on-demand or inherited type
+  ambiguity at the use site as `J06003`). In Kotlin, `K05002`
+  (`SPC-1560`) flags colliding top-level classifiers at their
+  declarations across files of a package, while `K03007` additionally
+  reports ambiguity at any named import directive that resolves to two
+  or more source `TypeId`s under the same package and name.
 
 ## Behaviour
 
@@ -143,9 +142,10 @@ during `file_import_map`.
   `ScopedTypeIndex::lookup` returns two or more source `TypeId`s for the
   same `(package, name)` pair (`REQ-5707`). A shared source file's class
   has one `TypeId` in every source set that refines its own
-  (`SPC-0600`), so the trigger is two declaring files. Because `K05002`
-  checks only a single syntax tree, this is the only place cross-file
-  duplicate Kotlin top-level classifiers are flagged.
+  (`SPC-0600`), so the trigger is two declaring files. `K05002`
+  (`SPC-1560`) reports the duplicate top-level classifiers at their
+  declarations, and `K03007` reports the resulting ambiguity at the
+  named import directive.
 - **Message**:
   `"Ambiguous import: '{0}' matches more than one declaration under this package and name. Rename one declaration, or remove the duplicate."`
 - **Compiler ref**: `kotlinc` `CLASSIFIER_REDECLARATION`.

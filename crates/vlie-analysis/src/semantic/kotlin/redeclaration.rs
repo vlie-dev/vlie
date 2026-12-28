@@ -410,39 +410,61 @@ fn type_node_key(
     canon_type_ref(&vlie_def::kotlin_type_ref(ty), cx, ty, expand_aliases, 0)
 }
 
+/// Expand `tr` at `at` only when lexical scope selects a typealias (never
+/// letting an outer file-level alias shadow a nearer enclosing class or type
+/// parameter).
+fn expand_type_alias_at(
+    cx: &SemanticContext<'_>,
+    at: &SyntaxNode,
+    tr: &TypeRef,
+) -> Option<TypeRef> {
+    let loc = cx.type_alias_loc_at(at, tr)?;
+    let db = cx.db();
+    let file = cx.file().file_id(db);
+    match loc {
+        vlie_def::TypeAliasLoc::Member { owner, .. } => {
+            let enclosing = vlie_def::class_and_enclosing(db, owner);
+            vlie_def::expand_enclosing_type_alias(db, file, &enclosing, tr)
+        }
+        vlie_def::TypeAliasLoc::Source { .. } | vlie_def::TypeAliasLoc::Library { .. } => {
+            vlie_def::expand_type_alias(db, file, tr)
+        }
+    }
+}
+
 /// Canonicalize a `TypeRef` to a comparable string, resolving every named head to
 /// its `TypeId`. Returns `None` on any unresolved head or unsupported form, so an
 /// incomplete signature is never treated as matching another.
 /// `at` is the type node `tr` was read from, whose enclosing classes scope
-/// every name in it.
+/// every name in it. `alias_depth` bounds only typealias expansion recursion so
+/// deeply nested non-aliased signatures remain comparable.
 fn canon_type_ref(
     tr: &vlie_def::TypeRef,
     cx: &SemanticContext<'_>,
     at: &SyntaxNode,
     expand_aliases: bool,
-    depth: u8,
+    alias_depth: u8,
 ) -> Option<String> {
     use vlie_types::Nullability;
-    if depth > 8 {
-        return None;
-    }
     match tr {
         TypeRef::Named {
             type_args,
             nullable,
             ..
         } => {
-            if expand_aliases
-                && let Some(expanded) =
-                    vlie_def::expand_type_alias(cx.db(), cx.file().file_id(cx.db()), tr)
-            {
-                return canon_type_ref(&expanded, cx, at, expand_aliases, depth + 1);
+            if expand_aliases {
+                if alias_depth > 8 {
+                    return None;
+                }
+                if let Some(expanded) = expand_type_alias_at(cx, at, tr) {
+                    return canon_type_ref(&expanded, cx, at, expand_aliases, alias_depth + 1);
+                }
             }
             let tid = cx.resolve_type_ref_at(at, tr)?;
             let base = format!("{:?}", tid.fqn(cx.db()));
             let mut args = Vec::with_capacity(type_args.len());
             for a in type_args.iter() {
-                args.push(canon_type_ref(a, cx, at, expand_aliases, depth + 1)?);
+                args.push(canon_type_ref(a, cx, at, expand_aliases, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
                 "?"
@@ -453,13 +475,15 @@ fn canon_type_ref(
         }
         TypeRef::Array { element, .. } => Some(format!(
             "[{}]",
-            canon_type_ref(element, cx, at, expand_aliases, depth + 1)?
+            canon_type_ref(element, cx, at, expand_aliases, alias_depth)?
         )),
         TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
-        TypeRef::Annotated { inner, .. } => canon_type_ref(inner, cx, at, expand_aliases, depth),
+        TypeRef::Annotated { inner, .. } => {
+            canon_type_ref(inner, cx, at, expand_aliases, alias_depth)
+        }
         TypeRef::DefinitelyNonNull(inner) => Some(format!(
             "{} & Any",
-            canon_type_ref(inner, cx, at, expand_aliases, depth + 1)?
+            canon_type_ref(inner, cx, at, expand_aliases, alias_depth)?
         )),
         TypeRef::Function {
             context,
@@ -470,12 +494,15 @@ fn canon_type_ref(
             nullable,
         } => {
             let recv = match receiver {
-                Some(r) => format!("{}.", canon_type_ref(r, cx, at, expand_aliases, depth + 1)?),
+                Some(r) => format!(
+                    "{}.",
+                    canon_type_ref(r, cx, at, expand_aliases, alias_depth)?
+                ),
                 None => String::new(),
             };
             let mut ps = Vec::with_capacity(params.len());
             for p in context.iter().chain(params.iter()) {
-                ps.push(canon_type_ref(p, cx, at, expand_aliases, depth + 1)?);
+                ps.push(canon_type_ref(p, cx, at, expand_aliases, alias_depth)?);
             }
             let nul = if *nullable == Nullability::Nullable {
                 "?"
@@ -486,7 +513,7 @@ fn canon_type_ref(
             Some(format!(
                 "{s}fn {recv}({})->{}{nul}",
                 ps.join(","),
-                canon_type_ref(ret, cx, at, expand_aliases, depth + 1)?
+                canon_type_ref(ret, cx, at, expand_aliases, alias_depth)?
             ))
         }
         // Wildcards, intersections, and error types are not comparable soundly.

@@ -367,18 +367,17 @@ fn top_level_receiver_and_context_key<'db>(
 
 /// Canonicalize a top-level `TypeRef` with typealias expansion, returning
 /// `None` if any named head is a type parameter, unresolved, or unsupported.
+/// `alias_depth` bounds only typealias expansion recursion so deeply nested
+/// non-aliased signatures remain comparable.
 fn canon_top_level_type_ref<'db>(
     db: &'db dyn Db,
     file: FileId,
     imports: &FileImportMap<'db>,
     tr: &TypeRef,
     type_params: &[TypeParam],
-    depth: u8,
+    alias_depth: u8,
 ) -> Option<String> {
     use vlie_types::Nullability;
-    if depth > 8 {
-        return None;
-    }
     match tr {
         TypeRef::Named {
             qualifier,
@@ -390,6 +389,9 @@ fn canon_top_level_type_ref<'db>(
             if qualifier.is_empty() && type_params.iter().any(|tp| tp.name == *name) {
                 return None;
             }
+            if alias_depth > 8 {
+                return None;
+            }
             if let Some(expanded) = vlie_def::expand_type_alias(db, file, tr) {
                 return canon_top_level_type_ref(
                     db,
@@ -397,7 +399,7 @@ fn canon_top_level_type_ref<'db>(
                     imports,
                     &expanded,
                     type_params,
-                    depth + 1,
+                    alias_depth + 1,
                 );
             }
             let tid = vlie_resolve::resolve_type_ref_to_id(db, imports, tr)?;
@@ -410,7 +412,7 @@ fn canon_top_level_type_ref<'db>(
                     imports,
                     a,
                     type_params,
-                    depth + 1,
+                    alias_depth,
                 )?);
             }
             let nul = if *nullable == Nullability::Nullable {
@@ -422,15 +424,15 @@ fn canon_top_level_type_ref<'db>(
         }
         TypeRef::Array { element, .. } => Some(format!(
             "[{}]",
-            canon_top_level_type_ref(db, file, imports, element, type_params, depth + 1)?
+            canon_top_level_type_ref(db, file, imports, element, type_params, alias_depth)?
         )),
         TypeRef::Primitive(p) => Some(format!("p:{p:?}")),
         TypeRef::Annotated { inner, .. } => {
-            canon_top_level_type_ref(db, file, imports, inner, type_params, depth)
+            canon_top_level_type_ref(db, file, imports, inner, type_params, alias_depth)
         }
         TypeRef::DefinitelyNonNull(inner) => Some(format!(
             "{} & Any",
-            canon_top_level_type_ref(db, file, imports, inner, type_params, depth + 1)?
+            canon_top_level_type_ref(db, file, imports, inner, type_params, alias_depth)?
         )),
         TypeRef::Function {
             context,
@@ -443,7 +445,7 @@ fn canon_top_level_type_ref<'db>(
             let recv = match receiver {
                 Some(r) => format!(
                     "{}.",
-                    canon_top_level_type_ref(db, file, imports, r, type_params, depth + 1)?
+                    canon_top_level_type_ref(db, file, imports, r, type_params, alias_depth)?
                 ),
                 None => String::new(),
             };
@@ -455,7 +457,7 @@ fn canon_top_level_type_ref<'db>(
                     imports,
                     p,
                     type_params,
-                    depth + 1,
+                    alias_depth,
                 )?);
             }
             let nul = if *nullable == Nullability::Nullable {
@@ -467,7 +469,7 @@ fn canon_top_level_type_ref<'db>(
             Some(format!(
                 "{s}fn {recv}({})->{}{nul}",
                 ps.join(","),
-                canon_top_level_type_ref(db, file, imports, ret, type_params, depth + 1)?
+                canon_top_level_type_ref(db, file, imports, ret, type_params, alias_depth)?
             ))
         }
         _ => None,
@@ -477,13 +479,16 @@ fn canon_top_level_type_ref<'db>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vlie_common::DiagnosticKind;
     use vlie_salsa::TestDb;
 
     /// Package-level redeclarations recompute when a top-level declaration in
-    /// the package changes and backdate on body-only edits.
+    /// the package changes, backdate without re-executing on body-only edits,
+    /// and invalidate emitted diagnostics in both colliding files.
     #[test]
     fn package_redeclarations_recompute_on_top_level_edit_and_backdate_on_body_edit() {
-        let mut db = TestDb::new();
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
         let (a, a_id) = db.add_file_at(
             "p/A.kt",
             "package p\nclass Config { fun f() = 1 }\n",
@@ -497,24 +502,66 @@ mod tests {
                 KotlinPackageScope::new(db, CompilationScope::of(db, a_id), SmolStr::new("p"));
             package_top_level_redeclarations(db, pkg)
         };
-        assert!(query(db.db()).classifiers.is_empty());
+        let take_exec_count = || {
+            logs.lock()
+                .take()
+                .unwrap_or_default()
+                .iter()
+                .filter(|line| line.contains("package_top_level_redeclarations("))
+                .count()
+        };
 
-        // Introduce a cross-file collision in B.kt: both A.kt and B.kt report K05002.
+        *logs.lock() = Some(Vec::new());
+        assert!(query(db.db()).classifiers.is_empty());
+        assert_eq!(take_exec_count(), 1, "initial query must execute once");
+        assert!(crate::all_diagnostics(db.db(), a).is_empty());
+        assert!(crate::all_diagnostics(db.db(), b).is_empty());
+
+        // Introduce a cross-file collision in B.kt: package query re-executes
+        // and both A.kt and B.kt report K05002 through all_diagnostics.
         db.set_file_text(b, "package p\nclass Config\n");
+        *logs.lock() = Some(Vec::new());
         let redecl = query(db.db());
+        assert_eq!(
+            take_exec_count(),
+            1,
+            "top-level edit must re-execute package query"
+        );
         assert_eq!(redecl.classifiers.get(&a_id).map(|v| v.len()), Some(1));
         assert_eq!(redecl.classifiers.get(&b_id).map(|v| v.len()), Some(1));
+        assert!(
+            crate::all_diagnostics(db.db(), a)
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KClassifierRedeclaration)
+        );
+        assert!(
+            crate::all_diagnostics(db.db(), b)
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KClassifierRedeclaration)
+        );
 
-        // Body-only edit in A.kt leaves the summary equal and preserves the collision.
-        let summary_before = file_top_level_summary(db.db(), a);
+        // Body-only edit in A.kt leaves file_top_level_summary equal, so Salsa
+        // backdates package_top_level_redeclarations without re-executing it.
         db.set_file_text(a, "package p\nclass Config { fun f() = 42 }\n");
-        let summary_after = file_top_level_summary(db.db(), a);
-        assert_eq!(summary_before, summary_after);
+        *logs.lock() = Some(Vec::new());
         let redecl_after_body = query(db.db());
+        assert_eq!(
+            take_exec_count(),
+            0,
+            "body-only edit must backdate package_top_level_redeclarations"
+        );
         assert_eq!(redecl_after_body, redecl);
 
-        // Rename B.kt's class back: collision clears in both files.
+        // Rename B.kt's class back: package query re-executes and both files clear.
         db.set_file_text(b, "package p\nclass Renamed\n");
+        *logs.lock() = Some(Vec::new());
         assert!(query(db.db()).classifiers.is_empty());
+        assert_eq!(
+            take_exec_count(),
+            1,
+            "top-level rename must re-execute package query"
+        );
+        assert!(crate::all_diagnostics(db.db(), a).is_empty());
+        assert!(crate::all_diagnostics(db.db(), b).is_empty());
     }
 }
