@@ -220,9 +220,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   after the resolution guards. A bare `when` condition also resolves
   against the subject's sealed hierarchy as described under `K06016`.
 - Property or field (`infer_field_access`): `recv.member` is absent from
-  the receiver's class and every resolved supertype, after enum-entry
-  selection and in-scope extension suppression, with a source owner and
-  fully resolved supertype chain. (REQ-5854)
+  the effective receiver type and its resolved supertypes, including
+  each component of a smart-cast intersection (`SPC-0560`), after
+  enum-entry selection and in-scope extension suppression, with declared
+  owners and fully resolved supertype chains. For an intersection, every
+  component must have known members before absence is reported.
+  (REQ-5854)
 - Operator (`operator_selection::report`): an operator whose function
   neither the receiver's type nor an extension in scope declares, such
   as `a + b` without `plus`. A missing `get` or `set` is kotlinc's

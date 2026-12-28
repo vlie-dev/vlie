@@ -22,6 +22,7 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNullableUsesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt]

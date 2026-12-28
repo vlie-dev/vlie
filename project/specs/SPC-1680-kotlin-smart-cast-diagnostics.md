@@ -88,7 +88,8 @@ lint category, and `Counterpart::Kotlinc` in
   local facts by `BindingId` and property facts by receiver identity and
   property name. `resolve_narrow_target` selects the same key for
   implicit and explicit reads of a single receiver, including labeled
-  `this` (`SPC-0560`).
+  `this` (`SPC-0560`). Facts transferred from a non-null safe-call or
+  safe-cast result use these same keys and stability checks.
 - `resolve::member_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
   invoked for `ResolvedName::Member` and `ResolvedName::Extension`
   single-segment paths and (through `resolve::field_smartcast`) for
@@ -103,9 +104,11 @@ lint category, and `Counterpart::Kotlinc` in
   type and records an `UnstableTypeTest` so a field access, call
   receiver (before wrong-arity recovery), call argument, or typed
   initializer that fails on the declared type and succeeds on the
-  narrowed type emits the stability code instead. It returns the base
-  type unchanged when the expression is an assignment target, which is a
-  write to which no narrowing applies.
+  narrowed type emits the stability code instead. The field and call
+  recovery searches the components of a narrowed intersection in the
+  ordinary lookup order. It returns the base type unchanged when the
+  expression is an assignment target, which is a write to which no
+  narrowing applies.
 - `resolve::local_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
   invoked for `Path` (`infer_path`) and `LocalRef`
   (`walk::expr::eval_one`) reads, defers `K17005` stability checks for

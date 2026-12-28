@@ -1311,7 +1311,7 @@ pub(super) fn infer_call_combine<'db>(
     }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
     if receiver.is_none() {
-        maybe_narrow_boolean_contract(ctx, expr_id, method_name, args);
+        maybe_narrow_kotlin_contract(ctx, expr_id, method_name, args);
     }
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !super::flow::is_java(ctx)
@@ -1968,15 +1968,23 @@ fn source_function_modifiers<'db>(
 }
 
 /// Whether every member of `receiver` is known: a source or a library
-/// declares its class and each of its supertypes, as a class type. An
+/// declares its class and each of its supertypes, as a class type. A
+/// Kotlin intersection is known when each component is known. An
 /// unresolved receiver, or one whose class no library on the classpath
 /// declares, has members nobody can list, so a call through it that finds
 /// none can't tell what it misses.
 pub(super) fn members_are_known<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
-    matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
-        && !receiver.has_error(ctx.db)
-        && super::resolve::every_class_is_declared(ctx, receiver)
-        && super::resolve::supertypes_fully_resolved(ctx, receiver)
+    match receiver.kind(ctx.db) {
+        TypeKind::Intersection(parts) if ctx.fim().language.is_kotlin() => {
+            !parts.is_empty() && parts.iter().all(|part| members_are_known(ctx, *part))
+        }
+        TypeKind::Applied { .. } => {
+            !receiver.has_error(ctx.db)
+                && super::resolve::every_class_is_declared(ctx, receiver)
+                && super::resolve::supertypes_fully_resolved(ctx, receiver)
+        }
+        _ => false,
+    }
 }
 
 /// The extensions named `name` a Kotlin call through a receiver of type
@@ -2420,6 +2428,27 @@ fn package_qualified_functions<'db>(
             item_index: f.item_index,
         })
         .collect()
+}
+
+/// Select a Kotlin member call from the class components of its receiver, in
+/// declaration order, without accepting a wrong-arity candidate.
+fn kotlin_call_on_classes<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    classes: impl IntoIterator<Item = Type<'db>>,
+) -> Option<InferTy<'db>> {
+    for class in classes {
+        if let Some(lookup) = SelectionLookup::at_site(ctx, call, class)
+            && let Some(result) = super::kotlin_call::type_receiver_call(
+                ctx,
+                &lookup,
+                super::kotlin_call::ArityFallback::Refused,
+            )
+        {
+            return Some(finish_receiver_call(ctx, call, class, result));
+        }
+    }
+    None
 }
 
 fn infer_call<'db>(
@@ -2883,16 +2912,8 @@ fn infer_call<'db>(
     };
     if let Some(classes) = member_classes {
         if kotlin_caller {
-            for class in classes {
-                if let Some(lookup) = SelectionLookup::at_site(ctx, &call, class)
-                    && let Some(result) = super::kotlin_call::type_receiver_call(
-                        ctx,
-                        &lookup,
-                        super::kotlin_call::ArityFallback::Refused,
-                    )
-                {
-                    return finish_receiver_call(ctx, &call, class, result);
-                }
+            if let Some(result) = kotlin_call_on_classes(ctx, &call, classes) {
+                return result;
             }
         } else if let Some((site, result)) =
             super::java_call::type_selection_among(ctx, &call, &classes)
@@ -3191,15 +3212,8 @@ fn infer_call<'db>(
         && let Some(recv) = receiver
         && let Some(test) = ctx.in_progress.unstable_type_tests.remove(&recv)
     {
-        if let Some(result) = SelectionLookup::at_site(ctx, &call, test.narrowed)
-            .and_then(|lookup| {
-                super::kotlin_call::type_receiver_call(
-                    ctx,
-                    &lookup,
-                    super::kotlin_call::ArityFallback::Refused,
-                )
-            })
-            .map(|r| finish_receiver_call(ctx, &call, test.narrowed, r))
+        let classes = super::receivers::member_classes(ctx, test.narrowed);
+        if let Some(result) = kotlin_call_on_classes(ctx, &call, classes)
             .or_else(|| super::invoke::member_property_call(ctx, &call, test.narrowed))
         {
             ctx.in_progress.diagnostics.push(test.report);
@@ -4599,13 +4613,16 @@ fn object_or_interface_call_is_illegal<'db>(
 /// Only called for top-level (no-receiver) calls, so receiver methods with the
 /// same name do not trigger narrowing.
 ///
-/// Recognizes (by name only — no FQN check needed for the hard-coded list):
-/// `checkNotNull`, `requireNotNull` (Kotlin stdlib), `requireNonNull` (Java `Objects`).
+/// Kotlin stdlib contracts are applied separately after callee resolution.
+/// Preserve the existing name-based checks for Java and `requireNonNull`.
 fn maybe_narrow_throw_contract<'db>(
     ctx: &mut InferenceContext<'db>,
     method_name: &str,
     args: &[ExprId<'db>],
 ) {
+    if !super::flow::is_java(ctx) && method_name != "requireNonNull" {
+        return;
+    }
     let is_null_check = matches!(
         method_name,
         "checkNotNull" | "requireNotNull" | "requireNonNull"
@@ -4619,18 +4636,19 @@ fn maybe_narrow_throw_contract<'db>(
     super::drive::assume_expr_non_null(ctx, *first_arg);
 }
 
-/// Apply Kotlin stdlib boolean-precondition contracts (`kotlin.require(cond)`
-/// and `kotlin.check(cond)`, each with `contract { returns() implies cond }`).
-/// Runs after callee resolution so a user-defined `fun require`/`fun check`
-/// shadowing the stdlib does not falsely narrow its condition.
-fn maybe_narrow_boolean_contract<'db>(
+/// Apply Kotlin stdlib precondition contracts after callee resolution so a
+/// user-defined function shadowing a stdlib name does not narrow its argument.
+fn maybe_narrow_kotlin_contract<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
     args: &[ExprId<'db>],
 ) {
     if super::flow::is_java(ctx)
-        || !matches!(method_name, "require" | "check")
+        || !matches!(
+            method_name,
+            "require" | "check" | "requireNotNull" | "checkNotNull"
+        )
         || !matches!(args.len(), 1 | 2)
     {
         return;
@@ -4662,6 +4680,10 @@ fn maybe_narrow_boolean_contract<'db>(
         ctx.bwsm.scopes.local_named(expr_id, method_name).is_none()
     };
     if !is_stdlib_or_unshadowed {
+        return;
+    }
+    if matches!(method_name, "requireNotNull" | "checkNotNull") {
+        super::drive::assume_expr_non_null(ctx, first_arg);
         return;
     }
     let (holds, _) = super::flow::narrowings_of(ctx, first_arg);

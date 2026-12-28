@@ -203,17 +203,33 @@ narrow the binding to `T` in the `then` branch and record that it is not
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
+  crates/vlie-infer/src/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
 where the test guarantees a value. The same holds after an Elvis whose
 fallback diverges, inside the selector of a safe call and every later
 link of its chain, and for a property read through a chain of stable
-values. A non-null value of a safe call MUST narrow what the call's
-receiver names, as a non-null value of the receiver itself does. A smart
-cast established inside a lambda MUST stay local to its body, even when
-a contract guarantees that the lambda runs.
+values. When a null comparison, equality with a non-null literal,
+assertion, null-check contract, `when` outcome, diverging Elvis
+fallback, or safe-call selector proves a safe-call or safe-cast result
+non-null, inference MUST propagate the facts to the stable source place.
+A non-null value of a safe call MUST narrow what the call's receiver
+names, as a non-null value of the receiver itself does. Only a safe cast
+applied directly to a place, including the place a safe-call selector
+reads, MUST refine that place's type, retaining the non-null original
+type and the non-null cast target type. An outer cast of a cast result
+proves only that the inner result is non-null. A smart cast established
+inside a lambda MUST stay local to its body, even when a contract
+guarantees that the lambda runs.
 
 ## REQ-2252
 
@@ -226,8 +242,11 @@ a contract guarantees that the lambda runs.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
   crates/vlie-infer/src/refinements.rs,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -265,14 +284,17 @@ is inline-transparent and the language feature is enabled.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
   crates/vlie-infer/src/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -282,10 +304,14 @@ common to the continuing paths. If one branch diverges with non-null
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
 MUST narrow both `a` and `b` to non-null in the fall-through
@@ -311,16 +337,23 @@ normally.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyContracts.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
 
-After a call to `checkNotNull(x)`, `requireNotNull(x)`, or
-`requireNonNull(x)`, inference MUST narrow the first argument's binding
-to non-null in the continuation.
+After a normally completing call to Kotlin's `checkNotNull(x)` or
+`requireNotNull(x)`, inference MUST transfer the non-null first argument
+fact to its source place. A shadowing function MUST NOT establish that
+contract. After `requireNonNull(x)`, inference MUST transfer the first
+argument's non-null fact to its source place in the continuation.
 
 ## REQ-2258
 

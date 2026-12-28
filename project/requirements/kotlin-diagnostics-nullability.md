@@ -71,7 +71,9 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
 
 When a Kotlin member call or property access without a safe call or
 non-null assertion has a local or parameter receiver whose flow-narrowed
