@@ -227,12 +227,16 @@ the superclass is unknown. A bare Kotlin object expression (`object {}`)
 or a class with only resolved interface clauses receives its implicit
 root (`kotlin.Any`). The query supplies the implicit roots of the
 language, and those of Java for a Kotlin class read as its class file. A
-qualified Java anonymous creation (`outer.new Inner() {}`) needs the
-inferred type of its enclosing instance and contributes no written edge
-here; `vlie-infer` (`qualified_anonymous`) supplies the inferred
-supertype and inherited nested types for both the qualified creation and
-any local or anonymous class lexically enclosed by it whose header
-depends on that enclosing hierarchy.
+Kotlin root that the compilation of the file doesn't see is the one any
+archive of the workspace declares, and the modeled builtin when none
+does, so a compilation without the standard library still knows the
+members its classes inherit. A qualified Java anonymous creation
+(`outer.new Inner() {}`) needs the inferred type of its enclosing
+instance and contributes no written edge here; `vlie-infer`
+(`qualified_anonymous`) supplies the inferred supertype and inherited
+nested types for both the qualified creation and any local or anonymous
+class lexically enclosed by it whose header depends on that enclosing
+hierarchy.
 
 Member-type lookup stops a branch at a declaration of the name, even
 when that member is inaccessible (JLS 8.5). It deduplicates common

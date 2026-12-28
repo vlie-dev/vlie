@@ -304,7 +304,7 @@ impl<'db> Clauses<'_, 'db> {
             implemented.extend(if self.java_roots {
                 vlie_def::resolve_type_id_from(self.db, file, "java.lang.annotation", "Annotation")
             } else {
-                vlie_def::kotlin_builtin_type_id_from(self.db, file, "Annotation")
+                self.kotlin_root("Annotation")
             });
         }
         DirectSupertypes {
@@ -332,12 +332,20 @@ impl<'db> Clauses<'_, 'db> {
         if fqn.package == package && *fqn.class_path == [name] {
             return None;
         }
-        let file = self.scope.file();
         if self.java_roots {
-            vlie_def::resolve_type_id_from(self.db, file, package, name)
+            vlie_def::resolve_type_id_from(self.db, self.scope.file(), package, name)
         } else {
-            vlie_def::kotlin_builtin_type_id_from(self.db, file, name)
+            self.kotlin_root(name)
         }
+    }
+
+    /// The Kotlin root `name` as the file sees it, or else as any archive of
+    /// the workspace declares it. A compilation without the standard library
+    /// still has classes whose inherited members are known, where the modeled
+    /// root would leave them unknown.
+    fn kotlin_root(&self, name: &str) -> Option<TypeId<'db>> {
+        vlie_def::resolve_type_id_from(self.db, self.scope.file(), "kotlin", name)
+            .or_else(|| vlie_def::kotlin_builtin_type_id(self.db, name))
     }
 }
 

@@ -370,3 +370,43 @@ fn a_kotlin_supertype_is_a_class_or_an_interface_as_its_own_compilation_reads_it
         [ty(db, "app", "PoolMarker"), t]
     );
 }
+
+#[test]
+fn a_kotlin_root_is_declared_for_a_compilation_without_the_standard_library() {
+    // An archive the compilation does not read declares `kotlin.Any`.
+    // A class whose root is the memberless model has members nobody can
+    // list, so a missing one isn't reported as such.
+    let dir = tempfile::tempdir().unwrap();
+    let library = jar_of(
+        &dir.path().join("library.jar"),
+        "kotlin/Any.class",
+        &class_file("kotlin/Any", false),
+    );
+    let mut db = TestDb::new();
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), Arc::from([library]));
+    db.db_mut().set_classpath(classpath);
+    let (_, file) = db.add_kotlin("package app\nclass C");
+    db.seal_workspace();
+    let id = vlie_salsa::CompilationId {
+        module: "app".into(),
+        name: "main".into(),
+    };
+    let without_archives = vlie_salsa::Compilation {
+        archives: Some(Arc::from([])),
+        ..Default::default()
+    };
+    let compilations = vlie_salsa::FileCompilations::new(
+        db.db(),
+        [(file, id.clone())].into(),
+        [(id, without_archives)].into(),
+    );
+    db.db_mut().set_file_compilations(compilations);
+    let db = db.db();
+    assert_eq!(
+        vlie_def::resolve_type_id_from(db, file, "kotlin", "Any"),
+        None
+    );
+    let root = resolved_superclass(db, ty(db, "app", "C")).unwrap();
+    assert_eq!(root.origin(db), DeclOrigin::Bytecode);
+    assert_eq!(root.fqn(db).display(), "kotlin.Any");
+}
