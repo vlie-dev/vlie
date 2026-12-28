@@ -1,0 +1,235 @@
+{
+  "entries": [
+    {
+      "file": "action-binding-generator/src/main/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/generation/Generation.kt",
+      "line": 238,
+      "code": "K11003"
+    },
+    {
+      "file": "action-binding-generator/src/main/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/typing/TypesProviding.kt",
+      "line": 202,
+      "code": "K06004"
+    },
+    {
+      "file": "action-binding-generator/src/main/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/typing/TypesProviding.kt",
+      "line": 206,
+      "code": "K19009"
+    },
+    {
+      "file": "action-binding-generator/src/test/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/HttpTestingUtils.kt",
+      "line": 7,
+      "code": "K06004"
+    },
+    {
+      "file": "action-binding-generator/src/test/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/metadata/MetadataReadingTest.kt",
+      "line": 251,
+      "code": "K06011"
+    },
+    {
+      "file": "action-binding-generator/src/test/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/metadata/MetadataReadingTest.kt",
+      "line": 285,
+      "code": "K06011"
+    },
+    {
+      "file": "action-binding-generator/src/test/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/metadata/MetadataReadingTest.kt",
+      "line": 304,
+      "code": "K06011"
+    },
+    {
+      "file": "action-binding-generator/src/test/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/metadata/MetadataReadingTest.kt",
+      "line": 324,
+      "code": "K06011"
+    },
+    {
+      "file": "action-binding-generator/src/test/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/typing/TypesProvidingTest.kt",
+      "line": 960,
+      "code": "K06011"
+    },
+    {
+      "file": "action-binding-generator/src/test/kotlin/io/github/typesafegithub/workflows/actionbindinggenerator/typing/TypesProvidingTest.kt",
+      "line": 1193,
+      "code": "K06011"
+    },
+    {
+      "file": "action-updates-checker/src/main/kotlin/io/github/typesafegithub/workflows/updates/Reporting.kt",
+      "line": 26,
+      "code": "K06008"
+    },
+    {
+      "file": "action-updates-checker/src/main/kotlin/io/github/typesafegithub/workflows/updates/Utils.kt",
+      "line": 24,
+      "code": "K06008"
+    },
+    {
+      "file": "action-updates-checker/src/test/kotlin/io/github/typesafegithub/workflows/updates/ReportingTest.kt",
+      "line": 84,
+      "code": "K06008"
+    },
+    {
+      "file": "action-updates-checker/src/test/kotlin/io/github/typesafegithub/workflows/updates/ReportingTest.kt",
+      "line": 113,
+      "code": "K06008"
+    },
+    {
+      "file": "action-updates-checker/src/test/kotlin/io/github/typesafegithub/workflows/updates/ReportingTest.kt",
+      "line": 127,
+      "code": "K06008"
+    },
+    {
+      "file": "buildSrc/src/main/kotlin/buildsrc/tasks/AwaitMavenCentralDeployTask.kt",
+      "line": 30,
+      "code": "K06008"
+    },
+    {
+      "file": "code-generator/src/main/kotlin/io/github/typesafegithub/workflows/dsl/expressions/GenerateEventPayloads.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/main/kotlin/io/github/typesafegithub/workflows/yaml/ConsistencyCheckJob.kt",
+      "line": 74,
+      "code": "K10006"
+    },
+    {
+      "file": "github-workflows-kt/src/main/kotlin/io/github/typesafegithub/workflows/yaml/ObjectToYaml.kt",
+      "line": 97,
+      "code": "K10006"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/domain/RunnerTypeTest.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/domain/RunnerTypeTest.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 32,
+      "code": "K06007"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 60,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 100,
+      "code": "K06007"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 106,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 118,
+      "code": "K06007"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 124,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 138,
+      "code": "K06007"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 144,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 152,
+      "code": "K17005"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 158,
+      "code": "K06007"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 164,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 165,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 169,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 179,
+      "code": "K17005"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 220,
+      "code": "K06007"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 232,
+      "code": "K06004"
+    },
+    {
+      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
+      "line": 241,
+      "code": "K06004"
+    },
+    {
+      "file": "shared-internal/src/main/kotlin/io/github/typesafegithub/workflows/shared/internal/GithubApi.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "shared-internal/src/main/kotlin/io/github/typesafegithub/workflows/shared/internal/GithubApi.kt",
+      "line": 56,
+      "code": "K08001"
+    },
+    {
+      "file": "shared-internal/src/main/kotlin/io/github/typesafegithub/workflows/shared/internal/GithubApi.kt",
+      "line": 61,
+      "code": "K06011"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
