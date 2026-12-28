@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=81bd7db371eb6469 RETURN_NOT_ALLOWED@18:16 RETURN_NOT_ALLOWED@20:22
 // ===== file: javaMain/Runners.kt =====
 // MODULE: javaMain ->
 package p
@@ -24,5 +25,5 @@ fun jvmInvalid(): String {
 
 ## Diagnostics
   (count: 2)
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  17:16..17:30  "return "plain""
-K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  19:22..19:36  "return "cross""
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  18:16..18:30  "return "plain""
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  20:22..20:36  "return "cross""

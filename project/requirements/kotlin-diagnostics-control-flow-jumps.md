@@ -110,13 +110,19 @@ analysis MUST report K19007 MultipleLabelsForbidden.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossCrossinlineParamIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNoinlineParamIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnAcrossNonInlineInsideInlineIsFlagged.kt,
-  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnToOuterFunctionByLabel.kt]
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnToOuterFunctionByLabel.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachAcrossPlatformViewsIsClean.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInJvmConsumerIsClean.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInAndroidConsumerIsClean.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineAcrossPlatformViewsIsFlagged.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineInAndroidConsumerIsFlagged.kt,
+  tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs]
 
 When an unlabeled Kotlin return, or one labeled with the name of the
 function around it, must cross a lambda frame that is not

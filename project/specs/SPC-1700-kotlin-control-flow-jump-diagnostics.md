@@ -23,14 +23,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                            |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                                       |
-| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                     |
-| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                              |
-| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                |
-| Gold fixtures     | `43` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 6; 8 clean fixtures with no diagnostic) |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                                   |
+| Metric            | Value                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                                        |
+| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                      |
+| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                               |
+| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                 |
+| Gold fixtures     | `46` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 7; 10 clean fixtures with no diagnostic) |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                                    |
 
 ## Scope
 
