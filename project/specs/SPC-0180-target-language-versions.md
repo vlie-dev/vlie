@@ -44,7 +44,7 @@ is specified in SPC-0770.
 
 | Language | Floor                      | Default and latest                           | Gate thresholds in code                                                                            |
 | -------- | -------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Java     | 8 (`JavaVersion::MIN`)     | 25, latest LTS (`JavaVersion::LATEST`)       | 9, 10 (restricted `var`), 11, 14, 15, 16, 17 (`strictfp` lint), 21, 22, 25, preview-only (JEP 507) |
+| Java     | 8 (`JavaVersion::MIN`)     | 27, latest supported (`JavaVersion::LATEST`) | 9, 10 (restricted `var`), 11, 14, 15, 16, 17 (`strictfp` lint), 21, 22, 25, preview-only (JEP 530) |
 | Kotlin   | 1.0 (`KotlinVersion::MIN`) | 2.5, latest stable (`KotlinVersion::LATEST`) | 1.3, 1.4, 1.5, 1.7, 1.8, 1.9, 2.2, 2.3, 2.4, 2.5                                                   |
 
 `JavaVersion::MIN` (8) and `KotlinVersion::MIN` (1.0) are modeling
@@ -59,7 +59,7 @@ at `LATEST` must be re-checked for newly eligible features.
 live in `vlie-common` so `vlie-project`, `vlie-salsa`, `vlie-workspace`,
 `vlie-parser`, and `vlie-analysis` share them without a crate dependency
 cycle. `vlie_common::TargetVersions` carries seven per-file fields
-(defaulting to Java 25, Kotlin 2.5, preview off, compiler JDK 25, and no
+(defaulting to Java 27, Kotlin 2.5, preview off, compiler JDK 27, and no
 Kotlin language-feature overrides):
 
 - `java: JavaVersion` — target Java language level (`--release` else
@@ -81,9 +81,10 @@ Kotlin language-feature overrides):
   feature version (falling back to `JavaVersion::LATEST`), and preserved
   across `.vlie.toml` `[project]` overrides (`apply_language_versions`).
   `java_compiler` determines the class-file version ceiling and the
-  compiler minimum for source and target checks (SPC-1833). An unpinned
-  legacy build's compatibility level leaves the class-file ceiling
-  intact. Java typing rules follow javac 25.
+  compiler minimum for source and target checks (SPC-1833), as well as
+  the release in which preview language features may be enabled. An
+  unpinned legacy build's compatibility level leaves the class-file
+  ceiling intact. Java typing rules follow javac 25.
 - `kotlin_features: KotlinFeatures` — a `Copy` bit set of Kotlin
   language features turned on or off by name (parsed from `kotlinc`'s
   `-XXLanguage:+Feature` / `-XXLanguage:-Feature` compiler arguments via
@@ -144,11 +145,15 @@ flowchart TD
 
 - **Default to `LATEST`**: When no version is detected for a file
   (including catch-all-only files), bootstrap records no per-file
-  override so it inherits `LanguageVersions::default` — Java 25 and
+  override so it inherits `LanguageVersions::default` — Java 27 and
   Kotlin 2.5 unless overridden by `.vlie.toml` `[project]` (REQ-1171,
-  REQ-3311). Defaulting undetected files to `LATEST` rather than the
-  floor avoids misfiring version gates on valid modern code, accepting
-  that an undetected older project receives no version-gate diagnostics.
+  REQ-3311). The detected compiler version is retained across
+  configuration reloads; the default compiler is the greater of that
+  version and the resolved Java target. A build-declared target or
+  pinned toolchain keeps its per-file override. Defaulting undetected
+  files to `LATEST` rather than the floor avoids misfiring version gates
+  on valid modern code, accepting that an undetected older project
+  receives no version-gate diagnostics.
 - **Incremental invalidation boundary**: Parsing is completely release-
   and preview-independent (green trees never depend on
   `TargetVersions`), so changing a module's release or `java_preview`
@@ -176,34 +181,42 @@ identical source text incompatible parses that one CST cannot represent.
 Every Java feature threshold lives once in `JAVA_FEATURES`
 (`crates/vlie-common/src/version.rs`), matching `javac`'s
 `Source.Feature` final release and preview windows (REQ-7220, REQ-7221,
-REQ-7654):
+REQ-7654). The primitive-pattern window is Java 23–27. Both
+[JDK 26 `Source.Feature`](https://github.com/openjdk/jdk/blob/jdk-26%2B35/src/jdk.compiler/share/classes/com/sun/tools/javac/code/Source.java)
+and
+[JDK 27 `Source.Feature`](https://github.com/openjdk/jdk/blob/jdk-27%2B35/src/jdk.compiler/share/classes/com/sun/tools/javac/code/Source.java)
+set `PRIMITIVE_PATTERNS` to `JDK23`, and their respective
+[`Preview`](https://github.com/openjdk/jdk/blob/jdk-26%2B35/src/jdk.compiler/share/classes/com/sun/tools/javac/code/Preview.java)
+[implementations](https://github.com/openjdk/jdk/blob/jdk-27%2B35/src/jdk.compiler/share/classes/com/sun/tools/javac/code/Preview.java)
+classify it as preview. The other gated features retain their final
+release and preview windows.
 
-- **Preview semantics**: A feature in `FeatureStatus::Preview` at
-  `JavaVersion::LATEST` (or under `-XDforcePreview`) is allowed with
-  `--enable-preview` (emitting `PreviewFeatureUse` warnings when
+- **Preview semantics**: A feature in `FeatureStatus::Preview` at the
+  compiling JDK's own release (or under `-XDforcePreview`) is allowed
+  with `--enable-preview` (emitting `PreviewFeatureUse` warnings when
   `-XDforcePreview` is set) and reports `J27011 PreviewFeatureDisabled`
-  when preview is off. Below `LATEST`, a preview window reports the
-  feature's below-minimum-version code (matching `javac`).
+  when preview is off. At any other release, a preview window reports
+  the feature's below-minimum-version code (matching `javac`).
 - **Once-per-file deduplication**: Matching `javac`, syntax gates emit
   at most once per `(code, feature_name)` per file, except features
   marked `every_use: true` (`StaticMembersOfInnerClasses`).
 
 #### Java dedicated-code gates (`crates/vlie-parser/src/analysis/java/version_gates.rs`)
 
-| Code                | Diagnostic                                                                         | Feature                                                                                                                     | Final release (preview)      |
-| ------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| `J27001`            | `TextBlockBelowMinVersion`                                                         | Text blocks and `\s` escape                                                                                                 | 15 (13–14)                   |
-| `J27002`            | `RecordBelowMinVersion`                                                            | Records                                                                                                                     | 16 (14–15)                   |
-| `J27003`            | `SealedClassBelowMinVersion`                                                       | `sealed` / `non-sealed` modifiers                                                                                           | 17 (15–16)                   |
-| `J27004`            | `PatternMatchingInstanceofBelowMinVersion`                                         | Type patterns in `instanceof`                                                                                               | 16 (14–15)                   |
-| `J27005`            | `SwitchExpressionBelowMinVersion`                                                  | Switch expressions                                                                                                          | 14 (12–13)                   |
-| `J27006`            | `PatternMatchingSwitchBelowMinVersion`                                             | Patterns in `switch` (syntax) and non-legacy switch selectors (HIR analysis, `vlie-analysis/src/hir/java/version_gates.rs`) | 21 (17–20)                   |
-| `J27007`            | `RecordPatternsBelowMinVersion`                                                    | Record patterns in `instanceof` or `switch`                                                                                 | 21 (19–20)                   |
-| `J27008` / `J27012` | `UnderscoreAsIdentifier` / `UnderscoreNotAllowed` (plus `JUnderscoreWithBrackets`) | `_` keyword (9+) and unnamed variables/patterns                                                                             | 22 (21)                      |
-| `J27009`            | `ModuleImportsBelowMinVersion`                                                     | `import module M;`                                                                                                          | 25 (23–24)                   |
-| `J27010`            | `CompactSourceFileBelowMinVersion`                                                 | Implicitly declared classes / compact source files                                                                          | 25 (21–24)                   |
-| `J27011`            | `PreviewFeatureDisabled`                                                           | Preview feature used without `--enable-preview`                                                                             | `LATEST` / `-XDforcePreview` |
-| `J27013` (JEP 507)  | `JPrimitivePatternsUnsupported`                                                    | Primitive types in `instanceof` / `switch` patterns                                                                         | Preview-only (23–25)         |
+| Code                | Diagnostic                                                                         | Feature                                                                                                                     | Final release (preview)           |
+| ------------------- | ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `J27001`            | `TextBlockBelowMinVersion`                                                         | Text blocks and `\s` escape                                                                                                 | 15 (13–14)                        |
+| `J27002`            | `RecordBelowMinVersion`                                                            | Records                                                                                                                     | 16 (14–15)                        |
+| `J27003`            | `SealedClassBelowMinVersion`                                                       | `sealed` / `non-sealed` modifiers                                                                                           | 17 (15–16)                        |
+| `J27004`            | `PatternMatchingInstanceofBelowMinVersion`                                         | Type patterns in `instanceof`                                                                                               | 16 (14–15)                        |
+| `J27005`            | `SwitchExpressionBelowMinVersion`                                                  | Switch expressions                                                                                                          | 14 (12–13)                        |
+| `J27006`            | `PatternMatchingSwitchBelowMinVersion`                                             | Patterns in `switch` (syntax) and non-legacy switch selectors (HIR analysis, `vlie-analysis/src/hir/java/version_gates.rs`) | 21 (17–20)                        |
+| `J27007`            | `RecordPatternsBelowMinVersion`                                                    | Record patterns in `instanceof` or `switch`                                                                                 | 21 (19–20)                        |
+| `J27008` / `J27012` | `UnderscoreAsIdentifier` / `UnderscoreNotAllowed` (plus `JUnderscoreWithBrackets`) | `_` keyword (9+) and unnamed variables/patterns                                                                             | 22 (21)                           |
+| `J27009`            | `ModuleImportsBelowMinVersion`                                                     | `import module M;`                                                                                                          | 25 (23–24)                        |
+| `J27010`            | `CompactSourceFileBelowMinVersion`                                                 | Implicitly declared classes / compact source files                                                                          | 25 (21–24)                        |
+| `J27011`            | `PreviewFeatureDisabled`                                                           | Preview feature used without `--enable-preview`                                                                             | compiling JDK / `-XDforcePreview` |
+| `J27013` (JEP 530)  | `JPrimitivePatternsUnsupported`                                                    | Primitive types in `instanceof` / `switch` patterns                                                                         | Preview-only (23–27)              |
 
 #### Java shared-code (`J27014 JFeatureBelowMinVersion`) gates
 

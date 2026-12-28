@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-compilation
-revised: 2026-12-20
+revised: 2026-12-28
 ---
 
 # Java Diagnostics Compilation requirements
@@ -234,7 +234,7 @@ serves a source level up to 8.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
@@ -242,19 +242,20 @@ serves a source level up to 8.
   tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_release_17_negative.java,
   tests/diagnostics/java/33-compilation/SourceLevelWithoutSystemModules_source_25_negative.java]
 
-When a compilation's Java level is from 9 to 24, given as a source level
-and not by `--release`, and its options give no `--system`, the
-compilation MUST report the warning J33009
-SourceLevelWithoutSystemModules with the level, in javac's lint category
-`options`, because javac 25's `Arguments.validate` reports
-`compiler.warn.source.no.system.modules.path` when a source level below
-`Source.DEFAULT` runs with the default system modules path.
+When a compilation's Java level is at least 9 and below the compiling
+JDK's feature version, given as a source level and not by `--release`,
+and its options give no `--system`, the compilation MUST report the
+warning J33009 SourceLevelWithoutSystemModules with the level, in
+javac's lint category `options`, because javac 25's `Arguments.validate`
+reports `compiler.warn.source.no.system.modules.path` when a source
+level below `Source.DEFAULT` runs with the default system modules path.
 
 `-source 17` gets the warning; `--release 17`,
-`-source 17 --system <jdk>` and `-source 25` don't. The project model
-records a build's `--release` apart from its source level: Maven's
-`maven.compiler.release` or `<release>` and Gradle's `options.release`
-give `java_release`, and a module with both compiles with `--release`.
+`-source 17 --system <jdk>` and the compiling JDK's own source level
+don't. The project model records a build's `--release` apart from its
+source level: Maven's `maven.compiler.release` or `<release>` and
+Gradle's `options.release` give `java_release`, and a module with both
+compiles with `--release`.
 
 ## REQ-6913
 

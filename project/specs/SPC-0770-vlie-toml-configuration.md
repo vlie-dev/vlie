@@ -127,7 +127,9 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   `[project]` while preserving per-module overrides recorded from Gradle
   or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in
   defaults so reloading a changed config drops removed overrides
-  (`REQ-9950`).
+  (`REQ-9950`). The default compiler is the greater of the detected JDK
+  version and the resolved Java target. The original detected compiler
+  remains available when the target is lowered or reset.
 - `apply_refactor_options` resolves `[refactor.rename]` and
   `[refactor.extract_local_variable]` into workspace-wide
   `RenameOptions` and `ExtractLocalOptions` in the Salsa database.
@@ -214,7 +216,7 @@ value types (`ConfigError::InvalidRuleParam`).
 
 | Key              | Type     | Default (when unset) | Behavior                                                                                              |
 | ---------------- | -------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `java_version`   | `u8`     | `25` (`LATEST`)      | Default Java target release (`0`–`255`); per-module build-tool versions keep precedence (`REQ-3311`). |
+| `java_version`   | `u8`     | `27` (`LATEST`)      | Default Java target release (`0`–`255`); per-module build-tool versions keep precedence (`REQ-3311`). |
 | `kotlin_version` | `string` | `"2.5"` (`LATEST`)   | Default Kotlin target `"major.minor"`; per-module build-tool versions keep precedence (`REQ-3311`).   |
 
 #### `[sync]`

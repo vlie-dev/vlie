@@ -30,10 +30,10 @@ use crate::parser::{AstNode, SyntaxNode};
 
 /// Reports a use of `feature` at `range` when the file's release lacks it,
 /// reading the feature table (ADR-0392). javac enables preview features only
-/// at its own latest release, so a release inside an older preview window
+/// at the compiling JDK's own release, so a release inside an older preview window
 /// reports the feature's own code, as one below the window does, and a
-/// preview of the latest release reports the shared preview code unless the
-/// module compiles with `--enable-preview`. Returns whether it reported.
+/// preview of the compiling JDK's release reports the shared preview code
+/// unless the module compiles with `--enable-preview`. Returns whether it reported.
 ///
 /// javac reports a feature its source level lacks once per file, at the
 /// first use, so a later use of a feature `out` already holds for this file
@@ -64,7 +64,7 @@ fn gate_reported_at(
     let name = smol_str::SmolStr::new(row.name);
     let kind = match feature.status_in(context.target_versions()) {
         FeatureStatus::Final => return false,
-        FeatureStatus::Preview if release == vlie_common::JavaVersion::LATEST || forced => {
+        FeatureStatus::Preview if release == context.target_versions().java_compiler || forced => {
             if context.java_preview() {
                 // javac's `checkSourceLevel` warns at every use of a preview
                 // feature it accepts, which only `-XDforcePreview` makes of a

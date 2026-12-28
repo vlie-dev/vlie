@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-8875,
@@ -446,10 +446,14 @@ compiled root:
 - **`LanguageVersions`**: `apply_workspace_scan` records per-file
   `TargetVersions` (Java version, `--release` flag, `--enable-preview`,
   `-XDforcePreview`, compiler JDK version, and Kotlin version) only
-  where a root's versions differ from the workspace's
-  `default_versions`. `apply_language_versions` (`config.rs`) overlays
+  where a root has build-declared versions, a pinned compiler, or
+  options that differ from the workspace defaults. The scanner decides
+  whether a root has an override before raising an unpinned compiler to
+  its target. `apply_language_versions` (`config.rs`) overlays
   `[project]` defaults from `.vlie.toml` so unoverridden files inherit
-  workspace configuration.
+  workspace configuration. The detected compiler is retained across
+  reloads, and an unpinned default compiler is raised to at least the
+  resolved Java target.
 - **`CompilerOptions`**: Stores per-module (`by_module`) and
   per-compilation (`by_compilation`) parsed `JavacOptions`, build
   descriptors, and fingerprinted annotation-processor archives

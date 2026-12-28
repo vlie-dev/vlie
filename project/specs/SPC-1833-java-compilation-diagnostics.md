@@ -276,7 +276,8 @@ the compilation's workspace folder configuration (`SPC-0250`,
   `J33008 SourceLevelWithoutBootClassPath` with the level (REQ-6909).
   javac ref: `compiler.warn.source.no.bootclasspath`. Message:
   `"Source level {0} without '--release' compiles against this JDK's classes, not those of Java {0}, so the code may call an API the older release lacks. Use '--release {0}'."`
-- **Source 9–24 without `--release` or `--system`:** Reports
+- **Source 9 or later, below the compiling JDK’s release, without
+  `--release` or `--system`:** Reports
   `J33009 SourceLevelWithoutSystemModules` with the level (REQ-6911).
   The project model records `--release` (`java_release` from Maven
   `maven.compiler.release` / `<release>` or Gradle `options.release`)

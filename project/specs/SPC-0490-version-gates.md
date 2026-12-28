@@ -41,7 +41,7 @@ a file's resolved target Java or Kotlin version: the `J27NNN` and
 `K27NNN` version-gate diagnostics, Java restricted-identifier release
 warnings, and release-dependent conditions on other syntax checks. The
 validator runner belongs to `SPC-0480`, and the supported release ranges
-(Java 8–25, Kotlin 1.0–2.5) and project-model version resolution belong
+(Java 8–27, Kotlin 1.0–2.5) and project-model version resolution belong
 to `SPC-0180`.
 
 ## Boundary
@@ -50,14 +50,14 @@ to `SPC-0180`.
 (`crates/vlie-common/src/version.rs:470-491`) carries the resolved
 compilation settings per file:
 
-| Field                | Type            | Meaning                                                                          |
-| -------------------- | --------------- | -------------------------------------------------------------------------------- |
-| `java`               | `JavaVersion`   | Target Java language level (`MIN = 8`, `LATEST = 25`, default `25`)              |
-| `kotlin`             | `KotlinVersion` | Target Kotlin language level (`MIN = 1.0`, `LATEST = 2.5`, default `2.5`)        |
-| `java_preview`       | `bool`          | Whether `--enable-preview` enables preview features of `JavaVersion::LATEST`     |
-| `java_force_preview` | `bool`          | Whether `-XDforcePreview` treats final Java features as preview                  |
-| `java_release`       | `bool`          | Whether `--release N` (rather than `-source N` alone) governs JDK API visibility |
-| `java_compiler`      | `JavaVersion`   | Compiling JDK feature version for `max_class_major`                              |
+| Field                | Type            | Meaning                                                                                    |
+| -------------------- | --------------- | ------------------------------------------------------------------------------------------ |
+| `java`               | `JavaVersion`   | Target Java language level (`MIN = 8`, `LATEST = 27`, default `27`)                        |
+| `kotlin`             | `KotlinVersion` | Target Kotlin language level (`MIN = 1.0`, `LATEST = 2.5`, default `2.5`)                  |
+| `java_preview`       | `bool`          | Whether `--enable-preview` enables preview features of the compiling JDK’s feature version |
+| `java_force_preview` | `bool`          | Whether `-XDforcePreview` treats final Java features as preview                            |
+| `java_release`       | `bool`          | Whether `--release N` (rather than `-source N` alone) governs JDK API visibility           |
+| `java_compiler`      | `JavaVersion`   | Compiling JDK feature version for preview gating and `max_class_major`                     |
 
 - **Per-file version plumbing (`REQ-1980`, `REQ-8154`)**:
   `queries::syntax_check_diagnostics` resolves `TargetVersions` per file
@@ -71,7 +71,7 @@ compilation settings per file:
   (causing false positives on valid modern code) or stay silent (missing
   diagnostics below a feature's minimum release). Different modules in
   one workspace can resolve to different versions; files without a
-  detected version default to Java 25 and Kotlin 2.5 (`SPC-0180`).
+  detected version default to Java 27 and Kotlin 2.5 (`SPC-0180`).
   Revisit per-file validator version plumbing only if Vlie drops support
   for every language release below all gated thresholds (so no gate can
   vary) or if the project model cannot resolve target versions per file.
@@ -106,15 +106,15 @@ single table defining every gated `JavaFeature`'s finalizing `release`,
   (matching `javac`'s once-per-file reporting, except
   `StaticMembersOfInnerClasses`, which reports each member):
 - `FeatureStatus::Final`: accepted with no diagnostic.
-- `FeatureStatus::Preview` at `JavaVersion::LATEST` (or under
-  `java_force_preview`): emits `J27011 JPreviewFeatureDisabled` when
-  `java_preview` is `false`; accepts when `java_preview` is `true`, and
-  emits `PreviewFeatureUse` on each use when `java_force_preview` is
+- `FeatureStatus::Preview` at the compiling JDK’s feature version (or
+  under `java_force_preview`): emits `J27011 JPreviewFeatureDisabled`
+  when `java_preview` is `false`; accepts when `java_preview` is `true`,
+  and emits `PreviewFeatureUse` on each use when `java_force_preview` is
   also `true`.
 - `FeatureStatus::Absent`, or `FeatureStatus::Preview` at a release
-  below `LATEST`: emits the feature's below-minimum-version code
-  (matching `javac`, which permits preview features only at its own
-  latest release).
+  other than the compiling JDK’s feature version: emits the feature's
+  below-minimum-version code (matching `javac`, which permits preview
+  features only at its own latest release).
 
 ### Java version gates (`REQ-8170`, `REQ-9414`)
 
@@ -133,9 +133,9 @@ Dedicated `J27NNN` checks in
 | J27008 | `JUnderscoreAsIdentifier`                   | `_` as identifier or unnamed declaration below Java 22 (Java 9–21; Java 8 allows it)                                                                      | Java 22  | 21         |
 | J27009 | `JModuleImportsBelowMinVersion`             | `IMPORT_MODULE_DECL` (`import module M;`)                                                                                                                 | Java 25  | 23, 24     |
 | J27010 | `JCompactSourceFileBelowMinVersion`         | Implicit top-level `CLASS_DECL` without `class` keyword or `NAME`, reported at its first top-level method, field, constructor, or initializer             | Java 25  | 21–24      |
-| J27011 | `JPreviewFeatureDisabled`                   | Any `Preview` feature at `JavaVersion::LATEST` (or `-XDforcePreview`) without `--enable-preview`                                                          | —        | —          |
+| J27011 | `JPreviewFeatureDisabled`                   | Any `Preview` feature at the compiling JDK’s feature version (or `-XDforcePreview`) without `--enable-preview`                                            | —        | —          |
 | J27012 | `JUnderscoreNotAllowed`                     | `_` at Java 22+ outside unnamed local/catch/lambda/pattern positions (`REQ-7653`; valid unnamed `_` is accepted; `_[]` reports `JUnderscoreWithBrackets`) | Java 22  | —          |
-| J27013 | `JPrimitivePatternsUnsupported`             | Primitive `TYPE_PATTERN` outside a `RECORD_PATTERN` (JEP 507; preview through Java 25); type-dependent uses are gated in `vlie-analysis` (`SPC-1480`)     | Preview  | 23–25      |
+| J27013 | `JPrimitivePatternsUnsupported`             | Primitive `TYPE_PATTERN` outside a `RECORD_PATTERN` (JEP 530; preview through Java 27); type-dependent uses are gated in `vlie-analysis` (`SPC-1480`)     | Preview  | 23–27      |
 | J27014 | `JFeatureBelowMinVersion`                   | Shared gate (`FeatureGateCheck`) for 13 syntax-checked `JAVA_FEATURES` entries below                                                                      | varies   | varies     |
 
 Features gated by `FeatureGateCheck` (`J27014`):
@@ -236,11 +236,9 @@ and accepts companion objects inside interfaces at every Kotlin target
   `feature_gates.rs`, and gold fixtures under
   `tests/diagnostics/kotlin/27-version-gates/`, a rejecting and an
   accepting one for each of `K27001`–`K27014` and `K27018` (`SPC-1780`).
-- **Default-target fixture rule**: Default-target fixtures run at
-  `JavaVersion::LATEST` and `KotlinVersion::LATEST`, so any gate whose
-  threshold exceeds `LATEST` fires unconditionally on default fixtures
-  unless `LATEST` advances or fixtures explicitly override the target
-  version.
+- **Default-target fixture rule**: Default-target fixtures run at the
+  recorded javac’s feature version when a javac verdict is present,
+  otherwise `JavaVersion::LATEST`, and `KotlinVersion::LATEST`.
 - **Name-based destructuring**: the full form `(val x = y) = ...` and
   the bracket form `val [x, y] = ...`
   (`LanguageFeature::NameBasedDestructuring`, since Kotlin 2.5) are

@@ -35,6 +35,7 @@
 //! | A name outside the built-in set names no group. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::a_name_outside_the_built_in_set_is_rejected` |
 //! | An unknown group name suggests the closest valid one. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::an_unknown_name_suggests_the_closest_one` |
 //! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `spelling::tests::picks_the_fewest_edits_and_the_first_of_equals` |
+//! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
 
 pub mod alloc_stats;
 pub mod cancellation;

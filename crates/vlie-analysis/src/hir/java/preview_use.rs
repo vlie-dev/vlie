@@ -36,7 +36,10 @@ impl HirFileCheck for PreviewFeatureUseCheck {
     fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
         let feature = JavaFeature::PrimitivePatterns;
         let versions = vlie_salsa::resolve_target_versions(cx.db(), cx.file().file_id(cx.db()));
-        if !versions.java_preview || feature.status(versions.java) != FeatureStatus::Preview {
+        if !versions.java_preview
+            || (versions.java != versions.java_compiler && !versions.java_force_preview)
+            || feature.status(versions.java) != FeatureStatus::Preview
+        {
             return;
         }
         if !cx.check_enabled(DiagnosticKind::PreviewFeatureUse) {

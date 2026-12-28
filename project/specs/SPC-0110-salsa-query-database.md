@@ -133,7 +133,9 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   the same text was left out for, which no query reads and the change
   pipeline consults to decide when to rediscover membership; accessed
   via `Db::workspace` and `Db::set_workspace`), `ClasspathInput`,
-  `LanguageVersions`, `ModuleAssignments`, `FileCompilations`,
+  `LanguageVersions` (per-file overrides, resolved default, and the
+  original detected compiler retained across configuration reloads and
+  database rebuilds), `ModuleAssignments`, `FileCompilations`,
   `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
   `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
   `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,

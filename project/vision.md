@@ -33,10 +33,10 @@ extension host and cross-language bindings.
 
 ## Quality goals
 
-1. **Compiler-grade correctness**: match `javac` (Java 8–25 today,
-   advancing to Java 27) and `kotlinc` (Kotlin 1.0–2.5) on every
-   in-scope diagnostic at the compiler's line and level while continuing
-   analysis across errors like an IDE.
+1. **Compiler-grade correctness**: match `javac` (Java 8–27) and
+   `kotlinc` (Kotlin 1.0–2.5) on every in-scope diagnostic at the
+   compiler's line and level while continuing analysis across errors
+   like an IDE.
 2. **Zero JVM on the analysis path**: `vlie` and `vlied` run natively
    with no JVM; only explicit build-tool synchronization invokes Gradle
    or Maven when build descriptors change.

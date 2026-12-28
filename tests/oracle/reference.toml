@@ -4,6 +4,11 @@
 [javac]
 version = "25.0.5"
 
+# Explicit targets newer than the default use their own reference javac.
+[javac.releases]
+26 = "26.0.2.1"
+27 = "27.0.1.1"
+
 # The processor each bundled extension stands in for, by extension id, as
 # the Maven coordinate of the archive a fixture's `//! processors:` puts on
 # the verdict's processor path (ADR-0686). The verdict reads it from the

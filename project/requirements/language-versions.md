@@ -26,7 +26,7 @@ workspace can target different Java and Kotlin versions.
 - tests: [crates/vlie-common/src/version.rs]
 
 When no version can be detected for a file, its target MUST default to
-the latest supported version, Java 25 and Kotlin 2.5.
+the latest supported version, Java 27 and Kotlin 2.5.
 
 ## REQ-1172
 
@@ -96,7 +96,17 @@ version.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-resolve/src/constant/kotlin/tests.rs,
-  tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt]
+  tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt,
+  crates/vlie-common/src/version.rs, crates/vlie-analysis/src/lib.rs,
+  crates/vlie-gold/src/lib.rs,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26_negative.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27_negative.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26_selector.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27_selector.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_26_selector_negative.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_release_27_selector_negative.java]
 
 Vlie MUST support target language levels up to Java 27 and Kotlin 2.5
 across lexing, parsing, version gates, semantic analysis, type
@@ -123,9 +133,10 @@ gate MUST admit that opt-in construct below the stable threshold.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: judgement
 - verifier: person
+- tests: [crates/vlie-common/src/version.rs]
 
 Each language-version gate's minimum version MUST be backed by a primary
 source or a strong secondary source, such as an official release note or

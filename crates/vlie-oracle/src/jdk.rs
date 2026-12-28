@@ -86,19 +86,27 @@ pub(crate) fn local_archive(coordinate: &str) -> Result<PathBuf> {
     )
 }
 
+/// Default reference javac and overrides keyed by explicit target release.
 #[derive(Deserialize)]
-struct Pin {
-    version: String,
+pub(crate) struct Pin {
+    pub(crate) version: String,
+    #[serde(default)]
+    pub(crate) releases: std::collections::BTreeMap<String, String>,
 }
 
 /// The javac version `tests/oracle/reference.toml` under `root` pins, such
 /// as `25.0.5`.
 pub(crate) fn pinned_version(root: &Path) -> Result<String> {
+    Ok(javac_pins(root)?.version)
+}
+
+/// Reads the default reference and per-release verdict pins.
+pub(crate) fn javac_pins(root: &Path) -> Result<Pin> {
     let path = root.join("tests/oracle/reference.toml");
     let text = fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     let reference: Reference =
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))?;
-    Ok(reference.javac.version)
+    Ok(reference.javac)
 }
 
 /// The home of a JDK whose javac is `version`: `given`, `JAVA_HOME`, the JDK
@@ -377,9 +385,11 @@ mod tests {
         fs::create_dir_all(dir.path().join("tests/oracle")).unwrap();
         fs::write(
             dir.path().join("tests/oracle/reference.toml"),
-            "[javac]\nversion = \"25.0.5\"\n",
+            "[javac]\nversion = \"25.0.5\"\n[javac.releases]\n26 = \"26.0.2.1\"\n",
         )
         .unwrap();
         assert_eq!(pinned_version(dir.path()).unwrap(), "25.0.5");
+        let pins = javac_pins(dir.path()).unwrap();
+        assert_eq!(pins.releases["26"], "26.0.2.1");
     }
 }

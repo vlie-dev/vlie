@@ -146,21 +146,19 @@ fn edit_target(writer: &GoldWriter, edit: &StatedEdit) -> Result<usize, Failed> 
 }
 
 /// The javac version `tests/oracle/reference.toml` pins verdicts to.
-fn reference_javac() -> &'static str {
-    static VERSION: OnceLock<String> = OnceLock::new();
-    VERSION.get_or_init(|| {
+fn reference_javac(release: Option<vlie_common::JavaVersion>) -> &'static str {
+    static PINS: OnceLock<toml::Table> = OnceLock::new();
+    let table = PINS.get_or_init(|| {
         let path = workspace_root().join("tests/oracle/reference.toml");
         let text = std::fs::read_to_string(&path)
             .unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        let table: toml::Table =
-            toml::from_str(&text).unwrap_or_else(|e| panic!("parsing {}: {e}", path.display()));
-        table
-            .get("javac")
-            .and_then(|javac| javac.get("version"))
-            .and_then(|version| version.as_str())
-            .unwrap_or_else(|| panic!("{} gives no [javac] version", path.display()))
-            .to_string()
-    })
+        toml::from_str(&text).unwrap_or_else(|e| panic!("parsing {}: {e}", path.display()))
+    });
+    let javac = &table["javac"];
+    release
+        .and_then(|level| javac.get("releases")?.get(level.0.to_string())?.as_str())
+        .or_else(|| javac.get("version")?.as_str())
+        .expect("reference.toml gives a javac version")
 }
 
 /// Why a Java fixture's recorded verdict can't be trusted, if it can't: it is
@@ -172,11 +170,11 @@ fn stale_verdict(fixture: &Path, whole: &[u8], writer: &GoldWriter) -> Option<St
         return Some(format!("the fixture records no javac verdict; {rerun}"));
     };
     let hash = fixture_source_hash(whole);
-    if verdict.version != reference_javac() {
+    let reference = reference_javac(writer.header().release.or(writer.header().source));
+    if verdict.version != reference {
         return Some(format!(
             "the verdict was captured with javac {}, and the reference is {}; {rerun}",
-            verdict.version,
-            reference_javac()
+            verdict.version, reference
         ));
     }
     (verdict.source_hash != hash).then(|| {

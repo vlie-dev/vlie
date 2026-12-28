@@ -17,7 +17,9 @@ use vlie_project::sync::SourceFilter;
 use vlie_salsa::{CompilationId, Db, FileId, ModulePlacement};
 use vlie_vfs::{FileLanguage, Vfs};
 
-use super::{ModuleRoot, ModuleRoots, file_placement, root_target_versions};
+use super::{
+    ModuleRoot, ModuleRoots, file_placement, root_target_versions, source_path_target_versions,
+};
 
 /// How the modules of every scanned root claim a source file, in the order
 /// the scan walks them.
@@ -92,7 +94,6 @@ struct Placement {
 /// What a scan knows of one module's roots, to build its claims.
 pub(super) struct ScanContext<'a> {
     pub(super) workspace_root: &'a Path,
-    pub(super) detected: vlie_common::JavaVersion,
     pub(super) default_versions: TargetVersions,
     pub(super) synced_root_count: usize,
 }
@@ -156,10 +157,7 @@ impl SourceLayout {
                     let (Some(id), Some(entries)) = (&module.id, &module.source_path) else {
                         continue;
                     };
-                    let versions = TargetVersions {
-                        java_compiler: scan.detected,
-                        ..module.versions
-                    };
+                    let versions = source_path_target_versions(module, scan.default_versions);
                     for entry in entries {
                         claims.push(RootClaim {
                             root: Vfs::canonical_path(entry),
@@ -170,7 +168,7 @@ impl SourceLayout {
                             synced_scan,
                             module: Some(id.clone()),
                             compilation: None,
-                            versions: (versions != scan.default_versions).then_some(versions),
+                            versions,
                             placement: RootPlacement::None,
                         });
                     }
@@ -393,7 +391,7 @@ impl RootClaim {
             },
             (None, None) => RootPlacement::None,
         };
-        let versions = root_target_versions(module, root, scan.detected);
+        let versions = root_target_versions(module, root, scan.default_versions);
         RootClaim {
             root: Vfs::canonical_path(&root.path),
             filter: root.filter.clone(),
@@ -403,7 +401,7 @@ impl RootClaim {
             synced_scan,
             module: module.id.clone(),
             compilation,
-            versions: (versions != scan.default_versions).then_some(versions),
+            versions,
             placement,
         }
     }

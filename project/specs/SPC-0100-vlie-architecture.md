@@ -676,17 +676,18 @@ sends the Maven binary and checksum downloads to the Google-hosted
 mirror of Maven Central in place of `archive.apache.org`.
 
 The JDK pin (`temurin-25.0.5+8.0.LTS`) matches the `javac` version
-recorded in `tests/oracle/reference.toml` (`25.0.5`) so
-`cargo xtask verdict` accepts `$(mise where java)/bin/java` directly,
-and both pins move together. Development helpers that no gate check
-depends on (`gh`, `cargo-watch`, `flamegraph`, `cargo-machete`) track
-`latest`. These workflow files carry explicit tool release pins: the
-`checks` jobs of `.github/workflows/editor-vscode.yml` and
-`editor-vim.yml`, and the `plugins` job of the latter, repeat root
-`mise.toml`'s `node-version` (`26.14.0`) because those jobs run without
-`mise`; `editor-neovim.yml` pins Neovim 0.11.5 (its `checks` job also
-runs the `stable` and `nightly` releases, which move) plus the commits
-of nvim-cmp, cmp-nvim-lsp, blink.cmp and nvim-treesitter; and
+recorded in `tests/oracle/reference.toml` (25.0.5 by default, with
+release-specific pins) so `cargo xtask verdict` accepts
+`$(mise where java)/bin/java` directly, and both pins move together.
+Development helpers that no gate check depends on (`gh`, `cargo-watch`,
+`flamegraph`, `cargo-machete`) track `latest`. These workflow files
+carry explicit tool release pins: the `checks` jobs of
+`.github/workflows/editor-vscode.yml` and `editor-vim.yml`, and the
+`plugins` job of the latter, repeat root `mise.toml`'s `node-version`
+(`26.14.0`) because those jobs run without `mise`; `editor-neovim.yml`
+pins Neovim 0.11.5 (its `checks` job also runs the `stable` and
+`nightly` releases, which move) plus the commits of nvim-cmp,
+cmp-nvim-lsp, blink.cmp and nvim-treesitter; and
 `.github/workflows/build-and-test.yml` downloads
 `kotlin-stdlib-2.4.20.jar` and its sources jar (each verified by SHA-256
 checksum) and pins `java@temurin-27.0.1.1+4` for the JDK 27 `jimage` 1.1
