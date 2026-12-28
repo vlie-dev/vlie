@@ -349,6 +349,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11002` | `missing-required-after-vararg`                    | omitting a required parameter declared after a `vararg` parameter                                      |
 | `K11002` | `missing-required-before-default`                  | omitting a required parameter declared before a defaulted parameter                                    |
 | `K11002` | `missing-required-before-vararg`                   | omitting a required parameter declared before a `vararg` parameter                                     |
+| `K11002` | `static-argument-beside-companion`                 | omitting the argument of a static function called through the name of a class with a companion object  |
 | `K11002` | `too-many-with-default`                            | passing more arguments than a function with defaults declares                                          |
 | `K11002` | `unclosed-list-too-few`                            | an unclosed list whose arguments and last open place are too few                                       |
 | `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                    |
