@@ -111,12 +111,20 @@ jobs:
           retention-days: 30
           if-no-files-found: error
       # A finding keeps what the hour added to the corpus. `cmin` replaces the
-      # corpus only when it succeeds, so a failed one leaves it whole.
+      # corpus only when it succeeds, so a failed one leaves it whole. It exits
+      # with 0 all the same, so its message fails the step.
       - name: Minimize the corpus
         if: ${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}
+        shell: bash
         run: |
+          log="fuzz/target/cmin-$TARGET.log"
           mise exec cargo:cargo-fuzz -- rustup run "$FUZZ_TOOLCHAIN" \
-            cargo fuzz cmin ${FEATURES:+"$FEATURES"} "$TARGET" "fuzz/corpus/$TARGET" -- -timeout=60
+            cargo fuzz cmin ${FEATURES:+"$FEATURES"} "$TARGET" "fuzz/corpus/$TARGET" -- -timeout=60 \
+            2>&1 | tee "$log"
+          if grep -q '^Failed to minimize corpus' "$log"; then
+            echo "::error::cargo fuzz cmin failed; the corpus is saved unminimized"
+            exit 1
+          fi
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}
         with:

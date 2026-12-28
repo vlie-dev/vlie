@@ -583,9 +583,14 @@ The edit sequence covers:
   minimized with `cargo fuzz cmin` after the run, and saved under the
   run's key, also when the run found a failure. A crash, hang, or
   out-of-memory input fails the job and is uploaded as the
-  `fuzz-crash-<target>` artifact.
+  `fuzz-crash-<target>` artifact. A failed `cargo fuzz cmin` also fails
+  the job and leaves the corpus whole.
   `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
-  and seed inputs for every target in `fuzz/Cargo.toml`.
+  and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
+  and minimization scripts, and checks the time limits, the cache steps,
+  and the artifact upload. A change to a workflow or to
+  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
+  `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding

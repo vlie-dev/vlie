@@ -442,6 +442,13 @@ impl ChangeScope {
                     }
                 }
             }
+            // The `xtask` tests check the workflows, and the fuzzing workflow
+            // against the targets of the fuzz workspace.
+            if (path.starts_with(".github/workflows/") || path == "fuzz/Cargo.toml")
+                && graph.all_packages.contains("vlie-xtask")
+            {
+                changed_crates.insert("vlie-xtask".to_owned());
+            }
             if let Some(krate) = graph.crate_for_path(path) {
                 changed_crates.insert(krate.to_owned());
             }
@@ -1557,6 +1564,27 @@ mod tests {
             true,
         );
         assert!(release_part.run_vscode);
+    }
+
+    #[test]
+    fn a_workflow_or_fuzz_manifest_edit_alone_selects_the_xtask_tests() {
+        let graph = sample_graph();
+        for path in [
+            ".github/workflows/fuzz.yml",
+            ".github/workflows/nightly.yml",
+            ".github/workflows/ci.yml",
+            ".github/workflows/code-checks.yml",
+            ".github/workflows/release.yml",
+            "fuzz/Cargo.toml",
+        ] {
+            let scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
+            assert_eq!(
+                scope.changed_crates,
+                BTreeSet::from(["vlie-xtask".to_owned()]),
+                "{path}"
+            );
+            assert_eq!(scope.affected_crates, scope.changed_crates, "{path}");
+        }
     }
 
     #[test]
