@@ -51,8 +51,10 @@ test on the synthetic merge commit, including applicable dependency,
 grammar, and editor checks. It skips the Rust jobs for a change that no
 Rust test reads. The required check is **CI**, and all of its jobs run
 on Linux. `ci.yml` selects what a change can affect and calls one
-workflow per area: `policies.yml`, `build-and-test.yml`, `grammars.yml`,
-`editors.yml`, and `guide.yml`. CodeQL code scanning is off: its
+workflow per area: `policies.yml`, `code-checks.yml`,
+`build-and-test.yml`, `grammars.yml`, `editors.yml`, and `guide.yml`.
+`binaries.yml` builds `vlie`, `vlied`, and the tests once for the whole
+run, and the other jobs download them. CodeQL code scanning is off: its
 analyses held the runners the merge queue needs. Use `workflow_dispatch`
 of `ci.yml` for a full main verification run before tagging.
 
@@ -67,18 +69,24 @@ result.
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow             | What it checks                                       |
-| -------------------- | ---------------------------------------------------- |
-| `build-and-test.yml` | Clippy, MSRV, the tests, memory budgets, and fuzzing |
-| `corpora.yml`        | Every corpus, one language after another             |
-| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus    |
-| `policies.yml`       | Contribution, static checks, and dependencies        |
-| `editors.yml`        | Every editor integration, or the ones you name       |
-| `grammars.yml`       | The grammars and editing rules                       |
-| `guide.yml`          | The user guide's links and verified commands         |
-| `lsp-budgets.yml`    | Language server latency and editing memory           |
-| `oracle.yml`         | Agreement with the compilers' own diagnostic tests   |
-| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios      |
+| Workflow             | What it checks                                     |
+| -------------------- | -------------------------------------------------- |
+| `build-and-test.yml` | The tests and the memory budgets                   |
+| `code-checks.yml`    | Clippy, API documentation, MSRV, and fuzzing       |
+| `corpora.yml`        | Every corpus, one language after another           |
+| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus  |
+| `policies.yml`       | Contribution, static checks, and dependencies      |
+| `editors.yml`        | Every editor integration, or the ones you name     |
+| `grammars.yml`       | The grammars and editing rules                     |
+| `guide.yml`          | The user guide's links and verified commands       |
+| `lsp-budgets.yml`    | Language server latency and editing memory         |
+| `oracle.yml`         | Agreement with the compilers' own diagnostic tests |
+| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios    |
+
+A job that runs `vlie` takes it from `binaries.yml` instead of building
+it. The workflows that need it build it themselves when started by hand
+(`standalone`). The corpora, the oracle, the latency budgets, and the
+platform tests still build their own.
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.
@@ -92,9 +100,10 @@ reference workspace memory gate in the release build profile and fuzz
 the extension manifest parser for 30 seconds. Merge Queue runs the
 memory gate for changes to `crates/vlie-bench/`, `Cargo.toml` and
 `rust-toolchain.toml`, and the fuzz run for changes to the extension
-engine and `fuzz/`. A change to `ci.yml` or `build-and-test.yml` runs
-both. The job summary records the three server RSS checkpoints and the
-batch peak RSS against the budgets in SPC-0830.
+engine and `fuzz/`. A change to `ci.yml` runs both, one to
+`binaries.yml` or `build-and-test.yml` the memory gate, and one to
+`code-checks.yml` the fuzz run. The job summary records the three server
+RSS checkpoints and the batch peak RSS against the budgets in SPC-0830.
 
 A push to `main` links to a successful merge group CI run for the exact
 commit when available. CI runs the full gate when the commit needs

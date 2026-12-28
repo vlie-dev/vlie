@@ -390,7 +390,7 @@ Root `Cargo.toml` sets `publish = false` and declares `rust-version` in
 (`REQ-0966`).
 
 - **MSRV verification:** The `msrv` job of
-  `.github/workflows/build-and-test.yml` reads `rust-version` from
+  `.github/workflows/code-checks.yml` reads `rust-version` from
   `[workspace.package]`, installs that exact toolchain with `rustup`,
   sets `RUSTUP_TOOLCHAIN` to it, and runs
   `cargo build --locked -p vlie -p vlied`.

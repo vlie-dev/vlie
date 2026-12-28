@@ -5,18 +5,35 @@ name: User guide
 
 on:
   workflow_call:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: false
   workflow_dispatch:
+    inputs:
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
-env:
-  CARGO_TERM_COLOR: always
-  RUSTFLAGS: "-D warnings"
-
 jobs:
+  # Only for a run by hand: `ci.yml` and `nightly.yml` build them for the whole
+  # run.
+  binaries:
+    name: Binaries
+    if: inputs.standalone
+    uses: ./.github/workflows/binaries.yml
+    with:
+      debug: true
+
   guide:
     name: Site and commands
+    needs: binaries
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The job installs only the tools it runs; without this, `mise run` would
@@ -36,11 +53,12 @@ jobs:
         run: mise install github:rust-lang/mdBook lychee
       - name: Build the site and check its links
         run: mise run guide-links
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Download the debug binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build --locked -p vlie -p vlied -p vlie-xtask
+          name: debug-binaries
+          path: target/debug
+      - run: chmod +x target/debug/*
       - name: Install the JDK, Gradle and Maven
         run: mise install java gradle maven
       # Maven Central rate-limits shared runner addresses, so the builds read
@@ -63,4 +81,4 @@ jobs:
           export MAVEN_ARGS="--settings $RUNNER_TEMP/maven-settings.xml"
           gradle="$(mise exec gradle -- which gradle)"
           cp .github/gradle/central-mirror.init.gradle "${gradle%/bin/gradle}/init.d/"
-          mise exec java gradle maven -- cargo xtask guide-test
+          mise exec java gradle maven -- target/debug/xtask guide-test

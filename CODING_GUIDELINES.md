@@ -586,7 +586,7 @@ material.
   `[workspace.package]` and inherit `rust-version.workspace = true` in
   every workspace crate so `cargo install` enforces the minimum
   supported Rust toolchain (`REQ-0966`). The `msrv` job in
-  `.github/workflows/build-and-test.yml` builds `vlie` and `vlied` with
+  `.github/workflows/code-checks.yml` builds `vlie` and `vlied` with
   that declared toolchain. Keep `rust-version` at or below the
   `rust-toolchain.toml` pin, and raise it only when a language feature,
   standard library API, or dependency requires a newer compiler.

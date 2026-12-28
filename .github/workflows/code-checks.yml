@@ -1,0 +1,124 @@
+# The checks that compile the code for themselves: Clippy, the API
+# documentation, the minimum supported Rust version, and the fuzz run. They
+# don't wait for `binaries.yml`. `ci.yml` and `nightly.yml` call it.
+name: Code checks
+
+on:
+  workflow_call:
+    inputs:
+      full:
+        description: "Check the minimum Rust version too"
+        required: true
+        type: boolean
+      fuzz:
+        description: "Fuzz the extension manifest parser"
+        required: true
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      full:
+        description: "Check the minimum Rust version too"
+        type: boolean
+        default: true
+      fuzz:
+        description: "Fuzz the extension manifest parser"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &toolchain
+        run: rustup toolchain install
+      - &cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Check the daemon upgrade integration test
+        env:
+          VLIE_TEST_UPGRADE_BUILD: "1"
+        run: cargo check --locked -p vlie --test it
+      # Every other job leaves the `alloc-stats` feature off.
+      - name: Check the alloc-stats feature
+        if: ${{ !cancelled() }}
+        run: cargo check -p vlied --all-targets --features alloc-stats
+
+  docs:
+    name: API documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *toolchain
+      - *cache
+      - run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+      # Nextest doesn't run doctests, so a doc example that stops compiling
+      # would otherwise go unnoticed. They run here, beside rustdoc's own
+      # build.
+      - run: cargo test --workspace --doc
+
+  msrv:
+    name: Minimum Rust version
+    if: inputs.full
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      RUSTFLAGS: ""
+    steps:
+      - *checkout
+      - name: Install the declared rust-version
+        id: msrv
+        run: |
+          msrv=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^rust-version = "\([^"]*\)"$/\1/p' Cargo.toml)
+          if [ -z "$msrv" ]; then
+            echo "::error::Cargo.toml [workspace.package] does not declare rust-version"
+            exit 1
+          fi
+          rustup toolchain install "$msrv" --profile minimal
+          echo "version=$msrv" >> "$GITHUB_OUTPUT"
+          echo "RUSTUP_TOOLCHAIN=$msrv" >> "$GITHUB_ENV"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: msrv-${{ steps.msrv.outputs.version }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build vlie and vlied with the declared rust-version
+        run: |
+          rustc --version
+          cargo build --locked -p vlie -p vlied
+
+  fuzz-extension-manifest:
+    name: Extension manifest fuzzing
+    if: inputs.fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: rustup toolchain install nightly-2026-12-23 --profile minimal
+      - run: mise install rust cargo:cargo-fuzz
+      - name: Fuzz manifest parser for 30 seconds
+        run: |
+          mkdir -p fuzz/corpus/extension_manifest
+          mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
+            extension_manifest --no-default-features \
+            fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30

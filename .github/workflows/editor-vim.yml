@@ -48,11 +48,12 @@ jobs:
           node-version: 26.14.0
           cache: npm
           cache-dependency-path: editors/vim/coc-vlie/package-lock.json
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Download the debug binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build -p vlie -p vlied
+          name: debug-binaries
+          path: target/debug
+      - run: chmod +x target/debug/*
       - name: Compare the recorded settings with the server's
         working-directory: editors/vim/coc-vlie
         run: |
