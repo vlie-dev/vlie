@@ -89,9 +89,7 @@ fn validate_file<'db>(
         if problems.is_empty() {
             continue;
         }
-        let name = func
-            .declaration(db, &tree)
-            .map(|decl| decl.name.to_string());
+        let name = func.declaration(db, tree).map(|decl| decl.name.to_string());
         let label = name.unwrap_or_else(|| format!("{:?}", func.owner(db)));
         for problem in problems {
             violations.push(format!(
