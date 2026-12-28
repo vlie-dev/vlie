@@ -1,0 +1,41 @@
+## Source
+//! tests: K50001 line-markers
+// ===== file: lib/Lib.kt =====
+package lib
+class A
+class B
+class C
+class D
+class E
+class F
+class G
+
+// ===== file: app/LineMarkers.kt =====
+package app
+
+import lib.A // vlie:ignore
+import lib.B //~ K50001
+import lib.C // vlie:ignore unused
+import lib.D // vlie:ignore K50001
+import lib.E // vlie:ignore optional
+//~^ K50001
+import lib.F // NOSONAR: kotlin:S1128
+import lib.G //~ K50001
+
+fun example() = 1
+val bad: Int = "x" // vlie:ignore
+//~^ K08001
+
+fun mirrorVlie(x: Int): Int = x / 0 // vlie:ignore
+//~^ K32001
+fun mirrorSonar(x: Int): Int = x / 0 // NOSONAR
+//~^ K32001
+
+## Diagnostics
+  (count: 6)
+K50001    KUnusedImport                        Import 'lib.B' is never used. Remove it.            16:1..16:13   "import lib.B"
+K50001    KUnusedImport                        Import 'lib.E' is never used. Remove it.            19:1..19:13   "import lib.E"
+K50001    KUnusedImport                        Import 'lib.G' is never used. Remove it.            22:1..22:13   "import lib.G"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  25:16..25:19  ""x""
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  28:31..28:36  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  30:32..30:37  "x / 0"

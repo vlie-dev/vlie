@@ -214,7 +214,8 @@ table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
   methods (`category`, `language`, `default_severity`, `level`,
   `configurable`, `configurable_at`, `suppressed_by_code`,
   `suppressed_by_lint_or_code`, `suppressed_by_kotlinc_or_code`,
-  `suppressed_by_comment`, `suppressed_by_android_lint`).
+  `suppressed_by_comment`, `suppressed_by_android_lint`,
+  `suppressed_by_marker`).
 - Unit tests in `crates/vlie-common/src/diagnostics/tests.rs` enforce
   that every descriptor states every field with a non-empty,
   language-appropriate counterpart, code uniqueness, theme/language
@@ -358,7 +359,10 @@ parameter and from inference for the property of a Java getter
   case-sensitively. `@SuppressLint` matches Vlie codes and declared
   `AndroidLint` names, and `// noinspection` matches Vlie codes and
   declared `Vlie` or `AndroidLint` names. These matches require a
-  configurable per-file base level (`REQ-3425`).
+  configurable per-file base level (`REQ-3425`). Same-line and range
+  markers match only configurable `vlie_only` diagnostics, using the
+  owning tool of declared names for foreign markers and the comment
+  vocabulary for `// vlie:ignore` (`SPC-0240`).
 
 ### Corpus coverage tracking
 

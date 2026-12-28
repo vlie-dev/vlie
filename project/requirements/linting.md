@@ -230,7 +230,10 @@ show the user a dimmed diagnostic stating that the rule timed out.
 - verification: judgement
 - verifier: person
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
-  crates/vlie-analysis/src/suppression.rs]
+  crates/vlie-analysis/src/suppression.rs,
+  crates/vlie-analysis/src/suppression/markers.rs,
+  tests/diagnostics/java/50-unused-code/LineMarkers.java,
+  tests/diagnostics/kotlin/50-unused-code/LineMarkers.kt]
 
 Each bug pattern MUST have exactly one implementation in Vlie, in either
 the engine or a Starlark rule.

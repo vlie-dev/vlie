@@ -298,8 +298,8 @@ flowchart LR
   `SPC-0150`), applies file-local source suppressions
   (`suppression::suppressions`: `@SuppressWarnings`, `@Suppress`,
   `@file:Suppress`, `@SuppressLint`, `@Deprecated`/`@deprecated`,
-  `// noinspection`, and XML `tools:ignore`), and sorts results by
-  source range.
+  `// noinspection`, same-line markers, Checkstyle ranges, and XML
+  `tools:ignore`), and sorts results by source range.
 - **Batch driver (`crates/vlie-analysis/src/driver.rs`,
   `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three
   kinds of entry point: `diagnostics_for` (used by `vlie check` and

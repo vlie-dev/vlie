@@ -2,7 +2,7 @@
 id: SPC-1850
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states: [REQ-6594, REQ-6595, REQ-9918]
 ---
 
@@ -13,7 +13,7 @@ states: [REQ-6594, REQ-6595, REQ-9918]
 | Field                         | Value                                                                                                                                                                                                                                                                             |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme metadata                | Theme `50` (`Category::UnusedCode`), slug `unused-code`, directory `50-unused-code`, kind `ThemeKind::Advisory` (`crates/vlie-common/src/diagnostics/category.rs`), languages `[Java, Kotlin]`                                                                                    |
-| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `9` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `10` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `9` gold fixtures)                                                                                                       |
+| Implemented codes (`kind.rs`) | `3` (`J50001 UnusedImport`: `REQ-9918`, `10` gold fixtures; `J50002 UnusedLocalVariable`: `REQ-6594`, `11` gold fixtures; `J50003 DeadStore`: `REQ-6595`, `9` gold fixtures)                                                                                                      |
 | Emitting crates               | `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/unused_imports.rs`) for `J50001`; `vlie-cfg` (`crates/vlie-cfg/src/{liveness,unused_locals}.rs`) for `J50002` and `J50003`; quick-fix and source-action consumers in `vlie-service` (`crates/vlie-service/src/fixes.rs`) |
 
 ## Scope
@@ -50,7 +50,9 @@ contract lives in `SPC-1000`, and configurable lint mechanics live in
   (`00`–`33`).
 - Individual configurable diagnostics can be suppressed inline with
   `@SuppressWarnings("J50001")` or `// noinspection J50001`
-  (`SPC-0240`).
+  (`SPC-0240`). Same-line `// vlie:ignore` and foreign markers also
+  apply according to the descriptor's declared names. `J50001` declares
+  the Checkstyle `UnusedImports` check.
 
 ## Behaviour
 
@@ -210,6 +212,8 @@ fixture that names it with `//! tests:` and expects nothing.
 | `J50002` | `suppressed-by-foreign-names` | `@SuppressWarnings` with `unused`, `UnusedVariable`, `PMD.UnusedLocalVariable`, `PMD`, `java:S1481`, `squid:S1481`, `@SuppressLint`, and `// noinspection unused` silence `J50002` while leaving unrelated enabled diagnostics, wrong-case near misses, and outside-scope locals visible |
 | `J50002` | `suppressed-by-all`           | `@SuppressWarnings("all")` silences `J50002` in scope while leaving javac warnings (`J32002`) and hard errors (`J08001`, also under declared foreign names) visible                                                                                                                      |
 | `J50003` | `suppressed-by-foreign-names` | `@SuppressWarnings` with `UnusedVariable`, `DLS_DEAD_LOCAL_STORE`, `DLS`, `PMD.UnusedAssignment`, `java:S1854`, and `squid:S1854` silences `J50003` while leaving unrelated enabled diagnostics (`J50002`, `J32002`) and wrong-case near misses (`dls`) visible                          |
+| `J50001` | `line-markers`                | Same-line and Checkstyle range markers silence eligible unused imports while adjacent and unrelated findings remain visible                                                                                                                                                              |
+| `J50002` | `line-markers`                | Named PMD, SonarQube, and Vlie markers silence only the selected lines                                                                                                                                                                                                                   |
 
 ## Failure paths
 

@@ -115,7 +115,7 @@ pub enum JavacStage {
 
 /// The tool whose suppression vocabulary owns a declared suppression name
 /// (`SPC-0240`, `SPC-0250`, `SPC-0780`, `REQ-3415`).
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SuppressionTool {
     /// A neutral existing name or a Vlie synonym shown in documentation and
     /// accepted in `@SuppressWarnings`, `@Suppress`, and `// noinspection`.
@@ -128,6 +128,12 @@ pub enum SuppressionTool {
     CheckerFramework,
     /// PMD rule name (matched bare, as `PMD.<Rule>`, or by `PMD`).
     Pmd,
+    /// Semgrep rule ID.
+    Semgrep,
+    /// DeepSource issue short code.
+    DeepSource,
+    /// Checkstyle check name.
+    Checkstyle,
     /// SpotBugs bug pattern or abbreviation (e.g., `DLS_DEAD_LOCAL_STORE`).
     SpotBugs,
     /// SonarQube rule key (e.g., `java:S1481`, `kotlin:S1128`, `squid:S1481`,

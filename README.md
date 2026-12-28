@@ -640,10 +640,17 @@ Prone, NullAway, Checker Framework (`checker` and `checker:key`), PMD
 `squid:S…`, `javasecurity:S…`, `javabugs:S…`), detekt (`RuleName`,
 `detekt:RuleName`, `detekt.RuleName`, and `detekt:<ruleset>:RuleName`),
 ktlint (`ktlint:standard:<rule>`), diktat (`<RULE_NAME>` and `diktat`),
-Eclipse warning tokens, and Android Lint. `// noinspection` accepts Vlie
-codes and declared Vlie or Android Lint names; `@SuppressLint` accepts
-Vlie codes and Android Lint IDs. Non-configurable compiler errors always
-stay visible.
+Eclipse warning tokens, Checkstyle check names, and Android Lint.
+`// noinspection` accepts Vlie codes and declared Vlie or Android Lint
+names; `@SuppressLint` accepts Vlie codes and Android Lint IDs.
+Non-configurable compiler errors always stay visible. Same-line
+`// vlie:ignore` comments suppress configurable Vlie-only diagnostics,
+optionally restricted to names or codes. Foreign `// NOPMD`,
+`// NOSONAR`, `// nosemgrep`, `// skipcq`, and `// CHECKSTYLE:OFF` /
+`// CHECKSTYLE:ON` markers suppress advisories that declare names of the
+corresponding tool. A colon and rule ID list narrows a foreign same-line
+marker, for example `// nosemgrep: rule-id`. Checkstyle markers cover
+the intervening range.
 
 Use `vlie rename 'p.Shape#area' size` to preview a semantic rename
 across Java and Kotlin as a unified diff. Add `--apply` to write the

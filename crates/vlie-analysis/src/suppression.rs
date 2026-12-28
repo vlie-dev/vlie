@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Source suppressions for `@SuppressWarnings`, `@Suppress`, `@SuppressLint`,
-//! `// noinspection`, and XML `tools:ignore` (SPC-0240).
+//! line comments, Checkstyle ranges, and XML `tools:ignore` (SPC-0240).
 //!
 //! [`suppressions`] reads one file's tree and text into owned scopes and names.
 //! `all_diagnostics` uses each diagnostic's suppression offset to find
@@ -11,16 +11,19 @@
 use std::sync::Arc;
 
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, Severity, SyntaxKind};
+use vlie_common::{Diagnostic, DiagnosticKind, Severity, SuppressionTool, SyntaxKind};
 use vlie_parser::ast::kotlin::{KtParamList, KtPropertyDecl};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
+
+mod markers;
+use markers::{comment_marker, push_marker};
 
 /// One suppression: the text it covers and the names it lists.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Suppression {
     /// The annotated declaration, expression, or use-site target, the whole
-    /// file for `@file:Suppress`, or the line after a `// noinspection` comment.
+    /// file for `@file:Suppress`, a comment-selected line, or a Checkstyle range.
     pub scope: rowan::TextRange,
     /// The listed names, interpreted according to [`Self::source`].
     pub names: Box<[SmolStr]>,
@@ -44,6 +47,8 @@ pub enum SuppressionSource {
     /// An `@SuppressLint` annotation or XML `tools:ignore` attribute accepts
     /// Vlie codes and declared Android Lint issue IDs.
     AndroidLint,
+    /// A same-line marker or Checkstyle range.
+    Marker(SuppressionTool),
 }
 
 impl Suppression {
@@ -51,11 +56,17 @@ impl Suppression {
     /// in a file where `kind`'s level before any configuration is `base`:
     /// a compiler error there answers to no name.
     pub fn silences(&self, kind: DiagnosticKind, base: Severity) -> bool {
+        if let SuppressionSource::Marker(tool) = self.source
+            && self.names.is_empty()
+        {
+            return kind.suppressed_by_marker(tool, None, base);
+        }
         self.names.iter().any(|name| match self.source {
             SuppressionSource::Java => kind.suppressed_by_lint_or_code(name, base),
             SuppressionSource::Kotlin => kind.suppressed_by_kotlinc_or_code(name, base),
             SuppressionSource::Comment => kind.suppressed_by_comment(name, base),
             SuppressionSource::AndroidLint => kind.suppressed_by_android_lint(name, base),
+            SuppressionSource::Marker(tool) => kind.suppressed_by_marker(tool, Some(name), base),
         })
     }
 }
@@ -65,7 +76,7 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     suppressions::set_lru_capacity(db, cap);
 }
 
-/// Every suppression in `file`, in source order.
+/// Every suppression in `file`.
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]> {
     let text = file.content(db);
@@ -87,12 +98,29 @@ pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]> {
             _ => {}
         }
     }
+    let mut checkstyle_start = None;
     for token in root
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
         .filter(|t| t.kind() == SyntaxKind::LINE_COMMENT)
     {
         noinspection(text, &token, &mut out);
+        comment_marker(
+            text,
+            token.text(),
+            usize::from(token.text_range().start()),
+            &mut checkstyle_start,
+            &mut out,
+        );
+    }
+    if let Some(start) = checkstyle_start {
+        push_marker(
+            start,
+            text.len(),
+            SuppressionTool::Checkstyle,
+            Box::default(),
+            &mut out,
+        );
     }
     Arc::from(out)
 }
