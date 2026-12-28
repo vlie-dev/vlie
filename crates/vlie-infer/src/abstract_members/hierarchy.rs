@@ -247,7 +247,7 @@ fn known_supertypes<'db>(
     let is_interface = |s: TypeId<'db>| {
         matches!(
             vlie_def::type_decl_in(db, view, s).kind(db),
-            DeclKind::Interface | DeclKind::AnnotationDecl
+            DeclKind::Interface | DeclKind::FunInterface | DeclKind::AnnotationDecl
         )
     };
     let first_interface = supers.ids.len().saturating_sub(item.interfaces.len());
@@ -342,7 +342,9 @@ fn declared_methods<'db>(
         DeclOrigin::Bytecode => {
             let decl = vlie_def::type_decl_in(db, view, t);
             let shape = match decl.kind(db) {
-                DeclKind::Interface | DeclKind::AnnotationDecl => Shape::Interface,
+                DeclKind::Interface | DeclKind::FunInterface | DeclKind::AnnotationDecl => {
+                    Shape::Interface
+                }
                 DeclKind::Error => return None,
                 _ if decl.modifiers(db).contains(Modifiers::ABSTRACT) => Shape::AbstractClass,
                 _ => Shape::Class,

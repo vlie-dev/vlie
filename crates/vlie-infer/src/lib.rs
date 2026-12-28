@@ -7694,7 +7694,9 @@ fun check(s0: S0, s2: S2, sext: SExt) {
         fn decode_hex(hex: &str) -> Vec<u8> {
             let clean: Vec<u8> = hex.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
             clean
-                .chunks_exact(2)
+                .as_chunks::<2>()
+                .0
+                .iter()
                 .map(|pair| {
                     let s = std::str::from_utf8(pair).unwrap();
                     u8::from_str_radix(s, 16).unwrap()
@@ -7804,10 +7806,7 @@ class Use {
             [1u8; 16],
         )];
         if let Some(jdk_path) = vlie_stubs::detect_jdk().path() {
-            entries.push(vlie_salsa::JarEntry::new(
-                jdk_path.to_path_buf(),
-                [2u8; 16],
-            ));
+            entries.push(vlie_salsa::JarEntry::new(jdk_path.to_path_buf(), [2u8; 16]));
         }
         let cp = vlie_salsa::ClasspathInput::new(db.db(), Arc::from(entries.as_slice()));
         db.db_mut().set_classpath(cp);

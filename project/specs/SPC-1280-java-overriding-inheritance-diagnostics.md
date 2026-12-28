@@ -433,7 +433,9 @@ member types into its own supertype clause); any case where class-scope
 resolution prefers a member type where `javac` picks an import or
 package type breaks override resolution and must match `javac`.
 Overridden candidates are matched by name and member-instantiated
-parameter erasures. An interface's closure includes only `Object`'s
+parameter erasures, with Kotlin `fun interface` declarations treated as
+interfaces in the supertype closure alongside plain interfaces and
+annotation types. An interface's closure includes only `Object`'s
 `public` methods (JLS 9.2), and a record's component accessors are
 exempt (JLS 9.6.4.4). An unreadable closure or signature leaves the
 method unchecked; `Object` method names are exempt only when the
