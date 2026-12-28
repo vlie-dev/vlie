@@ -273,17 +273,18 @@ defines the layers and keys). `vlie fmt` and `vlie-lsp` both call it, so
 `textDocument/willSaveWaitUntil` give a file the same settings whenever
 the project sets them: the nearest `.vlie.toml` is found per file (after
 `.` and `..` components are removed), with user configuration fallback.
-`vlie fmt --config <PATH>` selects one file for all targets. In any
-workspace folder and before indexing ends, resolution runs on the LSP
-request worker. `.kts` scripts take the Kotlin settings. The import
-placements travel in the same options, so every import edit orders a
-file's imports by the layout its selected configuration sets, including
-the files a file move edits: `vlie-lsp` captures a `FormatConfigs` clone
-and resolves a layout on the worker and only for a file
-whose imports the move edits. The script host obtains these options from
-its embedding `Analysis` and uses `ImportBlock` for the transform edit
-set, including its consolidated import edits (SPC-0350). `tx.format`
-formats the staged source through
+`vlie fmt --config <PATH>` selects one file for all targets.
+`vlie check`, `vlie fix`, and `vlie refactor` with `--config <PATH>` use
+the same explicit selection for generated edits. In any workspace folder
+and before indexing ends, resolution runs on the LSP request worker.
+`.kts` scripts take the Kotlin settings. The import placements travel in
+the same options, so every import edit orders a file's imports by the
+layout its selected configuration sets, including the files a file move
+edits: `vlie-lsp` captures a `FormatConfigs` clone and resolves a layout
+on the worker and only for a file whose imports the move edits. The
+script host obtains these options from its embedding `Analysis` and uses
+`ImportBlock` for the transform edit set, including its consolidated
+import edits (SPC-0350). `tx.format` formats the staged source through
 `vlie_service::formatting::format_text`, using the same resolved
 options, and returns it in the merged edit set. Generated code-action
 edits (quick fixes, add-import, organize imports, Fix all, and
@@ -331,14 +332,14 @@ configuration file reads in `vlie-lsp`.
 
 - **`vlie fmt` (`crates/vlied/src/fmt.rs`,
   `crates/vlied/src/main.rs`)**: Resolves each file's settings from the
-  nearest `.vlie.toml` or user configuration (or the explicit
-  `--config` file for the run) and `.editorconfig`, resolves standard
-  input against `--stdin-filepath` when given (the path need not exist, and its extension names the
-  language) and otherwise as a file of the `--language` in the working
-  directory, and formats files, directories or quoted globs (default
-  `.`, `REQ-8852`, `REQ-8861`) with the source encoding registered by
-  each project's workspace bootstrap (`REQ-8723`, `SPC-0140`,
-  `SPC-0750`), or reads stdin with `--stdin` and
+  nearest `.vlie.toml` or user configuration (or the explicit `--config`
+  file for the run) and `.editorconfig`, resolves standard input against
+  `--stdin-filepath` when given (the path need not exist, and its
+  extension names the language) and otherwise as a file of the
+  `--language` in the working directory, and formats files, directories
+  or quoted globs (default `.`, `REQ-8852`, `REQ-8861`) with the source
+  encoding registered by each project's workspace bootstrap (`REQ-8723`,
+  `SPC-0140`, `SPC-0750`), or reads stdin with `--stdin` and
   `--language <java|kotlin>` or `--stdin-filepath <PATH>` (`REQ-8851`).
   Supports `--check`, `--diff` (unified diff output with three lines of
   context, `REQ-8202`), `--no-cache` (`vlie fmt` keeps no format cache,

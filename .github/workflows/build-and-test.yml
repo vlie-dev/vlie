@@ -220,6 +220,8 @@ jobs:
           --workspace-remap .
           --profile ci
           --partition hash:${{ matrix.shard }}/4
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/nextest-config
       # One shard runs the test and has a repository to save.
       - name: Find the downloaded Bazel repository cache
         id: bazel-repository
@@ -314,12 +316,15 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/debug-binaries/layers"
           "$RUNNER_TEMP/debug-binaries/layers"
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/layer-test-config
       - name: Run diagnostics gold shard
         run: |
           chmod +x "$RUNNER_TEMP/debug-binaries/diagnostics"
           "$RUNNER_TEMP/debug-binaries/diagnostics"
         env:
           VLIE_GOLD_SHARD: ${{ matrix.shard }}/2
+          XDG_CONFIG_HOME: ${{ runner.temp }}/diagnostic-test-config
 
   # REQ-7402: one real project, checked at one, two and every worker, must
   # give identical output. Reuses the prebuilt `vlie`, `vlie-corpus`, and

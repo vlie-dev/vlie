@@ -300,6 +300,7 @@ impl WorkspaceSession {
             &mut loaded,
             LoadedCheckContext {
                 project_dir: request.project_dir,
+                config_path: request.config_path,
                 scope: request.scope,
                 reporting: request.reporting,
                 load_timings: &timings,

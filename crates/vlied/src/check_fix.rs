@@ -312,7 +312,7 @@ impl WorkspaceSession {
             by_logical.entry(norm).or_default().push(id);
         }
 
-        let formats = FormatConfigs::default();
+        let formats = FormatConfigs::new(config_path)?;
         let mut fix_targets: Vec<FixpointTarget> = Vec::new();
         let mut originals: Vec<(Vec<FileId>, Arc<str>)> = Vec::new();
         for (norm_rel, views) in &by_logical {
@@ -381,6 +381,7 @@ impl WorkspaceSession {
                 );
 
                 let waves = Waves {
+                    formats: formats.clone(),
                     fixes: !options.dry_run
                         && matches!(
                             format,

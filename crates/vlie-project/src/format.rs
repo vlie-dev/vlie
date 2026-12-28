@@ -412,17 +412,31 @@ pub struct FormatConfigs {
 type Loaded = (Stamp, Arc<FormatSection>, bool);
 
 impl FormatConfigs {
-    /// Uses one explicit configuration file for all target paths.
+    /// Uses an explicit configuration file for all target paths, or discovers
+    /// the configuration for each target when no file is supplied.
     ///
     /// # Errors
     /// Returns the configuration error if the explicit file cannot be loaded.
-    pub fn with_config(path: &Path) -> Result<Self, ConfigError> {
+    pub fn new(path: Option<&Path>) -> Result<Self, ConfigError> {
+        let Some(path) = path else {
+            return Ok(Self::default());
+        };
         let configs = Self {
             explicit: Some(path.to_path_buf()),
             ..Self::default()
         };
         let _ = configs.section_for(path)?;
         Ok(configs)
+    }
+
+    /// The configuration file selected for a target, if one is available.
+    pub fn config_path_for(&self, path: &Path) -> Option<PathBuf> {
+        // Keep the explicit path for subsequent target lookups.
+        self.explicit.clone().or_else(|| {
+            normalize_path(path)
+                .parent()
+                .and_then(config::find_config_file)
+        })
     }
 
     /// The `[format]` tables of the selected configuration for `path`, or the
@@ -447,13 +461,7 @@ impl FormatConfigs {
         path: &Path,
         observe: impl FnOnce(&Path, bool),
     ) -> Result<Arc<FormatSection>, ConfigError> {
-        let path = normalize_path(path);
-        // The resolver keeps the explicit path for subsequent target lookups.
-        let Some(config_path) = self
-            .explicit
-            .clone()
-            .or_else(|| path.parent().and_then(config::find_config_file))
-        else {
+        let Some(config_path) = self.config_path_for(path) else {
             return Ok(Arc::default());
         };
         vlie_common::filesystem::check_workspace(&config_path).map_err(|source| {

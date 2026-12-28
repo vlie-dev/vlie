@@ -332,7 +332,7 @@ pub fn run_fix(
         });
     }
 
-    let formats = FormatConfigs::default();
+    let formats = FormatConfigs::new(request.config_path)?;
     let mut views: Vec<AnalyzedView> = Vec::with_capacity(file_ids.len());
     let mut rel_display = raw_path.to_path_buf();
 

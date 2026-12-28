@@ -1197,12 +1197,13 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-project/src/config.rs,
-  crates/vlie-project/src/format/tests.rs, crates/vlie-lsp/src/watch.rs]
+  crates/vlie-project/src/format/tests.rs, crates/vlie-lsp/src/watch.rs,
+  crates/vlie-lsp/src/workspace.rs]
 
 The CLI MUST find its configuration by searching the workspace root,
 then parent directories, then the user configuration file, unless
-`--config <PATH>` names a file. `vlie fmt` MUST use the same search
-from each target's directory. For `vlie check` and `vlie fmt`,
+`--config <PATH>` names a file. `vlie fmt` MUST use the same search from
+each target's directory. For `vlie check` and `vlie fmt`,
 `--config <PATH>` MUST select the named file for the entire run.
 
 ## REQ-8854

@@ -770,9 +770,9 @@ impl ConfigWatch {
             // Canonicalize the parent, keeping the watched file name even
             // when the configuration itself is a symlink.
             .filter_map(|file| {
-                file.parent().zip(file.file_name()).map(|(directory, name)| {
-                    Vfs::canonical_path(directory).join(name)
-                })
+                file.parent()
+                    .zip(file.file_name())
+                    .map(|(directory, name)| Vfs::canonical_path(directory).join(name))
             })
             .filter(|file| needs_config_watch(file, &canonical_roots))
             .collect();
@@ -903,7 +903,8 @@ fn extension_config_watchers(roots: &[PathBuf], relative: bool, watch: &ConfigWa
 /// A configuration needs an explicit watch unless a folder's `.vlie.toml`
 /// glob already covers it.
 fn needs_config_watch(file: &Path, roots: &[PathBuf]) -> bool {
-    file.file_name().is_none_or(|name| name != vlie_project::CONFIG_FILE_NAME)
+    file.file_name()
+        .is_none_or(|name| name != vlie_project::CONFIG_FILE_NAME)
         || !roots.iter().any(|root| file.starts_with(root))
 }
 
@@ -1010,10 +1011,13 @@ mod tests {
         let user = PathBuf::from("/home/user/.config/vlie/config.toml");
         let configs = [user].into();
         let watched = watchers(&roots, true, &configs);
-        assert_eq!(watched.last().unwrap()["globPattern"], json!({
-            "baseUri": uri::from_path(Path::new("/home/user/.config/vlie")).0,
-            "pattern": "config.toml",
-        }));
+        assert_eq!(
+            watched.last().unwrap()["globPattern"],
+            json!({
+                "baseUri": uri::from_path(Path::new("/home/user/.config/vlie")).0,
+                "pattern": "config.toml",
+            })
+        );
     }
 
     /// REQ-9862: a batch the watcher or the scanner buffered while a folder

@@ -3,7 +3,8 @@
 
 //! The user's own configuration, `config.toml` in
 //! [`user_config_dir`]: how Vlie runs on this machine, for every
-//! project. What a project's analysis does is `.vlie.toml`'s alone.
+//! project. It also supplies analysis defaults when no project configuration
+//! file is found.
 //!
 //! # Testing
 //!
@@ -127,14 +128,25 @@ fn load_in(dir: &Path) -> Result<UserConfig, ConfigError> {
     }
 }
 
+/// Top-level keys delegated to the project configuration parser. The project
+/// crate verifies this list against its deserialization schema.
+pub const PROJECT_CONFIG_KEYS: &[&str] = &[
+    "schema_version",
+    "project",
+    "sync",
+    "lint",
+    "analysis",
+    "extensions",
+    "starlark",
+    "format",
+    "refactor",
+];
+
 // Project defaults are validated by vlie-project when selected for a workspace.
 fn parse_user_config(text: &str) -> Result<UserConfig, toml::de::Error> {
     let mut table: toml::Table = toml::from_str(text)?;
-    for key in [
-        "schema_version", "project", "sync", "lint", "analysis", "extensions",
-        "starlark", "format", "refactor",
-    ] {
-        table.remove(key);
+    for key in PROJECT_CONFIG_KEYS {
+        table.remove(*key);
     }
     toml::Value::Table(table).try_into()
 }
@@ -429,7 +441,10 @@ log_level = "warn"
             ("", Some(None)),
             ("[daemon]\n", Some(None)),
             ("[daemon]\nidle_timeout_secs = 30\n", Some(Some(30))),
-            ("[format]\nindent_width = 2\n[daemon]\nidle_timeout_secs = 30\n", Some(Some(30))),
+            (
+                "[format]\nindent_width = 2\n[daemon]\nidle_timeout_secs = 30\n",
+                Some(Some(30)),
+            ),
             ("[daemon]\nidle_timeout = 30\n", None),
             ("[deamon]\nidle_timeout_secs = 30\n", None),
             ("[daemon]\nidle_timeout_secs = -1\n", None),

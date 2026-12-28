@@ -117,10 +117,7 @@ fn run_fmt_with<R: std::io::Read>(
         &vlie_formatter::FormatOptions,
     ) -> Result<Option<String>, organize::IncompleteAnalysis>,
 ) -> Result<FmtOutcome, FmtError> {
-    let configs = match options.config.as_deref() {
-        Some(path) => FormatConfigs::with_config(path).map_err(FmtError::Config)?,
-        None => FormatConfigs::default(),
-    };
+    let configs = FormatConfigs::new(options.config.as_deref()).map_err(FmtError::Config)?;
     if options.stdin {
         return run_stdin(options, &mut stdin_reader, &configs);
     }

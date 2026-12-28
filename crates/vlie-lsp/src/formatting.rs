@@ -77,9 +77,15 @@ impl WorkspaceFormats {
 
     fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, vlie_project::ConfigError> {
         self.clear_missing();
-        self.configs.section_for_observing(path, |config, ignored| {
-            self.observe_daemon(config, ignored);
-        })
+        self.configs
+            .section_for_observing(path, |config, ignored| {
+                self.observe_daemon(config, ignored);
+            })
+            .inspect_err(|error| {
+                let config = self.configs.config_path_for(path);
+                tracing::warn!(%error, config = %config.as_deref().unwrap_or(path).display(),
+                "using default format settings for malformed configuration");
+            })
     }
 }
 
@@ -126,7 +132,7 @@ impl FormatRequest {
         }
     }
 
-    /// The formatter options. A malformed `.vlie.toml` is logged and its
+    /// The formatter options. A malformed configuration is logged and its
     /// settings are ignored, so the editor keeps formatting until it is
     /// fixed.
     pub(crate) fn options(&self) -> FormatOptions {
@@ -134,10 +140,7 @@ impl FormatRequest {
             return FormatOptions::default();
         };
         let path = vlie_project::normalize_path(path);
-        let section = self.configs.section_for(&path).unwrap_or_else(|error| {
-            tracing::warn!(%error, "formatting without the malformed .vlie.toml");
-            Arc::default()
-        });
+        let section = self.configs.section_for(&path).unwrap_or_default();
         let settings = section.resolve(self.language, &path, self.editor);
         FormatOptions::new(
             settings.indent_style,
@@ -154,19 +157,16 @@ impl FormatRequest {
 }
 
 /// The import layout of the file at `path` written in `language`, from its
-/// nearest `.vlie.toml`, for an edit that orders the imports of a file no
-/// request names (REQ-3313). The import settings come from `.vlie.toml`
-/// alone, so no `.editorconfig` is read. A malformed `.vlie.toml` is logged
+/// selected configuration, for an edit that orders the imports of a file no
+/// request names (REQ-3313). The import settings come from that file,
+/// so no `.editorconfig` is read. A malformed configuration is logged
 /// and the file keeps the default layout.
 pub(crate) fn import_layout(
     configs: &WorkspaceFormats,
     path: &Path,
     language: Language,
 ) -> ImportLayout {
-    let section = configs.section_for(path).unwrap_or_else(|error| {
-        tracing::warn!(%error, "ordering imports without the malformed .vlie.toml");
-        Arc::default()
-    });
+    let section = configs.section_for(path).unwrap_or_default();
     let overrides = section.overrides_for(language);
     ImportLayout::new(
         overrides.static_imports.unwrap_or_default(),

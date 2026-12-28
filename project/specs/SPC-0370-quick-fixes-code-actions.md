@@ -2,7 +2,7 @@
 id: SPC-0370
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-1440,
@@ -1189,9 +1189,9 @@ flowchart LR
 - If the document's `ContentHash` still matches `ResolveData`, actions
   that can proceed with partial diagnostics call `compute_fix` directly,
   with the file's settings resolved on the request worker from the
-  nearest `.vlie.toml` and `.editorconfig` as formatting does
-  (`SPC-0340`, `REQ-3313`). `Delivery::Eager` resolves them once per
-  request and only when an action's edit is computed.
+  nearest `.vlie.toml` or user configuration, and `.editorconfig` as
+  formatting does (`SPC-0340`, `REQ-3313`). `Delivery::Eager` resolves
+  them once per request and only when an action's edit is computed.
 - For a quick fix,
   `ActionAnchor { code: SmolStr, args: Vec<SmolStr>, ordinal: u32, count: u32 }`
   records the zero-based occurrence and total count among **all** shown

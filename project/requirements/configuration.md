@@ -25,10 +25,9 @@ the checked project directory.
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs, tests/it/smoke.rs]
 
-When neither an ancestor `.vlie.toml` nor a user configuration file
-is found, `vlie check` MUST run with permissive
-built-in defaults (nothing disabled, no overrides, latest language
-versions) and report no error.
+When neither an ancestor `.vlie.toml` nor a user configuration file is
+found, `vlie check` MUST run with permissive built-in defaults (nothing
+disabled, no overrides, latest language versions) and report no error.
 
 ## REQ-3302
 

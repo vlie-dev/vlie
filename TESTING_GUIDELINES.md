@@ -284,6 +284,11 @@ same change.
   CI's only with the same jar. The test of the standard library function
   table also reads `<jar name>-sources.jar` beside that jar, and skips
   locally without it.
+- Cargo and nextest test executables run with a temporary per-process
+  `XDG_CONFIG_HOME` through the target runner in `.cargo/config.toml`.
+  Tests that need particular user settings may supply their own root to
+  a child process. The direct gold binaries and CI doctests also receive
+  an isolated configuration root.
 - Run one `cargo test` or `cargo nextest` invocation at a time, because
   they contend for one build lock and target directory.
 - When the owner asks for a full local run, or a CI failure needs one to

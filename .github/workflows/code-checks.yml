@@ -73,6 +73,8 @@ jobs:
       # would otherwise go unnoticed. They run here, beside rustdoc's own
       # build.
       - run: cargo test --workspace --doc
+        env:
+          XDG_CONFIG_HOME: ${{ runner.temp }}/doctest-config
 
   msrv:
     name: Minimum Rust version

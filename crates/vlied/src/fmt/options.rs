@@ -12,8 +12,8 @@ use vlie_project::{FormatConfigs, FormatOverrides, FormatSection, FormatSettings
 
 use super::FmtError;
 
-/// Resolves the formatter options of a file from its nearest `.vlie.toml`
-/// and `.editorconfig`, as the language server does (`REQ-8872`).
+/// Resolves the formatter options from the selected configuration and
+/// the file's `.editorconfig` (`REQ-8872`, `REQ-8853`).
 pub(crate) fn options_for(
     configs: &FormatConfigs,
     path: &Path,
@@ -26,7 +26,7 @@ pub(crate) fn options_for(
 }
 
 /// The formatter options of a file for output that isn't a formatting run,
-/// such as the quick fixes of `vlie check`. A malformed `.vlie.toml` is
+/// such as the quick fixes of `vlie check`. A malformed configuration is
 /// logged and its format settings are ignored for that file, as in the
 /// language server, so a check still reports.
 pub(crate) fn options_or_default(
@@ -35,7 +35,8 @@ pub(crate) fn options_or_default(
     language: Language,
 ) -> FormatOptions {
     options_for(configs, path, language).unwrap_or_else(|error| {
-        tracing::warn!(%error, "laying out fixes without the malformed .vlie.toml");
+        let config = configs.config_path_for(path);
+        tracing::warn!(%error, config = %config.as_deref().unwrap_or(path).display(), "laying out fixes without the malformed configuration");
         let settings = FormatSection::default().resolve(language, path, FormatOverrides::default());
         options_of(settings)
     })

@@ -268,19 +268,20 @@ carries the valid name with the fewest edits from it, ignoring case.
 
 ### Listing groups and themes (`--list-groups`)
 
-`vlie check --list-groups` prints what the effective `.vlie.toml`
-(`--config`, else the nearest one from `--project`, else none) makes of
-every built-in group, under `[lint.groups]`, and every theme with a
-slug, under `[lint.categories]`, and checks no source. Each set shows
-its name, `= "<level>"` or `= "off"` where its own table entry gives
-one, and one line per member: the code, `off` or its level, and the
-deciding setting. A theme's members are its configurable codes; a set
-with no member still prints. The deciding setting is the `[lint.rules]`,
-`[lint.categories]`, `[lint.groups]` or `[lint]` entry whose tier gave
-the level (of two groups of one specificity that agree, the first),
-`default` where no setting decides or where a code off by default is
-turned on by none, or `compile error` for a code whose level at the
-configured Kotlin version is fixed.
+`vlie check --list-groups` prints what the effective configuration
+(`--config`, else the nearest `.vlie.toml` from `--project`, else the
+user configuration, if present) makes of every built-in group, under
+`[lint.groups]`, and every theme with a slug, under `[lint.categories]`,
+and checks no source. Each set shows its name, `= "<level>"` or
+`= "off"` where its own table entry gives one, and one line per member:
+the code, `off` or its level, and the deciding setting. A theme's
+members are its configurable codes; a set with no member still prints.
+The deciding setting is the `[lint.rules]`, `[lint.categories]`,
+`[lint.groups]` or `[lint]` entry whose tier gave the level (of two
+groups of one specificity that agree, the first), `default` where no
+setting decides or where a code off by default is turned on by none, or
+`compile error` for a code whose level at the configured Kotlin version
+is fixed.
 
 The state is that of a written file of a build that passes no compiler
 option, at the `[project]` language versions: the build model is not

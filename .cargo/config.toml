@@ -1,2 +1,39 @@
 [alias]
 xtask = "run -p vlie-xtask --"
+
+# Cargo and nextest invoke the target runner for test executables. Give each
+# test process its own configuration directory, even when the caller has an
+# XDG_CONFIG_HOME. Cargo can put hashed test executables in either deps
+# or build artifact directories. Ordinary cargo run retains caller config.
+[target.'cfg(all())']
+runner = ["bash", "-c", '''
+binary_path="${1//\\//}"
+case "$binary_path" in
+  */deps/*|*/rustdoctest*) ;;
+  */build/*/out/*)
+    [[ "$binary_path" =~ -[0-9a-f]{16}(\.exe)?$ ]] || exec "$@" ;;
+  *) exec "$@" ;;
+esac
+# The test root belongs to Vlie. Preserve toolchain selection for tests that
+# invoke Cargo or other mise-managed tools after XDG_CONFIG_HOME changes.
+if [ -z "${MISE_GLOBAL_CONFIG_FILE:-}" ]; then
+  mise_base="${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}"
+  if [ -n "$mise_base" ] && [ -f "$mise_base/mise/config.toml" ]; then
+    mise_config="$mise_base/mise/config.toml"
+    if command -v cygpath >/dev/null 2>&1; then
+      mise_config=$(cygpath -am "$mise_config") || exit 1
+    fi
+    export MISE_GLOBAL_CONFIG_FILE="$mise_config"
+  fi
+fi
+config=$(mktemp -d) || exit 1
+config=$(cd "$config" && pwd -P) || exit 1
+trap 'status=$?; rm -rf -- "$config"; exit "$status"' EXIT
+if command -v cygpath >/dev/null 2>&1; then
+  native_config=$(cygpath -am "$config") || exit 1
+  export XDG_CONFIG_HOME="$native_config"
+else
+  export XDG_CONFIG_HOME="$config"
+fi
+"$@"
+''', "vlie-test-runner"]

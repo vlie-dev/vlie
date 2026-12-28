@@ -63,9 +63,9 @@ configuration roots count as unset; if no absolute root is available,
 the user file is absent. It also holds personal defaults using the
 workspace configuration schema. The shared Salsa-free `vlie-config`
 crate reads daemon settings independently of the workspace tables;
-`vlie_project::config` validates the workspace tables when selected.
-The file is optional, and unknown top-level keys or daemon keys are
-errors in the daemon configuration reader.
+`vlie_project::config` validates the workspace tables when selected. The
+file is optional, and unknown top-level keys or daemon keys are errors
+in the daemon configuration reader.
 
 | Key in `[daemon]`   | Type                                 | Default                | Environment override            |
 | ------------------- | ------------------------------------ | ---------------------- | ------------------------------- |
@@ -104,8 +104,8 @@ without the table or observing its removal clears the notice.
 In a confined daemon worker, `.vlie.toml` discovery and formatter
 configuration lookup stop at the attached workspace root. User-file
 fallback requires the file to be within the authorized workspace scope.
-File reads
-resolve symlinks against the daemon-side workspace scope (`SPC-0755`).
+File reads resolve symlinks against the daemon-side workspace scope
+(`SPC-0755`).
 
 This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
@@ -119,13 +119,13 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 
 1. **Salsa-free parsing (`crates/vlie-project/src/config.rs`)**:
    `find_config_file` walks upward from a starting directory to the
-   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`). If no ancestor file exists,
-   it selects the user `config.toml` if present (`REQ-8853`). Files
-   are selected as a whole; their settings are never merged.
-   `load_from` parses that file into a plain `Config` struct, or returns
-   `Config::default` (fully permissive, no overrides) when no file is
-   found (`REQ-3301`). `vlie check --config <PATH>` calls `load(path)`
-   directly.
+   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`). If
+   no ancestor file exists, it selects the user `config.toml` if present
+   (`REQ-8853`). Files are selected as a whole; their settings are never
+   merged. `load_from` parses that file into a plain `Config` struct, or
+   returns `Config::default` (fully permissive, no overrides) when no
+   file is found (`REQ-3301`). `vlie check --config <PATH>` calls
+   `load(path)` directly.
 2. **Salsa application (`crates/vlie-workspace/src/config.rs` &
    `extensions.rs`)**:
 
@@ -170,8 +170,8 @@ its parsing reports no ignored daemon settings.
 
 | Aspect                 | `vlie check` (`crates/vlied/src/lib.rs`)                                                                             | `vlie lsp` (`crates/vlie-lsp/src/server.rs`, `workspace.rs`)                                                                                                                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lookup                 | `--config <PATH>`, else upward from `--project <DIR>`, then user configuration                                                                | Upward from each workspace folder for diagnostics; from the first for language versions, extensions, rename and analysis settings; user configuration is the fallback                                                                                                                  |
-| Live reload            | Single-pass (or initial load in `--watch`)                                                                           | Reloaded automatically for affected folders on watched configuration changes (including ancestor and selected user files)                                                                                                                                           |
+| Lookup                 | `--config <PATH>`, else upward from `--project <DIR>`, then user configuration                                       | Upward from each workspace folder for diagnostics; from the first for language versions, extensions, rename and analysis settings; user configuration is the fallback                                                                              |
+| Live reload            | Single-pass (or initial load in `--watch`)                                                                           | Reloaded automatically for affected folders on watched configuration changes (including ancestor and selected user files)                                                                                                                          |
 | Parse/validation error | Prints error to stderr and exits `2` (`REQ-3302`, `REQ-3227`)                                                        | Shows a one-time window warning per malformed file and uses `Config::default` for affected folders until fixed                                                                                                                                     |
 | `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection              | Set on `db` (`set_diagnostics_configs`) in workspace order. Stages and delivery select the deepest containing folder, with the first folder as fallback for outside files (REQ-9944).                                                              |
 | `[analysis]` tuning    | Applies `jobs`, `memo_scale`, and `diet_trees`. In the daemon, `jobs` caps the call's batch-lane share (`SPC-0755`). | Uses `jobs` as the most workers a push batch or workspace pull runs, which run only the workers the background budget has free (`SPC-0260`). `idle.rs` applies `memo_scale` to memo capacities and `diet_trees` to the closed-file diet CST cache. |
@@ -184,15 +184,15 @@ checks use (SPC-0250), and applies no `[analysis]` tuning or extension.
 
 `vlie fmt` (`crates/vlied/src/fmt.rs`) is a third consumer of the
 `[format]` tables only and reads no `PROJECT_DIR`. `--config <PATH>`
-selects one file for the entire run, including standard input. Otherwise each source file takes
-the nearest `.vlie.toml` found upward from its own directory, then
-the user configuration if no ancestor file exists. Files in nested
-or different projects can therefore get their own settings. A malformed
-selected configuration or missing explicit file ends the run with exit
-`2` (`REQ-3314`). `vlie lsp`
-resolves the `[format]` tables of each document the same way,
-independent of the workspace-folder configuration above and of whether
-indexing has finished (`FormatConfigs`).
+selects one file for the entire run, including standard input. Otherwise
+each source file takes the nearest `.vlie.toml` found upward from its
+own directory, then the user configuration if no ancestor file exists.
+Files in nested or different projects can therefore get their own
+settings. A malformed selected configuration or missing explicit file
+ends the run with exit `2` (`REQ-3314`). `vlie lsp` resolves the
+`[format]` tables of each document the same way, independent of the
+workspace-folder configuration above and of whether indexing has
+finished (`FormatConfigs`).
 
 `vlie doctor` uses the CLI lookup order and validates the selected
 configuration. It reports the path, defaults, or load error inside its
@@ -457,23 +457,26 @@ these layers, each property taken from the highest layer that sets it:
 sets a property gets the same layout from `vlie fmt`,
 `textDocument/formatting`, range and on-type formatting, and
 format-on-save, for every file: the nearest `.vlie.toml` is found per
-file after removing `.` and `..` components from its path, falling
-back to the user configuration, in any workspace folder and before
-indexing ends. `FormatConfigs` keeps each
-parsed configuration and reads it again when its modification time or
-length changes, so an edit applies to the next request without a
-restart. Where a project sets no property, `vlie fmt` uses the default
-and an editor request uses its own `tabSize` and `insertSpaces`, and
-format-on-save carries no editor options. Text that code actions and
-completion imports generate, and the quick fixes in the `fixes` of
-`vlie check --format json`, is normalized with the resolved settings of
-the file it edits, from `.vlie.toml` and `.editorconfig` and with no
-editor options. A malformed `.vlie.toml` stops `vlie fmt` and
-`vlie check` (exit `2`); `vlie lsp` logs a warning and formats that file
-as if `.vlie.toml` set nothing.
+file after removing `.` and `..` components from its path, falling back
+to the user configuration, in any workspace folder and before indexing
+ends. `FormatConfigs` keeps each parsed configuration and reads it again
+when its modification time or length changes, so an edit applies to the
+next request without a restart. Where a project sets no property,
+`vlie fmt` uses the default and an editor request uses its own `tabSize`
+and `insertSpaces`, and format-on-save carries no editor options. Text
+that code actions and completion imports generate, and the quick fixes
+in the `fixes` of `vlie check --format json`, is normalized with the
+resolved settings of the file it edits, from the selected configuration
+and `.editorconfig` with no editor options. `vlie check --config`,
+including `--fix` and JSON quick fixes, `vlie fix --config`, and
+`vlie refactor --config` use the named file for every edit in the run. A
+malformed selected configuration stops `vlie fmt` or a `vlie check` that
+reads it for analysis (exit `2`). A malformed per-file configuration for
+a check fix or LSP formatting request logs a warning and uses the
+remaining format settings.
 
-When the selected configuration has no format tables or no
-configuration exists, the format defaults and `.editorconfig` apply.
+When the selected configuration has no format tables or no configuration
+exists, the format defaults and `.editorconfig` apply.
 
 ```toml
 # Mixed Java/Kotlin project: 2 spaces for Java, 4 for Kotlin and .kts scripts,

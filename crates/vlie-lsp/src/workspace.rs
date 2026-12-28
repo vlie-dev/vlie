@@ -199,9 +199,12 @@ fn config_reaches(path: &Path, root: &Path) -> bool {
 fn is_user_config(path: &Path) -> bool {
     vlie_project::config::user_config_path().is_some_and(|user| {
         path.file_name() == user.file_name()
-            && path.parent().zip(user.parent()).is_some_and(|(left, right)| {
-                Vfs::canonical_path(left) == Vfs::canonical_path(right)
-            })
+            && path
+                .parent()
+                .zip(user.parent())
+                .is_some_and(|(left, right)| {
+                    Vfs::canonical_path(left) == Vfs::canonical_path(right)
+                })
     })
 }
 
@@ -602,6 +605,71 @@ mod tests {
         assert!(after[0].1 != before[0].1, "the first config did not change");
         assert!(after[1..] == before[1..], "an unaffected config changed");
         assert_eq!(state.workspace.internal_changes, changes + 1);
+    }
+
+    #[tokio::test]
+    async fn user_configuration_reload_respects_project_shadowing() {
+        // A separate process isolates the user root from other tests in a
+        // cargo test process. Nextest also runs this child with the chosen root.
+        const CHILD: &str = "VLIE_TEST_USER_CONFIG_RELOAD_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let home = tempfile::tempdir().unwrap();
+            let result = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "workspace::tests::user_configuration_reload_respects_project_shadowing",
+                ])
+                .env(CHILD, "1")
+                .env("XDG_CONFIG_HOME", home.path())
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&result.stdout);
+            assert!(
+                result.status.success() && stdout.contains("1 passed"),
+                "{stdout}\n{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+            return;
+        }
+        let user = vlie_project::config::user_config_path().unwrap();
+        std::fs::create_dir_all(user.parent().unwrap()).unwrap();
+        std::fs::write(&user, "[format]\nindent_width = 2\n").unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let first = workspace.path().join("first");
+        let second = workspace.path().join("second");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(second.join(".vlie.toml"), "[format]\nindent_width = 3\n").unwrap();
+        let mut state = ServerState::for_test();
+        state.roots = vec![first, second];
+        assert!(state.reload_project_configs(|_| true));
+        let widths = |state: &ServerState| {
+            state
+                .workspace
+                .project_configs
+                .iter()
+                .map(|(root, config)| {
+                    config
+                        .format
+                        .resolve(
+                            vlie_common::Language::Java,
+                            &root.join("A.java"),
+                            Default::default(),
+                        )
+                        .indent_width
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(widths(&state), [2, 3]);
+        std::fs::write(&user, "[format]\nindent_width = 5\n").unwrap();
+        files_changed(&mut state, [(user.clone(), ChangeKind::Modified)]);
+        assert_eq!(widths(&state), [5, 3]);
+        std::fs::remove_file(&user).unwrap();
+        files_changed(&mut state, [(user, ChangeKind::Deleted)]);
+        assert_eq!(
+            widths(&state),
+            [vlie_project::FormatSettings::default().indent_width, 3]
+        );
     }
 
     /// A client may name a workspace through a symlink. Its ancestor

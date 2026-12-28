@@ -345,9 +345,9 @@ fn parse_with_schema(
 /// Reads and parses the project or user configuration at `path`.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
     let mut config = parse(&read_config(path)?, path)?;
-    if user_config_path().is_some_and(|user| {
-        std::path::absolute(path).is_ok_and(|absolute| absolute == user)
-    }) {
+    if user_config_path()
+        .is_some_and(|user| std::path::absolute(path).is_ok_and(|absolute| absolute == user))
+    {
         config.daemon_ignored = false;
     }
     Ok(config)
@@ -385,9 +385,7 @@ fn find_config_file_with_user(start_dir: &Path, user: Option<PathBuf>) -> Option
         }
         dir = d.parent();
     }
-    user.filter(|path| {
-        vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file()
-    })
+    user.filter(|path| vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file())
 }
 
 /// Finds and loads configuration starting from `start_dir`, or returns
@@ -419,6 +417,45 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn user_configuration_keys_match_project_schema() {
+        use serde::de::{Error as _, Visitor, value::Error};
+
+        struct Fields<'a>(&'a mut Vec<&'static str>);
+        impl<'de> serde::Deserializer<'de> for Fields<'_> {
+            type Error = Error;
+
+            fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Error> {
+                Err(Error::custom("expected a struct"))
+            }
+
+            fn deserialize_struct<V: Visitor<'de>>(
+                self,
+                _: &'static str,
+                fields: &'static [&'static str],
+                _: V,
+            ) -> Result<V::Value, Error> {
+                self.0.extend_from_slice(fields);
+                Err(Error::custom("captured schema fields"))
+            }
+
+            serde::forward_to_deserialize_any! {
+                bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 char str string
+                bytes byte_buf option unit unit_struct newtype_struct seq tuple
+                tuple_struct map enum identifier ignored_any
+            }
+        }
+
+        let mut keys = Vec::new();
+        let _ = RawSchemaProbe::deserialize(Fields(&mut keys));
+        let _ = RawConfig::deserialize(Fields(&mut keys));
+        keys.retain(|key| *key != "daemon");
+        keys.sort_unstable();
+        let mut expected = vlie_config::PROJECT_CONFIG_KEYS.to_vec();
+        expected.sort_unstable();
+        assert_eq!(keys, expected);
+    }
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))
@@ -551,7 +588,8 @@ mod tests {
     #[test]
     fn find_config_file_returns_none_when_absent() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert_eq!(find_config_file_with_user(tmp.path(), None), None);
+        assert_eq!(find_config_file(tmp.path()), None);
+        assert_eq!(load_from(tmp.path()).unwrap(), Config::default());
     }
 
     #[test]
@@ -566,7 +604,10 @@ mod tests {
         );
         let project = tmp.path().join(CONFIG_FILE_NAME);
         fs::write(&project, "").unwrap();
-        assert_eq!(find_config_file_with_user(tmp.path(), Some(user)), Some(project));
+        assert_eq!(
+            find_config_file_with_user(tmp.path(), Some(user)),
+            Some(project)
+        );
     }
 
     #[test]
