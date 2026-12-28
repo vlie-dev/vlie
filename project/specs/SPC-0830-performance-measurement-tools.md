@@ -2,7 +2,7 @@
 id: SPC-0830
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-0774,
@@ -854,7 +854,9 @@ flowchart LR
   `REQ-1320`'s 2 s; and the class and symbol indexes a hot run builds,
   which `REQ-7432` keeps at zero), and per-file retained bytes (`B/file`
   and `B per KiB of source`) for `diet_cst`, `expanded_cst`, and
-  `item_tree` when built with `--features alloc-stats` (`REQ-9885`).
+  `item_tree` when built with `--features alloc-stats` (`REQ-9885`). The
+  `diet_cst` figure includes the file's `lexed` memo, which that query
+  fills.
 
 For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the

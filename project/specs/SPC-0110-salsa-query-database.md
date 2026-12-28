@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0400,
@@ -100,11 +100,11 @@ implements `Deref` and `DerefMut` to it for tests.
 `vlie-ext-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
 `smol_str`, and `tracing` (`crates/vlie-salsa/Cargo.toml`). It depends
 on no parser, HIR, or semantic crate (`REQ-9101`). Domain tracked
-queries (`diet_cst`, `full_cst`, `expanded_cst` in `vlie-parser`,
-`item_tree` in `vlie-def`, and later-stage queries in their owning
-crates) live outside `vlie-salsa` to prevent upward dependencies from
-the database crate onto domain types. The trade-off is that
-`vlie-parser` depends directly on `vlie-salsa` and `salsa`, so the
+queries (`lexed`, `diet_cst`, `full_cst`, `expanded_cst` in
+`vlie-parser`, `item_tree` in `vlie-def`, and later-stage queries in
+their owning crates) live outside `vlie-salsa` to prevent upward
+dependencies from the database crate onto domain types. The trade-off is
+that `vlie-parser` depends directly on `vlie-salsa` and `salsa`, so the
 parser cannot be built or reused without Salsa and callers needing
 database-backed parses must depend on `vlie-parser` rather than
 `vlie-salsa` alone.

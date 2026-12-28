@@ -3,9 +3,11 @@
 
 //! Filtered view of lexer output for the parser.
 
+use std::borrow::Cow;
+
 use vlie_common::SyntaxKind;
 
-use crate::lexer::Token;
+use crate::lexer::{Lexed, Token, token_offsets};
 
 /// Provides a filtered view of lexer tokens, exposing only meaningful
 /// (non-trivia) tokens to the parser while tracking raw positions.
@@ -19,23 +21,27 @@ pub(crate) struct TokenSource<'t> {
     /// Effective end of the meaningful stream, including any recovery boundary.
     end: usize,
     /// Cumulative byte offsets for each raw token start.
-    offsets: Vec<u32>,
+    offsets: Cow<'t, [u32]>,
 }
 
 impl<'t> TokenSource<'t> {
     /// Create a new token source from raw lexer tokens and source text.
     pub fn new(raw: &'t [Token], source: &'t str) -> Self {
+        Self::with_offsets(raw, Cow::Owned(token_offsets(raw)), source)
+    }
+
+    /// Create a token source over the lex of `source`, borrowing its offsets.
+    pub fn from_lexed(lexed: &'t Lexed, source: &'t str) -> Self {
+        Self::with_offsets(&lexed.tokens, Cow::Borrowed(&lexed.offsets), source)
+    }
+
+    fn with_offsets(raw: &'t [Token], offsets: Cow<'t, [u32]>, source: &'t str) -> Self {
         let mut meaningful = Vec::new();
-        let mut offsets = Vec::with_capacity(raw.len() + 1);
-        let mut offset = 0u32;
         for (i, tok) in raw.iter().enumerate() {
-            offsets.push(offset);
             if !tok.kind.is_trivia() {
                 meaningful.push(i as u32);
             }
-            offset += tok.len;
         }
-        offsets.push(offset); // sentinel for end
         TokenSource {
             raw,
             source,

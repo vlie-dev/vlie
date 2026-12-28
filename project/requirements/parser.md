@@ -432,8 +432,10 @@ open file appear in it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-parser/src/queries.rs,
+  crates/vlie-testsuite/tests/counts.rs]
 
 The Java and Kotlin parsing pipelines MUST wire the incremental token
 cache into reparse paths without re-lexing unchanged ranges, avoid
