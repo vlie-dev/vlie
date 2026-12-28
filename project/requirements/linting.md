@@ -47,19 +47,22 @@ diagnostic already detects.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config/rules.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs]
 
-`[lint.rules]` MUST accept only the severity values `"error"`,
-`"warning"`, `"suggestion"`, `"hint"`, and `"off"`.
+`[lint.rules]` entries MUST accept either a level string (`"error"`,
+`"warning"`, `"information"`, `"hint"`, or `"off"`) or a table with an
+optional `level` key (same five values) and typed per-rule parameters
+(`Bool`, `Int`, `String`, or `List` of strings).
 
 ## REQ-1286
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs]

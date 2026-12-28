@@ -101,6 +101,7 @@ pub fn diagnostics_config<D: Db>(
             .generated
             .unwrap_or(vlie_common::config_defaults::LINT_GENERATED),
     )
+    .rule_params(config.lint.rule_params.clone())
     .new(db)
 }
 
@@ -329,5 +330,54 @@ mod tests {
         assert!(resolve(DiagnosticKind::KPlatformTypeCoercion).is_none());
         // Non-configurable codes ignore the global tier too.
         assert_eq!(resolve(DiagnosticKind::TypeMismatch), Some(Severity::Error));
+    }
+
+    #[test]
+    fn diagnostics_config_copies_rule_params() {
+        let mut db = VlieDatabase::new();
+        let config = vlie_project::parse(
+            r#"
+            [lint.rules."my-ext/R001"]
+            level = "warning"
+            pattern = "^[A-Z]+$"
+            max = 80
+            strict = true
+            order = ["public", "static"]
+
+            [lint.rules."my-ext/R002"]
+            enabled_flag = false
+            "#,
+            std::path::Path::new(".vlie.toml"),
+        )
+        .unwrap();
+
+        let diag_config = diagnostics_config(&db, &config, None);
+        db.set_diagnostics_config(diag_config);
+
+        assert_eq!(
+            diag_config.severity_overrides(&db).get("my-ext/R001"),
+            Some(&Severity::Warning)
+        );
+        assert!(
+            !diag_config
+                .severity_overrides(&db)
+                .contains_key("my-ext/R002")
+        );
+
+        let r1 = vlie_salsa::rule_params_for_code(&db, vlie_common::FileId::new(0), "my-ext/R001");
+        assert_eq!(r1.get_str("pattern"), Some("^[A-Z]+$"));
+        assert_eq!(r1.get_int("max"), Some(80));
+        assert_eq!(r1.get_bool("strict"), Some(true));
+        assert_eq!(
+            r1.get_list("order"),
+            Some(
+                &[
+                    smol_str::SmolStr::new("public"),
+                    smol_str::SmolStr::new("static")
+                ][..]
+            )
+        );
+        let r2 = vlie_salsa::rule_params_for_code(&db, vlie_common::FileId::new(0), "my-ext/R002");
+        assert_eq!(r2.get_bool("enabled_flag"), Some(false));
     }
 }

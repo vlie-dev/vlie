@@ -144,14 +144,34 @@ nullability = "off"
 
 - `[lint.rules]` keys each entry by diagnostic code
   (`DiagnosticKind::code`), never by `name` (`REQ-3306`), and accepts
-  only `"error"`, `"warning"`, `"information"`, `"hint"`, or `"off"`
-  (`REQ-1285`, `REQ-7204`). `DiagnosticsConfig.severity_overrides` and
-  `disabled_rules` key off codes because `DiagnosticKind::name` returns
-  raw PascalCase Rust variant identifiers with no reverse registry; a
-  hand-maintained friendly-name table drifts, and mechanical
-  PascalCase-to-kebab-case derivation requires collision checking across
-  hundreds of codes. Hand-authored `.vlie.toml` files use inline
-  comments for readability.
+  either a level string (`"error"`, `"warning"`, `"information"`,
+  `"hint"`, or `"off"`, `REQ-1285`, `REQ-7204`) or a table containing an
+  optional `level` key (same five values) and typed rule-specific
+  parameters (`RuleParamValue`: `Bool`, `Int(i64)`, `String(SmolStr)`,
+  or `List(Box<[SmolStr]>)`). Built-in descriptors declare their
+  accepted parameter names and types in `diagnostics!`
+  (`DiagnosticKind::params`), and a built-in rule accepts only the
+  parameters its descriptor declares (no built-in descriptor declares
+  any parameters). `vlie_project::config::parse` validates built-in rule
+  parameters against that schema (`ConfigError::InvalidRuleParam`) while
+  passing extension-rule parameters through unchecked.
+  `vlie-workspace::config::diagnostics_config` copies rule parameters
+  into `DiagnosticsConfig::rule_params`
+  (`BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>`). On live
+  reload in `vlie-lsp`, a parameter-only edit updates
+  `DiagnosticsConfig::rule_params` in place via `set_rule_params`
+  without replacing the handle. Checks read their parameters through
+  `vlie_salsa::rule_params(db, file, kind)` (or
+  `vlie_salsa::rule_params_for_code(db, file, code)` for extension
+  rules), which projects one rule's `RuleParams` through a tracked Salsa
+  query so changing another rule's parameters does not re-execute checks
+  that read this rule's parameters or checks that read no parameters.
+  `DiagnosticsConfig.severity_overrides` and `disabled_rules` key off
+  codes because `DiagnosticKind::name` returns raw PascalCase Rust
+  variant identifiers with no reverse registry; a hand-maintained
+  friendly-name table drifts, and mechanical PascalCase-to-kebab-case
+  derivation requires collision checking across hundreds of codes.
+  Hand-authored `.vlie.toml` files use inline comments for readability.
 - `[lint.categories]` keys each entry by the kebab-case `MM` subject
   category slug (`Category::from_slug`, `REQ-3307`) and accepts the same
   five values. Bulk toggling uses `MM` subject categories rather than

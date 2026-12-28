@@ -41,6 +41,7 @@
 //! | Cancelled and failed scans preserve workspace folder configuration order. | configuration, project-model or command-line parsing | REQ-9944 | `server::tests::an_interrupted_first_scan_preserves_workspace_config_order` |
 //! | A symlinked workspace reads configuration from its client path. | configuration, project-model or command-line parsing | REQ-9950 | `workspace::tests::a_symlinked_workspace_uses_the_clients_config_ancestors` |
 //! | A config event updates only folders whose nearest configuration changes. | configuration, project-model or command-line parsing | REQ-9950 | `workspace::tests::only_folders_reached_by_a_changed_config_are_updated` |
+//! | Parameter-only live reload updates rule parameters in place without invalidating unrelated checks. | incremental recomputation | REQ-9950 | `server::project_config::tests::parameter_only_live_reload_updates_in_place_without_invalidating_unrelated_checks` |
 //! | A warm document check emits no memoized analysis query spans. | incremental recomputation | REQ-8875 | `tests/it/invalidation.rs::a_warm_document_check_does_not_execute_memoized_analysis_stages` |
 //! | Logging preserves the incremental recomputation of Java and Kotlin requests. | incremental recomputation | REQ-8875 | `tests/it/invalidation.rs::an_edit_recomputes_nothing_for_another_document` |
 //! | `UriMapper` maps database logical paths and absent create targets under the deepest client workspace root. | a pure data structure or algorithm | REQ-9862 | `server::tests::uri_mapper_maps_database_logical_paths_under_client_roots` |

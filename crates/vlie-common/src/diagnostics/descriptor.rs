@@ -5,6 +5,8 @@
 //! rule, its compiler counterpart, its tag, its suppression names and the
 //! javac stage that reports it.
 
+use smol_str::SmolStr;
+
 use super::severity::Severity;
 
 /// How a diagnostic's default level is chosen.
@@ -153,4 +155,103 @@ pub struct SuppressionName {
     pub tool: SuppressionTool,
     /// The exact case-sensitive token declared for the diagnostic.
     pub name: &'static str,
+}
+
+/// Expected type of a per-rule parameter in `[lint.rules."<code>"]`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RuleParamType {
+    /// A boolean value (`true` or `false`).
+    Bool,
+    /// A 64-bit signed integer.
+    Int,
+    /// A UTF-8 string.
+    String,
+    /// A list of UTF-8 strings.
+    List,
+}
+
+impl RuleParamType {
+    /// Returns a human-readable type name for configuration diagnostics.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bool => "boolean",
+            Self::Int => "integer",
+            Self::String => "string",
+            Self::List => "list of strings",
+        }
+    }
+}
+
+impl std::fmt::Display for RuleParamType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Schema entry for one per-rule parameter accepted by a diagnostic descriptor.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RuleParamSpec {
+    /// Parameter key name in `[lint.rules."<code>"]`.
+    pub name: &'static str,
+    /// Expected value type for this parameter.
+    pub param_type: RuleParamType,
+}
+
+/// Closed typed value for a per-rule parameter in `[lint.rules."<code>"]`.
+///
+/// Implements total [`Eq`] and [`Hash`] so values can live in Salsa inputs.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RuleParamValue {
+    /// A boolean parameter value.
+    Bool(bool),
+    /// A 64-bit signed integer parameter value.
+    Int(i64),
+    /// A string parameter value.
+    String(SmolStr),
+    /// A list of string parameter values.
+    List(Box<[SmolStr]>),
+}
+
+impl RuleParamValue {
+    /// Returns the [`RuleParamType`] of this value.
+    pub const fn param_type(&self) -> RuleParamType {
+        match self {
+            Self::Bool(_) => RuleParamType::Bool,
+            Self::Int(_) => RuleParamType::Int,
+            Self::String(_) => RuleParamType::String,
+            Self::List(_) => RuleParamType::List,
+        }
+    }
+
+    /// Returns the inner boolean if this value is [`RuleParamValue::Bool`].
+    pub const fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// Returns the inner integer if this value is [`RuleParamValue::Int`].
+    pub const fn as_int(&self) -> Option<i64> {
+        match self {
+            Self::Int(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// Returns the inner string slice if this value is [`RuleParamValue::String`].
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(v) => Some(v.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Returns the inner string slice list if this value is [`RuleParamValue::List`].
+    pub fn as_list(&self) -> Option<&[SmolStr]> {
+        match self {
+            Self::List(v) => Some(v),
+            _ => None,
+        }
+    }
 }

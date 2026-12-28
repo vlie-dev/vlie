@@ -159,6 +159,7 @@ impl VlieDatabase {
                         old.min_severity(self),
                     )
                     .lint_generated(old.lint_generated(self))
+                    .rule_params(old.rule_params(self).clone())
                     .new(db);
                     (root.clone(), config)
                 })
@@ -400,6 +401,10 @@ mod tests {
                 None,
             )
             .lint_generated(true)
+            .rule_params(BTreeMap::from([(
+                SmolStr::new("J60001"),
+                BTreeMap::from([(SmolStr::new("max"), vlie_common::RuleParamValue::Int(120))]),
+            )]))
             .new(&db),
         );
         db.set_extension_host(
@@ -450,6 +455,13 @@ mod tests {
         assert!(config.disabled_rules(n).contains("J03001"));
         assert!(!config.lint_enabled(n));
         assert!(config.lint_generated(n));
+        assert_eq!(
+            config
+                .rule_params(n)
+                .get("J60001")
+                .and_then(|params| params.get("max")),
+            Some(&vlie_common::RuleParamValue::Int(120))
+        );
         assert!(n.active_extensions().enable.contains(&module));
         assert_eq!(n.extension_config_files().unwrap().root(n), &module);
     }

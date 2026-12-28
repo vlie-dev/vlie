@@ -15,13 +15,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+use smol_str::SmolStr;
 
-use vlie_common::{Category, JavaVersion, KotlinVersion, ParseKotlinVersionError, Severity};
+use vlie_common::{
+    Category, DiagnosticKind, JavaVersion, KotlinVersion, ParseKotlinVersionError, RuleParamSpec,
+    RuleParamValue, Severity,
+};
 pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserConfig};
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
 mod refactor;
+mod rules;
 mod starlark;
 
 pub use refactor::{ExtractLocalSection, RefactorSection, RenameSection};
@@ -119,6 +124,29 @@ pub struct LintSection {
     pub severity: Option<Severity>,
     pub categories: BTreeMap<Category, RuleSetting>,
     pub rules: BTreeMap<String, RuleSetting>,
+    /// Per-rule parameters from `[lint.rules."<code>"]` tables, keyed by rule
+    /// code and then parameter name.
+    pub rule_params: BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>,
+}
+
+impl LintSection {
+    /// Returns `true` when every severity and enablement field matches `other`,
+    /// ignoring per-rule parameters (`rule_params`).
+    pub fn same_severity_config(&self, other: &Self) -> bool {
+        let Self {
+            enabled,
+            generated,
+            severity,
+            categories,
+            rules,
+            rule_params: _,
+        } = self;
+        enabled == &other.enabled
+            && generated == &other.generated
+            && severity == &other.severity
+            && categories == &other.categories
+            && rules == &other.rules
+    }
 }
 
 /// A malformed `.vlie.toml`: unreadable file, invalid TOML syntax, or a
@@ -159,9 +187,19 @@ pub enum ConfigError {
     )]
     InvalidCategorySetting { slug: String, raw: String },
     #[error(
-        "invalid [lint.rules] value {raw:?} for {code:?}: expected \"error\", \"warning\", \"information\", \"hint\", or \"off\""
+        "invalid [lint.rules] value {raw:?} for {code:?}: expected \"error\", \"warning\", \"information\", \"hint\", \"off\", or a table"
     )]
     InvalidRuleSetting { code: String, raw: String },
+    #[error(
+        "invalid [lint.rules.{code:?}].level value {raw:?}: expected \"error\", \"warning\", \"information\", \"hint\", or \"off\""
+    )]
+    InvalidRuleLevel { code: String, raw: String },
+    #[error("invalid [lint.rules.{code:?}] parameter {param:?}: {reason}")]
+    InvalidRuleParam {
+        code: String,
+        param: String,
+        reason: String,
+    },
     #[error(
         "invalid extension id {id:?} in [extensions]: expected lowercase letters, digits, \"-\" and \"_\""
     )]
@@ -244,7 +282,7 @@ struct RawLintSection {
     #[serde(default)]
     categories: BTreeMap<String, String>,
     #[serde(default)]
-    rules: BTreeMap<String, String>,
+    rules: BTreeMap<String, toml::Value>,
 }
 
 fn parse_setting(raw: &str) -> Option<RuleSetting> {
@@ -261,6 +299,16 @@ fn parse_setting(raw: &str) -> Option<RuleSetting> {
 /// Parses and validates the text of a `.vlie.toml` file. `path` is used only
 /// to build error messages.
 pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
+    parse_with_schema(content, path, |code| {
+        DiagnosticKind::from_code(code).map(DiagnosticKind::params)
+    })
+}
+
+fn parse_with_schema(
+    content: &str,
+    path: &Path,
+    schema_lookup: impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
+) -> Result<Config, ConfigError> {
     let toml_error = |source| ConfigError::Toml {
         path: path.to_path_buf(),
         source: Box::new(source),
@@ -307,11 +355,9 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
     }
 
     let mut rules = BTreeMap::new();
+    let mut rule_params = BTreeMap::new();
     for (code, raw) in raw.lint.rules {
-        let Some(setting) = parse_setting(&raw) else {
-            return Err(ConfigError::InvalidRuleSetting { code, raw });
-        };
-        rules.insert(code, setting);
+        rules::parse_rule_entry(code, raw, &schema_lookup, &mut rules, &mut rule_params)?;
     }
 
     if let Some(id) = raw
@@ -347,6 +393,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
             severity,
             categories,
             rules,
+            rule_params,
         },
         analysis: AnalysisSection {
             jobs: raw.analysis.jobs,

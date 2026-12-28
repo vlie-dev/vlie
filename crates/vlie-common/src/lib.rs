@@ -74,9 +74,9 @@ mod version;
 pub use diagnostics::{
     Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticGroup, DiagnosticKind,
     DiagnosticReport, DiagnosticTag, GroupLanguage, JavacStage, LevelRule, RelatedInformation,
-    Severity, SeverityOverrides, SourceOrigin, SuppressionIndex, SuppressionName, SuppressionTool,
-    TextReplacement, ThemeKind, Tier, TypeName, UnknownGroup, XlintCategory,
-    debug_assert_declared_codes, javac_default_lint,
+    RuleParamSpec, RuleParamType, RuleParamValue, Severity, SeverityOverrides, SourceOrigin,
+    SuppressionIndex, SuppressionName, SuppressionTool, TextReplacement, ThemeKind, Tier, TypeName,
+    UnknownGroup, XlintCategory, debug_assert_declared_codes, javac_default_lint,
 };
 pub use file_id::{ContentHash, FileId, FileStamp};
 pub use fixture::{

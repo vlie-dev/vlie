@@ -305,6 +305,11 @@ pub struct DiagnosticsConfig {
     #[default]
     #[returns(clone)]
     pub lint_generated: bool,
+    /// `.vlie.toml`'s `[lint.rules."<code>"]` per-rule parameters, keyed by
+    /// rule code and then parameter name.
+    #[default]
+    #[returns(ref)]
+    pub rule_params: BTreeMap<SmolStr, BTreeMap<SmolStr, vlie_common::RuleParamValue>>,
 }
 
 impl DiagnosticsConfig {
