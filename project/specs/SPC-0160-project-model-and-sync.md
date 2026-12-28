@@ -1205,15 +1205,25 @@ drop):
   caught while it reads a source set's configurations, compile
   classpath, processor path and compile arguments; an exception already
   explained by another entry for the source set adds none. A missing
-  file that a source set of this build writes, or one under the build
-  directory of a project of this build, is that project's unbuilt output
-  and is not reported; one under an included build's directory, on a
-  `build` path, is reported as that build's unbuilt output, because no
-  module edge leads to it. Entries are deduplicated per module by
-  dependency across Gradle APIs and source sets, and a configuration
-  that fails as a whole is one entry, `<configuration> resolution`. The
-  script writes one line per module, in project-path order, naming each
-  entry with the source sets it affects and the cause
+  file that a source set of this build writes is the unbuilt output of
+  the project recorded as writing it, wherever it writes it; any other
+  missing file under a build directory of a project of this build
+  belongs to the project with the deepest such directory. It is not
+  reported when that project is the consumer or has source roots other
+  than resources. For another project without them, it is reported as
+  `unbuilt output of source-less project <path>: <file>`, because no
+  source root backs it. Such a project's source-set class directory, its
+  source-set JAR or KLIB that packs no content and has no `Exec` or copy
+  task (other than resource processing) as a direct dependency, and its
+  `intermediates` when it applies the Android plugin, are not reported.
+  Sync runs no packaging task for these archives. A missing file under
+  an included build's directory, on a `build` path, is reported as that
+  build's unbuilt output, because no module edge leads to it. Entries
+  are deduplicated per module by dependency across Gradle APIs and
+  source sets, and a configuration that fails as a whole is one entry,
+  `<configuration> resolution`. The script writes one line per module,
+  in project-path order, naming each entry with the source sets it
+  affects and the cause
   (`module :app: 2 unresolved or skipped dependencies: org.x:y:1 (main, test: Could not find org.x:y:1.); ...`).
   The lines are the `error` of the model's `failed_builds` entry for
   `.`, marked `unresolved_only`, so the model is incomplete; `buildSrc`
