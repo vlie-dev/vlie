@@ -496,7 +496,8 @@ fn is_applicable<'db>(
     if let ResolvedName::Type(class) = *name {
         return super::call::kotlin_constructors(ctx, class)
             .into_iter()
-            .any(|candidate| takes_arguments(ctx, call, candidate));
+            .any(|candidate| takes_arguments(ctx, call, candidate))
+            || super::call::classifier_invoke_applicable(ctx, call, class);
     }
     // A declared local function's own parameter names and defaults belong to
     // its source, whereas a function value can also take a written receiver.

@@ -1160,6 +1160,13 @@ impl MergedClassIndex {
         names
     }
 
+    /// Whether a Kotlin package may contain a facade, including a package
+    /// named by module metadata whose JVM facade lives in another package.
+    pub fn may_have_kotlin_facades(&self, package: &str) -> bool {
+        self.kotlin_facades.contains_key(package)
+            || (!self.unmapped_jars.is_empty() && self.by_package.contains_key(package))
+    }
+
     /// Full JVM names of the classes of Kotlin `package` that may be file
     /// facades or multi-file parts, sorted: those the archives'
     /// `.kotlin_module` files name, and every class of `package` that an
@@ -2344,6 +2351,8 @@ pub(crate) mod tests {
         let index = classpath_class_index(&db, classpath_of(&db, &[jar]));
         assert_eq!(index.kotlin_facade_candidates("src"), ["jvm.Top"]);
         assert!(index.kotlin_facade_candidates("jvm").is_empty());
+        assert!(index.may_have_kotlin_facades("src"));
+        assert!(!index.may_have_kotlin_facades("jvm"));
     }
 
     #[test]
@@ -2359,6 +2368,9 @@ pub(crate) mod tests {
             index.kotlin_facade_candidates("com.example.deep"),
             ["com.example.deep.Thing"]
         );
+        assert!(index.may_have_kotlin_facades("com.example.deep"));
+        assert!(!index.may_have_kotlin_facades("com.example"));
+        assert!(!index.may_have_kotlin_facades("org.other"));
 
         assert!(index.location("com.example.deep.Nope").is_none());
         assert!(index.location("org.other.Thing").is_none());

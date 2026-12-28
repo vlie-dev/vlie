@@ -2,7 +2,7 @@
 id: SPC-1650
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-28
 states:
   [
     REQ-6251,
@@ -418,12 +418,13 @@ constructs by its `DeclKind` and `Modifiers` (`SEALED` before
 `ABSTRACT`). A receiverless call reaches it when value-namespace
 resolution finds nothing and the callee re-resolves as a type with
 `resolve_name_as_type_id`, a package-qualified call `a.b.C(x)` when `a`
-means no value or type at the call, and a call `Outer.Nested(x)` through
-a class name when `Outer` declares a nested class or object of that name
-that isn't `inner`. An object takes the call with its
-`operator fun invoke`, and a class that is sealed, an interface, or
-whose constructors don't take the arguments takes it with its
-companion's `invoke`; only a call no `invoke` takes reports:
+means no value or type at the call and selection reaches the classifier
+after considering the package's top-level functions (`SPC-0550`), and a
+call `Outer.Nested(x)` through a class name when `Outer` declares a
+nested class or object of that name that isn't `inner`. An object takes
+the call with its `operator fun invoke`, and a class that is sealed, an
+interface, or whose constructors don't take the arguments takes it with
+its companion's `invoke`; only a call no `invoke` takes reports:
 
 - **K14031 AbstractClassInstantiated:** The callee is an `abstract`
   `DeclKind::Class`. Message:

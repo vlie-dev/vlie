@@ -5,6 +5,85 @@ use vlie_hir::{DefKind, Expr};
 use vlie_salsa::TestDb;
 
 #[test]
+fn qualified_binary_classifiers_and_implicit_receivers() {
+    use std::{path::Path, sync::Arc};
+    use vlie_salsa::{ClasspathInput, JarEntry};
+
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    let library = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../vlie-stubs/tests/fixtures/qualified-factories.jar");
+    let mut jars = vec![jdk.clone()];
+    for path in [stdlib, library] {
+        let hash = vlie_common::ContentHash::of_file(&path).expect("fixture classpath jar");
+        jars.push(JarEntry::new(path, *hash.as_bytes()));
+    }
+    let source = include_str!("../../vlie-stubs/tests/fixtures/qualified-factories/Client.kt");
+    let (mut test_db, file) = TestDb::single_kotlin(source);
+    let classpath = ClasspathInput::new(test_db.db(), Arc::from(jars));
+    test_db.db_mut().set_classpath(classpath);
+    test_db.seal_workspace();
+    let diagnostics = vlie_infer::type_diagnostics(test_db.db(), file);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+}
+
+#[test]
+fn package_qualified_call_selects_binary_factory() {
+    use std::sync::Arc;
+    use vlie_salsa::{ClasspathInput, DeclOrigin, JarEntry};
+    use vlie_stubs::kotlin_model::KotlinClassifier;
+
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    let hash = vlie_common::ContentHash::of_file(&stdlib).expect("standard library jar");
+    let jars = Arc::from([jdk.clone(), JarEntry::new(stdlib, *hash.as_bytes())]);
+    let (mut test_db, file) = TestDb::single_kotlin("fun seeded() = kotlin.random.Random(42)");
+    let classpath = ClasspathInput::new(test_db.db(), jars);
+    test_db.db_mut().set_classpath(classpath);
+    test_db.seal_workspace();
+    let db = test_db.db();
+    let func = vlie_hir::file_functions(db, file)
+        .into_iter()
+        .next()
+        .expect("seeded function");
+    let result = vlie_infer::inference(db, func);
+    let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+    let selected = result.call_resolutions.iter().find_map(|(_, def)| {
+        let DefKind::Function(member) = def.kind else {
+            return None;
+        };
+        let declaration = vlie_def::type_decl_in(db, view, member.owner);
+        let function = declaration.kotlin_member(member.index)?.function()?;
+        let [parameter] = function.value_parameters.as_slice() else {
+            return None;
+        };
+        (function.name == "Random")
+            .then(|| (member.owner.origin(db), parameter.ty.classifier.clone()))
+    });
+    assert_eq!(
+        selected,
+        Some((
+            DeclOrigin::Bytecode,
+            KotlinClassifier::Class("kotlin.Int".into())
+        )),
+        "qualified call must select Random(Int); diagnostics: {:?}",
+        result.diagnostics
+    );
+}
+
+#[test]
 fn kotlin_calls_record_only_the_selected_constructor() {
     let source = r#"
 package p

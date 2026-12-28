@@ -1107,19 +1107,19 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    to avoid a facade branch in call paths, and
    `ResolvedName::Member { owner: facade, member_index }` for source
    top-level properties so inference types them through the facade's
-   item), plus same-package types via `ScopedTypeIndex` and classpath. A
-   declaration private to another file or internal to a module the file
-   is no friend of drops out of the scope while a visible one of the
-   name remains, so a call binds an extension of another file rather
-   than another file's private function; when every candidate is hidden,
-   the unfiltered lookup binds them and inference reports `K04002`. A
-   call through a receiver does the same with the extensions that take
-   the receiver, when the receiver has no member of the name
-   (`resolve_extension_in_body_any`), so another file's private
-   extension or one internal to a module the file is no friend of
-   reports `K04002`. Every function of the name in one scope is a
-   candidate of the same rank, and inference keeps the extensions whose
-   receiver and arguments fit (`SPC-0550`); a scope none of whose
+   item), plus same-package types via `ScopedTypeIndex` and
+   `classpath_type_id_from`. A declaration private to another file or
+   internal to a module the file is no friend of drops out of the scope
+   while a visible one of the name remains, so a call binds an extension
+   of another file rather than another file's private function; when
+   every candidate is hidden, the unfiltered lookup binds them and
+   inference reports `K04002`. A call through a receiver does the same
+   with the extensions that take the receiver, when the receiver has no
+   member of the name (`resolve_extension_in_body_any`), so another
+   file's private extension or one internal to a module the file is no
+   friend of reports `K04002`. Every function of the name in one scope
+   is a candidate of the same rank, and inference keeps the extensions
+   whose receiver and arguments fit (`SPC-0550`); a scope none of whose
    candidates the call can take leaves it to the next scope, so a
    package extension that doesn't fit hides no default import. In Java,
    checks same-package types.
@@ -1148,6 +1148,17 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
   Java classes (`REQ-2516`), preventing unrelated Java utility methods
   in star-imported or implicitly imported packages (such as
   `java.lang.*`) from answering unqualified Kotlin calls.
+
+A Kotlin package-qualified call uses `source_package_members` and
+`classpath_package_members` in the reading file's compilation view to
+collect top-level functions by Kotlin name. The binary members must
+carry non-extension function metadata. A value or type that binds the
+first name of the qualifier takes precedence over the package, including
+members and applicable extension properties supplied by implicit class,
+extension, or lambda receivers. The package's type aliases participate
+in classifier lookup. Kotlin package scope lookup also includes binary
+classifiers alongside same-named functions for bare calls, including
+package star imports. Call selection and construction follow `SPC-0550`.
 
 #### Multi-segment path resolution (`resolve_path`)
 

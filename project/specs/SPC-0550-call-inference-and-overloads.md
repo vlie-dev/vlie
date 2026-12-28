@@ -388,11 +388,18 @@ types, and a `Double` beats a `Float`
 
 ### Package-qualified calls
 
-A Kotlin call `a.b.f()` whose first name means no value or type is a
-call of the workspace's source top-level functions `f` in package `a.b`
-(`package_qualified_functions`, `walk/call.rs`), selected as a
-receiverless call is. A private function of another file is no
-candidate.
+A Kotlin call `a.b.f()` whose first name means no value or type looks up
+non-extension top-level functions `f` in package `a.b`, from workspace
+source and the reading compilation's Kotlin classpath facades
+(`package_qualified_functions`, `walk/call.rs`). Binary lookup uses the
+Kotlin declaration name and signature supplied by facade metadata.
+Selection compares these functions with the package classifier's
+constructors, including constructors of a class named by a type alias,
+using receiverless Kotlin applicability and specificity. An applicable
+factory can answer the call when the classifier has no applicable
+constructor. When no function or constructor applies, an applicable
+`invoke` on the classifier's object or companion answers. A private
+source function of another file is no candidate.
 
 ### Inherited member lookup and field access
 
@@ -823,8 +830,10 @@ compiled declarations.
   (`invoke::bare_java_property_call`). Constructors of a classifier
   participate in the call lookup alongside callable declarations of its
   name, including package-qualified calls, local classifiers, and nested
-  classifiers declared or inherited by an enclosing class. Kotlin
-  annotation classes are constructible, including the implicit
+  classifiers declared or inherited by an enclosing class. A classifier
+  with an applicable object or companion `invoke` makes its scope
+  applicable; functions and constructors at that level have priority.
+  Kotlin annotation classes are constructible, including the implicit
   zero-argument constructor of an annotation without an explicit primary
   constructor.
 - An explicit receiver's own and inherited members form one level

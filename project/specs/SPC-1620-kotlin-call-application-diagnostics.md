@@ -2,7 +2,7 @@
 id: SPC-1620
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-6101,
@@ -89,8 +89,11 @@ emitted.
 - A bare Kotlin call whose name is also a class in scope offers the
   class's constructors at its declaration's scope level. Selection
   compares applicable constructors and functions in the first applicable
-  level (`SPC-0550`). A package-qualified call takes the class or
-  functions of that package.
+  level (`SPC-0550`). A package-qualified call compares the class's
+  constructors, including a class named by a type alias, with
+  non-extension source and binary top-level functions from that package.
+  If none applies, an applicable object or companion `invoke` supplies
+  the call before argument-mapping errors are reported.
 - Ambiguity between applicable candidates belongs to theme `06`
   (`K06008`).
 

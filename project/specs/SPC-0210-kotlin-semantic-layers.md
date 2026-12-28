@@ -91,8 +91,10 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 - **Class instantiation, enum comparison, jumps, and construction checks
   (L1/L5/L6)**:
 - `K14031 AbstractClassInstantiated` and
-  `K14032 SealedClassInstantiated` fire via the bare-call fallback
-  re-resolving the callee in the type namespace.
+  `K14032 SealedClassInstantiated` fire when Kotlin call selection
+  reaches the class constructor, including package-qualified calls whose
+  source or binary top-level functions do not answer the call
+  (`SPC-0550`).
 - `K14033` and `K14034` reuse `source_supertype_closure`;
   `K14030 IncompatibleEnumComparison` runs in
   `crates/vlie-infer/src/walk/flow.rs`.

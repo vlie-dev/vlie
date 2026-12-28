@@ -651,7 +651,12 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
   tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
-  tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt]
+  tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,
+  crates/vlie-infer/tests/kotlin_constructors.rs,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that

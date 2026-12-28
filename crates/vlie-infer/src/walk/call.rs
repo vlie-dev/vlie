@@ -2111,9 +2111,9 @@ fn package_segments<'a, 'db>(
     Some(segments)
 }
 
-/// The workspace's top-level functions named `method_name` in the package
-/// `receiver` spells, for a Kotlin call `a.b.f()`. Empty when the first name
-/// of `receiver` means a value or a type here, which hides a package.
+/// The source and classpath top-level functions named `method_name` in the
+/// package `receiver` spells, for a Kotlin call `a.b.f()`. Empty when the first
+/// name of `receiver` means a value or a type here, which hides a package.
 fn package_qualified_functions<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -2126,28 +2126,35 @@ fn package_qualified_functions<'db>(
     let Some(head) = segments.first() else {
         return smallvec::SmallVec::new();
     };
-    let mut functions =
-        vlie_def::source_package_members(ctx.db, ctx.file, &segments.join("."), method_name);
-    // An extension needs a receiver, which a package isn't.
-    functions.retain(|f| !f.is_extension);
-    if functions.is_empty() {
-        return smallvec::SmallVec::new();
-    }
-    if super::resolve::names_a_value_or_type(ctx, expr_id, head) {
-        return smallvec::SmallVec::new();
-    }
-    functions
+    let package = segments.join(".");
+    let source = vlie_def::source_package_members(ctx.db, ctx.file, &package, method_name)
         .into_iter()
         .filter(|f| {
             f.is_function
+                && !f.is_extension
                 && (f.visibility != vlie_def::Visibility::Private
                     || vlie_salsa::same_declaring_file(ctx.db, f.file, ctx.file))
         })
         .map(|f| ResolvedName::TopLevelFn {
             file: f.file,
             item_index: f.item_index,
-        })
-        .collect()
+        });
+    // A package cannot supply an extension receiver. Use the Kotlin
+    // declaration of each facade member to exclude properties and extensions.
+    let binary = vlie_def::classpath_package_members(ctx.db, ctx.view, &package, method_name)
+        .filter_map(|(owner, member_index)| {
+            let declaration = ctx.type_decl(owner);
+            let function = declaration.kotlin_member(member_index)?.function()?;
+            function.receiver.is_none().then_some(ResolvedName::Member {
+                owner,
+                member_index,
+            })
+        });
+    let functions: smallvec::SmallVec<_> = source.chain(binary).collect();
+    if !functions.is_empty() && super::resolve::names_a_value_or_type(ctx, expr_id, head) {
+        return smallvec::SmallVec::new();
+    }
+    functions
 }
 
 /// Select a Kotlin member call from the class components of its receiver, in
@@ -3243,12 +3250,11 @@ fn infer_call<'db>(
     let mut candidates = candidates;
     if kotlin_caller
         && let Some(package) = package.as_deref()
-        && let Some(class) = vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, method_name)
+        && let Some(class) = vlie_resolve::package_class(ctx.db, ctx.file, package, method_name)
     {
-        let class = vlie_def::canonical_in_view(ctx.db, ctx.view, class);
-        if !kotlin_constructors(ctx, class).is_empty() {
-            candidates.push(ResolvedName::Type(class));
-        }
+        candidates.push(ResolvedName::Type(vlie_def::canonical_in_view(
+            ctx.db, ctx.view, class,
+        )));
     }
 
     // Java selects in JLS 15.12.2 phases; Kotlin selects within the applicable
@@ -3329,6 +3335,27 @@ fn infer_call<'db>(
         None
     };
     let effective_arg_tys: &[InferTy<'db>] = narrowed_arg_tys.as_deref().unwrap_or(&arg_tys);
+    // When no function or constructor applies, the classifier's object or
+    // companion can still answer the call through its invoke operator.
+    if kotlin_selection
+        .as_ref()
+        .is_some_and(|selection| selection.applicable_candidate().is_none())
+    {
+        let effective_call = ReceiverCall {
+            arg_tys: effective_arg_tys,
+            ..call
+        };
+        if let Some(class) = candidates.iter().find_map(|name| match *name {
+            ResolvedName::Type(class)
+                if classifier_invoke_applicable(ctx, &effective_call, class) =>
+            {
+                Some(class)
+            }
+            _ => None,
+        }) {
+            return infer_constructor_call(ctx, &effective_call, class, None);
+        }
+    }
     if let Some(selection) = &selection {
         selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
     } else if let Some(selection) = &kotlin_selection {
@@ -4073,6 +4100,47 @@ pub(super) fn kotlin_constructors<'db>(
         .collect()
 }
 
+/// The object or companion that can answer a call of a classifier's name.
+fn classifier_invoke_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let kind = vlie_hir::local_class_item(ctx.db, class)
+        .as_ref()
+        .map_or_else(
+            || ctx.type_decl(class).kind(ctx.db),
+            |class| class.kind.into(),
+        );
+    let callable = match kind {
+        vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject => class,
+        _ => vlie_def::companion_type_id_in(ctx.db, ctx.view, class)?,
+    };
+    Some(super::resolve::identity_class_type(ctx, callable))
+}
+
+/// Whether the classifier's object or companion can be invoked with this call.
+pub(super) fn classifier_invoke_applicable<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    class: TypeId<'db>,
+) -> bool {
+    let Some(value) = classifier_invoke_receiver(ctx, class) else {
+        return false;
+    };
+    let invoke = ReceiverCall {
+        method_name: ConventionName::Invoke.as_str(),
+        ..*call
+    };
+    super::invoke::invokes_itself(ctx, &invoke, value)
+        || !super::extension::call_names(
+            ctx,
+            &invoke,
+            value,
+            super::kotlin_call::ArityFallback::Refused,
+        )
+        .is_empty()
+}
+
 /// The type of `call`, a Kotlin call of the name of the class `tid`.
 ///
 /// A constructor that is accessible and takes the arguments comes first,
@@ -4156,16 +4224,11 @@ fn infer_constructor_call<'db>(
             .and_then(|selection| selection.applicable_candidate())
     });
     let constructs = selected.is_some();
-    let callable = match kind {
-        vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject => Some(tid),
-        _ if constructs => None,
-        _ => vlie_def::companion_type_id_in(ctx.db, ctx.view, tid),
-    };
-    if let Some(callable) = callable {
-        let value = super::resolve::identity_class_type(ctx, callable);
-        if let Some(result) = super::invoke::value_call(ctx, call, value) {
-            return result;
-        }
+    if !constructs
+        && let Some(value) = classifier_invoke_receiver(ctx, tid)
+        && let Some(result) = super::invoke::value_call(ctx, call, value)
+    {
+        return result;
     }
     let wrong_use = match kind {
         _ if is_class && modifiers.is_sealed() => {

@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-3005,
@@ -358,7 +358,10 @@ transactions; `SPC-0175`):
   `classpath_facade_members(db, package, view)` builds a tracked sorted
   table of public static file-facade members per package and class view
   from `@Metadata` for O(log N) binary-search lookup. The merged
-  classpath index supplies the facade candidates (`SPC-0740`).
+  classpath index supplies the facade candidates (`SPC-0740`). The
+  package lookup checks that index before interning the package name or
+  creating the facade memo, including Kotlin packages whose facades have
+  relocated JVM names.
 
 ## Failure paths
 
