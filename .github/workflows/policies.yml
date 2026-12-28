@@ -71,11 +71,12 @@ jobs:
         run: cargo test --locked -p vlie-xtask editor_protocol
       - name: Check editor protocol changes
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        env:
-          BASE: ${{ github.event.merge_group.base_sha }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             BASE=$(git rev-parse HEAD^1)
+          else
+            # The queue merges the entries ahead of this one together with it.
+            BASE=$(git merge-base origin/main HEAD)
           fi
           cargo xtask check-editor-protocol --base "$BASE"
       - name: Test release commands
