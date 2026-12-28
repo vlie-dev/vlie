@@ -46,7 +46,8 @@ pub fn expand_kotlin_declaration_stub(stub: &SyntaxNode) -> Option<SyntaxNode> {
         return None;
     }
     let text = stub.text().to_string();
-    let parsed = parse_kotlin_with(&text, ParseMode::Full, parse);
+    let lexed = crate::lexer::kotlin::token_stream(&text).into();
+    let parsed = parse_kotlin_with(&text, &lexed, ParseMode::Full, parse);
     Some(parsed.tree().syntax().clone())
 }
 

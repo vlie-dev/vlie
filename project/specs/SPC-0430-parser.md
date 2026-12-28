@@ -2,7 +2,7 @@
 id: SPC-0430
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [
     REQ-1680,
@@ -166,8 +166,9 @@ and exposes `tree -> T`, `green -> &GreenNode`,
 ### Token source
 
 `TokenSource<'t>` (`crates/vlie-parser/src/parser/token_source.rs`)
-makes one pass over raw lexer tokens, recording cumulative byte offsets
-(with an end sentinel) and the raw indices of non-trivia tokens
+holds cumulative byte offsets (with an end sentinel), computed from the
+raw lexer tokens or borrowed from a finished lex (`SPC-0470`), and makes
+one pass over the tokens to record the raw indices of non-trivia tokens
 (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
 `LINE_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT`, `SHEBANG`, and `BOM`.
 Raw tokens remain accessible for trivia attachment by `TreeSink`.

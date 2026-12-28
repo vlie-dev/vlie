@@ -3,8 +3,9 @@
 
 //! Work counters for lexing, parsing and the syntax validator (ADR-0406).
 //!
-//! Counted where the work happens, not where it is asked for: `lexer_diagnostics`
-//! and every parse lex the same text again, and both lexings are real work.
+//! Counted where the work happens, not where it is asked for: a body reparse
+//! lexes its own slice, and that lexing is real work beside the lex of a whole
+//! file that the lexer diagnostics and both parse modes share.
 
 vlie_common::work_counters! {
     FILES_LEXED (Lexing) => "files_lexed", "Source texts the Java and Kotlin lexers ran over.";
