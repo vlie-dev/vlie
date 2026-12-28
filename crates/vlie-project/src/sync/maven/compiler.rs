@@ -742,6 +742,104 @@ mod tests {
     }
 
     #[test]
+    fn kotlin_test_kapt_roots_belong_to_test_compilation() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let module = tmp.path();
+        for dir in [
+            "src/main/java",
+            "src/main/kotlin",
+            "src/test/java",
+            "src/test/kotlin",
+            "src/test/extra-kotlin",
+            "target/generated-test-sources/kapt/test",
+        ] {
+            std::fs::create_dir_all(module.join(dir)).unwrap();
+        }
+        let xml = format!(
+            r#"<project><build>
+                <directory>{0}/target</directory>
+                <sourceDirectory>{0}/src/main/java</sourceDirectory>
+                <testSourceDirectory>{0}/src/test/java</testSourceDirectory>
+                <plugins>
+                  <plugin><artifactId>maven-compiler-plugin</artifactId><executions>
+                    <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>
+                    <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>
+                  </executions></plugin>
+                  <plugin><artifactId>kotlin-maven-plugin</artifactId><executions>
+                    <execution><id>kapt</id><goals><goal>kapt</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/main/kotlin</sourceDir>
+                        <sourceDir>{0}/src/main/java</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                    <execution><id>compile</id><goals><goal>compile</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/main/kotlin</sourceDir>
+                        <sourceDir>{0}/src/main/java</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                    <execution><id>test-kapt</id><goals><goal>test-kapt</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/test/kotlin</sourceDir>
+                        <sourceDir>{0}/src/test/java</sourceDir>
+                        <sourceDir>{0}/src/test/extra-kotlin</sourceDir>
+                        <sourceDir>{0}/target/generated-test-sources/kapt/test</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                    <execution><id>test-compile</id><goals><goal>test-compile</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/test/kotlin</sourceDir>
+                        <sourceDir>{0}/src/test/java</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                  </executions></plugin>
+                </plugins>
+              </build></project>"#,
+            module.display()
+        );
+        let (main, test, _) = parse_effective_pom_model(&xml, module).unwrap();
+        let path_of = |rel: &str| {
+            normalize_pom_path(&module.join(rel).to_string_lossy())
+                .to_string_lossy()
+                .into_owned()
+        };
+        for forbidden in [
+            "src/test/java",
+            "src/test/kotlin",
+            "src/test/extra-kotlin",
+            "target/generated-test-sources/kapt/test",
+        ] {
+            let expected = path_of(forbidden);
+            assert!(
+                !main.iter().any(|r| r.path == expected),
+                "test-kapt root {forbidden} leaked into main_roots: {main:?}"
+            );
+        }
+        assert!(
+            main.iter()
+                .any(|r| r.path == path_of("src/main/java") && r.language.as_deref() == Some("java"))
+        );
+        assert!(
+            main.iter().any(|r| {
+                r.path == path_of("src/main/kotlin") && r.language.as_deref() == Some("kotlin")
+            })
+        );
+        for expected_test in [
+            "src/test/java",
+            "src/test/kotlin",
+            "src/test/extra-kotlin",
+            "target/generated-test-sources/kapt/test",
+        ] {
+            let expected = path_of(expected_test);
+            assert!(
+                test.iter()
+                    .any(|r| r.path == expected && r.kind == "test"),
+                "expected test root {expected_test} in test_roots: {test:?}"
+            );
+        }
+    }
+
+    #[test]
     fn annotation_processor_paths_resolve_in_the_synced_local_repository() {
         let repository_dir = PathBuf::from("/custom/maven-repo");
         let found = std::cell::OnceCell::new();
