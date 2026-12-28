@@ -1,0 +1,28 @@
+## Source
+//! tests: K13009 constructor-property
+//! verdict: kotlinc 2.4.20 reject h=57729d7dd374d131 VAR_OVERRIDDEN_BY_VAL@8:23 PROPERTY_TYPE_MISMATCH_ON_OVERRIDE@11:60 NOTHING_TO_OVERRIDE@14:15 ABSTRACT_MEMBER_NOT_IMPLEMENTED@17:1
+interface Named {
+    var name: String
+    val id: Int
+}
+
+class Frozen(override val name: String, override val id: Int) : Named
+//                        ^^^^ K13009
+
+class Mistyped(override var name: String, override val id: Long) : Named
+//                                                     ^^ K13008
+
+class Missing(override val label: String)
+//                         ^^^^^ K13003
+
+object Singleton : Named {
+//     ^^^^^^^^^ K13005
+    override var name: String = ""
+}
+
+## Diagnostics
+  (count: 4)
+K13009    KVarOverriddenByVal                  'val' property 'name' cannot override a 'var' property. Declare 'name' as 'var', or change the supertype member to 'val'.  8:27..8:31    "name"
+K13008    KOverridePropertyTypeMismatch        Type of override property 'id' does not conform to the overridden property's type. Keep the exact type of a 'var', or narrow a 'val' to a subtype.  11:56..11:58  "id"
+K13003    KNothingToOverride                   'label' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  14:28..14:33  "label"
+K13005    KAbstractMemberNotImplemented        Class 'Singleton' is not abstract and does not implement abstract member 'id'. Implement it, or mark 'Singleton' abstract.  17:8..17:17   "Singleton"

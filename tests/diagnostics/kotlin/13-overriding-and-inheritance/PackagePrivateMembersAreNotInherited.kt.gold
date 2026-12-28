@@ -1,0 +1,34 @@
+## Source
+//! tests: K13005 invisible-abstract-member
+//! tests: K13003 package-private-member
+//! verdict: kotlinc 2.4.20 reject h=de3c7dd5ba5b5126 INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR@17:1 CANNOT_OVERRIDE_INVISIBLE_MEMBER@26:5
+// ===== file: p/Base.java =====
+package p;
+
+public abstract class Base {
+    abstract void hidden();
+
+    final void locked() {}
+
+    void open() {}
+}
+// ===== file: q/Use.kt =====
+package q
+
+class Concrete : p.Base()
+//    ^^^^^^^^ K13005
+
+abstract class Shadows : p.Base() {
+    fun locked() {}
+    fun open(): Int = 0
+}
+
+abstract class Overrides : p.Base() {
+    override fun open() {}
+//               ^^^^ K13003
+}
+
+## Diagnostics
+  (count: 2)
+K13005    KAbstractMemberNotImplemented        Class 'Concrete' is not abstract and does not implement abstract member 'hidden'. Implement it, or mark 'Concrete' abstract.  17:7..17:15   "Concrete"
+K13003    KNothingToOverride                   'open' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  26:18..26:22  "open"

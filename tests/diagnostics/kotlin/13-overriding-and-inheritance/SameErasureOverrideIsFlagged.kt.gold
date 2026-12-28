@@ -1,0 +1,32 @@
+## Source
+//! tests: K13003 same-erasure
+//! tests: K13005 same-erasure
+//! verdict: kotlinc 2.4.20 reject h=f8a8ab18e9264b37 ABSTRACT_MEMBER_NOT_IMPLEMENTED@10:1 NOTHING_TO_OVERRIDE@12:5 NOTHING_TO_OVERRIDE@22:5
+// Types that erase alike on the JVM but differ in an argument are two
+// signatures.
+interface Sink {
+    fun take(values: List<String>)
+}
+
+class Wrong : Sink {
+//    ^^^^^ K13005
+    override fun take(values: List<Int>) {}
+//               ^^^^ K13003
+}
+
+open class Store {
+    open fun put(entries: Map<String, List<String?>>) {}
+    open fun <T> each(values: List<T>, value: T) {}
+}
+
+class Strict : Store() {
+    override fun put(entries: Map<String, List<String>>) {}
+//               ^^^ K13003
+    override fun <U> each(values: List<U>, value: U) {}
+}
+
+## Diagnostics
+  (count: 3)
+K13005    KAbstractMemberNotImplemented        Class 'Wrong' is not abstract and does not implement abstract member 'take'. Implement it, or mark 'Wrong' abstract.  10:7..10:12   "Wrong"
+K13003    KNothingToOverride                   'take' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  12:18..12:22  "take"
+K13003    KNothingToOverride                   'put' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  22:18..22:21  "put"

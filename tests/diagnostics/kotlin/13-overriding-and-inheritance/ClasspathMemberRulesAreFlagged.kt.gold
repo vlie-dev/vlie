@@ -1,0 +1,32 @@
+## Source
+//! tests: K13003 binary
+//! tests: K13004 binary
+//! tests: K13010 binary
+//! verdict: kotlinc 2.4.20 reject h=b7792264e689bac5 NOTHING_TO_OVERRIDE@7:5 NOTHING_TO_OVERRIDE@12:5 OVERRIDING_FINAL_MEMBER@17:5 NON_SUSPEND_OVERRIDDEN_BY_SUSPEND@22:26
+// The final, suspend and default-value rules read class-path members too.
+class Lookup : java.util.ArrayList<String>() {
+    override fun size2(): Int = 0
+    //           ^^^^^ K13003
+}
+
+class Waiter : Thread() {
+    override fun isInterrupted2() {}
+    //           ^^^^^^^^^^^^^^ K13003
+}
+
+class Alive : Thread() {
+    override fun join() {}
+    //           ^^^^ K13004
+}
+
+class Suspended : Runnable {
+    override suspend fun run() {}
+    //                   ^^^ K13010
+}
+
+## Diagnostics
+  (count: 4)
+K13003    KNothingToOverride                   'size2' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  7:18..7:23    "size2"
+K13003    KNothingToOverride                   'isInterrupted2' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  12:18..12:32  "isInterrupted2"
+K13004    KOverridingFinalMember               'join' in 'Thread' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.  17:18..17:22  "join"
+K13010    KSuspendOverrideMismatch             'suspend' modifier of override 'run' does not match the overridden member. Match the overridden member's 'suspend' modifier.  22:26..22:29  "run"

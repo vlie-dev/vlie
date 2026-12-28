@@ -68,12 +68,13 @@ pub use compact_unit::item_tree_of_text;
 pub use contracts::{ContractCond, ContractEffect, ContractParam, ContractReturn};
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, ItemLoc, JavaMemberNullabilityInfo,
-    KotlinBuiltinDecl, MemberDecl, MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl,
-    SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl, class_member, compute_fqn,
-    function_item, inline_param, is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin,
-    jvm_mapped_name, kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
-    kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref, navigate_class_item,
-    same_mapped_type, shown_java_members, stub_type_ref_to_def_type_ref,
+    KotlinBuiltinDecl, KotlinDeclaration, KotlinMemberDeclaration, MemberDecl, MemberDeclKind,
+    MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl, TypeDeclKind,
+    TypeParamDecl, class_member, compute_fqn, function_item, inline_param, is_kotlin_builtin,
+    is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name, kotlin_builtin_names,
+    kotlin_builtin_type_id, kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view,
+    kotlin_metadata_type_ref, navigate_class_item, same_mapped_type, shown_java_members,
+    stub_type_ref_to_def_type_ref,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, DeclaredMember, FileTypes, NestedLookup,

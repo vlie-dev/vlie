@@ -42,6 +42,7 @@ mod java_view;
 mod kotlin_view;
 mod member_parameters;
 mod override_return;
+mod override_table;
 mod platform_reading;
 mod qualified_anonymous;
 mod refinements;
@@ -75,6 +76,10 @@ pub use member_parameters::{
     same_parameter_erasures,
 };
 pub use override_return::ReturnSubstitution;
+pub use override_table::{
+    Comparer, MemberOverrides, MemberSlot, OverrideTable, SignatureMatch, TableMember,
+    TableParameter, override_table,
+};
 pub use qualified_anonymous::{
     resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
 };
@@ -1280,6 +1285,7 @@ pub fn expr_type<'db>(
 /// Size this crate's memo capacities for `budget`.
 pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     abstract_members::hierarchy::set_memo_capacity(db, budget);
+    override_table::set_memo_capacity(db, budget);
     let Some(cap) = budget.capacity(128, 8) else {
         return;
     };

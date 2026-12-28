@@ -13,13 +13,55 @@ use vlie_stubs::kotlin_model::{
     KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
 };
 
+use vlie_stubs::kotlin_model::KotlinModality;
 use vlie_types::constant::{Constant, UnsignedType};
 
 use crate::item_tree::{Name, Nullability, TypeRef, WildcardBound};
 
 use super::{SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl, map_kotlin_variance};
 
+/// What Kotlin metadata declares a class-file member to be.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KotlinDeclaration {
+    /// The name Kotlin code calls the member by.
+    pub name: Name,
+    /// Whether no subclass can override the member.
+    pub is_final: bool,
+    /// Whether the member has no implementation.
+    pub is_abstract: bool,
+}
+
+/// How metadata reads a class-file member.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KotlinMemberDeclaration {
+    /// A function or property the class declares.
+    Declared(KotlinDeclaration),
+    /// An accessor, a `$default` bridge, a constructor or a member the
+    /// compiler added.
+    Generated,
+}
+
 impl TypeDecl {
+    /// What the class's metadata declares the member at `index` to be;
+    /// `None` for a member of a class without metadata.
+    pub fn kotlin_declaration(&self, index: u32) -> Option<KotlinMemberDeclaration> {
+        let (name, modality) = match self.kotlin_member(index) {
+            Some(KotlinMemberInfo::Function(f)) => (f.name.as_str(), f.modality),
+            Some(KotlinMemberInfo::Property(p)) => (p.name.as_str(), p.modality),
+            Some(_) => return Some(KotlinMemberDeclaration::Generated),
+            None => {
+                return self
+                    .kotlin_class_info()
+                    .map(|_| KotlinMemberDeclaration::Generated);
+            }
+        };
+        Some(KotlinMemberDeclaration::Declared(KotlinDeclaration {
+            name: Name::new(name),
+            is_final: modality == KotlinModality::Final,
+            is_abstract: modality == KotlinModality::Abstract,
+        }))
+    }
+
     /// The extension receiver in the Kotlin signature, separate from value parameters.
     pub fn kotlin_receiver_type(&self, index: u32) -> Option<TypeRef> {
         let receiver = match self.kotlin_member(index)? {

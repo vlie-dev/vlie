@@ -1,4 +1,6 @@
 ## Source
+//! tests: K13005 abstract-member
+//! verdict: kotlinc 2.4.20 reject h=dc497e445fdde882 ABSTRACT_MEMBER_NOT_IMPLEMENTED@8:1
 interface Service {
     fun start()
     fun stop()
@@ -11,4 +13,4 @@ class PartialService : Service {
 
 ## Diagnostics
   (count: 1)
-K13005    KAbstractMemberNotImplemented        Class 'PartialService' is not abstract and does not implement abstract member 'stop'. Implement it, or mark 'PartialService' abstract.  6:7..6:21     "PartialService"
+K13005    KAbstractMemberNotImplemented        Class 'PartialService' is not abstract and does not implement abstract member 'stop'. Implement it, or mark 'PartialService' abstract.  8:7..8:21     "PartialService"

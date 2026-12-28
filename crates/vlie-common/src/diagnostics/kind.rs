@@ -752,17 +752,17 @@ diagnostics! {
     /// A supertype is listed twice (`SUPERTYPE_APPEARS_TWICE`).
     KSupertypeAppearsTwice = "K13018" => kotlinc["SUPERTYPE_APPEARS_TWICE"], "'{0}' is listed more than once as a supertype. Remove the duplicate.";
     /// A member marked `override` matches no member in any supertype.
-    KNothingToOverride = "K13003" => kotlinc["NOTHING_TO_OVERRIDE"], "'{0}' overrides nothing: no supertype declares a member with this name. Remove 'override', or correct the name to match a super member.";
+    KNothingToOverride = "K13003" => kotlinc["NOTHING_TO_OVERRIDE", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"], "'{0}' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.";
     /// A member marked `override` targets a supertype member that is `final`.
     KOverridingFinalMember = "K13004" => kotlinc["OVERRIDING_FINAL_MEMBER"], "'{0}' in '{1}' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.";
     /// A non-abstract class leaves an inherited abstract member unimplemented.
     KAbstractMemberNotImplemented = "K13005" => kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"], "Class '{0}' is not abstract and does not implement abstract member '{1}'. Implement it, or mark '{0}' abstract.";
     /// A class inherits conflicting concrete members from unrelated supertypes.
-    KInheritedMemberConflict = "K13006" => kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"], "Class '{0}' inherits conflicting members named '{1}' from unrelated supertypes. Override '{1}' to disambiguate.";
+    KInheritedMemberConflict = "K13006" => kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"], "Class '{0}' inherits conflicting members named '{1}' from unrelated supertypes. Override '{1}' to disambiguate.";
     /// An override's return type is not a subtype of the overridden member's.
     KOverrideReturnTypeMismatch = "K13007" => kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"], "Return type of '{0}' is not a subtype of the overridden member's return type. Make it conform to the overridden member.";
     /// An override property's type is not a subtype of the overridden property's.
-    KOverridePropertyTypeMismatch = "K13008" => kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"], "Type of override property '{0}' is not a subtype of the overridden property's type. Make it conform to the overridden property.";
+    KOverridePropertyTypeMismatch = "K13008" => kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"], "Type of override property '{0}' does not conform to the overridden property's type. Keep the exact type of a 'var', or narrow a 'val' to a subtype.";
     /// An `override val` property overrides a `var` property.
     KVarOverriddenByVal = "K13009" => kotlinc["VAR_OVERRIDDEN_BY_VAL"], "'val' property '{0}' cannot override a 'var' property. Declare '{0}' as 'var', or change the supertype member to 'val'.";
     /// An override's `suspend` modifier disagrees with the overridden member.

@@ -1,0 +1,47 @@
+## Source
+//! tests: K13006 class-and-interface
+//! verdict: kotlinc 2.4.20 reject h=7ceb486a0d58591a MANY_IMPL_MEMBER_NOT_IMPLEMENTED@11:1 MANY_IMPL_MEMBER_NOT_IMPLEMENTED@14:1 NOTHING_TO_OVERRIDE@28:5 PROPERTY_TYPE_MISMATCH_ON_OVERRIDE@30:27 ABSTRACT_MEMBER_NOT_IMPLEMENTED@35:15
+open class Base {
+    open fun f() {}
+}
+
+interface Other {
+    fun f() {}
+}
+
+class Both : Base(), Other
+//    ^^^^ K13006
+
+object Single : Base(), Other
+//     ^^^^^^ K13006
+
+open class Box<T> {
+    open fun put(value: T) {}
+    open val content: T? = null
+}
+
+class Strings : Box<String>() {
+    override fun put(value: String) {}
+    override val content: String = ""
+}
+
+class Numbers : Box<String>() {
+    override fun put(value: Int) {}
+    //           ^^^ K13003
+    override val content: Int = 0
+    //           ^^^^^^^ K13008
+}
+
+class Outer {
+    companion object : Comparable<Int> {
+//            ^^^^^^ K13005
+    }
+}
+
+## Diagnostics
+  (count: 5)
+K13006    KInheritedMemberConflict             Class 'Both' inherits conflicting members named 'f' from unrelated supertypes. Override 'f' to disambiguate.  11:7..11:11   "Both"
+K13006    KInheritedMemberConflict             Class 'Single' inherits conflicting members named 'f' from unrelated supertypes. Override 'f' to disambiguate.  14:8..14:14   "Single"
+K13003    KNothingToOverride                   'put' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  28:18..28:21  "put"
+K13008    KOverridePropertyTypeMismatch        Type of override property 'content' does not conform to the overridden property's type. Keep the exact type of a 'var', or narrow a 'val' to a subtype.  30:18..30:25  "content"
+K13005    KAbstractMemberNotImplemented        Class 'Companion' is not abstract and does not implement abstract member 'compareTo'. Implement it, or mark 'Companion' abstract.  35:15..35:21  "object"

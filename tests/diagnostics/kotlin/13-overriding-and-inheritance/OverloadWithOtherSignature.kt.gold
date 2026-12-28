@@ -1,0 +1,45 @@
+## Source
+//! tests: K13003 other-signature
+//! verdict: kotlinc 2.4.20 reject h=405dfecb3914a411 NOTHING_TO_OVERRIDE@12:5 NOTHING_TO_OVERRIDE@17:5 ABSTRACT_MEMBER_NOT_IMPLEMENTED@21:1 NOTHING_TO_OVERRIDE@23:5 NOTHING_TO_OVERRIDE@34:5
+open class Base {
+    open fun f(x: Int) {}
+}
+
+interface Sink {
+    fun put(value: String?)
+}
+
+class Other : Base() {
+    override fun f(x: String) {}
+    //           ^ K13003
+}
+
+class Arity : Base() {
+    override fun f() {}
+    //           ^ K13003
+}
+
+class Nullness : Sink {
+//    ^^^^^^^^ K13005
+    override fun put(value: String) {}
+    //           ^^^ K13003
+}
+
+class Overloads : Base() {
+    override fun f(x: Int) {}
+    fun f(x: String) {}
+    override fun equals(other: Any?): Boolean = false
+}
+
+class NotAny {
+    override fun equals(other: String): Boolean = false
+    //           ^^^^^^ K13003
+}
+
+## Diagnostics
+  (count: 5)
+K13003    KNothingToOverride                   'f' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  12:18..12:19  "f"
+K13003    KNothingToOverride                   'f' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  17:18..17:19  "f"
+K13005    KAbstractMemberNotImplemented        Class 'Nullness' is not abstract and does not implement abstract member 'put'. Implement it, or mark 'Nullness' abstract.  21:7..21:15   "Nullness"
+K13003    KNothingToOverride                   'put' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  23:18..23:21  "put"
+K13003    KNothingToOverride                   'equals' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  34:18..34:24  "equals"

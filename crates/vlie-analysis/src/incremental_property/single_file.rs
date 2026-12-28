@@ -3,9 +3,11 @@
 
 //! One-step edits of one file, with the unchanged files it depends on.
 
-use vlie_common::Language;
+use vlie_common::{DiagnosticKind, Language};
 
-use super::{assert_files_edit, assert_java_edit, target_edit};
+use super::{
+    Step, assert_files_edit, assert_incremental_matches_fresh, assert_java_edit, target_edit,
+};
 
 #[test]
 fn body_edit() {
@@ -216,4 +218,39 @@ fn operator_declaration_edit_reaches_its_uses() {
     );
     // `V` and `I` are unrelated, so neither overload of `plus` is chosen.
     assert_eq!(ambiguous, functions(&[3, 2, 4].map(member)));
+}
+
+/// The override table and the supertype members it is built from are
+/// memoized, so an edit of a supertype's argument or signature has to reach
+/// the override diagnostics of another file.
+#[test]
+fn kotlin_override_table_follows_its_supertypes() {
+    let interface = "class A\nclass B\ninterface Sink<T> {\n    fun take(value: T)\n}\n";
+    let widened = "class A\nclass B\ninterface Sink<T> {\n    fun take(value: T, more: T)\n}\n";
+    let over_a = "class Impl : Sink<A> {\n    override fun take(value: A) {}\n}\n";
+    let over_b = "class Impl : Sink<B> {\n    override fun take(value: A) {}\n}\n";
+    let (sink, implementation) = ("src/Sink.kt", "src/Impl.kt");
+    let states = assert_incremental_matches_fresh(
+        "override table",
+        &[(sink, interface), (implementation, over_a)],
+        &[
+            Step::Edit(implementation, over_b),
+            Step::Edit(implementation, over_a),
+            Step::Edit(sink, widened),
+        ],
+    );
+    let reported: Vec<bool> = states
+        .iter()
+        .map(|state| {
+            state[implementation]
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == DiagnosticKind::KNothingToOverride)
+        })
+        .collect();
+    assert_eq!(
+        reported,
+        [false, true, false, true],
+        "each edit changes whether the member overrides"
+    );
 }

@@ -1,4 +1,6 @@
 ## Source
+//! tests: K13010 suspend-over-plain
+//! verdict: kotlinc 2.4.20 reject h=f43fd59001b8ec5e NON_SUSPEND_OVERRIDDEN_BY_SUSPEND@8:35
 interface Worker {
     fun run()
 }
@@ -10,4 +12,4 @@ abstract class AsyncWorker : Worker {
 
 ## Diagnostics
   (count: 1)
-K13010    KSuspendOverrideMismatch             'suspend' modifier of override 'run' does not match the overridden member. Match the overridden member's 'suspend' modifier.  6:35..6:38    "run"
+K13010    KSuspendOverrideMismatch             'suspend' modifier of override 'run' does not match the overridden member. Match the overridden member's 'suspend' modifier.  8:35..8:38    "run"

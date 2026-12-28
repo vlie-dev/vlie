@@ -612,7 +612,7 @@ fn source_or_local_kind(db: &dyn Db, class: TypeId<'_>) -> Option<ClassKind> {
 }
 
 /// The item that declares the source class `t`.
-fn source_class<'db>(
+pub(crate) fn source_class<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     t: TypeId<'db>,
