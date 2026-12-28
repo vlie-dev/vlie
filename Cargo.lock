@@ -5232,6 +5232,7 @@ dependencies = [
  "clap",
  "flate2",
  "jiff",
+ "oneyaml",
  "percent-encoding",
  "pulldown-cmark",
  "regex",

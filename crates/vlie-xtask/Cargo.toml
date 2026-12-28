@@ -21,6 +21,8 @@ anyhow = "1"
 base64 = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 jiff = "1"
+# The release workflow matrix the supported platforms page is checked against.
+oneyaml = "1.4"
 percent-encoding = "2"
 # The fenced blocks of the user guide, which `guide-test` runs.
 pulldown-cmark = { workspace = true }

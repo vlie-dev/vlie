@@ -28,16 +28,14 @@ Each release has a server archive and a VSIX for these platforms:
 ## JDKs and build tools
 
 Sync runs your project's own build, and sync and analysis read a JDK.
-These are the versions Vlie is tested with. Others aren't covered by its
-tests.
+The table lists the toolchain the Vlie project pins and the legacy one
+it tests sync with.
 
-| Tool                      | Tested versions |
-| ------------------------- | --------------- |
-| JDK for sync and analysis | 11, 25          |
-| Gradle                    | 5.5.1, 9.9.3    |
-| Maven                     | 3.10.2          |
-
-JDK 11 is tested with Gradle 5.5.1.
+| Tool                      | Tested versions            |
+| ------------------------- | -------------------------- |
+| JDK for sync and analysis | 11 (with Gradle 5.5.1), 25 |
+| Gradle                    | 5.5.1, 9.9.3               |
+| Maven                     | 3.10.2                     |
 
 ## Editors
 

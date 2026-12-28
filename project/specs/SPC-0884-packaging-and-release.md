@@ -495,13 +495,13 @@ support window. Before it builds a project, `cargo xtask guide-test`
 compares each table of the page with its sources, and fails on a
 difference; a unit test of `vlie-xtask` runs the same comparison.
 
-| Table                               | Sources                                                                                                                            |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Operating systems and architectures | The build matrix and `MACOSX_DEPLOYMENT_TARGET` of `release-build.yml`; the glibc of the matrix's Linux runner                     |
-| Languages                           | `MIN` and `LATEST` of `JavaVersion` and `KotlinVersion` in `vlie-common`                                                           |
-| JDKs and build tools                | The `java`, `gradle` and `maven` pins of `mise.toml`, and the legacy Gradle and JDK `build-and-test.yml` installs                  |
-| Editors                             | `engines.vscode`, the Neovim plugin's version check and `engines.coc` of `coc-vlie`; every client under `editors/` must have a row |
-| How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                     |
+| Table                               | Sources                                                                                                                                                               |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operating systems and architectures | The `build` job of `release-build.yml`: every matrix entry, whose `target` must match its `platform`, its Linux runner's glibc and `MACOSX_DEPLOYMENT_TARGET`         |
+| Languages                           | `MIN` and `LATEST` of `JavaVersion` and `KotlinVersion` in `vlie-common`                                                                                              |
+| JDKs and build tools                | The `java`, `gradle` and `maven` pins of `mise.toml`, and the legacy Gradle and JDK `build-and-test.yml` installs                                                     |
+| Editors                             | `engines.vscode`, the Neovim plugin's version check and `engines.coc` of `coc-vlie`; the clients with a `README.md` under `editors/` must be exactly those with a row |
+| How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                                                        |
 
 `.github/workflows/guide.yml` runs the link check and the verified
 commands against the `vlie` the commit builds. `ci.yml` calls it for a
