@@ -41,8 +41,10 @@ calls, including Kotlin palettes built from unsigned values.
 
 The [user guide](https://vlie.dev) starts with
 [Getting started](https://vlie.dev/getting-started): install Vlie, sync
-a Maven or Gradle project, check it and open it in an editor. Its pages
-are in [`guide/`](guide/README.md).
+a Maven or Gradle project, check it and open it in an editor.
+[Supported platforms and versions](https://vlie.dev/supported-platforms)
+says what Vlie runs on and how long a release gets fixes. The pages are
+in [`guide/`](guide/README.md).
 
 Vlie's recorded development began on May 28, 2026. The original
 development history remains in the project's private repository.

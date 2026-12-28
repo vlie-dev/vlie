@@ -6,6 +6,8 @@ project through a sync of the build.
 
 Start with [Getting started](getting-started.md): install Vlie, sync a
 project, check it and open it in an editor.
+[Supported platforms and versions](supported-platforms.md) says whether
+Vlie supports your setup.
 
 The source, releases and issue tracker are on
 [GitHub](https://github.com/vlie-dev/vlie).

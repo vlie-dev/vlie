@@ -25,6 +25,8 @@ use clap::Args;
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use regex::Regex;
 
+mod support;
+
 use crate::release::{copy_dir_all, wait_until};
 use crate::workspace::workspace_root;
 
@@ -69,6 +71,7 @@ struct Step {
 
 pub(crate) fn run(args: GuideTestArgs) -> Result<()> {
     let root = workspace_root()?;
+    support::check(&root)?;
     let binary = args
         .vlie
         .unwrap_or_else(|| root.join("target/debug").join(exe_name("vlie")));

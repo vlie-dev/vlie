@@ -2,6 +2,8 @@
 
 This page installs Vlie, syncs a Maven or Gradle project, checks it and
 opens it in an editor.
+[Supported platforms and versions](supported-platforms.md) lists what it
+needs.
 
 ## Install
 
