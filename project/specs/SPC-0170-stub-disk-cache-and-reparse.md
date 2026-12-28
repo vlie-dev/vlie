@@ -2,7 +2,7 @@
 id: SPC-0170
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-28
 states:
   [
     REQ-1155,
@@ -135,20 +135,20 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
   (REQ-1156, REQ-1162). `Store` retains up to 4 recently used versions
   per table.
 - **Checksums and crash safety**: Every `vlie-store` value is prefixed
-  with an 8-byte `xxHash3-64` checksum. `vlie-store::unframe` explicitly
-  rejects truncated values shorter than the 8-byte checksum via
-  `split_at_checked(8)` as well as checksum mismatches; either failure
-  returns a miss, marks the store corrupt so subsequent reads in the
-  process miss, and causes the next `Store::open_new` to clear and
-  rebuild the store (REQ-8628). LMDB commits write transactions
-  atomically and serializes cross-process writers with its own lock
-  (REQ-8250). A writer waits at most 2 seconds for the `writer.lock`
-  file lock a peer holds before the store runs read-only, and the
-  operating system frees the lock of a dead process, so it is never
-  stale (REQ-8634, REQ-8635; SPC-0175). The language server starts
-  watching the workspace folders before indexing walks them and replays
-  the changes buffered during the walk once the scan is applied
-  (REQ-8633; SPC-0266).
+  with an 8-byte `xxHash3-64` checksum. `vlie-store`'s checksum-verified
+  copy path (`unframe_copy`) explicitly rejects truncated values shorter
+  than the 8-byte checksum via `split_at_checked(8)` as well as checksum
+  mismatches; either failure returns a miss, marks the store corrupt so
+  subsequent reads in the process miss, and causes the next
+  `Store::open_new` to clear and rebuild the store (REQ-8628). LMDB
+  commits write transactions atomically and serializes cross-process
+  writers with its own lock (REQ-8250). A writer waits at most 2 seconds
+  for the `writer.lock` file lock a peer holds before the store runs
+  read-only, and the operating system frees the lock of a dead process,
+  so it is never stale (REQ-8634, REQ-8635; SPC-0175). The language
+  server starts watching the workspace folders before indexing walks
+  them and replays the changes buffered during the walk once the scan is
+  applied (REQ-8633; SPC-0266).
 - **Persistence boundary**: Workspace item trees and search/declaration
   indexes persist in the workspace `vlie-store` environment (SPC-0175,
   REQ-8263 for `vlie check`). Parse trees (CSTs), HIR bodies,
