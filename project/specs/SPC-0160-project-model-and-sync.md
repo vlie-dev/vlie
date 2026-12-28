@@ -815,26 +815,32 @@ coordinates.
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
 compiler versions, arguments, JVM target, plugins and plugin options and
 checks for KAPT executions. Source directories declared on
-`kotlin-maven-plugin` executions are classified by the execution's
-compilation role: main compilation and processing goals (`compile`,
-`kapt`, `js`, `js-no-stdlib`, `metadata`) contribute to the main
-compilation, `test-*` goals (`test-compile`, `test-kapt`, `test-js`)
-contribute to the test compilation, and non-compilation utility goals
-such as `help` contribute to neither; when an execution omits `<goals>`,
-its `<phase>` and `<id>` determine the role. Kotlin source directories
-under the module's build directory are marked `generated: true`. Maven
-applies the effective execution arguments once, resolves generated KAPT
-directories relative to each module and grants test compilations friend
-access to main. The plugin's `languageVersion` and `apiVersion` default
-to the `kotlin.compiler.languageVersion` and
-`kotlin.compiler.apiVersion` properties of the effective POM, and a
-configured value wins. Workspace bootstrap resolves a synced file's
-Kotlin target as SPC-0180 specifies: the `-language-version` argument of
-the file's compilation or module, then `kotlin_language_version`, then
-the major and minor numbers of `kotlin_version` (a Gradle plugin release
-such as `2.0.0` reads as 2.0), and the latest Kotlin version when none
-is declared. Compiler plugin presets supply plugin IDs and options. Only
-actual compiler plugin paths use `-Xplugin`.
+`kotlin-maven-plugin` executions are classified per execution by the
+execution's goals and unioned by compilation role: main compilation and
+processing goals (`compile`, `kapt`, `js`, `metadata`) contribute to the
+main compilation, `test-*` goals (`test-compile`, `test-kapt`,
+`test-js`, `test-metadata`) contribute to the test compilation, and
+non-compilation utility goals such as `script` or executions without
+`<goals>` contribute to neither. An execution with `<sourceDirs>`
+contributes those directories, while an execution without `<sourceDirs>`
+(or a role with no matching executions) contributes the role's default
+roots (`src/main/kotlin` or `src/test/kotlin` plus existing Java roots
+of that role), so a `kapt` or `test-kapt` execution with `<sourceDirs>`
+never drops the default Kotlin root of a `compile` or `test-compile`
+execution without `<sourceDirs>`. Kotlin source directories under the
+module's build directory are marked `generated: true`. Maven applies the
+effective execution arguments once, resolves generated KAPT directories
+relative to each module and grants test compilations friend access to
+main. The plugin's `languageVersion` and `apiVersion` default to the
+`kotlin.compiler.languageVersion` and `kotlin.compiler.apiVersion`
+properties of the effective POM, and a configured value wins. Workspace
+bootstrap resolves a synced file's Kotlin target as SPC-0180 specifies:
+the `-language-version` argument of the file's compilation or module,
+then `kotlin_language_version`, then the major and minor numbers of
+`kotlin_version` (a Gradle plugin release such as `2.0.0` reads as 2.0),
+and the latest Kotlin version when none is declared. Compiler plugin
+presets supply plugin IDs and options. Only actual compiler plugin paths
+use `-Xplugin`.
 
 Kotlin friend archive paths use comma-separated `-Xfriend-paths`. A
 compilation sees internals of its refinement ancestors, their friends
