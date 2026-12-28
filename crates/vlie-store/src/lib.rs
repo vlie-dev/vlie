@@ -358,7 +358,7 @@ impl Store {
                     buf.clear();
                     buf.extend_from_slice(&version_bytes);
                     buf.extend_from_slice(key);
-                    if self.tables[table.index()].get(txn, &buf)?.is_some() {
+                    if self.get_raw(table, txn, &buf)?.is_some() {
                         mask |= bit;
                     }
                 }
@@ -391,7 +391,7 @@ impl Store {
         let result = self.read(|txn| {
             for (slot, key) in found.iter_mut().zip(keys) {
                 let key = self.versioned(table, key.as_ref());
-                if let Some(framed) = self.tables[table.index()].get(txn, &key)? {
+                if let Some(framed) = self.get_raw(table, txn, &key)? {
                     let payload = unframe(framed).ok_or(StoreError::Corrupt {
                         table: table.name(),
                     })?;
@@ -417,7 +417,7 @@ impl Store {
             return None;
         }
         let key = self.versioned(table, key);
-        let result = self.read(|txn| match self.tables[table.index()].get(txn, &key)? {
+        let result = self.read(|txn| match self.get_raw(table, txn, &key)? {
             None => Ok(None),
             Some(framed) => match unframe(framed) {
                 Some(payload) => Ok(Some(f(payload))),
@@ -559,6 +559,27 @@ impl Store {
         })
     }
 
+    /// Look up `key` in `table` inside a `sigsetjmp`-guarded frame so a
+    /// `SIGBUS` during LMDB's B-tree traversal aborts immediately instead of
+    /// resuming LMDB on a zeroed page.
+    fn get_raw<'txn>(
+        &self,
+        table: Table,
+        txn: &'txn heed::RoTxn<'_>,
+        key: &[u8],
+    ) -> Result<Option<&'txn [u8]>, StoreError> {
+        let db = self.tables[table.index()];
+        // SAFETY: `Database::<Bytes, Bytes>::get` borrows `key` without
+        // allocation and calls `mdb_get`, which uses a stack cursor and holds
+        // no locks or heap resources across a `SIGBUS` jump.
+        let result = unsafe { sys::try_read(|| db.get(txn, key)) };
+        match result {
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(error)) => Err(error.into()),
+            Err(sys::Faulted) => Err(self.corrupt_map()),
+        }
+    }
+
     fn read<R>(
         &self,
         f: impl FnOnce(&heed::RoTxn<'_>) -> Result<R, StoreError>,
@@ -567,7 +588,11 @@ impl Store {
             let gate = self.gate.read();
             let begun = self.guarded(*gate, || {
                 self.check_extent()?;
-                Ok(self.env.read_txn()?)
+                let txn = self.env.read_txn()?;
+                // Re-check after `read_txn` so a peer's meta-page fault cannot
+                // hand back a transaction whose root page number is zero.
+                self.check_extent()?;
+                Ok(txn)
             });
             match begun {
                 Ok(txn) => break (gate, txn),
@@ -646,8 +671,17 @@ fn unframe(framed: &[u8]) -> Option<&[u8]> {
         return None;
     }
     let (checksum, payload) = framed.split_at_checked(CHECKSUM_LEN)?;
-    let expected = u64::from_le_bytes(checksum.try_into().ok()?);
-    (xxhash_rust::xxh3::xxh3_64(payload) == expected).then_some(payload)
+    // SAFETY: reading the 8-byte checksum and hashing `payload` are pure
+    // computations with no locks, allocations, or destructors.
+    let matched = unsafe {
+        sys::try_read(|| {
+            let expected = u64::from_le_bytes(checksum.try_into().ok()?);
+            Some(xxhash_rust::xxh3::xxh3_64(payload) == expected)
+        })
+    }
+    .ok()
+    .flatten()?;
+    matched.then_some(payload)
 }
 
 #[cfg(test)]

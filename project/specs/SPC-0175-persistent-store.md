@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-28
 states:
   [
     REQ-1162,
@@ -374,11 +374,15 @@ eviction.
   recovery.
 - **Unix mapping faults** (REQ-8632). The store checks the latest
   committed extent against the length of `data.mdb` before transactions,
-  after read callbacks, before commit and before resizing. A C probe
-  touches each value page before checksum validation. Its thread-local
-  `sigsetjmp` target covers only the probed bytes. Linux and macOS also
+  after opening a read transaction, after read callbacks, before commit
+  and before resizing. A C probe touches each value page before checksum
+  validation, and a C `sigsetjmp` trampoline guards pure read-only
+  operations (`Database::get`, `Env::info`, and payload checksumming) so
+  a `SIGBUS` during LMDB B-tree traversal or metadata inspection aborts
+  immediately instead of resuming LMDB on a zeroed page. Linux and macOS
   identify the LMDB mapping by device, inode and size at open and after
-  resizing. For a fault inside that range during a transaction, the
+  resizing. For a fault inside that range outside a `sigsetjmp` frame
+  (such as inside a caller's read callback or transaction setup), the
   handler substitutes a zero page and records the fault. The transaction
   discards the result and marks the store corrupt. Neither path jumps
   across Rust destructors or LMDB locks. Other faults pass to the
