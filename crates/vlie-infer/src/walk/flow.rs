@@ -1280,6 +1280,12 @@ pub(super) fn post_if_condition<'db>(
     for (b, n) in &pos_narrowings {
         ctx.refinements.narrow_target(b.clone(), n.clone());
     }
+    if ctx.refinements.has_active_loop()
+        && ctx.bwsm.body.loop_condition_tests.contains(&expr_id)
+        && super::loops::constant_true_test(&ctx.bwsm.body, condition)
+    {
+        ctx.refinements.mark_unreachable();
+    }
     push_post(
         stack,
         PostStep::IfAfterThen {

@@ -68,8 +68,9 @@ pub use expr::{
 };
 pub use inference::{
     CompoundAssignOperator, ExprTypeMap, Facts, ImplicitParam, ImplicitReturnRead, InferenceExtras,
-    InferenceResult, LambdaReceiverEntry, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver,
-    SolvedTypeArgs, SparseKey, SparseMap, SparseSet, TypeName, TypeRefSource,
+    InferenceResult, LambdaReceiverEntry, LoopJump, NarrowRoot, NarrowTarget, Narrowing,
+    NonLocalLoopJump, PropertyReceiver, SolvedTypeArgs, SparseKey, SparseMap, SparseSet, TypeName,
+    TypeRefSource,
 };
 pub use pat::Pat;
 pub use scopes::{

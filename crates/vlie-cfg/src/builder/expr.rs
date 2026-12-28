@@ -254,7 +254,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             } => {
                 self.lower_if(expr, *condition, *then_branch, *else_branch, current);
             }
-            Expr::Loop { body, step, label } => self.lower_loop(*body, *step, *label, current),
+            Expr::Loop { body, step, label } => {
+                self.lower_loop(expr, *body, *step, *label, current);
+            }
             Expr::Assert { condition, message } => self.lower_assert(*condition, *message, current),
             Expr::Match { scrutinee, .. } => {
                 self.tasks.push(Task::Match(expr));
@@ -274,8 +276,16 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.schedule_jump(Jump::Return { nonlocal }, *value);
             }
             Expr::Throw(operand) => self.schedule_jump(Jump::Throw, Some(*operand)),
-            Expr::Break { label, value } => self.schedule_jump(Jump::Break(*label), *value),
-            Expr::Continue { label } => self.schedule_jump(Jump::Continue(*label), None),
+            Expr::Break { label, value } => {
+                let jump = self.external_loop_jump(expr).unwrap_or(Jump::Break(*label));
+                self.schedule_jump(jump, *value);
+            }
+            Expr::Continue { label } => {
+                let jump = self
+                    .external_loop_jump(expr)
+                    .unwrap_or(Jump::Continue(*label));
+                self.schedule_jump(jump, None);
+            }
         }
     }
 
@@ -285,7 +295,17 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    fn schedule_jump(&mut self, jump: Jump, value: Option<ExprId<'db>>) {
+    /// A resolved jump out of the graph currently being lowered.
+    fn external_loop_jump(&self, expr: ExprId<'db>) -> Option<Jump<'db>> {
+        let lambda = self.enclosing_lambda?;
+        let flow = self.kotlin.as_ref()?;
+        (flow.nonlocal_loop_jumps)(lambda)
+            .iter()
+            .any(|jump| jump.source == expr)
+            .then_some(Jump::ExternalLoop(expr))
+    }
+
+    fn schedule_jump(&mut self, jump: Jump<'db>, value: Option<ExprId<'db>>) {
         self.tasks.push(Task::Jump(jump));
         self.tasks.extend(value.map(Task::Expr));
     }

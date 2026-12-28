@@ -293,6 +293,7 @@ pub(super) fn post_call_receiver<'db>(
         ctx.callee_facts.insert(expr_id, facts);
     }
     let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
+    super::loops::register_lambda_args(ctx, args);
     super::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty.as_ref());
     let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let no_known_args = vec![None; args.len()];

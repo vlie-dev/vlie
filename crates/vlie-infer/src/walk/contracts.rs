@@ -73,8 +73,8 @@ fn preclassify_receiver_ty<'db>(
     }
 }
 
-/// Record any guaranteed Kotlin `callsInPlace` (`ExactlyOnce` / `AtLeastOnce`)
-/// contract for each lambda argument of `expr_id` before scheduling its body.
+/// Record the common Kotlin `callsInPlace` contract for each lambda argument
+/// of `expr_id` before scheduling its body.
 pub(super) fn record_in_place_lambda_args<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -199,7 +199,7 @@ enum ContractCandidate<'db> {
     Opaque,
 }
 
-fn unwrap_annotated_lambda<'db>(
+pub(super) fn unwrap_annotated_lambda<'db>(
     body: &vlie_hir::Body<'db>,
     mut expr: ExprId<'db>,
 ) -> Option<ExprId<'db>> {
@@ -481,7 +481,8 @@ fn runs_in_place<'db>(
 /// for argument `arg_idx`: returns `ExactlyOnce` only if every candidate maps
 /// `arg_idx` to a non-`vararg` parameter and declares `ExactlyOnce`,
 /// `AtLeastOnce` if every candidate declares `ExactlyOnce` or `AtLeastOnce`,
-/// and `None` otherwise.
+/// `Optional` if each declares `ExactlyOnce` or `Optional`, and `None`
+/// otherwise.
 fn combined_invocation_kind<'db>(
     ctx: &InferenceContext<'db>,
     candidates: &[ContractCandidate<'db>],
@@ -501,18 +502,11 @@ fn combined_invocation_kind<'db>(
         let kind = ctx
             .type_decl(*owner)
             .member_calls_in_place(ctx.db, *member_index, param_idx)?;
-        if !matches!(
-            kind,
-            InvocationKind::ExactlyOnce | InvocationKind::AtLeastOnce
-        ) {
-            return None;
-        }
         combined = Some(match (combined, kind) {
-            (None, k) => k,
-            (Some(InvocationKind::ExactlyOnce), InvocationKind::ExactlyOnce) => {
-                InvocationKind::ExactlyOnce
-            }
-            _ => InvocationKind::AtLeastOnce,
+            (None | Some(InvocationKind::ExactlyOnce), kind) => kind,
+            (Some(prev), InvocationKind::ExactlyOnce) => prev,
+            (Some(prev), kind) if prev == kind => prev,
+            _ => return None,
         });
     }
     combined

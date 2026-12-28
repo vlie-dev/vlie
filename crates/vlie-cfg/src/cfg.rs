@@ -87,6 +87,8 @@ pub struct Cfg<'db> {
     /// `return`, which returns from the enclosing function: no completion of
     /// the lambda itself.
     pub nonlocal_returns: Box<[BasicBlockId<'db>]>,
+    /// Abrupt loop exits from this graph, with their original HIR jump.
+    pub nonlocal_loop_exits: Box<[(ExprId<'db>, BasicBlockId<'db>)]>,
 }
 
 /// The graph of a lambda body inside another graph. It shares the enclosing
@@ -192,6 +194,9 @@ pub enum CfgOp<'db> {
     Unassign(BindingId<'db>),
     /// A lambda appears here: the index of its graph in [`Cfg::nested`].
     Nested(u32),
+    /// The selected abrupt loop exit of a nested callback, carrying its own
+    /// flow state to the enclosing graph instead of the normal completion.
+    NestedLoopExit(u32, ExprId<'db>),
 }
 
 /// How control leaves a [`BasicBlock`].
@@ -269,7 +274,13 @@ impl<'db> Cfg<'db> {
         crate::reachable_blocks(self)
             .iter()
             .any(|&b| match self.blocks[b].terminator {
-                Terminator::Goto(t) => t == self.exit,
+                Terminator::Goto(t) => {
+                    t == self.exit
+                        && !self
+                            .nonlocal_loop_exits
+                            .iter()
+                            .any(|(_, block)| *block == b)
+                }
                 Terminator::Return { .. } => !nonlocal.contains(&b),
                 _ => false,
             })

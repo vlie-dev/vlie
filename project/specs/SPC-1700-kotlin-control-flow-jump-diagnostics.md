@@ -186,8 +186,8 @@ category and `Counterpart::Kotlinc` in
   non-local return to the enclosing function.
 - A lambda not in call-argument position is always opaque; for a
   call-argument lambda, `lambda_frame` queries
-  `lambda_arg_is_inline_transparent`, which maps the argument index to
-  its 0-based Kotlin value parameter through
+  `vlie_infer::inline_argument_is_transparent`, which maps the argument
+  index to its 0-based Kotlin value parameter through
   `vlie_def::map_kotlin_call_args` and checks `infer.call_resolutions`
   first—answering for bytecode callees via
   `DeclProvider::member_param_allows_non_local_return` (decoded from

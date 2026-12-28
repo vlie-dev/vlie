@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+mod loops;
+pub(crate) use vlie_hir::LoopJump;
 mod writes;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -91,6 +93,9 @@ pub(crate) struct TypeRefinementMap<'db> {
     /// proves, keyed by the outermost safe call of a chain: its selector ran
     /// to its end, so what held there holds.
     safe_call_facts: FxHashMap<ExprId<'db>, NarrowingVec<'db>>,
+    /// Active Kotlin loops and their reachable break and continue snapshots.
+    loop_frames: Vec<loops::LoopState<'db>>,
+    nonlocal_loop_jumps: FxHashMap<ExprId<'db>, Vec<vlie_hir::NonLocalLoopJump<'db>>>,
     /// The class view a narrowing's subtype check reads library classes
     /// through (ADR-0620).
     view: vlie_def::ClassViewKey<'db>,
@@ -103,6 +108,8 @@ impl<'db> TypeRefinementMap<'db> {
             saved: Vec::new(),
             try_stack: Vec::new(),
             safe_call_facts: FxHashMap::default(),
+            loop_frames: Vec::new(),
+            nonlocal_loop_jumps: FxHashMap::default(),
             view,
         }
     }
@@ -210,10 +217,13 @@ impl<'db> TypeRefinementMap<'db> {
     ) -> RefinementLayer<'db> {
         match else_layer {
             None => RefinementLayer::default(),
-            Some(else_l) if then_layer.unreachable => else_l.clone(),
-            Some(else_l) if else_l.unreachable => then_layer.clone(),
+            Some(else_l) if then_layer.unreachable && !else_l.unreachable => else_l.clone(),
+            Some(else_l) if else_l.unreachable && !then_layer.unreachable => then_layer.clone(),
             Some(else_l) => {
-                let mut merged = RefinementLayer::default();
+                let mut merged = RefinementLayer {
+                    unreachable: then_layer.unreachable && else_l.unreachable,
+                    ..RefinementLayer::default()
+                };
                 for (target, then_ns) in &then_layer.narrowings {
                     if let Some(else_ns) = else_l.narrowings.get(target) {
                         // Keep narrowings present in both branches.
@@ -409,6 +419,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// Enter `finally` with only the facts that hold across both normal
     /// completion and exceptional / early exits from the body and catches.
     pub(crate) fn begin_try_finally(&mut self) {
+        self.begin_loop_finally();
         debug_assert!(
             !self.try_stack.is_empty(),
             "begin_try_finally pairs with begin_try"
@@ -428,6 +439,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// `finally`.
     pub(crate) fn finish_try_finally(&mut self, finally_writes: &FxHashSet<NarrowTarget<'db>>) {
         let finally_exit = self.snapshot_top();
+        let depth = self.try_depth();
         debug_assert!(
             !self.try_stack.is_empty(),
             "finish_try_finally pairs with begin_try"
@@ -435,6 +447,7 @@ impl<'db> TypeRefinementMap<'db> {
         let Some(state) = self.try_stack.pop() else {
             return;
         };
+        self.finish_loop_try(depth, Some((&finally_exit, finally_writes)));
         if let Some(mut normal) = state.normal_exit {
             normal.clear_targets(finally_writes);
             normal.overlay(&finally_exit);
@@ -447,6 +460,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// Finish `try` with no `finally` clause using the joined normal exits of
     /// the body and non-diverging catches.
     pub(crate) fn finish_try_without_finally(&mut self) {
+        let depth = self.try_depth();
         debug_assert!(
             !self.try_stack.is_empty(),
             "finish_try_without_finally pairs with begin_try"
@@ -454,6 +468,7 @@ impl<'db> TypeRefinementMap<'db> {
         let Some(state) = self.try_stack.pop() else {
             return;
         };
+        self.finish_loop_try(depth, None);
         let exit = state.normal_exit.unwrap_or(state.finally_exceptional);
         self.replace_top(exit);
     }
@@ -598,18 +613,18 @@ pub(crate) fn extract_narrowings<'db>(
                 lhs,
                 rhs,
                 op: BinaryOp::And | BinaryOp::BitAnd,
-            } if !negated && on_true => {
-                pending.push((*rhs, false, true, false));
-                pending.push((*lhs, false, true, false));
+            } if (!negated && on_true) || (negated && on_false) => {
+                pending.push((*rhs, negated, !negated, negated));
+                pending.push((*lhs, negated, !negated, negated));
                 continue;
             }
             Expr::BinaryOp {
                 lhs,
                 rhs,
                 op: BinaryOp::Or | BinaryOp::BitOr,
-            } if !negated && on_false => {
-                pending.push((*rhs, false, false, true));
-                pending.push((*lhs, false, false, true));
+            } if (!negated && on_false) || (negated && on_true) => {
+                pending.push((*rhs, negated, negated, !negated));
+                pending.push((*lhs, negated, negated, !negated));
                 continue;
             }
             Expr::UnaryOp {

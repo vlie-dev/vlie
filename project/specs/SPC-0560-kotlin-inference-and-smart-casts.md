@@ -44,10 +44,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/writes.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -862,10 +862,10 @@ pub(crate) enum Narrowing<'db> {
   and unknown nullability respectively (`REQ-2256`).
 - The right operand of `&&` or `&` sees the left's positive facts. For
   `||` or `|` it sees the negative facts. A true conjunction combines
-  both positive sets and a false disjunction combines both negative sets
-  (`REQ-2255`). A write in a later operand invalidates earlier facts for
-  that target before the walk applies the guard to either branch
-  (`REQ-2252`).
+  both positive sets and a false disjunction combines both negative
+  sets, also when a negation exchanges those outcomes (`REQ-2255`). A
+  write in a later operand invalidates earlier facts for that target
+  before the walk applies the guard to either branch (`REQ-2252`).
 - The logical right operand, Elvis fallback, and safe-call operation
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write
@@ -912,8 +912,10 @@ pub(crate) enum Narrowing<'db> {
   lambdas to parameter slots. Inference intersects unconditional
   `callsInPlace` contracts across applicable candidates. When the result
   is `AtLeastOnce`, it clears targets written in the body before entry
-  because a later invocation can observe an earlier write. An
-  `ExactlyOnce` body uses the caller's entry facts.
+  because a later invocation can observe an earlier write. Inside a
+  loop, an inline lambda with unknown invocation cardinality also clears
+  those targets before entry. An `ExactlyOnce` or `Optional` body uses
+  the caller's entry facts.
 - Every lambda or anonymous function tracks local `return` exits
   targeting that callable itself (explicit `label@` via
   `Expr::Lambda::label`, implicit call-site `return@call` via
@@ -953,13 +955,29 @@ pub(crate) enum Narrowing<'db> {
   continuation (or leave the `try` diverging when `finally` diverges).
 - A loop prepass uses a worklist to collect all written locals and
   properties, including writes in nested expressions. Entry drops only
-  those targets. Exit restores the cleared entry so body-only facts
-  cannot escape (`REQ-2253`, `REQ-8458`).
+  those targets (`REQ-2253`, `REQ-8458`). Kotlin loop exit facts
+  intersect the snapshots at reachable breaks targeting that loop. A
+  `while` or `for` tests before its body and may execute zero times. A
+  `do`-`while` tests after its body; normal body completion and
+  continues targeting the loop join before that test. Jumps across
+  call-argument lambda literals contribute only when every crossed
+  argument resolves to an inline parameter without `noinline` or
+  `crossinline` and the non-local jump feature is enabled. The walk
+  retains pending snapshots until the enclosing calls resolve. The
+  loop's conditional break participates in the exit join unless its
+  condition is literal true. An expression of non-null `Nothing` leaves
+  no continuing path. A jump across a `finally` drops facts invalidated
+  by its writes, gains facts established by its normal completion, and
+  has no exit when the `finally` diverges. Java loop exit restores the
+  cleared entry.
 - A loop has type `Unit` if a break can target it and non-null `Never`
   otherwise. Unlabeled breaks target the innermost loop or Java switch
-  statement. Labeled breaks use HIR label identity. Lambda and separate
-  class bodies do not contribute exits. A synthetic exit for a
-  literal-true loop condition is unreachable.
+  statement. Labeled breaks use HIR label identity. The Kotlin walk
+  admits breaks across the resolved inline-transparent lambda boundaries
+  above; opaque lambdas, local functions, and separate class bodies do
+  not contribute exits. A synthetic exit for a literal-true loop
+  condition is unreachable. Two unreachable branch layers intersect
+  their facts and keep the unreachable flag.
 
 | Pattern                                  | Continuation                                                                                |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------- |

@@ -21,13 +21,13 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{Item, MemberItem, Modifiers, queries::item_tree};
+use vlie_def::{Modifiers, queries::item_tree};
 use vlie_hir::{
     BindingId, Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode,
     InferenceResult, LabelId, StmtId, each_child, each_pat_expr, file_functions, function_body,
 };
 use vlie_infer::inference;
-use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, resolve_target_versions};
+use vlie_salsa::{Db, SourceFile, resolve_target_versions};
 
 use crate::effective_finality::{CapturedUse, Reassigned, inner_class_uses};
 
@@ -972,204 +972,27 @@ impl<'a, 'db> Walker<'a, 'db> {
             .map(|ptr| ptr.range)
     }
 
-    /// Whether the lambda passed as argument `arg_index` to the call at
-    /// `call_expr` is inline-transparent: the callee is `inline` and the bound
-    /// parameter is neither `noinline` nor `crossinline`. `None` when the callee
-    /// cannot be resolved (in which case the caller defaults to transparent, to
-    /// avoid regressing the syntax analysis's permissive lambda handling).
-    ///
-    /// Resolution is by the receiver's *type* plus the method *name* rather than
-    /// the flattened call-resolution `DefId`, which both avoids reconstructing a
-    /// `TypeId` from a raw interned id and works for the trailing-lambda
-    /// `invoke` wrapper that HIR lowering produces.
-    fn map_call_arg_to_param(
-        &self,
-        call_expr: ExprId<'db>,
-        params: &[vlie_def::KotlinValueParam],
-        arg_index: usize,
-    ) -> Option<usize> {
-        let Expr::Call {
-            args, arg_names, ..
-        } = &self.body.exprs[call_expr]
-        else {
-            return Some(arg_index);
-        };
-        let trailing = if self.source_map.trailing_lambda_calls.contains(&call_expr) {
-            vlie_def::LastArgument::ToLastParameter
-        } else {
-            vlie_def::LastArgument::InOrder
-        };
-        vlie_def::map_kotlin_call_args(params, args.len(), arg_names, trailing)?
-            .get(arg_index)
-            .copied()
-            .flatten()
-    }
-
     fn lambda_arg_is_inline_transparent(
         &self,
         call_expr: ExprId<'db>,
         arg_index: usize,
     ) -> Option<bool> {
-        if let Some(def) = self.infer.call_resolutions.get(call_expr)
-            && let vlie_hir::DefKind::Function(member) = &def.kind
-        {
-            match member.owner.origin(self.db) {
-                DeclOrigin::Bytecode => {
-                    let decl = vlie_def::type_decl(self.db, member.owner);
-                    let param_index = match decl.member_kotlin_value_params(self.db, member.index) {
-                        Some(params) => {
-                            self.map_call_arg_to_param(call_expr, &params, arg_index)?
-                        }
-                        None => arg_index,
-                    };
-                    if let Some(allowed) = decl.member_param_allows_non_local_return(
-                        self.db,
-                        member.index,
-                        param_index,
-                    ) {
-                        return Some(allowed);
-                    }
-                }
-                DeclOrigin::Source(file) => {
-                    if let Some(allowed) = self.source_function_is_inline_transparent(
-                        call_expr,
-                        file,
-                        member.owner,
-                        member.index,
-                        arg_index,
-                    ) {
-                        return Some(allowed);
-                    }
-                }
-                _ => {}
+        let selected = self.infer.call_resolutions.get(call_expr).and_then(|def| {
+            if let vlie_hir::DefKind::Function(member) = &def.kind {
+                Some((member.owner, member.index))
+            } else {
+                None
             }
-        }
-        let (owner_obj, method_name) = self.callee_of(call_expr)?;
-        let owner_ty = self.infer.expr_types.get(owner_obj)?;
-        let owner_tid = base_type_id(self.db, owner_ty)?;
-        self.method_is_inline_transparent(owner_tid, &method_name, arg_index)
-    }
-
-    /// Check whether a resolved source function (top-level or member method)
-    /// allows non-local control flow out of its `arg_index`-th lambda argument.
-    fn source_function_is_inline_transparent(
-        &self,
-        call_expr: ExprId<'db>,
-        file: vlie_common::FileId,
-        owner: TypeId<'db>,
-        member_index: u32,
-        arg_index: usize,
-    ) -> Option<bool> {
-        let sf = self.db.lookup_file(file)?;
-        let tree = item_tree(self.db, sf);
-        let f = if vlie_def::type_decl(self.db, owner).is_kotlin_file_facade(self.db) {
-            match tree.items.get(member_index as usize)? {
-                Item::Function(f) => f,
-                _ => return None,
-            }
-        } else {
-            let cls = vlie_def::class_item_for_fqn(tree, &owner.fqn(self.db))?;
-            match cls.members.get(member_index as usize)? {
-                MemberItem::Method(f) => f,
-                _ => return None,
-            }
-        };
-        if !f.modifiers.is_inline() {
-            return Some(false);
-        }
-        let kt_params: Vec<vlie_def::KotlinValueParam> = f
-            .params
-            .iter()
-            .map(|p| vlie_def::KotlinValueParam {
-                name: smol_str::SmolStr::new(p.name.as_str()),
-                has_default: p.has_default,
-                is_vararg: p.modifiers.contains(Modifiers::VARARG),
-            })
-            .collect();
-        let param_idx = self
-            .map_call_arg_to_param(call_expr, &kt_params, arg_index)
-            .unwrap_or(arg_index);
-        Some(vlie_def::inline_param(f, param_idx).unwrap_or(true))
-    }
-
-    /// Extract the `(receiver object, method name)` actually invoked by a call,
-    /// unwrapping the synthetic `invoke` wrapper HIR uses for a call with a
-    /// trailing lambda (`r.foo { .. }` → `Call(invoke, recv = r.foo, [lambda])`).
-    fn callee_of(&self, call_expr: ExprId<'db>) -> Option<(ExprId<'db>, smol_str::SmolStr)> {
-        let Expr::Call {
-            receiver,
-            method_name,
-            ..
-        } = &self.body.exprs[call_expr]
-        else {
-            return None;
-        };
-        let receiver = (*receiver)?;
-        if method_name == vlie_resolve::ConventionName::Invoke.as_str() {
-            // The real callee is the receiver — a method/field reference.
-            match &self.body.exprs[receiver] {
-                Expr::FieldAccess {
-                    receiver: obj,
-                    name,
-                } => Some((*obj, name.clone())),
-                _ => None,
-            }
-        } else {
-            Some((receiver, method_name.clone()))
-        }
-    }
-
-    /// Look up `method_name` as a member of the class `owner` and report whether
-    /// passing a lambda to its `arg_index`-th parameter is inline-transparent.
-    fn method_is_inline_transparent(
-        &self,
-        owner: TypeId<'db>,
-        method_name: &str,
-        arg_index: usize,
-    ) -> Option<bool> {
-        let DeclOrigin::Source(file) = owner.origin(self.db) else {
-            return None;
-        };
-        let sf = self.db.lookup_file(file)?;
-        let tree = item_tree(self.db, sf);
-        let owner_fqn = owner.fqn(self.db);
-        for item in tree.items.iter() {
-            let Item::Class(cls) = item else { continue };
-            let Some(cls_name) = &cls.name else { continue };
-            let cls_fqn = FqName::from_segments(owner_fqn.package.as_str(), &[cls_name.as_str()]);
-            if cls_fqn != owner_fqn {
-                continue;
-            }
-            for member in cls.members.iter() {
-                let MemberItem::Method(f) = member else {
-                    continue;
-                };
-                if f.name.as_str() != method_name {
-                    continue;
-                }
-                if !f.modifiers.is_inline() {
-                    return Some(false);
-                }
-                return Some(match f.params.get(arg_index) {
-                    Some(p) => {
-                        !p.modifiers.contains(Modifiers::NOINLINE)
-                            && !p.modifiers.contains(Modifiers::CROSSINLINE)
-                    }
-                    // A trailing lambda beyond the declared positional params of
-                    // an inline function is its inline lambda parameter.
-                    None => true,
-                });
-            }
-        }
-        None
-    }
-}
-
-/// The base `TypeId` of an applied class type, if any.
-fn base_type_id<'db>(db: &'db dyn Db, ty: vlie_types::Type<'db>) -> Option<TypeId<'db>> {
-    match ty.kind(db) {
-        vlie_types::TypeKind::Applied { base, .. } => Some(*base),
-        _ => None,
+        });
+        vlie_infer::inline_argument_is_transparent(
+            self.db,
+            self.body,
+            self.source_map,
+            call_expr,
+            arg_index,
+            selected,
+            |expr| self.infer.expr_types.get(expr),
+        )
     }
 }
 

@@ -80,6 +80,7 @@ pub(crate) fn kotlin_cfg<'db>(
     scopes: &BodyScopes<'db>,
     compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
+    nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     nothing_calls: &FxHashSet<ExprId<'db>>,
 ) -> Cfg<'db> {
     let constants = Default::default();
@@ -88,6 +89,7 @@ pub(crate) fn kotlin_cfg<'db>(
     builder.kotlin = Some(KotlinFlow {
         compound_assign_rebinds,
         called_in_place,
+        nonlocal_loop_jumps,
         nothing_calls,
         finallys: Vec::new(),
     });
@@ -120,6 +122,7 @@ fn share_declared_with_value<'db>(cfg: &mut Cfg<'db>, declared: &Arc<FxHashSet<B
 }
 
 struct LoopFrame<'db> {
+    expr: ExprId<'db>,
     label: Option<LabelId>,
     continue_target: BasicBlockId<'db>,
     break_target: BasicBlockId<'db>,
@@ -225,6 +228,7 @@ struct CfgBuilder<'a, 'db> {
     lambda_body: bool,
     /// See [`Cfg::nonlocal_returns`].
     nonlocal_returns: Vec<BasicBlockId<'db>>,
+    nonlocal_loop_exits: Vec<(ExprId<'db>, BasicBlockId<'db>)>,
     /// The lambda whose body the graph lowers, if it is one's.
     enclosing_lambda: Option<ExprId<'db>>,
     kotlin: Option<KotlinFlow<'a, 'db>>,
@@ -241,6 +245,7 @@ struct KotlinFlow<'a, 'db> {
     /// Whether the lambda is run at least once before the call it is passed
     /// to completes ([`crate::NestedGraph::called_in_place`]).
     called_in_place: &'a dyn Fn(ExprId<'db>) -> bool,
+    nonlocal_loop_jumps: &'a dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     /// Calls whose inferred return type is non-null Nothing.
     nothing_calls: &'a FxHashSet<ExprId<'db>>,
 }
@@ -294,6 +299,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             nested: Vec::new(),
             lambda_body: false,
             nonlocal_returns: Vec::new(),
+            nonlocal_loop_exits: Vec::new(),
             enclosing_lambda: None,
             kotlin: None,
         }
@@ -369,6 +375,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             nested: self.nested.into_boxed_slice(),
             lambda_body: self.lambda_body,
             nonlocal_returns: self.nonlocal_returns.into_boxed_slice(),
+            nonlocal_loop_exits: self.nonlocal_loop_exits.into_boxed_slice(),
         };
         (cfg, self.declared_with_value)
     }

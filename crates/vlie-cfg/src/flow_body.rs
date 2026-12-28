@@ -103,6 +103,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
             None => bwsm.body.bindings[b].is_mutable,
         },
         &|lambda| infer.is_called_in_place(lambda),
+        &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
         nothing_calls,
     )
 }
