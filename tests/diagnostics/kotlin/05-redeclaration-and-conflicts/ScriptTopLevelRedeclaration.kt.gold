@@ -1,4 +1,6 @@
 ## Source
+// No single-invocation kotlinc verdict: kotlinc compiles .kts scripts separately
+// from .kt sources in the same package.
 // ===== file: Other.kt =====
 package p
 
@@ -17,5 +19,5 @@ val x = 2
 
 ## Diagnostics
   (count: 2)
-K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  10:7..10:8    "A"
-K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  14:5..14:6    "x"
+K05002    KClassifierRedeclaration             Redeclaration: 'A' is already declared as a classifier in this scope. Rename one declaration.  12:7..12:8    "A"
+K05001    KRedeclaration                       Conflicting declarations: 'x' is declared more than once in this scope. Rename or remove one declaration.  16:5..16:6    "x"

@@ -412,7 +412,8 @@ fn type_node_key(
 
 /// Expand `tr` at `at` only when lexical scope selects a typealias (never
 /// letting an outer file-level alias shadow a nearer enclosing class or type
-/// parameter).
+/// parameter), expanding directly from the resolved `TypeAliasLoc` so renamed
+/// imports of nested aliases and library aliases expand accurately.
 fn expand_type_alias_at(
     cx: &SemanticContext<'_>,
     at: &SyntaxNode,
@@ -420,16 +421,7 @@ fn expand_type_alias_at(
 ) -> Option<TypeRef> {
     let loc = cx.type_alias_loc_at(at, tr)?;
     let db = cx.db();
-    let file = cx.file().file_id(db);
-    match loc {
-        vlie_def::TypeAliasLoc::Member { owner, .. } => {
-            let enclosing = vlie_def::class_and_enclosing(db, owner);
-            vlie_def::expand_enclosing_type_alias(db, file, &enclosing, tr)
-        }
-        vlie_def::TypeAliasLoc::Source { .. } | vlie_def::TypeAliasLoc::Library { .. } => {
-            vlie_def::expand_type_alias(db, file, tr)
-        }
-    }
+    vlie_def::expand_type_alias_loc(db, cx.file().file_id(db), loc, tr)
 }
 
 /// Canonicalize a `TypeRef` to a comparable string, resolving every named head to

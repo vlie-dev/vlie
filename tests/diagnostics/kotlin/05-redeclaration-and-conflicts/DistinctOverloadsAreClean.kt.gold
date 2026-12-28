@@ -1,12 +1,22 @@
 ## Source
 //! expect: none
 //! tests: K05003 distinct-overloads
-fun f(x: Int) {}
-fun f(x: String) {}
-fun f(x: Int, y: Int) {}
-fun f(x: Int?) {}
-fun f(x: List<Int>) {}
-fun f(x: List<String>) {}
+//! verdict: kotlinc 2.4.20 accept h=f297ec82ea133127
+class A
+class B
+
+fun ok(x: A) {}
+
+fun ok(x: B) {}
+
+fun ok(x: A, y: B) {}
+
+@JvmName("okNullable")
+fun ok(x: A?) {}
+
+fun A.ext() {}
+
+fun B.ext() {}
 
 ## Diagnostics
   (count: 0)

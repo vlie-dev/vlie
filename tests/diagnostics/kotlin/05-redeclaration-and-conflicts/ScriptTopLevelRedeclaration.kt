@@ -1,3 +1,5 @@
+// No single-invocation kotlinc verdict: kotlinc compiles .kts scripts separately
+// from .kt sources in the same package.
 // ===== file: Other.kt =====
 package p
 

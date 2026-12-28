@@ -30,6 +30,8 @@ revised: 2026-12-28
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileExpectActualClean.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberTypeAliasReceiverRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberTypeAliasShadowedByNestedClassClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt]
 
@@ -54,6 +56,7 @@ MUST NOT collide.
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileDifferentPackagesClean.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileSeparateModulesClean.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileExpectActualClean.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/NestedClassifierRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt]
 

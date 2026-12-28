@@ -138,61 +138,64 @@ Each condition each code's rule has, and so each fixture the theme needs
 (`REQ-9433`). A near miss is a condition `kotlinc` accepts, tested by a
 fixture that names it with `//! tests:` and expects nothing.
 
-| Code     | Condition                                 | Kind         | What the fixture shows                                                                                                   |
-| -------- | ----------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `K05001` | `duplicate-top-level-property`            | `fires`      | two top-level properties of one name in the same file collide at both sites                                              |
-| `K05001` | `duplicate-member-property`               | `fires`      | two member properties of one name in one class body collide                                                              |
-| `K05001` | `cross-file-property`                     | `fires`      | two top-level properties of one name in different files of one package collide in the later file                         |
-| `K05001` | `cross-file-property-reversed`            | `fires`      | two top-level properties of one name in different files of one package collide in the earlier file                       |
-| `K05001` | `cross-file-private-collides-with-public` | `fires`      | a `private` top-level property collides with a non-`private` property of the same name in another file of the package    |
-| `K05001` | `same-receiver-property`                  | `fires`      | two extension properties on the same resolved receiver type collide at both sites                                        |
-| `K05001` | `typealias-expanded-receiver`             | `fires`      | two top-level extension properties whose receivers match after typealias expansion collide across files                  |
-| `K05001` | `typealias-expanded-context`              | `fires`      | two top-level properties whose `context(...)` parameter types match after typealias expansion collide across files       |
-| `K05001` | `member-scoped-typealias-receiver`        | `fires`      | two member extension properties whose receivers match through an enclosing class's `typealias` collide                   |
-| `K05001` | `script-top-level-property`               | `fires`      | duplicate top-level properties inside a `.kts` script collide per file while ignoring `.kt` files of the same package    |
-| `K05001` | `recovery-after-redeclaration`            | `recovery`   | code after a colliding top-level property continues to analyze cleanly and reports the fault once per site               |
-| `K05001` | `distinct-packages`                       | `near-miss`  | top-level properties of the same name in different packages do not collide                                               |
-| `K05001` | `distinct-modules`                        | `near-miss`  | top-level properties of the same name in different modules do not collide                                                |
-| `K05001` | `cross-file-private-properties`           | `near-miss`  | two `private` top-level properties of one name in different files of one package do not collide                          |
-| `K05001` | `public-ignores-other-file-private`       | `near-miss`  | a public top-level property does not collide with a `private` property of the same name in another file                  |
-| `K05001` | `hidden-by-deprecation`                   | `near-miss`  | a property annotated `@Deprecated(..., level = DeprecationLevel.HIDDEN)` does not collide across files                   |
-| `K05001` | `expect-actual-pair`                      | `near-miss`  | an `expect`/`actual` top-level property pair in one package and compilation scope is excluded from `K05001`              |
-| `K05001` | `distinct-receivers-and-contexts`         | `near-miss`  | properties of one name with distinct extension receivers or context parameters do not collide                            |
-| `K05001` | `shadowed-typealias-in-class`             | `near-miss`  | a nested class shadowing a file-level `typealias` is not expanded to the alias's target in member receiver comparison    |
-| `K05001` | `type-parameter-receiver`                 | `unknown`    | extension properties whose receiver contains an unresolvable type parameter stay silent rather than guessing a collision |
-| `K05001` | -                                         | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
-| `K05001` | -                                         | `binary`     | redeclaration applies only to source declarations in the current compilation                                             |
-| `K05001` | -                                         | `configured` | fixed `Error` severity; not configurable                                                                                 |
-| `K05001` | -                                         | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
-| `K05002` | `duplicate-class-and-typealias`           | `fires`      | a `class` and a `typealias` of one name in the same file collide at both sites                                           |
-| `K05002` | `duplicate-top-level-class`               | `fires`      | two top-level classes of one name in the same file collide at both sites                                                 |
-| `K05002` | `duplicate-object-and-class`              | `fires`      | an `object` and a `class` of one name in the same file collide at both sites                                             |
-| `K05002` | `cross-file-class`                        | `fires`      | two top-level classes of one name in different files of one package collide                                              |
-| `K05002` | `cross-file-typealias-and-class`          | `fires`      | a `typealias` in one file and a `class` in another file of one package report `K05002` on the `class`                    |
-| `K05002` | `cross-file-class-and-typealias`          | `fires`      | a `class` in one file and a `typealias` in another file of one package report `K05002` on the `typealias`                |
-| `K05002` | `script-top-level-classifier`             | `fires`      | duplicate top-level classifiers inside a `.kts` script collide per file while ignoring `.kt` files of the same package   |
-| `K05002` | `recovery-after-redeclaration`            | `recovery`   | code after a colliding top-level classifier continues to analyze cleanly and reports the fault once per site             |
-| `K05002` | `distinct-packages`                       | `near-miss`  | classifiers of the same name in different packages do not collide                                                        |
-| `K05002` | `distinct-modules`                        | `near-miss`  | classifiers of the same name in different modules do not collide                                                         |
-| `K05002` | `expect-actual-pair`                      | `near-miss`  | an `expect`/`actual` top-level classifier pair in one package and compilation scope is excluded from `K05002`            |
-| `K05002` | -                                         | `unknown`    | classifier identity depends only on package and simple name, not resolved types                                          |
-| `K05002` | -                                         | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
-| `K05002` | -                                         | `binary`     | redeclaration applies only to source declarations in the current compilation                                             |
-| `K05002` | -                                         | `configured` | fixed `Error` severity; not configurable                                                                                 |
-| `K05002` | -                                         | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
-| `K05003` | `same-params`                             | `fires`      | two top-level functions with the same name and resolved parameter types conflict                                         |
-| `K05003` | `generic-and-nullable`                    | `fires`      | two functions with matching generic or nullable parameter types conflict                                                 |
-| `K05003` | `in-class`                                | `fires`      | two member functions in one class body with the same signature conflict                                                  |
-| `K05003` | `same-type-parameters`                    | `fires`      | two functions with the same type-parameter arity and parameter types conflict                                            |
-| `K05003` | `bounds-alone-differ`                     | `fires`      | two functions whose type-parameter bounds alone differ conflict                                                          |
-| `K05003` | `deeply-nested-generic-params`            | `fires`      | two functions with deeply nested resolved generic parameter types (>8 levels) still conflict                             |
-| `K05003` | `distinct-overloads`                      | `near-miss`  | functions with distinct parameter types, arity, or nullability do not conflict                                           |
-| `K05003` | -                                         | `unknown`    | functions with unresolved or type-parameter signatures are skipped                                                       |
-| `K05003` | -                                         | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
-| `K05003` | -                                         | `binary`     | single-file check inspects only source declarations in the current file                                                  |
-| `K05003` | -                                         | `recovery`   | reporting a later overload leaves earlier overloads active for resolution                                                |
-| `K05003` | -                                         | `configured` | fixed `Error` severity; not configurable                                                                                 |
-| `K05003` | -                                         | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
+| Code     | Condition                                    | Kind         | What the fixture shows                                                                                                   |
+| -------- | -------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| `K05001` | `duplicate-top-level-property`               | `fires`      | two top-level properties of one name in the same file collide at both sites                                              |
+| `K05001` | `duplicate-member-property`                  | `fires`      | two member properties of one name in one class body collide                                                              |
+| `K05001` | `cross-file-property`                        | `fires`      | two top-level properties of one name in different files of one package collide in the later file                         |
+| `K05001` | `cross-file-property-reversed`               | `fires`      | two top-level properties of one name in different files of one package collide in the earlier file                       |
+| `K05001` | `cross-file-private-collides-with-public`    | `fires`      | a `private` top-level property collides with a non-`private` property of the same name in another file of the package    |
+| `K05001` | `same-receiver-property`                     | `fires`      | two extension properties on the same resolved receiver type collide at both sites                                        |
+| `K05001` | `typealias-expanded-receiver`                | `fires`      | two top-level extension properties whose receivers match after typealias expansion collide across files                  |
+| `K05001` | `typealias-expanded-context`                 | `fires`      | two top-level properties whose `context(...)` parameter types match after typealias expansion collide across files       |
+| `K05001` | `member-scoped-typealias-receiver`           | `fires`      | two member extension properties whose receivers match through an enclosing class's `typealias` collide                   |
+| `K05001` | `member-renamed-imported-typealias`          | `fires`      | two member extension properties where one receiver uses a renamed import of a nested `typealias` collide                 |
+| `K05001` | `member-renamed-imported-typealias-distinct` | `near-miss`  | two member extension properties on renamed imports of nested `typealias`es with distinct targets do not collide          |
+| `K05001` | `script-top-level-property`                  | `fires`      | duplicate top-level properties inside a `.kts` script collide per file while ignoring `.kt` files of the same package    |
+| `K05001` | `recovery-after-redeclaration`               | `recovery`   | code after a colliding top-level property continues to analyze cleanly and reports the fault once per site               |
+| `K05001` | `distinct-packages`                          | `near-miss`  | top-level properties of the same name in different packages do not collide                                               |
+| `K05001` | `distinct-modules`                           | `near-miss`  | top-level properties of the same name in different modules do not collide                                                |
+| `K05001` | `cross-file-private-properties`              | `near-miss`  | two `private` top-level properties of one name in different files of one package do not collide                          |
+| `K05001` | `public-ignores-other-file-private`          | `near-miss`  | a public top-level property does not collide with a `private` property of the same name in another file                  |
+| `K05001` | `hidden-by-deprecation`                      | `near-miss`  | a property annotated `@Deprecated(..., level = DeprecationLevel.HIDDEN)` does not collide across files                   |
+| `K05001` | `expect-actual-pair`                         | `near-miss`  | an `expect`/`actual` top-level property pair in one package and compilation scope is excluded from `K05001`              |
+| `K05001` | `distinct-receivers-and-contexts`            | `near-miss`  | properties of one name with distinct extension receivers or context parameters do not collide                            |
+| `K05001` | `shadowed-typealias-in-class`                | `near-miss`  | a nested class shadowing a file-level `typealias` is not expanded to the alias's target in member receiver comparison    |
+| `K05001` | `type-parameter-receiver`                    | `unknown`    | extension properties whose receiver contains an unresolvable type parameter stay silent rather than guessing a collision |
+| `K05001` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
+| `K05001` | -                                            | `binary`     | redeclaration applies only to source declarations in the current compilation                                             |
+| `K05001` | -                                            | `configured` | fixed `Error` severity; not configurable                                                                                 |
+| `K05001` | -                                            | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
+| `K05002` | `duplicate-class-and-typealias`              | `fires`      | a `class` and a `typealias` of one name in the same file collide at both sites                                           |
+| `K05002` | `duplicate-top-level-class`                  | `fires`      | two top-level classes of one name in the same file collide at both sites                                                 |
+| `K05002` | `duplicate-object-and-class`                 | `fires`      | an `object` and a `class` of one name in the same file collide at both sites                                             |
+| `K05002` | `duplicate-nested-classifier`                | `fires`      | two nested classifiers of one name in one class body collide at the later declaration                                    |
+| `K05002` | `cross-file-class`                           | `fires`      | two top-level classes of one name in different files of one package collide                                              |
+| `K05002` | `cross-file-typealias-and-class`             | `fires`      | a `typealias` in one file and a `class` in another file of one package report `K05002` on the `class`                    |
+| `K05002` | `cross-file-class-and-typealias`             | `fires`      | a `class` in one file and a `typealias` in another file of one package report `K05002` on the `typealias`                |
+| `K05002` | `script-top-level-classifier`                | `fires`      | duplicate top-level classifiers inside a `.kts` script collide per file while ignoring `.kt` files of the same package   |
+| `K05002` | `recovery-after-redeclaration`               | `recovery`   | code after a colliding top-level classifier continues to analyze cleanly and reports the fault once per site             |
+| `K05002` | `distinct-packages`                          | `near-miss`  | classifiers of the same name in different packages do not collide                                                        |
+| `K05002` | `distinct-modules`                           | `near-miss`  | classifiers of the same name in different modules do not collide                                                         |
+| `K05002` | `expect-actual-pair`                         | `near-miss`  | an `expect`/`actual` top-level classifier pair in one package and compilation scope is excluded from `K05002`            |
+| `K05002` | -                                            | `unknown`    | classifier identity depends only on package and simple name, not resolved types                                          |
+| `K05002` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
+| `K05002` | -                                            | `binary`     | redeclaration applies only to source declarations in the current compilation                                             |
+| `K05002` | -                                            | `configured` | fixed `Error` severity; not configurable                                                                                 |
+| `K05002` | -                                            | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
+| `K05003` | `same-params`                                | `fires`      | two top-level functions with the same name and resolved parameter types conflict                                         |
+| `K05003` | `generic-and-nullable`                       | `fires`      | two functions with matching generic or nullable parameter types conflict                                                 |
+| `K05003` | `in-class`                                   | `fires`      | two member functions in one class body with the same signature conflict                                                  |
+| `K05003` | `same-type-parameters`                       | `fires`      | two functions with the same type-parameter arity and parameter types conflict                                            |
+| `K05003` | `bounds-alone-differ`                        | `fires`      | two functions whose type-parameter bounds alone differ conflict                                                          |
+| `K05003` | `deeply-nested-generic-params`               | `fires`      | two functions with deeply nested resolved generic parameter types (>8 levels) still conflict                             |
+| `K05003` | `distinct-overloads`                         | `near-miss`  | functions with distinct parameter types, arity, or nullability do not conflict                                           |
+| `K05003` | -                                            | `unknown`    | functions with unresolved or type-parameter signatures are skipped                                                       |
+| `K05003` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
+| `K05003` | -                                            | `binary`     | single-file check inspects only source declarations in the current file                                                  |
+| `K05003` | -                                            | `recovery`   | reporting a later overload leaves earlier overloads active for resolution                                                |
+| `K05003` | -                                            | `configured` | fixed `Error` severity; not configurable                                                                                 |
+| `K05003` | -                                            | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
 
 ## Failure paths
 
