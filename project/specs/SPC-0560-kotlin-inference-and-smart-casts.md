@@ -882,8 +882,8 @@ pub(crate) enum Narrowing<'db> {
   `||` or `|` it sees the negative facts. A true conjunction combines
   both positive sets and a false disjunction combines both negative
   sets, also when a negation exchanges those outcomes (`REQ-2255`). A
-  write in a later operand invalidates earlier facts for that target
-  and every place read through it before the walk applies the guard to
+  write in a later operand invalidates earlier facts for that target and
+  every place read through it before the walk applies the guard to
   either branch (`REQ-2252`).
 - The logical right operand, Elvis fallback, and safe-call operation
   join with their entry. Assertions and throw contracts in these regions
