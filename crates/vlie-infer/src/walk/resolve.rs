@@ -5869,18 +5869,28 @@ pub(super) fn member_closure_complete<'db>(
 
 /// Whether a source or a class file declares `receiver`'s class and each of
 /// its supertypes, so that its members are all there to read: a Kotlin
-/// builtin no library declares has a model without members.
+/// builtin no library declares has a model without members. Every Kotlin class
+/// implicitly extends `kotlin.Any`, whose language-defined root does not make
+/// a declared class's own hierarchy unknown when the compilation has no
+/// standard library.
 pub(super) fn every_class_is_declared<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
 ) -> bool {
-    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
-    std::iter::once(receiver)
-        .chain(supertypes.iter().copied())
-        .all(|ty| match ty.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => !matches!(base.origin_ref(ctx.db), DeclOrigin::Error),
-            _ => false,
-        })
+    let declared = |ty: Type<'db>, allow_root: bool| match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            !matches!(base.origin_ref(ctx.db), DeclOrigin::Error)
+                || (allow_root && base.is(ctx.db, vlie_salsa::WellKnownType::KotlinAny))
+        }
+        _ => false,
+    };
+    if !declared(receiver, false) {
+        return false;
+    }
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver)
+        .iter()
+        .copied()
+        .all(|ty| declared(ty, true))
 }
 
 pub(super) fn supertypes_fully_resolved<'db>(

@@ -98,10 +98,24 @@ from Java names.
 - When no library declares the builtin, the lookup mints a stable
   `TypeId` with `DeclOrigin::Error` and the builtin's own name,
   `kotlin.collections.List` for `List`, backed by `KotlinBuiltinDecl`
-  (REQ-2150, REQ-9108).
+  (REQ-2150, REQ-9108). `KotlinBuiltinDecl` carries the reading
+  compilation (`with_compilation`) so its supertypes resolve in that
+  compilation's class view. Across compilations with differing standard
+  library visibility (such as a common source set without
+  `.kotlin_builtins` read from a refining JVM, JS, or Wasm view),
+  `vlie_def::canonical_in_view` and
+  `vlie_infer::platform_reading::canonicalize_type_in_view` map Kotlin
+  builtin identities to the identity the consuming compilation sees
+  (`SPC-0720`); for nested builtin members such as `Int.Companion` and
+  `Map.Entry`, the mapping applies when the reading compilation declares
+  that nested member, while a reader without a standard library keeps
+  the incoming identity.
 - `KotlinBuiltinDecl` models each builtin's package, `DeclKind`,
-  supertypes with their type arguments, and type parameters with their
-  variance, and has no members:
+  open/abstract modality (`open` on `Any` and `Throwable`, `abstract` on
+  `Number` and `Enum`), supertypes with their type arguments, and type
+  parameters with their variance. `kotlin.Any` also declares its three
+  universal methods (`equals`, `hashCode`, `toString`); other stand-ins
+  declare no members:
   - `kotlin`: `Any`, `Unit`, `Nothing`, `Number`, the signed and
     unsigned integers, `Float`, `Double`, `Char`, `Boolean`,
     `CharSequence`, `Comparable`, `String`, `Enum`, `Throwable`,

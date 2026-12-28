@@ -376,6 +376,7 @@ fn collect_supertypes<'db>(
     // walk unsubstituted.
     if let Some(clauses) = local_or_anonymous_clauses(db, current_base, current_args) {
         for (ty, clause_raw) in clauses {
+            let ty = crate::platform_reading::canonicalize_type_in_view(db, view, ty);
             let ty = match ty.kind(db) {
                 TypeKind::Applied { base, .. } if current_raw => {
                     erased_class_type(db, view, *base, ty.nullability(db))
@@ -1834,7 +1835,8 @@ fn supertype_view_from<'db>(
     if !matches!(
         class.origin(db),
         DeclOrigin::Source(_) | DeclOrigin::Bytecode
-    ) {
+    ) && !vlie_def::is_kotlin_builtin(class.fqn_ref(db))
+    {
         return None;
     }
     let decl = type_decl_in(db, view, class);

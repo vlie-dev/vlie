@@ -16,6 +16,15 @@ const PROBE: &str = "Probe.kt";
 
 /// A project holding `files` and the model `modules`, never synced again.
 pub(crate) fn project(modules: &Value, files: &[(&str, &str)]) -> tempfile::TempDir {
+    project_with_jars(modules, &json!([]), files)
+}
+
+/// [`project`] with a shared `jar_pool` that compilations reference by index.
+fn project_with_jars(
+    modules: &Value,
+    jar_pool: &Value,
+    files: &[(&str, &str)],
+) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
         let path = dir.path().join(path);
@@ -31,7 +40,12 @@ pub(crate) fn project(modules: &Value, files: &[(&str, &str)]) -> tempfile::Temp
             "package probe\n\nimport nowhere.Missing\n",
         );
     }
-    let model = json!({ "version": 3, "module_edges_complete": true, "modules": modules });
+    let model = json!({
+        "version": 3,
+        "module_edges_complete": true,
+        "jar_pool": jar_pool,
+        "modules": modules,
+    });
     write(".vlie/project.json", &model.to_string());
     dir
 }
@@ -676,4 +690,641 @@ fn a_class_name_is_a_value_by_the_companion_the_reader_sees() {
 #[test]
 fn a_platform_view_resolves_inline_callable_for_non_local_return() {
     inline_callables::run_non_local_return_check();
+}
+
+/// The JVM standard library fixture holding `kotlin/*.kotlin_builtins`.
+fn stdlib_slice_jar() -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/vlie-stubs/tests/fixtures/stdlib-slice.jar");
+    json!([{
+        "id": "org.jetbrains.kotlin:kotlin-stdlib:2.4.20",
+        "group": "org.jetbrains.kotlin",
+        "artifact": "kotlin-stdlib",
+        "version": "2.4.20",
+        "path": path.to_string_lossy(),
+        "scope": "jvm",
+    }])
+}
+
+/// Attach jar pool entry 0 to every named compilation of `module`.
+fn attach_stdlib_to(module: &mut Value, compilations: &[&str]) {
+    module["dependency_refs"] = json!(
+        compilations
+            .iter()
+            .map(|scope| json!({ "ref": 0, "scope": scope }))
+            .collect::<Vec<_>>()
+    );
+    for compilation in module["compilations"].as_array_mut().unwrap() {
+        let name = compilation["name"].as_str().unwrap();
+        if compilations.contains(&name) {
+            compilation["classpath"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "ref": 0 }));
+        }
+    }
+}
+
+/// A common property declared with `Int` stays compatible with `Int` in a
+/// refining JVM view whose classpath supplies the JVM standard library,
+/// while an incompatible type (`Boolean`) is still reported uniformly.
+#[test]
+fn a_common_property_initializer_matches_a_platform_stdlib_type() {
+    let mut app = module("app", COMMON_AND_JVM, &[]);
+    attach_stdlib_to(&mut app, &["jvmMain"]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &stdlib_slice_jar(),
+        &[
+            (
+                "app/commonMain/Common.kt",
+                "package p\n\n\
+                 class Counter {\n    \
+                 var current: Int = 0\n    \
+                 inner class Mark {\n        \
+                 val start: Int = current\n        \
+                 val wrong: Boolean = current\n    \
+                 }\n\
+                 }\n",
+            ),
+            (
+                "app/jvmMain/Jvm.kt",
+                "package p\n\n\
+                 fun read(counter: Counter): Int {\n    \
+                 val ok: Int = counter.current\n    \
+                 val bad: Boolean = counter.current\n    \
+                 return ok\n\
+                 }\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Common.kt:6 K08001",
+            "app/jvmMain/Jvm.kt:4 K08001",
+        ]
+    );
+    let found = diagnostics(dir.path());
+    let common_msg = found
+        .iter()
+        .find(|d| d["file"] == "app/commonMain/Common.kt")
+        .unwrap()["message"]
+        .as_str()
+        .unwrap();
+    assert!(!common_msg.contains("[only in"), "{common_msg}");
+}
+
+/// An inherited common method taking `String` parameters stays callable with
+/// `String` literals in a refining JVM test view whose classpath supplies
+/// the JVM standard library, while an incompatible argument (`Boolean` for
+/// `Int`) is still reported uniformly.
+#[test]
+fn a_common_inherited_call_matches_a_platform_stdlib_parameter_type() {
+    let sets: &[(&str, &str, &[&str])] = &[
+        ("commonMain", "common", &[]),
+        ("jvmMain", "jvm", &["commonMain"]),
+        ("commonTest", "common", &[]),
+        ("jvmTest", "jvm", &["commonTest"]),
+    ];
+    let mut app = module("app", sets, &[]);
+    for compilation in app["compilations"].as_array_mut().unwrap() {
+        match compilation["name"].as_str().unwrap() {
+            "commonTest" => {
+                compilation["depends_on"] = json!(["commonMain"]);
+                compilation["friend_compilations"] = json!(["commonMain"]);
+            }
+            "jvmTest" => {
+                compilation["depends_on"] = json!(["jvmMain"]);
+                compilation["friend_compilations"] = json!(["jvmMain"]);
+            }
+            _ => {}
+        }
+    }
+    attach_stdlib_to(&mut app, &["jvmMain", "jvmTest"]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &stdlib_slice_jar(),
+        &[
+            (
+                "app/commonTest/Suite.kt",
+                "package p\n\n\
+                 open class Base {\n    \
+                 fun checkName(name: String, expected: String) = name == expected\n    \
+                 fun checkCount(n: Int) = n > 0\n\
+                 }\n\n\
+                 class Suite : Base() {\n    \
+                 fun run() = checkName(\"sample\", \"sample\")\n    \
+                 fun bad() = checkCount(true)\n\
+                 }\n",
+            ),
+            (
+                "app/jvmTest/JvmSuite.kt",
+                "package p\n\n\
+                 class JvmSuite : Base() {\n    \
+                 fun jvmRun() = checkName(\"sample\", \"sample\")\n    \
+                 fun jvmBad() = checkCount(true)\n\
+                 }\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonTest/Suite.kt:9 K11003",
+            "app/jvmTest/JvmSuite.kt:4 K11003",
+        ]
+    );
+    let found = diagnostics(dir.path());
+    let common_msg = found
+        .iter()
+        .find(|d| d["file"] == "app/commonTest/Suite.kt")
+        .unwrap()["message"]
+        .as_str()
+        .unwrap();
+    assert!(!common_msg.contains("[only in"), "{common_msg}");
+}
+
+/// Builtin supertypes (`Number`, `Enum`), generic builtin containers
+/// (`List<String>`), and JVM overrides of common members stay compatible when
+/// only the platform compilation has the standard library, while real
+/// mismatches still fail.
+#[test]
+fn common_supertypes_generics_and_overrides_match_a_platform_stdlib() {
+    let mut app = module("app", COMMON_AND_JVM, &[]);
+    attach_stdlib_to(&mut app, &["jvmMain"]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &stdlib_slice_jar(),
+        &[
+            (
+                "app/commonMain/Common.kt",
+                "package p\n\n\
+                 enum class Color { RED }\n\n\
+                 interface Repo {\n    \
+                 val count: Int\n    \
+                 fun names(): List<String>\n    \
+                 fun label(id: Int): String\n\
+                 }\n\n\
+                 fun checkCommon(r: Repo, c: Color) {\n    \
+                 val n: Number = r.count\n    \
+                 val e: Enum<Color> = c\n    \
+                 val xs: List<String> = r.names()\n    \
+                 val bad: Boolean = r.count\n\
+                 }\n",
+            ),
+            (
+                "app/jvmMain/Jvm.kt",
+                "package p\n\n\
+                 class JvmRepo(override val count: Int, private val items: List<String>) : Repo {\n    \
+                 override fun names(): List<String> = items\n    \
+                 override fun label(id: Int): String = id.toString()\n\
+                 }\n\n\
+                 class BadRepo(private val items: List<String>) : Repo {\n    \
+                 override val count: String = \"\"\n    \
+                 override fun names(): List<String> = items\n    \
+                 override fun label(id: Int): Int = id\n\
+                 }\n\n\
+                 fun checkJvm(r: Repo, c: Color) {\n    \
+                 val n: Number = r.count\n    \
+                 val e: Enum<Color> = c\n    \
+                 val xs: List<String> = r.names()\n    \
+                 val s: String = r.label(1)\n    \
+                 val bad: Boolean = r.count\n\
+                 }\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Common.kt:14 K08001",
+            "app/jvmMain/Jvm.kt:10 K13007",
+            "app/jvmMain/Jvm.kt:18 K08001",
+            "app/jvmMain/Jvm.kt:8 K13008",
+        ]
+    );
+    let found = diagnostics(dir.path());
+    let common_msg = found
+        .iter()
+        .find(|d| d["file"] == "app/commonMain/Common.kt")
+        .unwrap()["message"]
+        .as_str()
+        .unwrap();
+    assert!(!common_msg.contains("[only in"), "{common_msg}");
+}
+
+/// Locate a `kotlinc` distribution library (`kotlin-stdlib-js.klib`,
+/// `kotlin-stdlib-wasm-js.klib`) beside the detected Kotlin stdlib or
+/// alongside `kotlinc` on `PATH`.
+fn kotlinc_lib(name: &str) -> Option<std::path::PathBuf> {
+    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib()
+        && let Some(candidate) = stdlib.parent().map(|dir| dir.join(name))
+        && candidate.is_file()
+    {
+        return Some(candidate);
+    }
+    let path_var = std::env::var_os("PATH")?;
+    for dir in std::env::split_paths(&path_var) {
+        let bin = dir.join(if cfg!(windows) {
+            "kotlinc.bat"
+        } else {
+            "kotlinc"
+        });
+        if !bin.is_file() {
+            continue;
+        }
+        let resolved = std::fs::canonicalize(&bin).unwrap_or(bin);
+        if let Some(candidate) = resolved
+            .parent()
+            .and_then(|p| p.parent())
+            .map(|root| root.join("lib").join(name))
+            && candidate.is_file()
+        {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// `kotlin.Any` members (`toString`, `hashCode`, `equals`) work across
+/// classes, data classes, enums, interfaces, and objects in both a stdlib-less
+/// common compilation and a refining JVM view, and written builtin supertypes
+/// (`Throwable`, `kotlin.Throwable`, `Comparable<T>`) keep their hierarchy and
+/// open modality in both views.
+#[test]
+fn common_any_members_and_written_builtin_supertypes_work_across_views() {
+    let mut app = module("app", COMMON_AND_JVM, &[]);
+    attach_stdlib_to(&mut app, &["jvmMain"]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &stdlib_slice_jar(),
+        &[
+            (
+                "app/commonMain/Common.kt",
+                "package p\n\n\
+                 class C\n\
+                 data class D(val x: Int)\n\
+                 enum class E { A }\n\
+                 interface I\n\
+                 object O\n\n\
+                 class Custom {\n    \
+                 override fun toString(): String = \"custom\"\n    \
+                 override fun hashCode(): Int = 1\n    \
+                 override fun equals(other: Any?): Boolean = other is Custom\n\
+                 }\n\n\
+                 open class MyError : Throwable()\n\
+                 open class QualError : kotlin.Throwable()\n\
+                 class V(val n: Int) : Comparable<V> {\n    \
+                 override fun compareTo(other: V): Int = 0\n\
+                 }\n\n\
+                 fun useCommon(c: C, d: D, e: E, i: I, o: O) {\n    \
+                 val s1: String = c.toString()\n    \
+                 val h1: Int = c.hashCode()\n    \
+                 val eq1: Boolean = c.equals(c)\n    \
+                 val s2: String = d.toString()\n    \
+                 val h2: Int = d.hashCode()\n    \
+                 val eq2: Boolean = d.equals(d)\n    \
+                 val s3: String = e.toString()\n    \
+                 val h3: Int = e.hashCode()\n    \
+                 val eq3: Boolean = e.equals(e)\n    \
+                 val s4: String = i.toString()\n    \
+                 val h4: Int = i.hashCode()\n    \
+                 val eq4: Boolean = i.equals(i)\n    \
+                 val s5: String = o.toString()\n    \
+                 val h5: Int = o.hashCode()\n    \
+                 val eq5: Boolean = o.equals(o)\n    \
+                 val t1: Throwable = MyError()\n    \
+                 val t2: Throwable = QualError()\n    \
+                 val cmp: Comparable<V> = V(1)\n    \
+                 val bad: Boolean = c.hashCode()\n\
+                 }\n\n\
+                 fun throwOk() {\n    \
+                 throw MyError()\n\
+                 }\n\n\
+                 fun throwBad() {\n    \
+                 throw C()\n\
+                 }\n",
+            ),
+            (
+                "app/jvmMain/Jvm.kt",
+                "package p\n\n\
+                 fun useJvm(c: C, d: D, e: E, i: I, o: O) {\n    \
+                 val s1: String = c.toString()\n    \
+                 val h1: Int = c.hashCode()\n    \
+                 val eq1: Boolean = c.equals(c)\n    \
+                 val s2: String = d.toString()\n    \
+                 val h2: Int = d.hashCode()\n    \
+                 val eq2: Boolean = d.equals(d)\n    \
+                 val s3: String = e.toString()\n    \
+                 val h3: Int = e.hashCode()\n    \
+                 val eq3: Boolean = e.equals(e)\n    \
+                 val s4: String = i.toString()\n    \
+                 val h4: Int = i.hashCode()\n    \
+                 val eq4: Boolean = i.equals(i)\n    \
+                 val s5: String = o.toString()\n    \
+                 val h5: Int = o.hashCode()\n    \
+                 val eq5: Boolean = o.equals(o)\n    \
+                 val t1: Throwable = MyError()\n    \
+                 val t2: Throwable = QualError()\n    \
+                 val cmp: Comparable<V> = V(1)\n    \
+                 val bad: Int = i.toString()\n\
+                 }\n\n\
+                 fun jvmThrowOk() {\n    \
+                 throw MyError()\n\
+                 }\n\n\
+                 fun jvmThrowBad() {\n    \
+                 throw C()\n\
+                 }\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Common.kt:39 K08001",
+            "app/commonMain/Common.kt:47 K23001",
+            "app/jvmMain/Jvm.kt:21 K08001",
+            "app/jvmMain/Jvm.kt:29 K23001",
+        ]
+    );
+    for d in diagnostics(dir.path()) {
+        let msg = d["message"].as_str().unwrap();
+        assert!(!msg.contains("[only in"), "{msg}");
+    }
+}
+
+/// Functional interfaces extending common interfaces with builtin parameter
+/// and return types, plus local classes and anonymous objects implementing
+/// common or builtin supertypes, stay compatible across common and JVM views.
+#[test]
+fn common_fun_interface_local_and_anonymous_supertypes_match_platform_stdlib() {
+    let mut app = module("app", COMMON_AND_JVM, &[]);
+    attach_stdlib_to(&mut app, &["jvmMain"]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &stdlib_slice_jar(),
+        &[
+            (
+                "app/commonMain/Common.kt",
+                "package p\n\n\
+                 interface BaseMapper {\n    \
+                 fun map(x: Int): String\n\
+                 }\n\n\
+                 fun interface StringMapper : BaseMapper\n\n\
+                 fun checkCommon() {\n    \
+                 val mapper = StringMapper { n -> n.toString() }\n    \
+                 val ok: String = mapper.map(1)\n    \
+                 val anon: Comparable<Int> = object : Comparable<Int> {\n        \
+                 override fun compareTo(other: Int): Int = 0\n    \
+                 }\n    \
+                 class Local : BaseMapper {\n        \
+                 override fun map(x: Int): String = x.toString()\n    \
+                 }\n    \
+                 val localOk: String = Local().map(2)\n    \
+                 val bad: Boolean = mapper.map(1).hashCode()\n\
+                 }\n",
+            ),
+            (
+                "app/jvmMain/Jvm.kt",
+                "package p\n\n\
+                 fun checkJvm() {\n    \
+                 val mapper = StringMapper { n -> n.toString() }\n    \
+                 val ok: String = mapper.map(1)\n    \
+                 val anon: Comparable<Int> = object : Comparable<Int> {\n        \
+                 override fun compareTo(other: Int): Int = 0\n    \
+                 }\n    \
+                 class Local : BaseMapper {\n        \
+                 override fun map(x: Int): String = x.toString()\n    \
+                 }\n    \
+                 val localOk: String = Local().map(2)\n    \
+                 val bad: Boolean = mapper.map(1).hashCode()\n\
+                 }\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Common.kt:18 K08001",
+            "app/jvmMain/Jvm.kt:12 K08001",
+        ]
+    );
+    for d in diagnostics(dir.path()) {
+        let msg = d["message"].as_str().unwrap();
+        assert!(!msg.contains("[only in"), "{msg}");
+    }
+}
+
+/// Common Kotlin declarations stay compatible in JS and Wasm platform views
+/// whose classpaths supply `kotlin-stdlib-js.klib` and
+/// `kotlin-stdlib-wasm-js.klib` while `commonMain` has no standard library.
+#[test]
+fn common_types_stay_compatible_in_js_and_wasm_stdlib_views() {
+    let Some(js_stdlib) = kotlinc_lib("kotlin-stdlib-js.klib") else {
+        vlie_common::testing::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
+        return;
+    };
+    let Some(wasm_stdlib) = kotlinc_lib("kotlin-stdlib-wasm-js.klib") else {
+        vlie_common::testing::lacks("a kotlinc distribution's kotlin-stdlib-wasm-js.klib", true);
+        return;
+    };
+    let sets: &[(&str, &str, &[&str])] = &[
+        ("commonMain", "common", &[]),
+        ("jsMain", "js", &["commonMain"]),
+        ("wasmJsMain", "wasm", &["commonMain"]),
+    ];
+    let mut app = module("app", sets, &[]);
+    app["dependency_refs"] = json!([
+        { "ref": 0, "scope": "jsMain" },
+        { "ref": 1, "scope": "wasmJsMain" },
+    ]);
+    for compilation in app["compilations"].as_array_mut().unwrap() {
+        match compilation["name"].as_str().unwrap() {
+            "jsMain" => compilation["classpath"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "ref": 0 })),
+            "wasmJsMain" => compilation["classpath"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "ref": 1 })),
+            _ => {}
+        }
+    }
+    let jars = json!([
+        {
+            "id": "kotlin:kotlin-stdlib-js:2.4.20",
+            "group": "kotlin",
+            "artifact": "kotlin-stdlib-js",
+            "version": "2.4.20",
+            "path": js_stdlib.to_string_lossy(),
+            "scope": "jsMain",
+        },
+        {
+            "id": "kotlin:kotlin-stdlib-wasm-js:2.4.20",
+            "group": "kotlin",
+            "artifact": "kotlin-stdlib-wasm-js",
+            "version": "2.4.20",
+            "path": wasm_stdlib.to_string_lossy(),
+            "scope": "wasmJsMain",
+        },
+    ]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &jars,
+        &[
+            (
+                "app/commonMain/Common.kt",
+                "package p\n\n\
+                 open class MyError : Throwable()\n\
+                 class Counter {\n    \
+                 var current: Int = 0\n    \
+                 fun describe(label: String): String = label\n\
+                 }\n\n\
+                 fun checkCommon(c: Counter) {\n    \
+                 val n: Int = c.current\n    \
+                 val s: String = c.describe(\"ok\")\n    \
+                 val t: Throwable = MyError()\n    \
+                 val bad: Boolean = c.current\n\
+                 }\n",
+            ),
+            (
+                "app/jsMain/Js.kt",
+                "package p\n\n\
+                 fun checkJs(c: Counter) {\n    \
+                 val n: Int = c.current\n    \
+                 val s: String = c.describe(\"js\")\n    \
+                 val t: Throwable = MyError()\n    \
+                 val bad: Boolean = c.current\n\
+                 }\n",
+            ),
+            (
+                "app/wasmJsMain/Wasm.kt",
+                "package p\n\n\
+                 fun checkWasm(c: Counter) {\n    \
+                 val n: Int = c.current\n    \
+                 val s: String = c.describe(\"wasm\")\n    \
+                 val t: Throwable = MyError()\n    \
+                 val bad: Boolean = c.current\n\
+                 }\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Common.kt:12 K08001",
+            "app/jsMain/Js.kt:6 K08001",
+            "app/wasmJsMain/Wasm.kt:6 K08001",
+        ]
+    );
+    for d in diagnostics(dir.path()) {
+        let msg = d["message"].as_str().unwrap();
+        assert!(!msg.contains("[only in"), "{msg}");
+    }
+}
+
+/// Declarations read from a composite metadata archive (`kmplib-metadata-1.0.jar`)
+/// in a stdlib-less `commonMain` stay compatible with `String` in a refining
+/// `jsMain` view carrying `kmplib-js-1.0.klib` and `kotlin-stdlib-js.klib`.
+#[test]
+fn common_metadata_klib_types_stay_compatible_with_platform_stdlib() {
+    let Some(js_stdlib) = kotlinc_lib("kotlin-stdlib-js.klib") else {
+        vlie_common::testing::lacks("a kotlinc distribution's kotlin-stdlib-js.klib", true);
+        return;
+    };
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("crates/vlie-stubs/tests/fixtures");
+    let sets: &[(&str, &str, &[&str])] = &[
+        ("commonMain", "common", &[]),
+        ("jsMain", "js", &["commonMain"]),
+    ];
+    let mut app = module("app", sets, &[]);
+    app["dependency_refs"] = json!([
+        { "ref": 0, "scope": "commonMain" },
+        { "ref": 1, "scope": "jsMain" },
+        { "ref": 2, "scope": "jsMain" },
+    ]);
+    for compilation in app["compilations"].as_array_mut().unwrap() {
+        match compilation["name"].as_str().unwrap() {
+            "commonMain" => compilation["classpath"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({ "ref": 0 })),
+            "jsMain" => {
+                let cp = compilation["classpath"].as_array_mut().unwrap();
+                cp.push(json!({ "ref": 1 }));
+                cp.push(json!({ "ref": 2 }));
+            }
+            _ => {}
+        }
+    }
+    let jars = json!([
+        {
+            "id": "fixture:kmplib:1.0",
+            "group": "fixture",
+            "artifact": "kmplib",
+            "version": "1.0",
+            "path": fixtures.join("kmplib-metadata-1.0.jar").to_string_lossy(),
+            "scope": "commonMain",
+        },
+        {
+            "id": "fixture:kmplib-js:1.0",
+            "group": "fixture",
+            "artifact": "kmplib-js",
+            "version": "1.0",
+            "path": fixtures.join("kmplib-js-1.0.klib").to_string_lossy(),
+            "scope": "jsMain",
+        },
+        {
+            "id": "kotlin:kotlin-stdlib-js:2.4.20",
+            "group": "kotlin",
+            "artifact": "kotlin-stdlib-js",
+            "version": "2.4.20",
+            "path": js_stdlib.to_string_lossy(),
+            "scope": "jsMain",
+        },
+    ]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &jars,
+        &[
+            (
+                "app/commonMain/Common.kt",
+                "package p\n\n\
+                 import fixture.lib.CommonApi\n\
+                 import fixture.lib.commonFun\n\n\
+                 fun take(s: String): String = s\n\n\
+                 fun checkCommon() {\n    \
+                 val a: String = CommonApi().greet()\n    \
+                 val b: Int = commonFun()\n    \
+                 val c: String = take(a)\n    \
+                 val bad: Boolean = commonFun()\n\
+                 }\n",
+            ),
+            (
+                "app/jsMain/Js.kt",
+                "package p\n\n\
+                 import fixture.lib.CommonApi\n\
+                 import fixture.lib.commonFun\n\n\
+                 fun checkJs() {\n    \
+                 val a: String = CommonApi().greet()\n    \
+                 val b: Int = commonFun()\n    \
+                 val c: String = take(a)\n    \
+                 val bad: Int = CommonApi().greet()\n\
+                 }\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/Common.kt:11 K08001",
+            "app/jsMain/Js.kt:9 K08001",
+        ]
+    );
+    for d in diagnostics(dir.path()) {
+        let msg = d["message"].as_str().unwrap();
+        assert!(!msg.contains("[only in"), "{msg}");
+    }
 }

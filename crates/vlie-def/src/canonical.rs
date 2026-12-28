@@ -99,11 +99,80 @@ fn member_class_file(db: &dyn Db, index: &TypeIndex<'_>, name: &str) -> Option<F
     })
 }
 
+/// Whether compilations in this workspace can resolve a Kotlin builtin
+/// (`kotlin.Int`, `kotlin.String`, `kotlin.collections.List`, …) to
+/// different identities: either a workspace source declares a builtin, or
+/// two compilations' class views disagree on whether the classpath supplies
+/// one (for example, a common source set with no `.kotlin_builtins` beside a
+/// platform compilation with `kotlin-stdlib`).
+#[salsa::tracked(returns(copy))]
+fn has_divergent_kotlin_builtins(db: &dyn Db) -> bool {
+    let Some(compilations) = db.file_compilations() else {
+        return false;
+    };
+    if compilations.compilations(db).len() < 2 {
+        return false;
+    }
+    let index = workspace_type_index(db);
+    for package in [
+        "kotlin",
+        "kotlin.collections",
+        "kotlin.sequences",
+        "kotlin.coroutines",
+    ] {
+        if index
+            .types_in_package(package)
+            .iter()
+            .any(|(_, tid)| crate::is_kotlin_builtin(tid.fqn_ref(db)))
+        {
+            return true;
+        }
+    }
+    let Some(classpath) = db.classpath() else {
+        return false;
+    };
+    let views = crate::decl_queries::class_views(db, compilations, classpath);
+    let mut unique: Vec<&crate::ClassView> = Vec::new();
+    let mut seen: FxHashSet<*const crate::ClassView> = FxHashSet::default();
+    for view in views.views() {
+        let ptr: *const crate::ClassView = std::sync::Arc::as_ptr(view);
+        if seen.insert(ptr) {
+            unique.push(view);
+        }
+    }
+    if unique.len() < 2 {
+        return false;
+    }
+    let classes = vlie_stubs::classpath_class_index(db, classpath);
+    let mut fqn = String::with_capacity(48);
+    for (package, name) in crate::decl_provider::kotlin_builtin_entries() {
+        fqn.clear();
+        fqn.push_str(package);
+        fqn.push('.');
+        fqn.push_str(name);
+        let copies: Vec<_> = classes.copies(&fqn).collect();
+        if copies.is_empty() {
+            continue;
+        }
+        let first = unique[0].pick(copies.iter().copied()).is_some();
+        if unique[1..]
+            .iter()
+            .any(|view| view.pick(copies.iter().copied()).is_some() != first)
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// Whether some compilation can read another class than a source signature
-/// names: a platform class of the same binary name, or the `actual` of an
-/// `expect` class.
+/// names: a platform class of the same binary name, the `actual` of an
+/// `expect` class, or a Kotlin builtin whose identity differs across
+/// compilations' classpaths.
 pub fn has_reader_dependent_sources(db: &dyn Db) -> bool {
-    !platform_shadowable_files(db).is_empty() || actuals::has_expect_classes(db)
+    !platform_shadowable_files(db).is_empty()
+        || actuals::has_expect_classes(db)
+        || has_divergent_kotlin_builtins(db)
 }
 
 /// Whether a source hierarchy can vary by reader. Conservatively retain the
@@ -123,6 +192,9 @@ pub(crate) fn source_refs_depend_on_reader<'db>(db: &'db dyn Db, tid: TypeId<'db
     let Some(source) = db.lookup_file(file) else {
         return false;
     };
+    if has_divergent_kotlin_builtins(db) && source.language(db).is_kotlin() {
+        return true;
+    }
     let tree = crate::extensions::source_declarations(db, source);
     crate::class_item_for_fqn(tree, &tid.fqn(db)).is_some_and(|class| {
         matches!(
@@ -139,8 +211,9 @@ pub(crate) fn source_refs_depend_on_reader<'db>(db: &'db dyn Db, tid: TypeId<'db
 
 /// The identity of a source or library class as read by this compilation:
 /// the `actual` it sees for an `expect` class, the platform class it reads
-/// in place of another compilation's output, else the class itself. Only
-/// potential collisions acquire a per-compilation memo.
+/// in place of another compilation's output, the reader's own Kotlin builtin
+/// declaration when another compilation resolved a builtin differently, else
+/// the class itself. Only potential collisions acquire a per-compilation memo.
 pub fn canonical_in_view<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -153,7 +226,37 @@ pub fn canonical_in_view<'db>(
     {
         return platform_class(db, view.declared(), tid).unwrap_or(tid);
     }
+    if view.compilation(db).is_some()
+        && has_divergent_kotlin_builtins(db)
+        && matches!(tid.origin_ref(db), DeclOrigin::Error | DeclOrigin::Bytecode)
+        && let Some(builtin) = builtin_in_view(db, view, tid)
+    {
+        return builtin;
+    }
     tid
+}
+
+/// The identity `view`'s compilation reads for a Kotlin builtin class (or a
+/// member nested in one, such as `Int.Companion` or `Map.Entry`), when `tid`
+/// names one.
+fn builtin_in_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    let fqn = tid.fqn_ref(db);
+    let (top, nested) = fqn.class_path.split_first()?;
+    if !crate::decl_provider::is_kotlin_builtin_named(&fqn.package, top) {
+        return None;
+    }
+    let view = view.declared();
+    let base = crate::kotlin_builtin_type_id_in_view(db, view, top)?;
+    if nested.is_empty() {
+        return Some(base);
+    }
+    nested.iter().try_fold(base, |outer, segment| {
+        crate::declared_nested_type_id_in(db, view, outer, segment)
+    })
 }
 
 #[salsa::tracked]
@@ -355,6 +458,119 @@ mod tests {
         }
         for (declaring, visible) in [(shared, true), (only, false), (path, true)] {
             assert_eq!(crate::compilation_sees(db, path, declaring), visible);
+        }
+    }
+
+    /// A common compilation without `kotlin-stdlib` and a refining platform
+    /// compilation with it resolve builtins to different origins;
+    /// `canonical_in_view` maps every builtin to the reader's own identity,
+    /// `KotlinBuiltinDecl` resolves its supertypes in the reader's view, and
+    /// `has_divergent_kotlin_builtins` tracks classpath changes cleanly.
+    #[test]
+    fn kotlin_builtins_canonicalize_to_each_compilations_view() {
+        use std::path::PathBuf;
+
+        use salsa::Setter;
+        use vlie_salsa::{ClasspathInput, JarEntry};
+
+        let stdlib = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../vlie-stubs/tests/fixtures/stdlib-slice.jar");
+        let mut fixture = TestDb::new();
+        let (_, common_file) = fixture.add_kotlin("package p\nclass C(val n: Int, val s: String)");
+        let (_, jvm_file) = fixture.add_kotlin("package p\nfun read(c: C): Int = c.n");
+        fixture.seal_workspace();
+
+        let pool = ClasspathInput::new(
+            fixture.db(),
+            Arc::from([JarEntry::new(stdlib.clone(), [0; 16])]),
+        );
+        fixture.db_mut().set_classpath(pool);
+
+        let comp = |archives: Vec<PathBuf>, parents: Vec<CompilationId>| Compilation {
+            archives: Some(archives.into()),
+            kmp_depends_on: parents,
+            ..Compilation::default()
+        };
+        let id = |compilation: &str| CompilationId {
+            module: SmolStr::new_static("app"),
+            name: SmolStr::new(compilation),
+        };
+        let common_id = id("commonMain");
+        let jvm_id = id("jvmMain");
+        let table = FileCompilations::new(
+            fixture.db(),
+            BTreeMap::from([(common_file, common_id.clone()), (jvm_file, jvm_id.clone())]),
+            BTreeMap::from([
+                (common_id.clone(), comp(vec![stdlib.clone()], Vec::new())),
+                (
+                    jvm_id.clone(),
+                    comp(vec![stdlib.clone()], vec![common_id.clone()]),
+                ),
+            ]),
+        );
+        fixture.db_mut().set_file_compilations(table);
+
+        // Uniform stdlib across both compilations: fast path stays off.
+        assert!(!has_divergent_kotlin_builtins(fixture.db()));
+
+        // Remove stdlib from `commonMain`: views now diverge on Kotlin builtins.
+        table.set_compilations(fixture.db_mut()).to(BTreeMap::from([
+            (common_id.clone(), comp(Vec::new(), Vec::new())),
+            (jvm_id.clone(), comp(vec![stdlib], vec![common_id.clone()])),
+        ]));
+        let db = fixture.db();
+        assert!(has_divergent_kotlin_builtins(db));
+        assert!(has_reader_dependent_sources(db));
+
+        let common_view = ClassViewKey::of_compilation(db, common_id);
+        let jvm_view = ClassViewKey::of_compilation(db, jvm_id);
+
+        for name in ["Int", "String", "Number", "List"] {
+            let common_tid = crate::kotlin_builtin_type_id_in_view(db, common_view, name).unwrap();
+            let jvm_tid = crate::kotlin_builtin_type_id_in_view(db, jvm_view, name).unwrap();
+            assert_eq!(common_tid.origin(db), DeclOrigin::Error, "{name}");
+            assert_eq!(jvm_tid.origin(db), DeclOrigin::Bytecode, "{name}");
+            assert_eq!(canonical_in_view(db, jvm_view, common_tid), jvm_tid);
+            assert_eq!(canonical_in_view(db, common_view, jvm_tid), common_tid);
+        }
+
+        // `KotlinBuiltinDecl` resolves `Int`'s supertypes in the reader's own view.
+        let common_int = crate::kotlin_builtin_type_id_in_view(db, common_view, "Int").unwrap();
+        let common_number =
+            crate::kotlin_builtin_type_id_in_view(db, common_view, "Number").unwrap();
+        assert_eq!(
+            crate::type_decl_in(db, common_view, common_int)
+                .binary_supertypes(db)
+                .and_then(|s| s.superclass),
+            Some(common_number)
+        );
+        let jvm_number = crate::kotlin_builtin_type_id_in_view(db, jvm_view, "Number").unwrap();
+        assert_eq!(
+            crate::type_decl_in(db, jvm_view, common_int)
+                .binary_supertypes(db)
+                .and_then(|s| s.superclass),
+            Some(jvm_number)
+        );
+
+        // Nested builtin members (`Int.Companion`, `Map.Entry`) canonicalize
+        // when the reading compilation declares that nested member; a reader
+        // without stdlib keeps the incoming identity because stand-in builtins
+        // declare no nested types.
+        for (pkg, outer, nested) in [
+            ("kotlin", "Int", "Companion"),
+            ("kotlin.collections", "Map", "Entry"),
+        ] {
+            let jvm_outer = crate::kotlin_builtin_type_id_in_view(db, jvm_view, outer).unwrap();
+            let jvm_nested =
+                crate::declared_nested_type_id_in(db, jvm_view, jvm_outer, nested).unwrap();
+            assert_eq!(jvm_nested.origin(db), DeclOrigin::Bytecode);
+            let error_nested = TypeId::new(
+                db,
+                DeclOrigin::Error,
+                FqName::from_segments(pkg, &[outer, nested]),
+            );
+            assert_eq!(canonical_in_view(db, jvm_view, error_nested), jvm_nested);
+            assert_eq!(canonical_in_view(db, common_view, jvm_nested), jvm_nested);
         }
     }
 }

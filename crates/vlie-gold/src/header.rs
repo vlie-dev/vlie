@@ -66,6 +66,11 @@
 //!   these. The verdict compiles them as it does any other build module, so
 //!   every file states its build module and its dependencies, and neither
 //!   `module-source-path: none` nor a `patcharchive/` file joins the header.
+//! - `no-stdlib-modules:` names the build modules, as `// MODULE:` lines name
+//!   them and separated by commas or spaces, whose compilation sees no
+//!   classpath archives (an empty `archives` list), modeling a common source
+//!   set compiled without `kotlin-stdlib` beside a refining platform
+//!   compilation that sees the full classpath.
 //! - `processors:` names the bundled processor plugins whose processor the
 //!   fixture's compilation runs, such as `lombok`: the harness enables each,
 //!   and the verdict's javac runs the processor from the archive
@@ -182,6 +187,10 @@ pub struct FixtureHeader {
     /// The build modules `test-modules:` marks as test compilations, each by
     /// its `// MODULE:` id.
     pub test_modules: Vec<String>,
+    /// The build modules `no-stdlib-modules:` compiles with an empty archive
+    /// list (`archives: Some([])`), modeling a common source set with no
+    /// standard library beside a platform compilation that sees the pool.
+    pub no_stdlib_modules: Vec<String>,
     /// The bundled processor plugins `processors:` names, whose processor
     /// the fixture's compilation runs: the harness enables them, and the
     /// verdict's javac puts the processor on its processor path (ADR-0686).
@@ -401,6 +410,18 @@ impl FixtureHeader {
                         header.test_modules.push(module.to_string());
                     }
                 }
+                "no-stdlib-modules" => {
+                    let mut count = 0;
+                    for module in value.split([',', ' ']).filter(|m| !m.is_empty()) {
+                        header.no_stdlib_modules.push(module.to_string());
+                        count += 1;
+                    }
+                    if count == 0 {
+                        return Err(error(
+                            "`no-stdlib-modules:` needs at least one module name".into(),
+                        ));
+                    }
+                }
                 other => return Err(error(format!("unknown header key {other:?}"))),
             }
         }
@@ -609,6 +630,14 @@ mod tests {
         assert_eq!(header.test_modules, [":a-test", ":b-test"]);
         let error = FixtureHeader::parse("//! test-modules: test\n").unwrap_err();
         assert!(error.message.contains("names build modules"), "{error}");
+    }
+
+    #[test]
+    fn no_stdlib_modules_names_modules() {
+        let header =
+            FixtureHeader::parse("//! no-stdlib-modules: commonMain, commonTest\n").unwrap();
+        assert_eq!(header.no_stdlib_modules, ["commonMain", "commonTest"]);
+        assert!(FixtureHeader::parse("//! no-stdlib-modules:\n").is_err());
     }
 
     #[test]

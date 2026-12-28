@@ -2571,10 +2571,12 @@ fn push_throwable_mismatch(
 }
 
 /// The non-null `kotlin.Throwable` (`java.lang.Throwable` when the Kotlin
-/// alias is not visible), or `None` when neither resolves.
+/// alias is not visible, or the modeled `kotlin.Throwable` builtin when no
+/// standard library is on the classpath).
 fn kotlin_throwable<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
     let base = vlie_def::resolve_type_id_from(ctx.db, ctx.file, "kotlin", "Throwable")
-        .or_else(|| vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Throwable"))?;
+        .or_else(|| vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Throwable"))
+        .or_else(|| vlie_def::kotlin_builtin_type_id_in_view(ctx.db, ctx.view, "Throwable"))?;
     Some(Type::new(
         ctx.db,
         TypeKind::Applied {

@@ -619,6 +619,17 @@ impl GoldWriter {
         }
         test_modules::check(&header, &files, !patch_archives.is_empty())
             .map_err(|message| HeaderError { line: 1, message })?;
+        for module in &header.no_stdlib_modules {
+            if !files
+                .iter()
+                .any(|f| f.module_id.as_deref() == Some(module.as_str()))
+            {
+                return Err(HeaderError {
+                    line: 1,
+                    message: format!("`no-stdlib-modules:` names {module:?}, which no file is of"),
+                });
+            }
+        }
         let mut placements = module_source_path_placements(&files, &file_ids, &header);
         for (file, &id) in files.iter().zip(&file_ids) {
             let Some(name) = file.name.as_deref() else {
@@ -682,6 +693,7 @@ impl GoldWriter {
             .iter()
             .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript));
         let per_module_compilations = !header.test_modules.is_empty()
+            || !header.no_stdlib_modules.is_empty()
             || !module_assignments.is_empty() && (has_kotlin || has_any_output_dir);
         if per_module_compilations {
             let id = |module: &str| vlie_salsa::CompilationId {
@@ -705,10 +717,15 @@ impl GoldWriter {
                     .get(&comp_id.module)
                     .cloned()
                     .or_else(|| class_output_dir.clone());
+                let archives = header
+                    .no_stdlib_modules
+                    .iter()
+                    .any(|m| m.as_str() == comp_id.module.as_str())
+                    .then(std::sync::Arc::default);
                 compilations
                     .entry(comp_id.clone())
                     .or_insert_with(|| vlie_salsa::Compilation {
-                        archives: None,
+                        archives,
                         depends_on: Vec::new(),
                         platform: None,
                         patches: std::sync::Arc::clone(&patches),

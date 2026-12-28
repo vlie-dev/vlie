@@ -78,10 +78,12 @@ pub struct MemberParameters<'db> {
     view: vlie_def::ClassViewKey<'db>,
 }
 
-/// Resolve a source signature type through a Kotlin supertype, preserving
-/// the arguments and nullability written at the point of inheritance.
+/// Resolve a source signature type through a Kotlin supertype in `view`,
+/// preserving the arguments and nullability written at the point of
+/// inheritance.
 pub fn kotlin_member_type<'db>(
     db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
     receiver: Type<'db>,
     reference: &TypeRef,
 ) -> Option<Type<'db>> {
@@ -97,6 +99,7 @@ pub fn kotlin_member_type<'db>(
         let arguments = crate::context::type_args_as_types(db, *base, args);
         ty = substitute_owner_type_params(db, *base, ty, &arguments, None);
     }
+    let ty = crate::platform_reading::canonicalize_identities_in_view(db, view, ty);
     (!mentions_error(db, ty)).then_some(ty)
 }
 
@@ -856,6 +859,25 @@ pub(crate) fn declared_signature<'db>(
                 expression_body: false,
             })
         }
+        DeclOrigin::Error if vlie_def::is_kotlin_builtin(owner.fqn_ref(db)) => {
+            Some(DeclaredSignature {
+                name: if constructor {
+                    String::from(vlie_def::CONSTRUCTOR_NAME)
+                } else {
+                    member.name.to_string()
+                },
+                params: decl.member_param_type_refs(db, member_index).into_vec(),
+                type_params: Vec::new(),
+                varargs: member.modifiers.contains(Modifiers::VARARG),
+                polymorphic_signature: false,
+                ret: (!constructor)
+                    .then(|| decl.member_type_ref(db, member_index))
+                    .flatten(),
+                throws: Vec::new(),
+                constructor,
+                expression_body: false,
+            })
+        }
         _ => None,
     }
 }
@@ -1190,7 +1212,7 @@ fn canonical_erased_name(
             .strip_prefix("kotlin.")
             .and_then(vlie_types::PrimitiveType::from_kotlin_name)
         {
-            return if nullable == Nullability::Nullable {
+            return if nullable != Nullability::NotNull {
                 primitive.boxed_class_name().to_owned()
             } else {
                 format!("{primitive:?}")
