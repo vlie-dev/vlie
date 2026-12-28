@@ -1,0 +1,35 @@
+{
+  "entries": [
+    {
+      "file": "build-logic/basics/src/main/kotlin/configureToolchain.kt",
+      "line": 10,
+      "code": "K06011"
+    },
+    {
+      "file": "build-logic/java-comment-preprocessor/src/main/kotlin/buildlogic/JavaCommentPreprocessorTask.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/java-comment-preprocessor/src/main/kotlin/buildlogic/JavaCommentPreprocessorTask.kt",
+      "line": 76,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/java-comment-preprocessor/src/main/kotlin/buildlogic/JavaCommentPreprocessorTask.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "pgjdbc/src/main/java/org/postgresql/jdbc/ArrayEncoding.java",
+      "line": 780,
+      "code": "J11006"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
