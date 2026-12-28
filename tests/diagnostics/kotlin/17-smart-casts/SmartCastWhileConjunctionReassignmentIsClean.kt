@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 accept h=a87c34c499db2b66
+//! verdict: kotlinc 2.4.20 accept h=5fa9573689ab708b
 //! expect: none
 class Node(val parent: Node?)
 
@@ -34,6 +34,22 @@ fun chainedConjunction(first: Node, second: Node): Node? {
     while (current != null && other != null && !stop(current)) {
         current = current.parent
         other = other.parent
+    }
+    return current
+}
+
+fun Node.extensionConjunction(): Node? {
+    var current = parent
+    while (current != null && !stop(current)) {
+        current = current.parent
+    }
+    return current
+}
+
+fun negatedDisjunction(start: Node): Node? {
+    var current = start.parent
+    while (!(current == null || stop(current))) {
+        current = current.parent
     }
     return current
 }
