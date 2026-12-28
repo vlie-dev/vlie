@@ -6,20 +6,24 @@
 //! later entry where all of them failed.
 
 use vlie_hir::{Expr, ExprId, LiteralKind, Pat, PatId};
-use vlie_types::{InferTy, Nullability};
+use vlie_types::InferTy;
 
 use crate::context::InferenceContext;
-use crate::refinements::{NarrowTarget, Narrowing};
-
-type Facts<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
+use crate::refinements::{
+    NarrowTarget, Narrowing, NarrowingVec, excludes_null, non_null_facts, place_read,
+};
 
 /// The facts of one entry's conditions.
 #[derive(Default)]
 pub(super) struct EntryFacts<'db> {
     /// Those that hold where a condition did.
-    pub(super) matched: Facts<'db>,
+    pub(super) matched: NarrowingVec<'db>,
     /// Those that hold where every condition failed.
-    pub(super) failed: Facts<'db>,
+    pub(super) failed: NarrowingVec<'db>,
+    /// Whether the subject isn't null where a condition held.
+    matched_non_null: bool,
+    /// Whether the subject isn't null where every condition failed.
+    failed_non_null: bool,
 }
 
 /// The facts of the conditions `pat` of a `when` with the subject `subject`.
@@ -33,9 +37,16 @@ pub(super) fn of_entry<'db>(
     let target = if without_subject {
         None
     } else {
-        super::resolve_narrow_target(ctx, subject)
+        super::resolve_narrow_target(ctx, place_read(&ctx.bwsm.body, subject))
     };
-    of_condition(ctx, subject, without_subject, target.as_ref(), pat)
+    let mut facts = of_condition(ctx, subject, without_subject, target.as_ref(), pat);
+    if facts.matched_non_null {
+        facts.matched.extend(non_null_facts(ctx, subject));
+    }
+    if facts.failed_non_null {
+        facts.failed.extend(non_null_facts(ctx, subject));
+    }
+    facts
 }
 
 fn of_condition<'db>(
@@ -52,79 +63,57 @@ fn of_condition<'db>(
                 .iter()
                 .map(|c| of_condition(ctx, subject, without_subject, target, *c));
             facts = conditions.next().unwrap_or_default();
-            // Each condition can prove in a way of its own that the subject
-            // is no `null`.
-            let mut non_null = proves_non_null(ctx, &facts.matched, target);
             for next in conditions {
-                non_null &= proves_non_null(ctx, &next.matched, target);
+                // Each condition can prove in a way of its own that the
+                // subject is no `null`.
+                facts.matched_non_null &= next.matched_non_null;
+                facts.failed_non_null |= next.failed_non_null;
                 facts.matched.retain(|fact| next.matched.contains(fact));
                 facts.failed.extend(next.failed);
-            }
-            if non_null && let Some(target) = target {
-                facts.matched.push((target.clone(), Narrowing::NotNull));
             }
         }
         Pat::Literal(condition) if without_subject => {
             (facts.matched, facts.failed) = super::flow::narrowings_of(ctx, *condition);
         }
-        Pat::Literal(value) => {
-            let Some(target) = target else {
-                return facts;
-            };
-            let not_null = (target.clone(), Narrowing::NotNull);
-            match &ctx.bwsm.body.exprs[*value] {
-                Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Null) => {
-                    facts.matched.push((target.clone(), Narrowing::Null));
-                    facts.failed.push(not_null);
-                }
-                Expr::Literal(_) => facts.matched.push(not_null),
-                Expr::WhenIn { .. } => {}
-                // A value that equals one of a non-null type is no `null`.
-                _ if is_non_null(ctx, &ctx.expr_ty(*value)) => facts.matched.push(not_null),
-                _ => {}
+        Pat::Literal(value) => match &ctx.bwsm.body.exprs[*value] {
+            Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Null) => {
+                facts
+                    .matched
+                    .extend(target.map(|target| (target.clone(), Narrowing::Null)));
+                facts.failed_non_null = true;
             }
-        }
+            Expr::Literal(_) => facts.matched_non_null = true,
+            Expr::WhenIn { .. } => {}
+            // A value that equals one of a non-null type is no `null`.
+            _ => {
+                facts.matched_non_null = matches!(ctx.expr_ty(*value), InferTy::Resolved(ty)
+                    if excludes_null(ctx, ty));
+            }
+        },
         Pat::TypeTest {
             type_ref, negated, ..
         } => {
-            let Some(target) = target else {
-                return facts;
-            };
             let written = super::resolve::resolve_type_ref_in_body_scope(
                 ctx,
                 type_ref,
                 ctx.pat_position(pat),
             );
             let tested = super::bare_type::complete(ctx, &ctx.expr_ty(subject), written);
-            let is = (target.clone(), Narrowing::IsType(tested));
-            let is_not = (target.clone(), Narrowing::IsNotType(tested));
-            let (matched, failed) = if *negated { (is_not, is) } else { (is, is_not) };
-            facts.matched.push(matched);
-            facts.failed.push(failed);
+            let non_null = excludes_null(ctx, tested);
+            if *negated {
+                facts.failed_non_null = non_null;
+            } else {
+                facts.matched_non_null = non_null;
+            }
+            if let Some(target) = target {
+                let is = (target.clone(), Narrowing::IsType(tested));
+                let is_not = (target.clone(), Narrowing::IsNotType(tested));
+                let (matched, failed) = if *negated { (is_not, is) } else { (is, is_not) };
+                facts.matched.push(matched);
+                facts.failed.push(failed);
+            }
         }
         _ => {}
     }
     facts
-}
-
-/// Whether `ty` is known and has no `null`.
-fn is_non_null<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
-    matches!(ty, InferTy::Resolved(ty)
-        if !ty.has_error(ctx.db) && ty.nullability(ctx.db) == Nullability::NotNull)
-}
-
-/// Whether one of `facts` says that `target` isn't `null`.
-fn proves_non_null<'db>(
-    ctx: &InferenceContext<'db>,
-    facts: &Facts<'db>,
-    target: Option<&NarrowTarget<'db>>,
-) -> bool {
-    facts.iter().any(|(about, fact)| {
-        Some(about) == target
-            && match fact {
-                Narrowing::NotNull => true,
-                Narrowing::IsType(ty) => ty.nullability(ctx.db) == Nullability::NotNull,
-                Narrowing::IsNotType(_) | Narrowing::Null => false,
-            }
-    })
 }

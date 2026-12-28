@@ -87,6 +87,10 @@ pub(crate) struct TypeRefinementMap<'db> {
     saved: Vec<RefinementLayer<'db>>,
     /// Active `try`/`catch`/`finally` refinement frames, innermost on top.
     try_stack: Vec<TryState<'db>>,
+    /// The facts only a non-null value of each Kotlin safe call `x?.f()`
+    /// proves, keyed by the outermost safe call of a chain: its selector ran
+    /// to its end, so what held there holds.
+    safe_call_facts: FxHashMap<ExprId<'db>, NarrowingVec<'db>>,
     /// The class view a narrowing's subtype check reads library classes
     /// through (ADR-0620).
     view: vlie_def::ClassViewKey<'db>,
@@ -98,6 +102,7 @@ impl<'db> TypeRefinementMap<'db> {
             layers: vec![RefinementLayer::default()],
             saved: Vec::new(),
             try_stack: Vec::new(),
+            safe_call_facts: FxHashMap::default(),
             view,
         }
     }
@@ -289,6 +294,37 @@ impl<'db> TypeRefinementMap<'db> {
         self.replace_top(joined);
     }
 
+    /// Fold the paths on which the next link of a safe-call chain doesn't run
+    /// into the saved ones, which leave the chain with the facts so far.
+    pub(crate) fn skip_safe_call_link(&mut self) {
+        let skipped = self.pop_saved();
+        self.push_saved(Self::merge_layers(&skipped, self.layers.last()));
+    }
+
+    /// Leave the safe call `call`: join its last selector's exit with the
+    /// paths that skipped a link, and keep the facts the join loses for
+    /// [`non_null_facts`].
+    pub(crate) fn join_safe_call(&mut self, call: ExprId<'db>) {
+        let skipped = self.pop_saved();
+        let ran = self.layers.last_mut().map(std::mem::take);
+        let joined = Self::merge_layers(&skipped, ran.as_ref());
+        let mut lost = NarrowingVec::new();
+        for (target, facts) in ran.into_iter().flat_map(|ran| ran.narrowings) {
+            let kept = joined.narrowings.get(&target);
+            for fact in facts {
+                if kept.is_none_or(|kept| !kept.contains(&fact)) {
+                    lost.push((target.clone(), fact));
+                }
+            }
+        }
+        if lost.is_empty() {
+            self.safe_call_facts.remove(&call);
+        } else {
+            self.safe_call_facts.insert(call, lost);
+        }
+        self.replace_top(joined);
+    }
+
     /// Fold one arm into the saved common exit, then resume at its entry
     /// so writes in this arm do not affect a mutually exclusive sibling.
     pub(crate) fn finish_alternative(&mut self) {
@@ -452,7 +488,86 @@ fn apply_narrowing<'db>(
 }
 
 /// Facts established by one outcome of a boolean condition.
-type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
+pub(crate) type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
+
+/// The facts that hold once `expr` gave a non-null value: the place it names
+/// isn't null, the selector of a safe call ran, and the operand of a safe cast
+/// `v as? T` gave a `T`, which proves the operand's own facts too.
+pub(crate) fn non_null_facts<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> NarrowingVec<'db> {
+    let body = &ctx.bwsm.body;
+    let mut facts = Vec::new();
+    let mut value = expr;
+    loop {
+        if let Some(target) = resolve_narrow_target(ctx, value) {
+            facts.push((target, Narrowing::NotNull));
+            return facts;
+        }
+        match &body.exprs[value] {
+            Expr::SafeCall { .. } => {
+                if let Some(proved) = ctx.refinements.safe_call_facts.get(&value) {
+                    facts.extend(proved.iter().cloned());
+                }
+                return facts;
+            }
+            Expr::Cast {
+                expr: operand,
+                safe: true,
+                ..
+            } => {
+                if let vlie_types::InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
+                    && !cast_ty.has_error(ctx.db)
+                    && let Some(target) = resolve_narrow_target(ctx, place_read(body, *operand))
+                {
+                    let narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, cast_ty);
+                    facts.push((target, Narrowing::IsType(narrowed)));
+                }
+                value = *operand;
+            }
+            _ => return facts,
+        }
+    }
+}
+
+/// The facts that hold once `expr` gave a value of type `ty`, as a type test
+/// or a cast proves it: the place is a `ty`, and where `ty` has no null,
+/// those of [`non_null_facts`] that this doesn't imply.
+pub(crate) fn type_facts<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    ty: Type<'db>,
+) -> NarrowingVec<'db> {
+    let is_type =
+        |place| resolve_narrow_target(ctx, place).map(|target| (target, Narrowing::IsType(ty)));
+    if let Some(fact) = is_type(expr) {
+        return vec![fact];
+    }
+    let mut facts = if excludes_null(ctx, ty) {
+        non_null_facts(ctx, expr)
+    } else {
+        Vec::new()
+    };
+    facts.extend(is_type(place_read(&ctx.bwsm.body, expr)));
+    facts
+}
+
+/// Whether `ty` is known and none of its values is null.
+pub(crate) fn excludes_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    !ty.has_error(ctx.db)
+        && ty.nullability(ctx.db) == vlie_types::Nullability::NotNull
+        && !crate::kotlin_view::holds_null(ctx.db, ctx.view, ty)
+}
+
+/// The expression that reads the value of `expr`: the selector of a safe
+/// call, so `a?.b` reads the place `a.b`, else `expr` itself.
+pub(crate) fn place_read<'db>(body: &Body<'db>, expr: ExprId<'db>) -> ExprId<'db> {
+    match &body.exprs[expr] {
+        Expr::SafeCall { call, .. } => *call,
+        _ => expr,
+    }
+}
 
 /// Returns `(positive_narrowings, negative_narrowings)` where:
 /// - positive: apply in the then-branch (condition true)
@@ -533,19 +648,20 @@ pub(crate) fn extract_narrowings<'db>(
             } => {
                 let ty = checked(id).unwrap_or_else(|| resolve_type_ref_impl(db, fim, target_type));
                 let matches = !(negated ^ inverted);
-                let mut record_test = |target: NarrowTarget<'db>| {
+                if let Some(binding) = binding {
                     // The two independent exits each own their copy of the target.
+                    let target = NarrowTarget::Local(*binding);
                     record(target.clone(), Narrowing::IsType(ty), matches);
                     record(target, Narrowing::IsNotType(ty), !matches);
-                };
-                if let Some(binding) = binding {
-                    record_test(NarrowTarget::Local(*binding));
                 }
                 // JLS 15.20.2 narrows only the pattern variable in Java.
-                if fim.language != vlie_common::Language::Java
-                    && let Some(target) = resolve_narrow_target(ctx, *expr)
-                {
-                    record_test(target);
+                if fim.language != vlie_common::Language::Java {
+                    for (target, fact) in type_facts(ctx, *expr, ty) {
+                        record(target, fact, matches);
+                    }
+                    if let Some(target) = resolve_narrow_target(ctx, place_read(body, *expr)) {
+                        record(target, Narrowing::IsNotType(ty), !matches);
+                    }
                 }
             }
             Expr::BinaryOp {
@@ -571,19 +687,21 @@ pub(crate) fn extract_narrowings<'db>(
                         (false, true) => *lhs,
                         _ => continue,
                     };
-                    if let Some(target) = resolve_narrow_target(ctx, subject) {
-                        record(target, Narrowing::NotNull, equal);
+                    for (target, fact) in non_null_facts(ctx, subject) {
+                        record(target, fact, equal);
                     }
                     continue;
                 };
+                for (target, fact) in non_null_facts(ctx, subject) {
+                    record(target, fact, !equal);
+                }
                 if let Some(target) = resolve_narrow_target(ctx, subject) {
-                    record(target.clone(), Narrowing::NotNull, !equal);
                     record(target, Narrowing::Null, equal);
                 }
             }
             Expr::NotNullAssert(inner) => {
-                if let Some(target) = resolve_narrow_target(ctx, *inner) {
-                    record(target, Narrowing::NotNull, !negated);
+                for (target, fact) in non_null_facts(ctx, *inner) {
+                    record(target, fact, !negated);
                 }
             }
             _ => {}

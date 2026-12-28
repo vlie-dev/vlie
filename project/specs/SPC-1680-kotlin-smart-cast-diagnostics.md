@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                    |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                            |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                  |
-| Gold fixtures     | `85` (`K17001`: 10, `K17002`: 4, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
+| Gold fixtures     | `90` (`K17001`: 12, `K17002`: 4, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                           |
 
 ## Scope
@@ -161,9 +161,11 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   untyped local initializer (`val s: String? = b.name`,
   `val s = b.name`, which binds `s` to the declared nullable type),
   nullable return, or nullable assignment; `==`/`!=`/`===`/`!==`, `is`,
-  `as`/`as?`, string templates, `!!`, `?:`, or a safe call's receiver. A
-  report no use drops is emitted when the body's inference finishes.
-  (REQ-6401)
+  `as`/`as?`, string templates, `!!`, `?:`, or a safe call's receiver.
+  The value of a safe call `x?.p` is nullable, so a read of `p` there
+  needs no non-null smart cast, and only one to another class waits for
+  the use of the whole safe call. A report no use drops is emitted when
+  the body's inference finishes. (REQ-6401)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
   property-read expression.

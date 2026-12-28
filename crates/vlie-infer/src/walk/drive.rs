@@ -36,8 +36,8 @@ pub(super) enum PostStep<'db> {
     /// expression: it reads the children it scheduled and records the
     /// expression's type, or schedules the next stage of a staged expression.
     Expr(ExprId<'db>),
-    /// Intersect a conditional child's exit facts with the skipped path.
-    JoinRefinements,
+    /// Join a safe call's exit with the paths that skipped a link of it.
+    JoinSafeCall(ExprId<'db>),
     /// Record a `try` body's completion and switch to exceptional catch entry.
     TryAfterBody(ExprId<'db>),
     /// Fold a `catch` handler's completion and restore sibling catch entry.
@@ -134,6 +134,9 @@ pub(super) enum Step<'db> {
     /// Prove the place an expression names non-null, as the selector of a
     /// safe call `x?.f(..)` runs only when its receiver `x` isn't null.
     AssumeNonNull(ExprId<'db>),
+    /// Fold the paths that skip the next link of a safe-call chain into the
+    /// saved ones.
+    SkipSafeCallLink,
     /// Push an expected-type frame for the duration of the next scheduled child.
     PushExpected(Expected<'db>),
     /// Pop the expected-type frame pushed by a matching [`Step::PushExpected`].
@@ -172,6 +175,7 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             Step::DeclareClass(class) => super::class_facts::record(ctx, class),
             Step::SaveRefinements => ctx.refinements.save_top(),
             Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
+            Step::SkipSafeCallLink => ctx.refinements.skip_safe_call_link(),
             Step::Post(post) => run_post(ctx, post, &mut stack),
             // A synthesized desugar can reuse one `ExprId` as the child of two
             // different parents (a loop's iterator temporary is the receiver
@@ -196,7 +200,7 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
 /// Dispatch one post-child step to the logic it names.
 fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &mut Vec<Step<'db>>) {
     match post {
-        PostStep::JoinRefinements => ctx.refinements.join_saved(),
+        PostStep::JoinSafeCall(call) => ctx.refinements.join_safe_call(call),
         PostStep::TryAfterBody(body) => {
             let diverges = super::flow::is_never(ctx, &ctx.expr_ty(body));
             let writes = crate::refinements::collect_assigned_targets(ctx, body);
@@ -277,42 +281,57 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
     }
 }
 
-/// Record that `expr` evaluated to a non-null value in Kotlin: narrow the
-/// place `expr` names to `NotNull`, or — when `expr` is a safe cast `x as? T`
-/// — narrow `x` to the non-null `T` (`x as? T ?: return`, `(x as? T)?.let`).
+/// Record that `expr` evaluated to a non-null value, with every fact this
+/// proves ([`crate::refinements::non_null_facts`]).
 pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
-    if let Some(target) = super::resolve_narrow_target(ctx, expr) {
-        ctx.refinements.narrow_target(target, Narrowing::NotNull);
-    } else if let vlie_hir::Expr::Cast {
-        expr: operand,
-        safe: true,
-        ..
-    } = &ctx.bwsm.body.exprs[expr]
-        && let InferTy::Resolved(cast_ty) = ctx.expr_ty(expr)
-        && !cast_ty.has_error(ctx.db)
-        && let Some(target) = super::resolve_narrow_target(ctx, *operand)
-    {
-        let narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, cast_ty);
-        ctx.refinements
-            .narrow_target(target, Narrowing::IsType(narrowed));
+    for (target, fact) in crate::refinements::non_null_facts(ctx, expr) {
+        ctx.refinements.narrow_target(target, fact);
     }
 }
 
-/// Schedule the receiver of a Kotlin safe call `x?.f(a)` and then its
-/// selector, which runs only when `x` isn't null: the selector, its arguments
-/// and its lambdas see the place `x` names as non-null, and the path that
-/// skips the selector keeps the facts after the receiver. Java has no safe
-/// call, and its targets are only locals that a safe call never names.
-pub(super) fn sched_safe_selector<'db>(
+/// Schedule a Kotlin safe call `x?.f(a)`, or the whole chain
+/// `x?.f(a)?.g(b)` it ends: the receiver `x`, then each selector, which runs
+/// only when `x` and the links before it gave a value. A selector, its
+/// arguments and its lambdas see the place `x` names as non-null and every
+/// fact the links before it proved, and the code after the chain keeps the
+/// facts common to the paths that skip a link. The chain has one snapshot
+/// and one join, however long it is, because a snapshot for each link would
+/// copy the facts of all the links before it. Returns `x`.
+pub(super) fn sched_safe_chain<'db>(
+    ctx: &InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
-    receiver: ExprId<'db>,
-    selector: ExprId<'db>,
-) {
-    push_post(stack, PostStep::JoinRefinements);
-    sched_child(stack, selector);
+    chain: ExprId<'db>,
+) -> ExprId<'db> {
+    let exprs = &ctx.bwsm.body.exprs;
+    // Each link with its selector, the last link first. A receiver typed
+    // already, one that a desugaring shares, starts the chain.
+    let mut links = Vec::new();
+    let mut receiver = chain;
+    while let vlie_hir::Expr::SafeCall {
+        receiver: inner,
+        call,
+    } = &exprs[receiver]
+        && (receiver == chain || ctx.in_progress.expr_tys.get(receiver).is_none())
+    {
+        links.push((receiver, *call));
+        receiver = *inner;
+    }
+    push_post(stack, PostStep::JoinSafeCall(chain));
+    if let Some(&(_, last)) = links.first() {
+        stack.push(Step::AssumeNonNull(last));
+    }
+    for (index, &(link, selector)) in links.iter().enumerate() {
+        push_post(stack, PostStep::Expr(link));
+        sched_child(stack, selector);
+        if let Some(&(_, before)) = links.get(index + 1) {
+            stack.push(Step::AssumeNonNull(before));
+            stack.push(Step::SkipSafeCallLink);
+        }
+    }
     stack.push(Step::AssumeNonNull(receiver));
     stack.push(Step::SaveRefinements);
     sched_child(stack, receiver);
+    receiver
 }
 
 /// Schedule a lambda body: `expected` becomes both the body's

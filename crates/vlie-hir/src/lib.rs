@@ -513,7 +513,67 @@ pub struct Body<'db> {
     pub local_declarations: ArenaMap<BindingId<'db>, StmtId<'db>>,
 }
 
+/// How the selector of an [`Expr::SafeCall`] uses the value of its receiver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafeSelector<'a, 'db> {
+    /// `x?.p`: a read of a member of `x`.
+    Property,
+    /// `x?.f(a)`: a call of a member of `x` with `args`.
+    Method { args: &'a [ExprId<'db>] },
+    /// `x?.(f)(a)`: a call named `invoke` on the value `function`. Its first
+    /// argument `receiver` is an [`Expr::NotNullAssert`] of `x`, and `args`
+    /// holds the others.
+    Invoke {
+        function: ExprId<'db>,
+        receiver: ExprId<'db>,
+        args: &'a [ExprId<'db>],
+    },
+}
+
 impl<'db> Body<'db> {
+    /// The shape of `call`, the selector of a safe call on `receiver`. `None`
+    /// when `call` has none of the shapes of [`SafeSelector`], or when an id
+    /// that decides the shape is outside [`Body::exprs`].
+    pub fn safe_selector(
+        &self,
+        receiver: ExprId<'db>,
+        call: ExprId<'db>,
+    ) -> Option<SafeSelector<'_, 'db>> {
+        let expr = |id: ExprId<'db>| {
+            let in_range = (id.into_raw().into_u32() as usize) < self.exprs.len();
+            in_range.then(|| &self.exprs[id])
+        };
+        match expr(call)? {
+            Expr::FieldAccess { receiver: read, .. } if *read == receiver => {
+                Some(SafeSelector::Property)
+            }
+            Expr::Call {
+                receiver: Some(target),
+                args,
+                ..
+            } if *target == receiver => Some(SafeSelector::Method { args }),
+            Expr::Call {
+                receiver: Some(function),
+                method_name,
+                args,
+                ..
+            } if method_name == "invoke" => {
+                let (&first, rest) = args.split_first()?;
+                match expr(first)? {
+                    Expr::NotNullAssert(passed) if *passed == receiver => {
+                        Some(SafeSelector::Invoke {
+                            function: *function,
+                            receiver: first,
+                            args: rest,
+                        })
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// The expressions evaluated from the top of the body, in order: each
     /// parameter's default value, then the body's own expression.
     pub fn roots(&self) -> impl Iterator<Item = ExprId<'db>> + '_ {
@@ -877,7 +937,7 @@ pub fn body_sites<'db>(db: &'db dyn vlie_salsa::Db, func: FunctionLoc<'db>) -> A
 
 /// Validate HIR arena consistency: every `ExprId`/`PatId`/`StmtId`/`BindingId`/`LabelId`
 /// referenced from any node must resolve within the corresponding arena, and every
-/// `Expr::SafeCall::call` must be an `Expr::Call` or `Expr::FieldAccess`.
+/// `Expr::SafeCall::call` must have one of the shapes of [`SafeSelector`].
 ///
 /// Intended for `cargo xtask corpus check` — not called in the real engine.
 /// Returns a list of human-readable violation strings; empty means the body is consistent.
@@ -1037,13 +1097,10 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                 check_expr!(*receiver, ctx);
                 check_expr!(*call, ctx);
                 if (call.into_raw().into_u32() as usize) < body.exprs.len()
-                    && !matches!(
-                        body.exprs[*call],
-                        Expr::Call { .. } | Expr::FieldAccess { .. }
-                    )
+                    && body.safe_selector(*receiver, *call).is_none()
                 {
                     violations.push(format!(
-                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess"
+                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess on its receiver {receiver:?}, or an invoke call that passes it first"
                     ));
                 }
             }

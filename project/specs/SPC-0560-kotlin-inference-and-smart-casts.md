@@ -536,7 +536,7 @@ return the property's type with receiver arguments substituted.
 - **Throw-contract narrowing (`walk/call.rs`)**: When a receiverless
   `checkNotNull(x)`, `requireNotNull(x)`, or `requireNonNull(x)` returns
   normally, `maybe_narrow_throw_contract` records `NotNull` for the
-  first argument through the same target lookup as `!!` (`REQ-2257`).
+  first argument through the same facts as `!!` (`REQ-2257`).
 - **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source
   `suspend fun` types carry `TypeKind::Function { suspend: true, .. }`,
   and `Expr::SuspendPoint` transparently delegates to its inner
@@ -861,10 +861,28 @@ pub(crate) enum Narrowing<'db> {
   cannot establish a fact on a skipped path, while a possible write
   still invalidates earlier facts.
 - The selector of a safe call `x?.f(a)`, its arguments and its lambdas
-  see the place `x` names as non-null (`drive::sched_safe_selector`,
+  see the place `x` names as non-null (`drive::sched_safe_chain`,
   `drive::assume_expr_non_null`), so `x?.let { x.length }` is clean, and
   `(x as? T)?.let { ... }` narrows `x` to the non-null `T` inside the
   selector; after the call, `x` is as it was.
+- Each link of a safe-call chain `x?.f(a)?.g(b)` runs only when the
+  links before it gave a value, so it also sees every fact in force at
+  the end of the link before it: `x` is non-null in `b`, as is `y` after
+  a `y!!` in `a`, unless `a` writes them. A link `x?.p` that gave a
+  value proves the place `x.p` non-null too. The code after the chain
+  keeps the facts common to every path that skips a link. A chain has
+  one snapshot and one join, however long it is.
+- A non-null value of a safe call or chain proves what its last selector
+  saw at its end (`refinements::non_null_facts`), wherever an operand's
+  own place would be proven non-null: `!!`, a throw contract, an Elvis
+  with a diverging fallback, a comparison with null, a literal or a
+  string template, and an entry of a `when` with the call as its
+  subject. A type test, a cast or an `is` entry proves it when its type
+  has no null, and also gives the place `x.p` of `x?.p` that type. A
+  safe cast `v as? T` that gave a value proves what a non-null `v` does,
+  and gives the place `v` reads the non-null `T`, so
+  `(x?.p as? T) ?: return` narrows `x` and `x.p`. A null value proves
+  nothing about `x`.
 - An Elvis `x ?: y` whose fallback diverges (`return`, `throw`, `break`,
   `continue`, or a call of a `Nothing` result such as `error(..)`)
   restores the facts saved after `x` — discarding writes made only on
@@ -960,6 +978,8 @@ through `this`, or a stable qualified path:
 | Cast                            | `p as Sub; p.only()`                                    | The code after the cast; `as?` proves nothing.              |
 | Elvis with a divergent fallback | `x ?: return; x.length`                                 | The code after the Elvis.                                   |
 | Safe call                       | `x?.let { x.length }`                                   | The selector, its arguments and its lambdas.                |
+| Safe-call chain                 | `x?.trim()?.get(x.length)`                              | Every later link.                                           |
+| Non-null safe-call value        | `if (x?.trim() != null) x.length`                       | Wherever the value is proven non-null.                      |
 | Assignment                      | `x = "a"; x.length`                                     | The code after the write, for a local no closure reassigns. |
 | Qualified path                  | `if (o.inner.text != null) o.inner.text.length`         | Wherever a fact on the same stable chain holds.             |
 | Captured value in a class       | `if (x != null) object { val n = x.length }`            | The members of a class the body declares after the check.   |

@@ -11,7 +11,8 @@
 //! `var`, lambdas with an implicit parameter or a receiver, nested lambdas
 //! that read an outer one's implicit parameter, local functions,
 //! member accesses on typed locals, pattern bindings beside sequential
-//! locals, definite assignment, and the properties of a Kotlin class. A body of `n` and one of `2n`
+//! locals, definite assignment, the properties of a Kotlin class, and the
+//! links of one Kotlin safe-call chain. A body of `n` and one of `2n`
 //! such statements are each analyzed in a fresh database, and every work
 //! counter on the doubled body must stay within twice its count on the body
 //! plus a quarter, for a lookup that costs the logarithm of the body, and a
@@ -199,6 +200,20 @@ const SHAPES: &[Shape] = &[
     shape(Lang::Kotlin, "class initialization", |i| {
         format!("val p{i}: Int = {i}; init {{ t = p{i} }}")
     }),
+    // The statements are links of one chain, whose selectors each hold the
+    // chain before them.
+    Shape {
+        prelude: "val c: Link? = null; c\n",
+        ..shape(Lang::Kotlin, "safe-call chain", |_| {
+            "?.step(c.id)".to_string()
+        })
+    },
+    Shape {
+        prelude: "val c: Link? = null; c\n",
+        ..shape(Lang::Kotlin, "safe property chain", |_| {
+            "?.next".to_string()
+        })
+    },
 ];
 
 /// The file holding `shape`'s body of `n` statements.
@@ -241,6 +256,7 @@ fn source(shape: &Shape, n: usize) -> String {
             format!(
                 "class IllegalStateException : RuntimeException()\n\
                  class P(val length: Int)\n\
+                 class Link(val next: Link?, val id: Int) {{ fun step(i: Int): Link? = next }}\n\
                  class Box<T> {{ fun get(): T? = null; fun <U> map(f: (T) -> U): Box<U> = Box(); \
                  fun with(t: T?): Box<T> = this }}\n\
                  fun use(b: Box<Int>, i: Int) {{}}\n\

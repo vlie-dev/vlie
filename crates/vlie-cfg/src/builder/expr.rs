@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smallvec::SmallVec;
-use vlie_hir::{BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, Stmt, StmtId};
+use vlie_hir::{
+    BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, SafeSelector, Stmt, StmtId,
+};
 
 use super::{CfgBuilder, Jump, Task};
 use crate::{BasicBlockId, CfgOp};
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
-    pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+    /// Record that `expr` is evaluated from `current`.
+    pub(super) fn record_block(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
         match self.expr_block_map.entry(expr) {
             std::collections::hash_map::Entry::Vacant(slot) => {
                 slot.insert(current);
@@ -17,6 +20,53 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.expr_copy_blocks.entry(expr).or_default().push(current);
             }
         }
+    }
+
+    /// Schedule the arguments of the call `expr` and then the call.
+    fn schedule_call(&mut self, expr: ExprId<'db>, args: &'a [ExprId<'db>]) {
+        // A call of non-null Nothing cannot complete normally (Kotlin
+        // specification, control-flow graph and kotlin.Nothing).
+        if self
+            .kotlin
+            .as_ref()
+            .is_some_and(|flow| flow.nothing_calls.contains(&expr))
+        {
+            self.tasks.push(Task::Jump(Jump::Throw));
+        }
+        self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+        self.schedule_exprs(args);
+    }
+
+    /// Lower the selector of a safe call on `receiver`, which the null test
+    /// has evaluated: everything the selector evaluates except `receiver`.
+    pub(super) fn lower_selector(
+        &mut self,
+        receiver: ExprId<'db>,
+        selector: ExprId<'db>,
+        current: BasicBlockId<'db>,
+    ) {
+        let Some(shape) = self.body.safe_selector(receiver, selector) else {
+            self.lower_expr(selector, current);
+            return;
+        };
+        self.record_block(selector, current);
+        match shape {
+            SafeSelector::Property => self.emit(current, CfgOp::Expr(selector)),
+            SafeSelector::Method { args } => self.schedule_call(selector, args),
+            SafeSelector::Invoke {
+                function,
+                receiver: passed,
+                args,
+            } => {
+                self.schedule_call(selector, args);
+                self.tasks.push(Task::Evaluated(passed));
+                self.tasks.push(Task::Expr(function));
+            }
+        }
+    }
+
+    pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+        self.record_block(expr, current);
 
         // Arena entries outlive the worklist, so a sequence can borrow its
         // operands directly while the builder allocates blocks and edges.
@@ -68,17 +118,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 method_name,
                 ..
             } => {
-                // A call of non-null Nothing cannot complete normally (Kotlin
-                // specification, control-flow graph and kotlin.Nothing).
-                if self
-                    .kotlin
-                    .as_ref()
-                    .is_some_and(|flow| flow.nothing_calls.contains(&expr))
-                {
-                    self.tasks.push(Task::Jump(Jump::Throw));
-                }
-                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
-                self.schedule_exprs(args);
+                self.schedule_call(expr, args);
                 if let Some(receiver) = receiver {
                     self.tasks.push(Task::Expr(*receiver));
                 } else if self.kotlin.is_some()

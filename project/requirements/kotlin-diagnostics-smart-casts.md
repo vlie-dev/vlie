@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-smart-casts
-revised: 2026-12-23
+revised: 2026-12-27
 ---
 
 # Kotlin Diagnostics Smart Casts requirements
@@ -22,7 +22,9 @@ revised: 2026-12-23
   tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNullableUsesAreClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt]
+  tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt]
 
 When a Kotlin read needs a smart cast on a member property declared var,
 the type inference MUST report K17001
