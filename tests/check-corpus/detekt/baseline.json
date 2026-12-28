@@ -241,16 +241,6 @@
       "code": "K10006"
     },
     {
-      "file": "detekt-gradle-plugin/src/main/kotlin/dev/detekt/gradle/report/ReportMergeTask.kt",
-      "line": 32,
-      "code": "K06004"
-    },
-    {
-      "file": "detekt-gradle-plugin/src/main/kotlin/dev/detekt/gradle/report/ReportMergeTask.kt",
-      "line": 38,
-      "code": "K06004"
-    },
-    {
       "file": "detekt-psi-utils/src/main/kotlin/dev/detekt/psi/FunctionMatcher.kt",
       "line": 138,
       "code": "K12004"
@@ -264,31 +254,6 @@
       "file": "detekt-psi-utils/src/main/kotlin/dev/detekt/psi/KtLambdaExpression.kt",
       "line": 27,
       "code": "K06004"
-    },
-    {
-      "file": "detekt-report-checkstyle/src/main/kotlin/dev/detekt/report/xml/XmlEscape.kt",
-      "line": 105,
-      "code": "K12004"
-    },
-    {
-      "file": "detekt-report-checkstyle/src/main/kotlin/dev/detekt/report/xml/XmlEscape.kt",
-      "line": 133,
-      "code": "K12004"
-    },
-    {
-      "file": "detekt-report-checkstyle/src/main/kotlin/dev/detekt/report/xml/XmlEscape.kt",
-      "line": 140,
-      "code": "K12004"
-    },
-    {
-      "file": "detekt-report-checkstyle/src/main/kotlin/dev/detekt/report/xml/XmlEscape.kt",
-      "line": 141,
-      "code": "K12004"
-    },
-    {
-      "file": "detekt-report-checkstyle/src/main/kotlin/dev/detekt/report/xml/XmlEscape.kt",
-      "line": 142,
-      "code": "K12004"
     },
     {
       "file": "detekt-rules-complexity/src/main/kotlin/dev/detekt/rules/complexity/LabeledExpression.kt",
@@ -691,21 +656,6 @@
       "code": "K06004"
     },
     {
-      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/MissingUseCall.kt",
-      "line": 295,
-      "code": "K12004"
-    },
-    {
-      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/MissingUseCall.kt",
-      "line": 296,
-      "code": "K12004"
-    },
-    {
-      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/MissingUseCall.kt",
-      "line": 298,
-      "code": "K12004"
-    },
-    {
       "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/RedundantHigherOrderMapUsage.kt",
       "line": 130,
       "code": "K06004"
@@ -714,11 +664,6 @@
       "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryFilter.kt",
       "line": 108,
       "code": "K06004"
-    },
-    {
-      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryFilter.kt",
-      "line": 117,
-      "code": "K12004"
     },
     {
       "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryLet.kt",
