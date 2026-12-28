@@ -104,8 +104,13 @@ pub(super) fn before<'db>(
 ) -> Option<ImplicitProperty<'db>> {
     let extends = in_scope(ctx, expr, name, &|_, _| true).is_some();
     let member = |receiver: Type<'db>| {
-        super::receivers::member_property(ctx, receiver, name)
-            .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
+        super::receivers::member_property(
+            ctx,
+            receiver,
+            name,
+            super::resolve::FieldScope::InstanceOnly,
+        )
+        .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
     };
     // What a receiver gives beside its declared member.
     let provided = |receiver: Type<'db>, getters: Getters| {
@@ -118,7 +123,14 @@ pub(super) fn before<'db>(
                     .map(ImplicitProperty::Extension)
             })
     };
-    let hidden = |receiver: Type<'db>| super::resolve::kotlin_property_hidden(ctx, receiver, name);
+    let hidden = |receiver: Type<'db>| {
+        super::resolve::kotlin_property_hidden(
+            ctx,
+            receiver,
+            name,
+            super::resolve::FieldScope::InstanceOnly,
+        )
+    };
     let through = |receiver: Type<'db>| {
         if hidden(receiver) {
             provided(receiver, Getters::Accessible).or_else(|| member(receiver))

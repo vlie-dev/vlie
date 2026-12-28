@@ -780,7 +780,7 @@ fn walk_implicit_receivers<'db>(
         // the next step's.
         if receiver.kind == ImplicitReceiverKind::Extension {
             let found: SmallVec<[ResolvedName<'db>; 1]> =
-                members_over_type_closure_impl(db, owner, name, from_file, enforce_visibility)
+                members_over_type_closure_instance(db, owner, name, from_file, enforce_visibility)
                     .into_iter()
                     .filter_map(|member| match member {
                         ResolvedName::Member {
@@ -879,6 +879,18 @@ fn anonymous_class_scope<'db>(
             }
         };
         if let Some(owner) = owner {
+            if file_import_map.language.is_kotlin() && !kotlin_call_classifiers {
+                let found = keep(members_over_type_closure_instance(
+                    db,
+                    owner,
+                    name,
+                    file,
+                    enforce_visibility,
+                ));
+                if !found.is_empty() {
+                    return found;
+                }
+            }
             let mut found =
                 members_over_type_closure_impl(db, owner, name, file, enforce_visibility);
             if kotlin_call_classifiers {
@@ -1106,7 +1118,22 @@ fn members_of_enclosing<'db>(
     kotlin_call_classifiers: bool,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let is_kotlin = db
+        .lookup_file(from_file)
+        .is_some_and(|sf| sf.language(db).is_kotlin());
     for &owner in enclosing {
+        if is_kotlin && !kotlin_call_classifiers {
+            let found = keep(members_over_type_closure_instance(
+                db,
+                owner,
+                name,
+                from_file,
+                enforce_visibility,
+            ));
+            if !found.is_empty() {
+                return found;
+            }
+        }
         let found = keep(if kotlin_call_classifiers {
             kotlin_class_call_members(db, owner, name, from_file, enforce_visibility)
         } else {
@@ -1381,6 +1408,18 @@ pub(crate) enum ParamKeys {
     ClassFile,
 }
 
+/// Which fields a member closure includes.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum ClosureFieldScope {
+    /// Both instance and static fields (Java, static/class scopes, and
+    /// Kotlin enclosing-class scopes).
+    Any,
+    /// Instance members only: excludes Java `static` fields before shadowing
+    /// so a subclass's static field never hides an inherited instance field on
+    /// a Kotlin instance receiver.
+    InstanceOnly,
+}
+
 /// [`members_over_type_closure`], filtered by access only when
 /// `enforce_visibility` is set.
 pub(crate) fn members_over_type_closure_impl<'db>(
@@ -1390,13 +1429,35 @@ pub(crate) fn members_over_type_closure_impl<'db>(
     from_file: FileId,
     enforce_visibility: bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    members_over_type_closure_keyed(
+    members_over_type_closure_with_scope(
         db,
         owner,
         name,
         from_file,
         enforce_visibility,
         ParamKeys::Resolved,
+        ClosureFieldScope::Any,
+    )
+}
+
+/// Like [`members_over_type_closure_impl`], but excludes Java `static` fields
+/// before shadowing so an instance receiver sees inherited instance fields
+/// even when a subclass declares a same-named static field.
+fn members_over_type_closure_instance<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+    enforce_visibility: bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    members_over_type_closure_with_scope(
+        db,
+        owner,
+        name,
+        from_file,
+        enforce_visibility,
+        ParamKeys::Resolved,
+        ClosureFieldScope::InstanceOnly,
     )
 }
 
@@ -1409,6 +1470,26 @@ pub(crate) fn members_over_type_closure_keyed<'db>(
     enforce_visibility: bool,
     keys: ParamKeys,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    members_over_type_closure_with_scope(
+        db,
+        owner,
+        name,
+        from_file,
+        enforce_visibility,
+        keys,
+        ClosureFieldScope::Any,
+    )
+}
+
+fn members_over_type_closure_with_scope<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: &str,
+    from_file: FileId,
+    enforce_visibility: bool,
+    keys: ParamKeys,
+    field_scope: ClosureFieldScope,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
     let key = MemberClosureKey::new(
         db,
         owner,
@@ -1416,6 +1497,7 @@ pub(crate) fn members_over_type_closure_keyed<'db>(
         from_file,
         enforce_visibility,
         keys,
+        field_scope,
     );
     member_closure(db, key)
         .iter()
@@ -1439,8 +1521,8 @@ struct ClosureMember<'db> {
 
 /// One member closure's inputs: the type, the member name, the file the
 /// members are read from, whose package declaration gives the package
-/// access is judged from, whether access filters them, and how a
-/// parameter's class keys a member's shape.
+/// access is judged from, whether access filters them, how a parameter's
+/// class keys a member's shape, and whether static Java fields are included.
 #[salsa::interned(debug)]
 struct MemberClosureKey<'db> {
     #[returns(clone)]
@@ -1453,6 +1535,8 @@ struct MemberClosureKey<'db> {
     enforce_visibility: bool,
     #[returns(clone)]
     keys: ParamKeys,
+    #[returns(clone)]
+    field_scope: ClosureFieldScope,
 }
 
 /// Size [`member_closure`]'s memos for `budget`, from its declared `lru` of
@@ -1492,6 +1576,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
         .unwrap_or_default();
     let from_package = from_package.as_str();
     let enforce_visibility = key.enforce_visibility(db);
+    let field_scope = key.field_scope(db);
     let keys = match key.keys(db) {
         ParamKeys::Written if matches!(owner.origin(db), DeclOrigin::Bytecode) => {
             ParamKeys::ClassFile
@@ -1507,6 +1592,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
         from_package,
         enforce_visibility,
         keys,
+        field_scope,
         &root_subst,
     );
 
@@ -1634,6 +1720,7 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
                 from_package,
                 enforce_visibility,
                 keys,
+                field_scope,
                 &subst,
             ) {
                 let walked = match ns {
@@ -2116,6 +2203,7 @@ fn visible_members_of<'db>(
     from_package: &str,
     enforce_visibility: bool,
     keys: ParamKeys,
+    field_scope: ClosureFieldScope,
     subst: &Substitution,
 ) -> SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]> {
     let mut found = SmallVec::new();
@@ -2126,6 +2214,15 @@ fn visible_members_of<'db>(
         if let Some(members) = vlie_hir::local_or_anon_members(db, owner) {
             for (i, m) in members.iter().enumerate() {
                 if member_name(m) != Some(name) {
+                    continue;
+                }
+                if field_scope == ClosureFieldScope::InstanceOnly
+                    && matches!(
+                        m,
+                        vlie_def::MemberItem::Field(f)
+                            if f.modifiers.contains(vlie_def::Modifiers::STATIC)
+                    )
+                {
                     continue;
                 }
                 let ns = match m {
@@ -2164,6 +2261,12 @@ fn visible_members_of<'db>(
             decl.members_named_in(db, language, &Name::new(name))
                 .iter()
                 .filter(|m| {
+                    if field_scope == ClosureFieldScope::InstanceOnly
+                        && matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
+                        && m.modifiers.contains(vlie_def::Modifiers::STATIC)
+                    {
+                        return false;
+                    }
                     // A class file's member follows the access its class
                     // file states, so a package-private method of a library
                     // superclass in another package is no member here and

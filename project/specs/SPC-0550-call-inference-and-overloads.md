@@ -484,20 +484,26 @@ source function of another file is no candidate.
   In both languages the receiver is evaluated standalone, with no
   expected type, so the type expected of the access binds no type
   argument of the receiver. Kotlin ordinary member lookup excludes
-  extension properties, which require a separate extension receiver. A
-  decoded Kotlin property takes precedence over its same-named JVM
-  backing field for Kotlin receiver access, including the visibility
-  check and recorded member identity. A field or property the code can't
-  access yields to the property of a getter it can access, then to an
-  extension property. When neither exists, the access resolves to the
-  member, and one declared in source is reported (`K04002`). A private
-  member of a Java class file is inaccessible, and so are a
-  package-private one of another package and a `protected` one outside
-  its package and subclasses. A Kotlin package-qualified selection can
-  resolve to a non-extension property declared in workspace source. A
-  value or type with the leading segment's name hides the package.
-  Inference records the declaring file facade and member index for the
-  property and uses its type from the declaring file.
+  extension properties, which require a separate extension receiver, and
+  excludes Java `static` fields on instance receivers
+  (`FieldScope::InstanceOnly` in `vlie-infer` and
+  `ClosureFieldScope::InstanceOnly` in `vlie-resolve`), so a Java static
+  field neither hides an inherited instance field nor shadows a
+  synthetic property or extension property while static type qualifiers
+  and Java lookups retain full field access. A decoded Kotlin property
+  takes precedence over its same-named JVM backing field for Kotlin
+  receiver access, including the visibility check and recorded member
+  identity. A field or property the code can't access yields to the
+  property of a getter it can access, then to an extension property.
+  When neither exists, the access resolves to the member, and one
+  declared in source is reported (`K04002`). A private member of a Java
+  class file is inaccessible, and so are a package-private one of
+  another package and a `protected` one outside its package and
+  subclasses. A Kotlin package-qualified selection can resolve to a
+  non-extension property declared in workspace source. A value or type
+  with the leading segment's name hides the package. Inference records
+  the declaring file facade and member index for the property and uses
+  its type from the declaring file.
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for

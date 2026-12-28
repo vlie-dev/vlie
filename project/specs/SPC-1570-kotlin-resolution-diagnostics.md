@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (274 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 124 firing `K06*` across 14
-  codes, 139 clean negatives and 11 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (277 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 125 firing `K06*` across 14
+  codes, 139 clean negatives and 13 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -227,8 +227,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   each component of a smart-cast intersection (`SPC-0560`), after
   enum-entry selection and in-scope extension suppression, with declared
   owners and fully resolved supertype chains. For an intersection, every
-  component must have known members before absence is reported.
-  (REQ-5854)
+  component must have known members before absence is reported. Java
+  `static` fields are excluded from Kotlin instance receivers (explicit
+  receivers, `this`, and implicit extension or lambda receivers), so a
+  static-only Java field reached through an instance reports `K06004`
+  when no synthetic property or extension matches; static type
+  qualifiers (`ClassName.FIELD`) and bare names inside a Kotlin subclass
+  of the Java class still resolve the static field. (REQ-5854, REQ-9716)
 - Operator (`operator_selection::report`): an operator whose function
   neither the receiver's type nor an extension in scope declares, such
   as `a + b` without `plus`. A missing `get` or `set` is kotlinc's

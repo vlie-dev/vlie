@@ -13,9 +13,9 @@ use crate::context::{InferenceContext, LambdaReceiver};
 use crate::refinements::NarrowTarget;
 
 use super::resolve::{
-    declared_enclosing_classes, enclosing_class_type_with_identity_args,
+    FieldScope, declared_enclosing_classes, enclosing_class_type_with_identity_args,
     field_type_through_receiver, implicit_receiver_candidates, inner_class_type,
-    lookup_field_in_type, resolve_type_ref_in_body_scope,
+    is_java_static_field, lookup_field_in_type, resolve_type_ref_in_body_scope,
 };
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
@@ -289,24 +289,34 @@ pub(super) fn scoped_receivers_before<'db>(
     expr: ExprId<'db>,
     found: &[ResolvedName<'db>],
 ) -> Vec<ScopedReceiver<'db>> {
-    let declaring = match found.first() {
+    let (declaring, is_static_field) = match found.first() {
         Some(ResolvedName::Local(_) | ResolvedName::Captured { .. }) => return Vec::new(),
-        Some(
-            ResolvedName::Member { owner, .. }
-            | ResolvedName::Extension {
-                receiver: owner, ..
-            },
-        ) => Some(*owner),
-        _ => None,
+        Some(ResolvedName::Member {
+            owner,
+            member_index,
+        }) => (
+            Some(*owner),
+            is_java_static_field(ctx, *owner, *member_index),
+        ),
+        Some(ResolvedName::Extension {
+            receiver: owner, ..
+        }) => (Some(*owner), false),
+        _ => (None, false),
     };
-    lexical_receivers(ctx, expr)
-        .into_iter()
-        .take_while(|receiver| {
-            receiver.resolves_members
-                || declaring
-                    .is_none_or(|owner| class_with_members_of(ctx, receiver.ty, owner).is_none())
-        })
-        .collect()
+    let mut out = Vec::new();
+    for receiver in lexical_receivers(ctx, expr) {
+        let matches_owner = !receiver.resolves_members
+            && declaring
+                .is_some_and(|owner| class_with_members_of(ctx, receiver.ty, owner).is_some());
+        if matches_owner {
+            if is_static_field {
+                out.push(receiver);
+            }
+            break;
+        }
+        out.push(receiver);
+    }
+    out
 }
 
 /// The receivers a call of a bare name asks for a member before it looks the
@@ -487,6 +497,7 @@ pub(super) fn member_property<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     name: &str,
+    scope: FieldScope,
 ) -> Option<(ResolvedName<'db>, Type<'db>)> {
     member_classes(ctx, receiver).into_iter().find_map(|site| {
         std::iter::once(site)
@@ -499,7 +510,7 @@ pub(super) fn member_property<'db>(
                 let TypeKind::Applied { base, .. } = owner_ty.kind(ctx.db) else {
                     return None;
                 };
-                let (ty, member_index) = lookup_field_in_type(ctx, *base, name)?;
+                let (ty, member_index) = lookup_field_in_type(ctx, *base, name, scope)?;
                 let ty = field_type_through_receiver(ctx, *base, member_index, ty, site, owner_ty);
                 let resolved = ResolvedName::Extension {
                     receiver: *base,
