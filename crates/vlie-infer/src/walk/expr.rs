@@ -1755,8 +1755,14 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
         Expr::This { qualifier } if !is_java(ctx) => {
-            let ty = super::receivers::kotlin_this(ctx, expr_id, qualifier.as_deref())
-                .map_or_else(|| ctx.error_ty(), |(_, ty)| InferTy::Resolved(ty));
+            let ty = match super::receivers::kotlin_this(ctx, expr_id, qualifier.as_deref()) {
+                Some((id, declared)) => {
+                    let narrowed = super::receivers::smart_cast_receiver(ctx, id, declared);
+                    super::resolve::note_smart_cast(ctx, expr_id, declared, narrowed);
+                    InferTy::Resolved(narrowed)
+                }
+                None => ctx.error_ty(),
+            };
             ctx.in_progress.record_expr(expr_id, ty);
         }
         Expr::This { .. } => {

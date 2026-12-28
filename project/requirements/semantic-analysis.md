@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-27
+revised: 2026-12-28
 ---
 
 # Semantic Analysis requirements
@@ -266,7 +266,7 @@ recursion, so recursion depth never tracks nesting depth.
 - status: approved
 - revised: 2026-12-24
 - verification: static
-- tests: [crates/vlie-infer/src/refinements.rs,
+- tests: [crates/vlie-infer/src/refinements/tests.rs,
   crates/vlie-cfg/tests/cfg.rs, crates/vlie-infer/src/walk/tests.rs]
 
 The internal traversal of the `inference`, `file_import_map` and `cfg`
@@ -839,7 +839,7 @@ when no target type exists.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  crates/vlie-infer/src/refinements.rs]
+  crates/vlie-infer/src/refinements/tests.rs]
 
 Smart-cast narrowing MUST survive branching and merge correctly at join
 points without changing the variable's declared type.

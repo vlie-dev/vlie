@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2600,
@@ -114,7 +114,9 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `def_id.rs`                       | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                              |
 | `scopes.rs`                       | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`).                                                                                                                                           |
 | `source_map.rs`                   | `CstPtr` (`O(depth)` range lookup), `BodySourceMap`, `ResourceClose`.                                                                                                                                                                                                                                                        |
-| `inference.rs`                    | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                  |
+| `inference.rs`                    | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                                            |
+| `narrowing.rs`                    | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`.                                                                                                                                                                                                                                                      |
+| `sparse.rs`                       | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                       |
 | `walk.rs`                         | Non-recursive worklist traversal primitives (`HirNode`, `WalkStep`, `each_child`, `each_pat_expr`, `walk_body`), including pattern-embedded expressions (`Pat::Literal`) and qualified creation outer expressions.                                                                                                           |
 | `local_anon_lookup.rs`            | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                         |
 | `lower/`                          | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `expr/`, `kind`, `members`, `stmt`). |

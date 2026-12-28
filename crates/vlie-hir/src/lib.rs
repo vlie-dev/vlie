@@ -33,6 +33,7 @@ mod inference;
 mod java_body_class_signature;
 mod local_anon_lookup;
 mod lower;
+mod narrowing;
 pub use java_body_class_signature::{
     BodyClassSignaturePlace, BodyClassSignatureType, java_body_class_signatures,
 };
@@ -54,6 +55,7 @@ mod pat;
 mod scope_index;
 mod scopes;
 mod source_map;
+mod sparse;
 mod stmt;
 mod walk;
 
@@ -69,11 +71,11 @@ pub use expr::{
     MISSING_NAME, Path, UnaryOp,
 };
 pub use inference::{
-    CompoundAssignOperator, ExprTypeMap, Facts, ImplicitParam, ImplicitReturnRead, InferenceExtras,
-    InferenceResult, LambdaReceiverEntry, LoopJump, NarrowRoot, NarrowTarget, Narrowing,
-    NonLocalLoopJump, PropertyReceiver, SolvedTypeArgs, SparseKey, SparseMap, SparseSet, TypeName,
+    CompoundAssignOperator, ExprTypeMap, ImplicitParam, ImplicitReturnRead, InferenceExtras,
+    InferenceResult, LambdaReceiverEntry, LoopJump, NonLocalLoopJump, SolvedTypeArgs, TypeName,
     TypeRefSource,
 };
+pub use narrowing::{Facts, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver};
 pub use pat::Pat;
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, IntroductionRule, PatternIntroduction,
@@ -85,6 +87,7 @@ pub use source_map::{
     JavacSite, KotlinSites, LocalClassSite, MethodRefSite, ParameterlessLambda, ResourceClose,
     SafeVarargsParameter, SwitchCaseSite,
 };
+pub use sparse::{SparseKey, SparseMap, SparseSet};
 pub use stmt::Stmt;
 pub use walk::{HirNode, WalkStep, each_child, each_pat_expr, walk_body};
 

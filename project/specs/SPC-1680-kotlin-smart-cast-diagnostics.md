@@ -96,7 +96,7 @@ lint category, and `Counterpart::Kotlinc` in
   field-access reads, `this.x` and qualified paths `a.x` and `a.b.x`
   (`SPC-0560`), checks for an active narrowing first and only then
   queries `member_property_stability` or
-  `receivers::receiver_chain_stability`. It narrows a `Nullable` or
+  `narrow_places::receiver_chain_stability`. It narrows a `Nullable` or
   platform (`Unknown`) member property and records any stability error
   (naming the offending intermediate or leaf property) in
   `unstable_smartcasts`. For a `Nullability::NotNull` property, it

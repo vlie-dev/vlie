@@ -66,8 +66,8 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
 
 - `InferenceResult` and its compact side-table types (`ExprTypeMap`,
   `SparseMap`, `SparseSet`, `InferenceExtras`) live in `vlie-hir`
-  (`crates/vlie-hir/src/inference.rs`); the `inference` dispatcher and
-  Salsa queries `inference_acyclic`, `inference_cyclic`,
+  (`crates/vlie-hir/src/inference.rs`, `sparse.rs`); the `inference`
+  dispatcher and Salsa queries `inference_acyclic`, `inference_cyclic`,
   `implicit_return` (the tracked fixpoint query behind the untracked
   public wrapper `fn_inferred_return_type`), and `type_diagnostics` live
   in `vlie-infer`, which depends on `vlie-hir` and `vlie-resolve` with

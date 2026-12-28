@@ -44,10 +44,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/facts.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -727,6 +727,7 @@ pub enum NarrowRoot<'db> {
         receiver: PropertyReceiver<'db>,
         name: smol_str::SmolStr,
     },
+    Receiver(PropertyReceiver<'db>),
 }
 
 pub enum NarrowTarget<'db> {
@@ -740,6 +741,7 @@ pub enum NarrowTarget<'db> {
         receiver: PropertyReceiver<'db>,
         name: smol_str::SmolStr,
     },
+    Receiver(PropertyReceiver<'db>),
     Qualified {
         root: Box<NarrowRoot<'db>>,
         segments: Box<[smol_str::SmolStr]>,
@@ -771,13 +773,25 @@ pub(crate) enum Narrowing<'db> {
   share facts. Reads use the resolved path, and the write prepass uses
   the same lookup before the path is typed. The member read checks
   stability as described in `SPC-1680`.
+- An implicit receiver is a place of its own (`NarrowTarget::Receiver`),
+  so a type test, a cast or a null check on `this` or `this@label`
+  narrows it. Nothing writes it. `Expr::This` reads the narrowed type,
+  and `lexical_receivers` gives every name without a receiver the same
+  one. `vlie-resolve` searches a receiver's declared type only, so a
+  narrowed receiver is also asked for its members. A property read asks
+  it in its place in the tower (`walk/extension_property.rs`). A call
+  asks before the scope lookup (`member_call_receivers`): while a smart
+  cast is in force, every receiver out to the outermost narrowed one is
+  asked there, innermost first, so a nearer receiver that has the name,
+  narrowed or not, still answers it (`SPC-0550`). Each receiver identity
+  carries its own facts.
 - A field access `a.b`, and a longer chain such as `this.a.b.c`, is
   keyed as a flat `Qualified` place (`NarrowRoot` plus a non-empty
-  segment slice, `receivers::qualified_target`) without waiting for
+  segment slice, `narrow_places::qualified_target`) without waiting for
   typing, so the write prepass resolves chains too and cloning,
   comparing, hashing, and dropping stay non-recursive (`REQ-9889`). Only
   after confirming a Kotlin non-assignment read has an active narrowing
-  does `receivers::receiver_chain_stability` judge the chain: each
+  does `narrow_places::receiver_chain_stability` judge the chain: each
   intermediate receiver must be a local that no closure reassigns, the
   implicit `it`, an immutable captured local, or a Kotlin member
   property. When every receiver and the leaf property are stable, the
@@ -806,9 +820,9 @@ pub(crate) enum Narrowing<'db> {
   writes, as kotlinc does (`REQ-2251`, `REQ-2252`, `REQ-2257`).
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
-  or a local class keep a guard's smart cast of a captured value, and of
-  a property read through it. A local that a closure reassigns passes on
-  no fact.
+  or a local class keep a guard's smart cast of a captured value, of a
+  property read through it, and of an implicit receiver. A local that a
+  closure reassigns passes on no fact.
 - `IsType(T)` selects a subtype or forms an intersection. For a non-null
   Kotlin `T`, the original type in the intersection is also non-null.
   `IsNotType(T)` records exclusion while preserving the effective type,

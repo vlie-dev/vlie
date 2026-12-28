@@ -33,8 +33,8 @@ pub(super) struct Callees<'db> {
     pub(super) applicable: bool,
 }
 
-/// The receivers of the function literals around `expr`, innermost first,
-/// that a call of the bare `name` asks for a member. Every local declaration
+/// The [`member_call_receivers`](super::receivers::member_call_receivers) that
+/// a call of the bare `name` at `expr` asks. Every local declaration
 /// around the call comes before them, so there is none when one that `takes`
 /// accepts has the name.
 fn literal_receivers<'db>(
@@ -43,7 +43,7 @@ fn literal_receivers<'db>(
     name: &str,
     takes: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> Vec<Type<'db>> {
-    let receivers = super::receivers::lambda_receivers(ctx, expr);
+    let receivers = super::receivers::member_call_receivers(ctx, expr);
     let called = |name: &ResolvedName<'db>| {
         matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. }) && takes(name)
     };
