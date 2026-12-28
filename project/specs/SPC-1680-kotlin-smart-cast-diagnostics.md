@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                     |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                             |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                   |
-| Gold fixtures     | `114` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
+| Gold fixtures     | `116` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 12 and 10 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                            |
 
 ## Scope
@@ -112,11 +112,20 @@ lint category, and `Counterpart::Kotlinc` in
 - `resolve::local_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
   invoked for `Path` (`infer_path`) and `LocalRef`
   (`walk::expr::eval_one`) reads, defers `K17005` stability checks for
-  bindings with candidate closure writes (`pending_local_smartcasts`)
-  until `InferenceContext::fixup`, where `captured_mutable_locals`
-  judges the read against the body's complete `in_place_closures` set.
-  It is not applied to an assignment target (looking through
-  `Annotated`), so a write to a captured `var` never reports `K17005`.
+  bindings with candidate closure writes (`pending_local_smartcasts`,
+  keyed by `ExprId`) until `InferenceContext::fixup`, where
+  `captured_mutable_locals` judges each remaining read against the
+  body's complete `in_place_closures` set. During the walk, a consumer
+  that accepts any type (`Any?` — string templates, `==`/`!=`/`===`/`!==`,
+  `is`, `as`/`as?`, or a `when` subject) drops `K17005` entries via
+  `flow::settle_unstable_in_any_value`, and a consumer that accepts the
+  declared nullable type (`!!`, `?:`, safe-call receiver, or a nullable
+  initializer, assignment, return, or call argument) drops pure
+  nullability-only `K17005` entries via
+  `flow::settle_unstable_in_nullable_value`, while preserving type-test
+  narrowings and `K17006` implicit-invoke checks. It is not applied to
+  an assignment target (looking through `Annotated`), so a write to a
+  captured `var` never reports `K17005`.
 - `flow::check_unsafe_implicit_invoke`
   (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee
   (`g`), reporting `K12006` when the narrowed type stays `Nullable` and
@@ -446,6 +455,7 @@ nothing.
 | `K17005` | `value-stored-in-member-body`                | near miss: a member body that stores a value of the narrowed type, by assignment, `+=` or `++`                                                             |
 | `K17005` | `read-only-capture`                          | near miss: a lambda that only reads the local                                                                                                              |
 | `K17005` | `local-of-the-closure`                       | near miss: a `var` declared and reassigned inside the same lambda                                                                                          |
+| `K17005` | `nullable-use`                               | near miss: a guarded captured nullable `var` used in string interpolation, `!!`, `?:`, `?.`, comparisons, `is`, `as`, `when` subject, or nullable contexts |
 | `K17006` | `lambda-write`                               | a lambda that reassigns the callee local, with and without an `&&` guard                                                                                   |
 | `K17006` | `local-function-write`                       | a local function that reassigns the callee local                                                                                                           |
 | `K17006` | `anonymous-object-method-write`              | a method of an anonymous object that reassigns the callee local                                                                                            |

@@ -100,8 +100,8 @@ pub(super) fn post_binary_op<'db>(
             BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe
         )
     {
-        ctx.in_progress.unstable_smartcasts.remove(&lhs);
-        ctx.in_progress.unstable_smartcasts.remove(&rhs);
+        settle_unstable_in_any_value(ctx, lhs);
+        settle_unstable_in_any_value(ctx, rhs);
     }
     // K12005: arithmetic (`+ - * / %`) and comparison (`< > <= >=`) operators
     // desugar to a member call on the left operand, so a nullable left
@@ -1006,7 +1006,7 @@ pub(super) fn post_match_scrutinee<'db>(
             ctx.in_progress
                 .record_expr(scrutinee, InferTy::Resolved(settled.declared));
         }
-        settle_unstable_in_nullable_value(ctx, scrutinee);
+        settle_unstable_in_any_value(ctx, scrutinee);
     }
     if arms.is_empty() {
         // An empty when or switch falls through without taking any arm.
@@ -1476,6 +1476,13 @@ pub(super) fn post_if_else<'db>(
     let ty = if is_java(ctx) {
         java_conditional_type(ctx, then_branch, then_ty, else_expr, else_ty)
     } else {
+        let branch_nullable = |t: &InferTy<'db>| {
+            matches!(t, InferTy::Resolved(r) if r.nullability(ctx.db) == Nullability::Nullable)
+        };
+        if branch_nullable(&then_ty) || branch_nullable(&else_ty) {
+            settle_unstable_in_nullable_value(ctx, then_branch);
+            settle_unstable_in_nullable_value(ctx, else_expr);
+        }
         lub_infer(ctx, then_ty, else_ty)
     };
     ctx.in_progress.record_expr(expr_id, ty);
@@ -2065,19 +2072,56 @@ fn deferred_lambda_meets_no_interface<'db>(
     true
 }
 
-/// Drop any pending unstable-property smart-cast reports on the value-producing
-/// tail expressions of `root` when the surrounding context accepts nullable
-/// values (such as a nullable initializer, return, or assignment).
+/// Drop any pending unstable smart-cast reports (member property or captured
+/// local variable) on the value-producing tail expressions of `root` when
+/// the surrounding context accepts nullable values (such as a nullable
+/// initializer, return, assignment, call argument, `!!`, `?:`, or `?.`).
+/// Captured-local reports are dropped only when the narrowing is purely
+/// nullability-only, preserving type-test smart casts.
 pub(super) fn settle_unstable_in_nullable_value<'db>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
 ) {
-    if ctx.in_progress.unstable_smartcasts.is_empty() {
+    settle_unstable_smartcasts(ctx, root, false);
+}
+
+/// Drop any pending unstable smart-cast reports (member property or captured
+/// local variable) on the value-producing tail expressions of `root` when
+/// the surrounding context accepts any type (`Any?`), such as string
+/// interpolation, equality, `is`, `as`/`as?`, or a `when` subject.
+pub(super) fn settle_unstable_in_any_value<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+) {
+    settle_unstable_smartcasts(ctx, root, true);
+}
+
+fn settle_unstable_smartcasts<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+    accepts_any: bool,
+) {
+    if ctx.in_progress.unstable_smartcasts.is_empty()
+        && ctx.in_progress.pending_local_smartcasts.is_empty()
+    {
         return;
     }
     let mut worklist = vec![root];
     while let Some(expr) = worklist.pop() {
         ctx.in_progress.unstable_smartcasts.remove(&expr);
+        let drop_local = ctx
+            .in_progress
+            .pending_local_smartcasts
+            .get(&expr)
+            .is_some_and(|pending| {
+                pending.kind == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                    && (accepts_any
+                        || crate::context::nullable_type(ctx.db, pending.narrowed)
+                            == crate::context::nullable_type(ctx.db, pending.declared))
+            });
+        if drop_local {
+            ctx.in_progress.pending_local_smartcasts.remove(&expr);
+        }
         match &ctx.bwsm.body.exprs[expr] {
             vlie_hir::Expr::Block { tail: Some(t), .. } => worklist.push(*t),
             vlie_hir::Expr::If {
@@ -2298,12 +2342,18 @@ pub(super) fn let_binding_type<'db>(
         (None, Some(i)) => {
             if !is_java(ctx)
                 && let Some(init) = initializer
-                && let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&init)
             {
-                // An untyped `val s = b.name` requires no smart cast: drop the
-                // pending stability report and bind `s` to the property's
-                // declared nullable type, matching kotlinc.
-                return InferTy::Resolved(settled.declared);
+                if let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&init) {
+                    // An untyped `val s = b.name` requires no smart cast: drop the
+                    // pending stability report and bind `s` to the property's
+                    // declared nullable type, matching kotlinc.
+                    return InferTy::Resolved(settled.declared);
+                }
+                if let InferTy::Resolved(t) = &i
+                    && t.nullability(ctx.db) != Nullability::NotNull
+                {
+                    settle_unstable_in_nullable_value(ctx, init);
+                }
             }
             if is_java(ctx)
                 && let Some(init) = initializer
@@ -2561,16 +2611,17 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
             at: ctx.expr_diagnostic_range(call_expr).start(),
             narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
         };
-        ctx.in_progress
-            .pending_local_smartcasts
-            .push(crate::context::PendingLocalSmartcast {
-                expr: call_expr,
+        ctx.in_progress.pending_local_smartcasts.insert(
+            call_expr,
+            crate::context::PendingLocalSmartcast {
                 binding,
                 read,
                 kind: vlie_common::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,
+                declared: base,
                 narrowed,
                 recorded_smart_cast: ctx.smart_casts.contains(&call_expr),
-            });
+            },
+        );
     }
 }
 

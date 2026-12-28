@@ -8220,7 +8220,10 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
     args: &[ExprId<'db>],
     ty: &InferTy<'db>,
 ) {
-    if super::flow::is_java(ctx) || ctx.in_progress.unstable_smartcasts.is_empty() {
+    if super::flow::is_java(ctx)
+        || (ctx.in_progress.unstable_smartcasts.is_empty()
+            && ctx.in_progress.pending_local_smartcasts.is_empty())
+    {
         return;
     }
     let arg_names = call_arg_names(ctx, expr_id);

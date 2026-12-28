@@ -2165,16 +2165,17 @@ pub(super) fn local_smartcast<'db>(
             narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
         };
         let recorded_smart_cast = ctx.smart_casts.contains(&expr_id);
-        ctx.in_progress
-            .pending_local_smartcasts
-            .push(crate::context::PendingLocalSmartcast {
-                expr: expr_id,
+        ctx.in_progress.pending_local_smartcasts.insert(
+            expr_id,
+            crate::context::PendingLocalSmartcast {
                 binding,
                 read,
                 kind: vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
+                declared: base,
                 narrowed,
                 recorded_smart_cast,
-            });
+            },
+        );
     }
     narrowed
 }
