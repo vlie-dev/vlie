@@ -535,7 +535,28 @@ fn extract_kotlin_metadata(class_file: &ClassFile, stub: &mut ClassStub) {
                 _ => {}
             }
         }
-        crate::kotlin_metadata::enrich_class_stub_with_kotlin_metadata(stub, meta);
+        let discarded_methods: Vec<crate::kotlin_metadata::DiscardedJvmMethod> = class_file
+            .methods
+            .iter()
+            .filter(|m| {
+                m.access_flags
+                    .intersects(MethodAccessFlags::SYNTHETIC | MethodAccessFlags::BRIDGE)
+                    && m.name != "<clinit>"
+            })
+            .map(|m| crate::kotlin_metadata::DiscardedJvmMethod {
+                name: SmolStr::new(m.name.as_ref()),
+                jvm_descriptor: SmolStr::new(m.descriptor.to_string()),
+                deprecated: m
+                    .attributes
+                    .iter()
+                    .any(|a| matches!(a.data, AttributeData::Deprecated)),
+            })
+            .collect();
+        crate::kotlin_metadata::enrich_class_stub_with_kotlin_metadata_with_discarded(
+            stub,
+            meta,
+            &discarded_methods,
+        );
         return;
     }
 }

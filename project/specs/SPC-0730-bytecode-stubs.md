@@ -96,7 +96,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 67`):
+`CACHE_FORMAT_VERSION = 70`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -358,18 +358,28 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   without a descriptor takes the descriptor kotlinc's `ClassMapperLite`
   computes from the Kotlin types. A member that fails to decode is
   dropped; the rest of the class stays.
-- **Member reconciliation (`REQ-3102`):** a function claims the
-  structural method whose name and JVM descriptor its
-  `JvmMethodSignature` gives, otherwise the one method of its name with
-  its JVM arity (context parameters, receiver, value parameters and a
-  `suspend` function's `Continuation`); an ambiguous arity claims
-  nothing. The claimed method takes the Kotlin visibility (`internal`
-  becomes `Visibility::Internal`), modality, return nullability,
-  per-parameter nullability and `KotlinMemberInfo::Function`. A function
-  with no class-file method, such as an `@InlineOnly` one, is added as a
-  member typed from its metadata. Package members in file facades and
-  multifile parts are static. An ambiguous match adds no member. A
-  `name$default` method of a function declaring defaults becomes
+- **Member reconciliation (`REQ-3102`):** functions carrying
+  `@kotlin.Deprecated(..., level = HIDDEN)` or matching a deprecated JVM
+  method discarded during structural parsing as `ACC_SYNTHETIC` or
+  `ACC_BRIDGE` are skipped before matching so they neither claim a
+  visible sibling nor resurrect as metadata-only members, even when
+  `@Metadata` omits embedded annotations. Non-deprecated synthetic
+  methods (such as `reified inline` functions like `toTypedArray`) stay
+  available to Kotlin callers through metadata. Each remaining function
+  claims the structural method whose name and JVM descriptor its
+  `JvmMethodSignature` gives; when the signature gives an explicit
+  descriptor with the full JVM arity, it does not fall back to matching
+  a sibling method whose descriptor differs. Otherwise it claims the one
+  method of its name with its JVM arity (context parameters, receiver,
+  value parameters and a `suspend` function's `Continuation`); an
+  ambiguous arity claims nothing. The claimed method takes the Kotlin
+  visibility (`internal` becomes `Visibility::Internal`), modality,
+  return nullability, per-parameter nullability and
+  `KotlinMemberInfo::Function`. A function with no class-file method,
+  such as an `@InlineOnly` one, is added as a member typed from its
+  metadata. Package members in file facades and multifile parts are
+  static. An ambiguous match adds no member. A `name$default` method of
+  a function declaring defaults becomes
   `KotlinMemberInfo::DefaultBridge`. Constructors match `<init>` by JVM
   descriptor, otherwise by arity (an inner class's counting its
   enclosing instance), and are added from metadata only when the class
