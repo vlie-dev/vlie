@@ -11,7 +11,7 @@ use std::process::{Command, Output};
 
 use anyhow::Result;
 
-use crate::support::{release_workflows, repo_root, workflow_jobs};
+use crate::support::{prepend_path, release_workflows, repo_root, workflow_jobs};
 
 // A stand-in speaks framed JSON-RPC and enforces the client's request order.
 const SERVER: &str = r#"
@@ -113,7 +113,7 @@ fn smoke(failure: &str) -> Result<Output> {
     Ok(Command::new("bash")
         .arg(repo_root()?.join("tools/release-smoke.sh"))
         .arg(&binary)
-        .env("VLIE_XTASK", env!("CARGO_BIN_EXE_xtask"))
+        .env("VLIE_XTASK", crate::xtask())
         .env("SMOKE_FAILURE", failure)
         .env("VLIE_NO_DAEMON", "1")
         .env("VLIE_DAEMON_ADDR", "elsewhere")
@@ -224,19 +224,45 @@ fn release_smoke_other_lsp_errors_remain_fatal() -> Result<()> {
 #[test]
 fn release_smoke_wrapper_works_from_outside_repository_without_vlie_xtask() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    // Put a bogus toolchain pin in the caller's directory to verify the wrapper
-    // enters the repository before invoking cargo/rustup.
+    let caller_dir = dir.path().canonicalize()?;
+    let repo = repo_root()?;
+    // Put a bogus toolchain pin in the caller's directory and a stub `cargo` on
+    // `PATH` to verify the wrapper resolves the relative binary against the
+    // caller's working directory and enters the repository before invoking
+    // `cargo --locked xtask`, without compiling Rust on nextest archive shards.
     fs::write(
-        dir.path().join("rust-toolchain.toml"),
+        caller_dir.join("rust-toolchain.toml"),
         "[toolchain]\nchannel = \"nonexistent-caller-toolchain\"\n",
     )?;
-    let binary = dir.path().join("stand-in-vlie");
+    let bin_dir = caller_dir.join("stub-bin");
+    fs::create_dir(&bin_dir)?;
+    let stub_cargo = bin_dir.join("cargo");
+    fs::write(
+        &stub_cargo,
+        r#"#!/bin/sh
+set -eu
+test "$(pwd -P)" = "$EXPECTED_REPO"
+test "$1" = "--locked"
+test "$2" = "xtask"
+test "$3" = "release-smoke"
+test "$4" = "$EXPECTED_BINARY"
+shift 2
+exec "$XTASK_BINARY" "$@"
+"#,
+    )?;
+    fs::set_permissions(&stub_cargo, fs::Permissions::from_mode(0o755))?;
+    let binary = caller_dir.join("stand-in-vlie");
     fs::write(&binary, format!("#!/usr/bin/env python3\n{SERVER}"))?;
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+    let path = prepend_path(&bin_dir)?;
     let result = Command::new("bash")
-        .arg(repo_root()?.join("tools/release-smoke.sh"))
+        .arg(repo.join("tools/release-smoke.sh"))
         .arg("stand-in-vlie")
-        .current_dir(dir.path())
+        .current_dir(&caller_dir)
+        .env("PATH", &path)
+        .env("EXPECTED_REPO", &repo)
+        .env("EXPECTED_BINARY", &binary)
+        .env("XTASK_BINARY", crate::xtask())
         .env_remove("VLIE_XTASK")
         .env_remove("RUSTUP_TOOLCHAIN")
         .env("SMOKE_FAILURE", "")
@@ -249,9 +275,13 @@ fn release_smoke_wrapper_works_from_outside_repository_without_vlie_xtask() -> R
     if which::which("pwsh").is_ok() {
         let ps = Command::new("pwsh")
             .args(["-NoProfile", "-File"])
-            .arg(repo_root()?.join("tools/release-smoke.ps1"))
+            .arg(repo.join("tools/release-smoke.ps1"))
             .args(["-Binary", "stand-in-vlie"])
-            .current_dir(dir.path())
+            .current_dir(&caller_dir)
+            .env("PATH", &path)
+            .env("EXPECTED_REPO", &repo)
+            .env("EXPECTED_BINARY", &binary)
+            .env("XTASK_BINARY", crate::xtask())
             .env_remove("VLIE_XTASK")
             .env_remove("RUSTUP_TOOLCHAIN")
             .env("SMOKE_FAILURE", "")

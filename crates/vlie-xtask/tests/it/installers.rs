@@ -557,7 +557,7 @@ case "$1" in
 esac
 "#,
     )?;
-    let res = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let res = Command::new(crate::xtask())
         .args(["installer-smoke", "1.2.3"])
         .env_clear()
         .envs(&f.env)
@@ -595,7 +595,7 @@ esac
 "#,
     )?;
     fs::write(f.assets.join("install.sh"), installer_body)?;
-    Ok(Command::new(env!("CARGO_BIN_EXE_xtask"))
+    Ok(Command::new(crate::xtask())
         .args(["installer-smoke", "1.2.3"])
         .env_clear()
         .envs(&f.env)

@@ -20,9 +20,9 @@ use sha2::{Digest, Sha256};
 use tar::{Builder, Header};
 
 pub(crate) fn repo_root() -> Result<PathBuf> {
-    Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .canonicalize()?)
+    let manifest_dir = env::var_os("CARGO_MANIFEST_DIR")
+        .map_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")), PathBuf::from);
+    Ok(manifest_dir.join("../..").canonicalize()?)
 }
 
 pub(crate) fn tools_dir() -> Result<PathBuf> {

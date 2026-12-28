@@ -106,7 +106,7 @@ esac
         .arg("fixture-target")
         .env("PATH", prepend_path(root)?)
         .env("ABOUT_OUTPUT", about_output)
-        .env("XTASK_BINARY", env!("CARGO_BIN_EXE_xtask"))
+        .env("XTASK_BINARY", crate::xtask())
         .env("CARGO_METADATA_FIXTURE", metadata.to_string())
         .env("SBOM_METADATA_FIXTURE", sbom_metadata.to_string())
         .output()?;
