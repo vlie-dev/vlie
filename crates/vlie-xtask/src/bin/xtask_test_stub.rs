@@ -6,15 +6,6 @@
 //! Speaks both Content-Length (LSP) and newline-delimited (MCP) JSON-RPC
 //! framings and selects its scenario from `VLIE_TEST_STUB_MODE`.
 
-#![expect(
-    clippy::print_stdout,
-    reason = "test stub writes framed JSON-RPC and CLI output to stdout"
-)]
-#![expect(
-    clippy::print_stderr,
-    reason = "test stub writes diagnostic output to stderr"
-)]
-
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
@@ -29,7 +20,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("xtask-test-stub: {error:#}");
+            let _ = writeln!(io::stderr(), "xtask-test-stub: {error:#}");
             ExitCode::FAILURE
         }
     }
@@ -171,23 +162,30 @@ fn run_smoke() -> Result<ExitCode> {
             fs::canonicalize(target)? == fs::canonicalize(env::current_dir()?)?,
             "check target does not match cwd"
         );
+        let mut stdout = io::stdout().lock();
         for (name, code) in codes {
             ensure!(Path::new(name).is_file(), "missing fixture {name}");
             if mode != "missing-cli" || name != "KotlinSmoke.kt" {
-                println!(
+                writeln!(
+                    stdout,
                     "{}",
                     json!({"file": name, "code": code, "severity": "error"})
-                );
+                )?;
             }
         }
         if mode == "skipped-extensions" {
-            println!(
+            writeln!(
+                stdout,
                 "{}",
                 json!({"skipped_extensions": ["own"], "message": "Workspace extensions skipped"})
-            );
+            )?;
         }
         if mode == "missing-severity" {
-            println!("{}", json!({"file": "JavaSmoke.java", "code": "J08001"}));
+            writeln!(
+                stdout,
+                "{}",
+                json!({"file": "JavaSmoke.java", "code": "J08001"})
+            )?;
         }
         return Ok(ExitCode::from(if mode == "cli-exit" { 2 } else { 1 }));
     }
@@ -222,7 +220,7 @@ fn run_smoke() -> Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
     if mode == "initialize-crash" {
-        eprintln!("injected initialize panic");
+        writeln!(io::stderr().lock(), "injected initialize panic")?;
         return Ok(ExitCode::FAILURE);
     }
     write_jsonrpc_cl(
@@ -340,7 +338,7 @@ fn write_llvm_profile(silent: &str) -> Result<()> {
 fn run_pgo_engine() -> Result<ExitCode> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args == ["--build-id"] {
-        println!("fixture-build");
+        writeln!(io::stdout().lock(), "fixture-build")?;
         return Ok(ExitCode::SUCCESS);
     }
     let log_path = env::var("VLIE_TEST_STUB_LOG").context("VLIE_TEST_STUB_LOG")?;
