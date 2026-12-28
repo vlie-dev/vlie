@@ -1829,14 +1829,14 @@ fn member_smartcast<'db>(
 ) -> InferTy<'db> {
     apply_member_smartcast(ctx, expr_id, base, |ctx| {
         match member_property_stability(ctx, owner, member_index) {
-            Some(Ok(())) => super::receivers::ChainStability::Stable {
+            Some(Ok(())) => super::narrow_places::ChainStability::Stable {
                 is_kotlin_property: true,
             },
-            Some(Err(kind)) => super::receivers::ChainStability::Unstable {
+            Some(Err(kind)) => super::narrow_places::ChainStability::Unstable {
                 kind,
                 property_name: name.clone(),
             },
-            None => super::receivers::ChainStability::Stable {
+            None => super::narrow_places::ChainStability::Stable {
                 is_kotlin_property: false,
             },
         }
@@ -1850,9 +1850,9 @@ fn apply_member_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     base: InferTy<'db>,
-    stability: impl FnOnce(&InferenceContext<'db>) -> super::receivers::ChainStability,
+    stability: impl FnOnce(&InferenceContext<'db>) -> super::narrow_places::ChainStability,
 ) -> InferTy<'db> {
-    use super::receivers::ChainStability;
+    use super::narrow_places::ChainStability;
     // The target of an assignment is written, not read, so no narrowing
     // applies to it.
     if super::flow::is_java(ctx) || ctx.is_assignment_target(expr_id) {
@@ -1955,7 +1955,13 @@ fn field_smartcast<'db>(
     }
     match apply_member_smartcast(ctx, expr_id, InferTy::Resolved(base), |ctx| {
         let name = smol_str::SmolStr::new(field_name);
-        super::receivers::receiver_chain_stability(ctx, receiver_expr, owner, member_index, &name)
+        super::narrow_places::receiver_chain_stability(
+            ctx,
+            receiver_expr,
+            owner,
+            member_index,
+            &name,
+        )
     }) {
         InferTy::Resolved(t) => t,
         _ => base,
@@ -1983,7 +1989,7 @@ pub(super) fn member_callee_cast<'db>(
     member_index: u32,
     declared: Type<'db>,
 ) -> CalleeCast<'db> {
-    use super::receivers::ChainStability;
+    use super::narrow_places::ChainStability;
     let unchanged = CalleeCast {
         declared,
         ty: declared,
@@ -1992,7 +1998,7 @@ pub(super) fn member_callee_cast<'db>(
     if super::flow::is_java(ctx) {
         return unchanged;
     }
-    let Some(target) = super::receivers::callee_narrow_target(ctx, call, owner) else {
+    let Some(target) = super::narrow_places::callee_narrow_target(ctx, call, owner) else {
         return unchanged;
     };
     let narrowed = ctx.callee_type(call, &target, declared);
@@ -2007,7 +2013,7 @@ pub(super) fn member_callee_cast<'db>(
         Expr::Call {
             receiver: Some(recv),
             ..
-        } => super::receivers::receiver_chain_stability(
+        } => super::narrow_places::receiver_chain_stability(
             ctx,
             *recv,
             owner,

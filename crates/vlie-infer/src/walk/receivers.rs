@@ -10,13 +10,12 @@ use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::{InferenceContext, LambdaReceiver};
-use crate::refinements::{NarrowTarget, place_read};
+use crate::refinements::NarrowTarget;
 
 use super::resolve::{
     declared_enclosing_classes, enclosing_class_type_with_identity_args,
     field_type_through_receiver, implicit_receiver_candidates, inner_class_type,
-    lookup_field_in_type, path_candidates, path_scope, resolve_type_ref_in_body_scope,
-    value_candidate,
+    lookup_field_in_type, resolve_type_ref_in_body_scope,
 };
 
 /// An extension binds bare `this` and `this@name` to its receiver, in its
@@ -150,6 +149,9 @@ pub(super) struct ScopedReceiver<'db> {
     /// `path_candidates` (function literals, inner-class extension members,
     /// and receivers around an enclosing local/anonymous class).
     pub(super) resolves_members: bool,
+    /// Whether a smart cast gives the receiver a type other than the declared
+    /// one.
+    pub(super) smart_cast: bool,
 }
 
 /// The implicit receivers at `expr`, interleaved in exact lexical
@@ -170,6 +172,7 @@ pub(super) fn lexical_receivers<'db>(
             },
             ty: literal.ty,
             resolves_members: true,
+            smart_cast: false,
         });
     }
     let in_inner = ctx.func.inner_class(ctx.db).is_some();
@@ -179,6 +182,7 @@ pub(super) fn lexical_receivers<'db>(
                 id: PropertyReceiver::Extension(ctx.func),
                 ty,
                 resolves_members: true,
+                smart_cast: false,
             });
         }
     } else if let Some(ty) = declared_extension_type(ctx, None) {
@@ -186,6 +190,7 @@ pub(super) fn lexical_receivers<'db>(
             id: PropertyReceiver::Extension(ctx.func),
             ty,
             resolves_members: false,
+            smart_cast: false,
         });
     }
     let push_class = |out: &mut Vec<ScopedReceiver<'db>>, class: Type<'db>| {
@@ -194,6 +199,7 @@ pub(super) fn lexical_receivers<'db>(
                 id: PropertyReceiver::Dispatch(*base),
                 ty: class,
                 resolves_members: false,
+                smart_cast: false,
             });
         }
         for companion in companions_of(ctx, class) {
@@ -202,6 +208,7 @@ pub(super) fn lexical_receivers<'db>(
                     id: PropertyReceiver::Dispatch(*base),
                     ty: companion,
                     resolves_members: false,
+                    smart_cast: false,
                 });
             }
         }
@@ -221,6 +228,7 @@ pub(super) fn lexical_receivers<'db>(
                     },
                     ty,
                     resolves_members: true,
+                    smart_cast: false,
                 });
             }
         }
@@ -231,6 +239,7 @@ pub(super) fn lexical_receivers<'db>(
                 id: PropertyReceiver::Extension(site.owner),
                 ty,
                 resolves_members: true,
+                smart_cast: false,
             });
         }
         inner = site.owner;
@@ -240,12 +249,34 @@ pub(super) fn lexical_receivers<'db>(
             id: PropertyReceiver::Extension(outermost_function(ctx)),
             ty,
             resolves_members: true,
+            smart_cast: false,
         });
     }
     for class in declared_enclosing_classes(ctx) {
         push_class(&mut out, class);
     }
+    // `vlie-resolve` searched a receiver's declared type only, so a receiver a
+    // smart cast narrows is asked for its members here.
+    for receiver in &mut out {
+        let narrowed = smart_cast_receiver(ctx, receiver.id, receiver.ty);
+        if narrowed != receiver.ty {
+            receiver.ty = narrowed;
+            receiver.resolves_members = true;
+            receiver.smart_cast = true;
+        }
+    }
     out
+}
+
+/// The type of the implicit receiver `id`, declared as `declared`, under the
+/// smart casts in force.
+pub(super) fn smart_cast_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    id: PropertyReceiver<'db>,
+    declared: Type<'db>,
+) -> Type<'db> {
+    ctx.refinements
+        .narrowed_type_target(&NarrowTarget::Receiver(id), declared, ctx.db)
 }
 
 /// The implicit receivers at `expr` that a bare name asks before reaching
@@ -278,17 +309,41 @@ pub(super) fn scoped_receivers_before<'db>(
         .collect()
 }
 
-/// The receivers of the function literals around `expr`, innermost first,
-/// and of the extension around them when a class declared in a body has it
-/// for a member. A bare name can select a member of each.
-pub(super) fn lambda_receivers<'db>(
+/// The receivers a call of a bare name asks for a member before it looks the
+/// name up in scope, innermost first: those of the function literals around
+/// `expr` and of the extension around them when a class declared in a body has
+/// it for a member. `vlie-resolve` can't see what a smart cast adds to a
+/// receiver, so with one in force every receiver out to the outermost smart
+/// cast one is asked here too, and a nearer one still answers first.
+pub(super) fn member_call_receivers<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> Vec<Type<'db>> {
-    enclosing_receivers(ctx, expr)
+    if !ctx.refinements.narrows_receivers() {
+        return enclosing_receivers(ctx, expr)
+            .into_iter()
+            .map(|(_, literal)| literal.ty)
+            .chain(inner_extension_type(ctx, None))
+            .collect();
+    }
+    let receivers = lexical_receivers(ctx, expr);
+    let smart_cast_end = receivers
+        .iter()
+        .rposition(|receiver| receiver.smart_cast)
+        .map_or(0, |outermost| outermost + 1);
+    let in_inner = ctx.func.inner_class(ctx.db).is_some();
+    receivers
         .into_iter()
-        .map(|(_, literal)| literal.ty)
-        .chain(inner_extension_type(ctx, None))
+        .enumerate()
+        .filter(|(index, receiver)| {
+            *index < smart_cast_end
+                || match receiver.id {
+                    PropertyReceiver::Lambda { owner, .. } => owner == ctx.func,
+                    PropertyReceiver::Extension(owner) => owner == ctx.func && in_inner,
+                    PropertyReceiver::Dispatch(_) => false,
+                }
+        })
+        .map(|(_, receiver)| receiver.ty)
         .collect()
 }
 
@@ -364,7 +419,7 @@ pub(super) fn member_extensions<'db>(
             })
             .collect::<smallvec::SmallVec<[_; 1]>>()
     };
-    lambda_receivers(ctx, expr)
+    member_call_receivers(ctx, expr)
         .into_iter()
         .chain(extension_type(ctx, None))
         .chain(receivers_around_class(ctx))
@@ -669,322 +724,4 @@ fn labeled_class<'db>(ctx: &InferenceContext<'db>, label: &str) -> Option<Type<'
         matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. }
             if base.fqn(ctx.db).class_path.last().is_some_and(|name| name.as_str() == label))
     })
-}
-
-/// Use the same key for guards, reads, contracts and writes, including writes
-/// found before expression evaluation by the loop and exception prepasses.
-pub(crate) fn resolve_narrow_target<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-) -> Option<NarrowTarget<'db>> {
-    let body = &ctx.bwsm.body;
-    if super::flow::is_java(ctx) {
-        return ctx.resolve_local(expr).map(NarrowTarget::Local);
-    }
-    let (receiver, name) = match &body.exprs[expr] {
-        Expr::LocalRef(local) => return Some(NarrowTarget::Local(*local)),
-        Expr::Path(path) if path.segments.len() == 1 => {
-            if let Some(it) = super::implicit_it::implicit_it(ctx, expr) {
-                return Some(NarrowTarget::ImplicitIt(it.lambda));
-            }
-            let name = &path.segments[0];
-            let resolved;
-            let value = match ctx.in_progress.path_resolutions.get(expr) {
-                Some(value) => value,
-                None => {
-                    // A prepass can identify local writes directly in the
-                    // scope tree. Only a member needs the receiver tower.
-                    if let Some(local) = ctx.resolve_local(expr) {
-                        return Some(NarrowTarget::Local(local));
-                    }
-                    let candidates = path_candidates(ctx, path_scope(ctx, expr), name);
-                    resolved = if !matches!(
-                        candidates.first(),
-                        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
-                    ) && let Some(
-                        super::extension_property::ImplicitProperty::Declared(found, _),
-                    ) =
-                        super::extension_property::before(ctx, expr, name, &candidates)
-                    {
-                        found
-                    } else {
-                        value_candidate(ctx, &candidates)
-                    };
-                    &resolved
-                }
-            };
-            match value {
-                ResolvedName::Local(local) => return Some(NarrowTarget::Local(*local)),
-                ResolvedName::Captured { owner, binding } => {
-                    return Some(NarrowTarget::Captured {
-                        owner: *owner,
-                        binding: *binding,
-                    });
-                }
-                ResolvedName::Member { owner, .. } => (
-                    PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, *owner)),
-                    name,
-                ),
-                // The property may be one the receiver inherits; select the
-                // innermost non-dispatch receiver in the lexical tower that
-                // supplies `receiver`'s members so nested receivers of the
-                // same class never share smart-cast facts and guards on an
-                // outer lambda match reads inside a local or anonymous class.
-                ResolvedName::Extension { receiver, .. } => {
-                    let matching: Vec<_> = lexical_receivers(ctx, expr)
-                        .into_iter()
-                        .filter(|r| {
-                            !matches!(r.id, PropertyReceiver::Dispatch(_))
-                                && class_with_members_of(ctx, r.ty, *receiver).is_some()
-                        })
-                        .collect();
-                    let selected = matching
-                        .iter()
-                        .find(|r| r.ty.nullability(ctx.db) != Nullability::Nullable)
-                        .or_else(|| matching.first())
-                        .map(|r| r.id)
-                        .unwrap_or(PropertyReceiver::Dispatch(*receiver));
-                    (selected, name)
-                }
-                _ => return None,
-            }
-        }
-        Expr::FieldAccess { receiver, name } => {
-            let Expr::This { qualifier } = &body.exprs[*receiver] else {
-                return qualified_target(ctx, expr);
-            };
-            let (selected, _ty) = kotlin_this(ctx, *receiver, qualifier.as_deref())?;
-            (selected, name)
-        }
-        _ => return None,
-    };
-    Some(NarrowTarget::Property {
-        receiver,
-        name: name.clone(),
-    })
-}
-
-/// The place a Kotlin field access `a.b`, or a longer chain such as
-/// `this.a.b.c`, reads. Stability of the intermediate receivers and the leaf
-/// property is judged by [`receiver_chain_stability`] once the receivers have
-/// been typed, so the write prepass can also resolve chains before typing and
-/// unstable intermediate receivers report `K17001`–`K17007` rather than going
-/// silent. A link `a?.b` reads the same place as `a.b`. A chain is walked
-/// with a loop, however long.
-fn qualified_target<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-) -> Option<NarrowTarget<'db>> {
-    let body = &ctx.bwsm.body;
-    // Each name read along the chain, the last read first.
-    let mut names = Vec::new();
-    let mut innermost = expr;
-    while let Expr::FieldAccess { receiver, name } = &body.exprs[innermost] {
-        if matches!(body.exprs[*receiver], Expr::This { .. }) {
-            break;
-        }
-        names.push(name.clone());
-        innermost = place_read(body, *receiver);
-    }
-    // The chain starts at a name, `it`, or a `this.x` read, none of which
-    // leads back here.
-    let base = resolve_narrow_target(ctx, innermost)?;
-    Some(NarrowTarget::qualified(base, names.into_iter().rev()))
-}
-
-/// Smart-cast stability of a property read or a qualified chain `a.b.c`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum ChainStability {
-    /// Every receiver along the chain and the leaf property are stable.
-    /// `is_kotlin_property` is `false` for a plain Java field read directly on
-    /// `this` or as a bare member.
-    Stable { is_kotlin_property: bool },
-    /// At least one property along the chain, or the leaf property itself, is
-    /// unstable and reports this diagnostic code naming the offending property
-    /// (`inner` for `c.inner.text` when `inner` is `var` and `text` is `val`).
-    Unstable {
-        kind: vlie_common::DiagnosticKind,
-        property_name: smol_str::SmolStr,
-    },
-    /// An intermediate receiver cannot carry a stable smart cast (a captured
-    /// mutable local, a closure-reassigned local, or a non-property receiver).
-    Untrackable,
-}
-
-/// Judge the stability of the receiver chain `receiver` leading up to a leaf
-/// member `(leaf_owner, leaf_member, leaf_name)` (Kotlin specification,
-/// "Smart cast sink stability").
-pub(super) fn receiver_chain_stability<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver: ExprId<'db>,
-    leaf_owner: TypeId<'db>,
-    leaf_member: u32,
-    leaf_name: &smol_str::SmolStr,
-) -> ChainStability {
-    let leaf = super::resolve::member_property_stability(ctx, leaf_owner, leaf_member);
-    let body = &ctx.bwsm.body;
-    if matches!(body.exprs[receiver], Expr::This { .. }) {
-        return match leaf {
-            Some(Ok(())) => ChainStability::Stable {
-                is_kotlin_property: true,
-            },
-            Some(Err(kind)) => ChainStability::Unstable {
-                kind,
-                property_name: leaf_name.clone(),
-            },
-            None => ChainStability::Stable {
-                is_kotlin_property: false,
-            },
-        };
-    }
-    // Collect intermediate receivers from innermost to outermost so an earlier
-    // unstable property along the chain reports first with its own name.
-    let mut chain = Vec::new();
-    let mut cur = place_read(body, receiver);
-    loop {
-        chain.push(cur);
-        match &body.exprs[cur] {
-            Expr::FieldAccess {
-                receiver: inner, ..
-            } if !matches!(body.exprs[*inner], Expr::This { .. }) => {
-                cur = place_read(body, *inner);
-            }
-            _ => break,
-        }
-    }
-    let mut first_err: Option<(vlie_common::DiagnosticKind, smol_str::SmolStr)> = None;
-    for node in chain.into_iter().rev() {
-        match &body.exprs[node] {
-            Expr::FieldAccess { name, .. } => {
-                let Some((owner, member_index)) = ctx
-                    .in_progress
-                    .field_resolutions
-                    .get(node)
-                    .copied()
-                    .flatten()
-                else {
-                    return ChainStability::Untrackable;
-                };
-                match super::resolve::member_property_stability(ctx, owner, member_index) {
-                    Some(Ok(())) => {}
-                    Some(Err(kind)) => {
-                        first_err.get_or_insert_with(|| (kind, name.clone()));
-                    }
-                    None => return ChainStability::Untrackable,
-                }
-            }
-            _ => match resolve_narrow_target(ctx, node) {
-                Some(NarrowTarget::Local(local)) => {
-                    if super::resolve::closure_reassigns(ctx, local) {
-                        return ChainStability::Untrackable;
-                    }
-                }
-                Some(NarrowTarget::ImplicitIt(_)) => {}
-                Some(NarrowTarget::Captured { owner, binding }) => {
-                    if vlie_hir::function_body(ctx.db, owner).body.bindings[binding].is_mutable {
-                        return ChainStability::Untrackable;
-                    }
-                }
-                Some(NarrowTarget::Property { name, .. }) => {
-                    let member = match ctx.in_progress.path_resolutions.get(node) {
-                        Some(
-                            ResolvedName::Member {
-                                owner,
-                                member_index,
-                            }
-                            | ResolvedName::Extension {
-                                receiver: owner,
-                                member_index,
-                            },
-                        ) => Some((*owner, *member_index)),
-                        _ => None,
-                    };
-                    let Some((owner, member_index)) = member else {
-                        return ChainStability::Untrackable;
-                    };
-                    match super::resolve::member_property_stability(ctx, owner, member_index) {
-                        Some(Ok(())) => {}
-                        Some(Err(kind)) => {
-                            first_err.get_or_insert((kind, name));
-                        }
-                        None => return ChainStability::Untrackable,
-                    }
-                }
-                _ => return ChainStability::Untrackable,
-            },
-        }
-    }
-    if let Some((kind, property_name)) = first_err {
-        return ChainStability::Unstable {
-            kind,
-            property_name,
-        };
-    }
-    match leaf {
-        Some(Ok(())) => ChainStability::Stable {
-            is_kotlin_property: true,
-        },
-        Some(Err(kind)) => ChainStability::Unstable {
-            kind,
-            property_name: leaf_name.clone(),
-        },
-        None => ChainStability::Untrackable,
-    }
-}
-
-/// The place the property a call names holds, for `f()` on an implicit
-/// dispatch receiver of `owner`, for `this.f()`, and for a qualified `a.f()`,
-/// as [`resolve_narrow_target`] keys a read of it.
-pub(super) fn callee_narrow_target<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    owner: TypeId<'db>,
-) -> Option<NarrowTarget<'db>> {
-    let body = &ctx.bwsm.body;
-    let Expr::Call {
-        receiver,
-        method_name,
-        ..
-    } = &body.exprs[call]
-    else {
-        return None;
-    };
-    let receiver = match *receiver {
-        None => PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner)),
-        Some(recv) => {
-            let Expr::This { qualifier } = &body.exprs[recv] else {
-                let base = resolve_narrow_target(ctx, place_read(body, recv))?;
-                return Some(NarrowTarget::qualified(base, [method_name.clone()]));
-            };
-            kotlin_this(ctx, recv, qualifier.as_deref())?.0
-        }
-    };
-    Some(NarrowTarget::Property {
-        receiver,
-        name: method_name.clone(),
-    })
-}
-
-/// The enclosing dispatch receiver that owns or inherits `owner`, falling back
-/// to `owner` itself for non-instance owners such as top-level file facades.
-fn dispatch_receiver_id<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> TypeId<'db> {
-    implicit_receiver_candidates(ctx)
-        .into_iter()
-        .find_map(|self_ty| {
-            let TypeKind::Applied { base, .. } = self_ty.kind(ctx.db) else {
-                return None;
-            };
-            if *base == owner
-                || crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, self_ty)
-                    .iter()
-                    .any(|s| {
-                        matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner)
-                    })
-            {
-                Some(*base)
-            } else {
-                None
-            }
-        })
-        .unwrap_or(owner)
 }

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-27
+revised: 2026-12-28
 ---
 
 # Type Inference requirements
@@ -160,15 +160,20 @@ the anonymous class, not the top-level enclosing class.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastNegativeIsElse.kt,
-  crates/vlie-infer/src/refinements.rs]
+  crates/vlie-infer/src/refinements/tests.rs,
+  tests/diagnostics/kotlin/17-smart-casts/ThisTypeCheckSmartCastsReceivers.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ThisReceiverFactsFollowTheReceiver.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ThisSmartCastKeepsReceiverPriority.kt]
 
 When a condition is an `is` check against type `T`, inference MUST
 narrow the binding to `T` in the `then` branch and record that it is not
-`T` in the `else` branch.
+`T` in the `else` branch. A Kotlin check on `this` MUST narrow that
+implicit receiver, both where `this` is written and where a name without
+a receiver reaches its members and extensions.
 
 ## REQ-2251
 
@@ -207,7 +212,7 @@ narrow the binding to `T` in the `then` branch and record that it is not
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
-  crates/vlie-infer/src/refinements.rs,
+  crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
@@ -243,7 +248,7 @@ guarantees that the lambda runs.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
-  crates/vlie-infer/src/refinements.rs,
+  crates/vlie-infer/src/refinements/tests.rs,
   crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
@@ -259,7 +264,7 @@ recorded for that binding and for every property read through it.
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
-  crates/vlie-infer/src/refinements.rs,
+  crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
@@ -289,7 +294,7 @@ is inline-transparent and the language feature is enabled.
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
-  crates/vlie-infer/src/refinements.rs,
+  crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
