@@ -559,12 +559,19 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   attributed. An incomplete generic argument call without a ready atom
   contributes its open problem to the enclosing call, which resumes its
   pending atoms once it has their target.
-  `walk/func.rs::partial_instantiation` uses `Applicability` mode and
-  falls back to `Full` for informed input variables and other variables
-  that are not solely callback outputs, leaving output-only
-  upper-bounded variables open to the callback. A builder receiver can
-  carry `BuilderReceiver` inference variables while its body supplies
-  lower bounds. The final joint solve records nested instantiations.
+  `walk/func.rs::partial_instantiation` runs
+  `CompletionMode::Kotlin(KotlinCompletionMode::UntilFirstLambda)` via
+  `walk/solve.rs::solve_until_first_lambda` with `postponed_outputs`
+  populated from callback-output-only variables and open nested call
+  arguments or lambdas joined into the session, committing input
+  variables while leaving non-function upper-bounded callback outputs
+  open for the callback. When an expected return target contradicts that
+  initial `UntilFirstLambda` solve, `solve_until_first_lambda` retries
+  in `UntilFirstLambda` with `use_target: false` so candidate callback
+  inputs still resolve from the call's receiver and plain arguments. A
+  builder receiver can carry `BuilderReceiver` inference variables while
+  its body supplies lower bounds. The final joint solve records nested
+  instantiations.
 
 ### Block-bodied lambda returns
 

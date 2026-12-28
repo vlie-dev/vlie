@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-inference
-revised: 2026-12-27
+revised: 2026-12-28
 ---
 
 # Kotlin Diagnostics Type Inference requirements
@@ -96,7 +96,11 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundHasNoInformationFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundInformedByArgumentIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/BoundRewrittenFromInformedVariableIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferenceCauseNoInformationFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallBesideLambdaIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallNoInformationFires.kt,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
+  crates/vlie-infer/src/infer/kotlin/completion.rs,
   crates/vlie-infer/src/walk/tests.rs,
   tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsNoInformation.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedAtomPartialInstantiation.kt,
@@ -114,7 +118,7 @@ completion.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/ChainedBoundsContradictionFires.kt,
@@ -124,6 +128,11 @@ completion.
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBoundsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceContradictionIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ForkPointIntersectionCallIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ForkPointSmartCastPreferenceIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferenceCauseIncompatibleBoundsFires.kt,
+  crates/vlie-infer/src/infer/forks.rs,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/readiness.rs,
   crates/vlie-infer/src/walk/tests.rs]
@@ -136,14 +145,17 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt,
   tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NumericComparableBoundsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
+  crates/vlie-infer/src/infer/forks.rs]
 
 When a solved Kotlin type argument is not a subtype of its type
 parameter's concrete resolved declared bound, the type inference MUST

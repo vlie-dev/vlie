@@ -807,15 +807,17 @@ pub(crate) struct InferenceContext<'db> {
     /// `Postponed` that is *not* in this set is an escape.
     pub(crate) postponed_consumed_args: FxHashSet<ExprId<'db>>,
     /// The inference problem of each generic call in argument or lambda-result
-    /// position whose target is not yet proper. The enclosing invocation joins
-    /// its bounds before completing the candidate (SPC-0550).
+    /// position whose target is not yet proper (Java JLS 18.5.2; Kotlin K2
+    /// `Partial` and postponed-atom completion, `SPC-0550`, `SPC-0570`).
+    /// The enclosing invocation joins its bounds before completing the
+    /// candidate.
     ///
-    /// A poly invocation has no standalone type: `instanceOf(A.class)` is an
-    /// `instanceOf` of any supertype of `A`, and which one belongs to the
-    /// invocation it is an argument of. The walker still records the type the
-    /// call has alone, which overload selection reads, and keeps the problem
-    /// here; the enclosing call's solve adds its variables and bounds to its
-    /// own and then re-types the argument against the parameter it solved.
+    /// A poly or partially completed nested call leaves return-type variables
+    /// open until an enclosing call supplies its constraints: in Java the
+    /// enclosing check phase joins its variables and re-types the argument
+    /// against the solved parameter, and in Kotlin the enclosing overload
+    /// selection, phase-1 `UntilFirstLambda`, and `Full` completion join it
+    /// and write back its solved type arguments and expression type.
     pub(crate) nested_calls: FxHashMap<ExprId<'db>, crate::walk::NestedCall<'db>>,
     /// Kotlin nested calls' uninformed variables, diagnosed after completion.
     pub(crate) kotlin_nested_no_information:

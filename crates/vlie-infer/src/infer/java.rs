@@ -21,7 +21,9 @@ use super::constraints::{
     ReductionOptions, captured_type, collect_type_variable_owners, has_unreadable_bounds,
     preferring_proper, raw, reduce_structural, reduce_var_bound, resolve_lower_lub,
 };
-use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolution, StepSet};
+use super::{
+    Constraint, InferVar, InferencePolicy, InferenceSession, Reduced, Rel, Resolution, StepSet,
+};
 
 const JAVA_REDUCTION: ReductionOptions = ReductionOptions {
     declaration_site_variance: false,
@@ -61,7 +63,7 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         db: &'db dyn Db,
         sess: &InferenceSession<'db>,
         c: Constraint<'db>,
-        out: &mut Vec<(vlie_types::InferVarId, Bound<'db>)>,
+        out: &mut Reduced<'db>,
     ) -> bool {
         // `Error` carries no information; constraining on it would let a
         // missing fact masquerade as a bound.
@@ -938,7 +940,7 @@ mod tests {
         let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let a = sess.new_var(InferVarFlavour::Invocation);
         let foo = raw(db, tid(db, "Foo"));
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(JavaPolicy.reduce(
             db,
             &sess,
@@ -950,10 +952,10 @@ mod tests {
             },
             &mut out,
         ));
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].0, a);
-        assert_eq!(out[0].1.kind, super::super::BoundKind::Upper);
-        assert_eq!(out[0].1.ty, foo);
+        assert_eq!(out.bounds.len(), 1);
+        assert_eq!(out.bounds[0].0, a);
+        assert_eq!(out.bounds[0].1.kind, super::super::BoundKind::Upper);
+        assert_eq!(out.bounds[0].1.ty, foo);
     }
 
     #[test]
@@ -965,7 +967,7 @@ mod tests {
         let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let a = sess.new_var(InferVarFlavour::Invocation);
         let foo = raw(db, tid(db, "Foo"));
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(JavaPolicy.reduce(
             db,
             &sess,
@@ -977,7 +979,7 @@ mod tests {
             },
             &mut out,
         ));
-        assert_eq!(out[0].1.kind, super::super::BoundKind::Lower);
+        assert_eq!(out.bounds[0].1.kind, super::super::BoundKind::Lower);
     }
 
     #[test]
@@ -1003,7 +1005,7 @@ mod tests {
             )
         }
         let var_ty = sess.var_type(db, a);
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(JavaPolicy.reduce(
             db,
             &sess,
@@ -1015,8 +1017,8 @@ mod tests {
             },
             &mut out,
         ));
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].1.kind, super::super::BoundKind::Equal);
+        assert_eq!(out.bounds.len(), 1);
+        assert_eq!(out.bounds[0].1.kind, super::super::BoundKind::Equal);
     }
 
     #[test]
@@ -1028,7 +1030,7 @@ mod tests {
         let db = db.db();
         let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let a = sess.new_var(InferVarFlavour::Invocation);
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(JavaPolicy.reduce(
             db,
             &sess,
@@ -1040,7 +1042,7 @@ mod tests {
             },
             &mut out,
         ));
-        assert!(out.is_empty());
+        assert!(out.bounds.is_empty());
     }
 
     #[test]
@@ -1111,7 +1113,7 @@ mod tests {
         let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let a = sess.new_var(InferVarFlavour::Invocation);
         let var_ty = sess.var_type(db, a);
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(JavaPolicy.reduce(
             db,
             &sess,
@@ -1123,10 +1125,14 @@ mod tests {
             },
             &mut out,
         ));
-        assert_eq!(out.len(), 1, "expected exactly `α = Foo`, got {out:?}");
-        assert_eq!(out[0].0, a);
-        assert_eq!(out[0].1.kind, super::super::BoundKind::Equal);
-        assert_eq!(out[0].1.ty, foo);
+        assert_eq!(
+            out.bounds.len(),
+            1,
+            "expected exactly `α = Foo`, got {out:?}"
+        );
+        assert_eq!(out.bounds[0].0, a);
+        assert_eq!(out.bounds[0].1.kind, super::super::BoundKind::Equal);
+        assert_eq!(out.bounds[0].1.ty, foo);
     }
 
     /// The bounds `α <: β`, `β <: γ`, `γ = Foo`, `Box<γ> <: δ` and
@@ -1241,7 +1247,7 @@ mod tests {
         let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let a = sess.new_var(InferVarFlavour::Invocation);
         let var_ty = sess.var_type(db, a);
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(JavaPolicy.reduce(
             db,
             &sess,
@@ -1253,10 +1259,14 @@ mod tests {
             },
             &mut out,
         ));
-        assert_eq!(out.len(), 1, "expected exactly `Foo <: α`, got {out:?}");
-        assert_eq!(out[0].0, a);
-        assert_eq!(out[0].1.kind, super::super::BoundKind::Lower);
-        assert_eq!(out[0].1.ty, foo);
+        assert_eq!(
+            out.bounds.len(),
+            1,
+            "expected exactly `Foo <: α`, got {out:?}"
+        );
+        assert_eq!(out.bounds[0].0, a);
+        assert_eq!(out.bounds[0].1.kind, super::super::BoundKind::Lower);
+        assert_eq!(out.bounds[0].1.ty, foo);
     }
 
     #[test]
@@ -1272,7 +1282,7 @@ mod tests {
         let sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let foo = raw(db, tid(db, "Foo"));
         let foo_platform = Type::new(db, foo.kind(db).clone(), vlie_types::Nullability::Unknown);
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(
             JavaPolicy.reduce(
                 db,
@@ -1287,7 +1297,7 @@ mod tests {
             ),
             "`Foo = Foo!` must hold"
         );
-        assert!(out.is_empty());
+        assert!(out.bounds.is_empty());
     }
 
     #[test]
@@ -1328,7 +1338,7 @@ mod tests {
                 Rel::Equal,
             ),
         ] {
-            let mut out = Vec::new();
+            let mut out = Reduced::default();
             assert!(
                 JavaPolicy.reduce(
                     db,
@@ -1343,7 +1353,7 @@ mod tests {
                 ),
                 "{lhs:?} {rel:?} {rhs:?} must hold"
             );
-            assert!(out.is_empty());
+            assert!(out.bounds.is_empty());
         }
     }
 
@@ -1358,7 +1368,7 @@ mod tests {
         let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
         let a = sess.new_var(InferVarFlavour::Invocation);
         let var_ty = sess.var_type(db, a);
-        let mut out = Vec::new();
+        let mut out = Reduced::default();
         assert!(JavaPolicy.reduce(
             db,
             &sess,
@@ -1370,13 +1380,17 @@ mod tests {
             },
             &mut out,
         ));
-        assert_eq!(out.len(), 1, "expected exactly `Integer <: α`, got {out:?}");
-        assert_eq!(out[0].0, a);
-        assert_eq!(out[0].1.kind, super::super::BoundKind::Lower);
-        let TypeKind::Applied { base, .. } = out[0].1.ty.kind(db) else {
+        assert_eq!(
+            out.bounds.len(),
+            1,
+            "expected exactly `Integer <: α`, got {out:?}"
+        );
+        assert_eq!(out.bounds[0].0, a);
+        assert_eq!(out.bounds[0].1.kind, super::super::BoundKind::Lower);
+        let TypeKind::Applied { base, .. } = out.bounds[0].1.ty.kind(db) else {
             panic!(
                 "the lower bound must be the boxed class, got {:?}",
-                out[0].1.ty
+                out.bounds[0].1.ty
             );
         };
         assert_eq!(

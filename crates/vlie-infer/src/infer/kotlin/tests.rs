@@ -110,9 +110,14 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
     let (readiness_impl, _) = readiness_src
         .split_once("#[cfg(test)]")
         .expect("the test module follows the readiness helper");
+    let completion_src = include_str!("completion.rs");
+    let completion_impl = completion_src
+        .split_once("#[cfg(test)]")
+        .map_or(completion_src, |(head, _)| head);
     for (name, src) in [
         ("infer/kotlin.rs", policy),
         ("infer/kotlin/readiness.rs", readiness_impl),
+        ("infer/kotlin/completion.rs", completion_impl),
     ] {
         for forbidden in [
             "super::java",

@@ -1472,10 +1472,24 @@ extension called on the wrong receiver type.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt]
+  [tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt,
+  tests/diagnostics/kotlin/10-type-inference/ForkPointIntersectionCallIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ForkPointSmartCastPreferenceIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PartialCompletionNestedCallIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallBesideLambdaIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferenceCauseNoInformationFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallNoInformationFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferenceCauseIncompatibleBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/11-call-application/NestedPartialCallOverloadMismatchFires.kt,
+  tests/layers/types/kotlin/NestedPartialCallTypes.kt,
+  crates/vlie-infer/src/infer/forks.rs,
+  crates/vlie-infer/src/infer/kotlin/completion.rs]
 
 When the constraint solver cannot fix a type variable of a Kotlin
 generic call, the analyzer MUST report an inference error whose code
@@ -1745,7 +1759,9 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/vlie-cfg/tests/flow_depth.rs,
   crates/vlie-hir/src/lower/util.rs,
   tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
-  tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt,
+  tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
+  crates/vlie-infer/src/infer/forks.rs]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.

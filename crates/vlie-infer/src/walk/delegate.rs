@@ -434,7 +434,7 @@ pub(super) fn solve_receiver<'db>(
             return_target: None,
             lower: Vec::new(),
             exact: Vec::new(),
-            mode: crate::infer::CompletionMode::Full,
+            mode: crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
             exceptions: Default::default(),
         },
     );

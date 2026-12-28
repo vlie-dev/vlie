@@ -24,9 +24,10 @@ use vlie_types::{CaptureSite, InferVarFlavour, InferVarId, Type, TypeArg, TypeKi
 
 use crate::context::InferenceContext;
 use crate::infer::java::JavaPolicy;
-use crate::infer::kotlin::KotlinPolicy;
+use crate::infer::kotlin::{KotlinPolicy, completion::compute_completion_mode};
 use crate::infer::{
-    Bound, BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession, Rel,
+    Bound, BoundSource, CompletionMode, Constraint, InferencePolicy, InferenceSession,
+    KotlinCompletionMode, Rel,
 };
 
 /// One call's inference problem, in terms of the callee's placeholders.
@@ -57,11 +58,12 @@ pub(super) struct Problem<'db> {
     pub exceptions: Exceptions<'db>,
 }
 
-/// A generic method invocation in argument position whose target is not
-/// yet a proper type, kept so that the enclosing invocation can solve it
-/// jointly (JLS 18.5.2, ADR-0611): javac's `Infer` adds the nested call's
-/// inference variables and bounds to the enclosing call's inference context
-/// and meets its return type with the enclosing parameter, rather than
+/// A Java or Kotlin generic invocation (or Java diamond creation) in argument
+/// or lambda-result position whose target is not yet a proper type, kept so
+/// that the enclosing invocation can solve it jointly (JLS 18.5.2, K2
+/// `Partial` and postponed-atom completion): the enclosing call adds the
+/// nested call's inference variables and bounds to its own inference context
+/// and meets the nested return type with the enclosing parameter, rather than
 /// solving the nested call alone first.
 ///
 /// Every type keeps the callee's placeholders, owned by `owner`, as a
@@ -220,6 +222,10 @@ pub(super) struct Solution<'db> {
     /// `incompatible.bounds` at an invocation in an assignment or return
     /// context.
     pub target_contradicted: bool,
+    /// Whether the solve ran under a partial completion mode (`Applicability`
+    /// for Java or `KotlinCompletionMode::Partial` for Kotlin), leaving
+    /// return-type variables open for an enclosing call.
+    pub completed_partially: bool,
 }
 
 /// A variable of a joint inference context: `None` for the solved
@@ -275,7 +281,7 @@ impl<'db> Solution<'db> {
     }
 }
 
-/// How far a call's own solve may go.
+/// How far a Java call's own solve may go.
 ///
 /// JLS §15.12 makes an invocation a poly expression only in an assignment or
 /// invocation context, and §18.5.2 has one in argument position join the
@@ -292,12 +298,11 @@ pub(super) fn completion_mode<'db>(
     expr_id: vlie_hir::ExprId<'db>,
     target: Option<Type<'db>>,
 ) -> CompletionMode {
-    let unchecked = super::flow::is_java(ctx)
-        && ctx
-            .in_progress
-            .invocations
-            .get(&expr_id)
-            .is_some_and(|i| i.is_unchecked());
+    let unchecked = ctx
+        .in_progress
+        .invocations
+        .get(&expr_id)
+        .is_some_and(|i| i.is_unchecked());
     // A lambda's result is in the same position as an argument: its target is
     // the function type's result, which the enclosing call is still
     // inferring until that call gives the lambda a proper target (JLS
@@ -447,6 +452,92 @@ pub(super) enum Retry {
     Never,
 }
 
+/// How a Kotlin generic call selects its K2 completion mode before solving.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum KotlinCallMode {
+    /// Complete the whole call (`KotlinCompletionMode::Full`).
+    Full,
+    /// Keep return-type-related variables open (`KotlinCompletionMode::Partial`),
+    /// e.g. when suspending a nested call that still has unattributed callbacks.
+    Partial,
+    /// Argument- or lambda-result-position nested call without a proper
+    /// expected type: run K2's `CompletionModeCalculator` after incorporating
+    /// argument constraints to pick `Full` or `Partial`.
+    AutoPartial,
+    /// Call inside a builder-inference (PCLA) lambda interacting with a
+    /// postponed receiver variable (`KotlinCompletionMode::PclaPostponedCall`).
+    PclaPostponedCall,
+}
+
+/// Solve a Kotlin generic call with its joined partially completed arguments,
+/// choosing `Full`, `Partial`, or `PclaPostponedCall` according to `call_mode`
+/// and K2's `CompletionModeCalculator`.
+pub(super) fn solve_kotlin_call<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+    joined: &[Joined<'db>],
+    return_type: Type<'db>,
+    call_mode: KotlinCallMode,
+) -> Solution<'db> {
+    let config = SolveConfig {
+        use_target: true,
+        rel: Rel::Compatible,
+        capture_star_arguments: false,
+        minimize: Minimize::ToReturn,
+        return_type: Some(return_type),
+        postponed_outputs: &[],
+        kotlin_call_mode: Some(call_mode),
+    };
+    let with_target = solve_with(ctx, p, joined, config);
+    if with_target.inconsistent && !with_target.unsettled && p.return_target.is_some() {
+        let mut alone = solve_with(
+            ctx,
+            p,
+            joined,
+            SolveConfig {
+                use_target: false,
+                ..config
+            },
+        );
+        alone.target_contradicted = !alone.inconsistent && !with_target.target_irreducible;
+        return alone;
+    }
+    with_target
+}
+
+/// Solve phase 1 of a Kotlin call under K2's `UntilFirstLambda` completion
+/// mode, joining any partially completed nested arguments and holding
+/// `postponed_outputs` open when bounded only by non-function upper bounds.
+pub(super) fn solve_until_first_lambda<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+    joined: &[Joined<'db>],
+    postponed_outputs: &[u16],
+) -> Solution<'db> {
+    let config = SolveConfig {
+        use_target: true,
+        rel: Rel::Compatible,
+        capture_star_arguments: false,
+        minimize: Minimize::ToReturn,
+        return_type: p.return_target.map(|(r, _)| r),
+        postponed_outputs,
+        kotlin_call_mode: None,
+    };
+    let with_target = solve_with(ctx, p, joined, config);
+    if with_target.inconsistent && !with_target.unsettled && p.return_target.is_some() {
+        return solve_with(
+            ctx,
+            p,
+            joined,
+            SolveConfig {
+                use_target: false,
+                ..config
+            },
+        );
+    }
+    with_target
+}
+
 /// [`solve`], with each argument in `joined` solved together with the call
 /// (JLS 18.5.2, ADR-0611): the nested call's variables join this call's
 /// bound set, its own arguments bound them, and its return type meets the
@@ -457,15 +548,16 @@ pub(super) fn solve_joint<'db>(
     joined: &[Joined<'db>],
     retry: Retry,
 ) -> Solution<'db> {
-    let with_target = solve_with(
-        ctx,
-        p,
-        joined,
-        true,
-        Rel::Compatible,
-        false,
-        Minimize::ToCheck,
-    );
+    let config = SolveConfig {
+        use_target: true,
+        rel: Rel::Compatible,
+        capture_star_arguments: false,
+        minimize: Minimize::ToCheck,
+        return_type: p.return_target.map(|(r, _)| r),
+        postponed_outputs: &[],
+        kotlin_call_mode: None,
+    };
+    let with_target = solve_with(ctx, p, joined, config);
     if retry == Retry::WithoutTarget
         && with_target.inconsistent
         && !with_target.unsettled
@@ -475,10 +567,10 @@ pub(super) fn solve_joint<'db>(
             ctx,
             p,
             joined,
-            false,
-            Rel::Compatible,
-            false,
-            Minimize::ToCheck,
+            SolveConfig {
+                use_target: false,
+                ..config
+            },
         );
         alone.target_contradicted = !alone.inconsistent && !with_target.target_irreducible;
         return alone;
@@ -519,10 +611,41 @@ pub(super) fn solve_for_applicability<'db>(
         ctx,
         p,
         joined,
-        true,
-        Rel::Compatible,
-        true,
-        Minimize::ToReturn,
+        SolveConfig {
+            use_target: true,
+            rel: Rel::Compatible,
+            capture_star_arguments: true,
+            minimize: Minimize::ToReturn,
+            return_type: p.return_target.map(|(r, _)| r),
+            postponed_outputs: &[],
+            kotlin_call_mode: None,
+        },
+    )
+}
+
+/// Kotlin overload applicability solve in `KotlinCompletionMode::Partial`,
+/// supplying the candidate's declared `return_type` so return-type-related
+/// variables stay open instead of being solved prematurely during candidate
+/// filtering.
+pub(super) fn solve_for_kotlin_applicability<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+    joined: &[Joined<'db>],
+    return_type: Type<'db>,
+) -> Solution<'db> {
+    solve_with(
+        ctx,
+        p,
+        joined,
+        SolveConfig {
+            use_target: true,
+            rel: Rel::Compatible,
+            capture_star_arguments: false,
+            minimize: Minimize::ToReturn,
+            return_type: Some(return_type),
+            postponed_outputs: &[],
+            kotlin_call_mode: None,
+        },
     )
 }
 
@@ -533,7 +656,20 @@ pub(super) fn solve_as_subtyping<'db>(
     ctx: &InferenceContext<'db>,
     p: &Problem<'db>,
 ) -> Solution<'db> {
-    solve_with(ctx, p, &[], false, Rel::Subtype, false, Minimize::Whole)
+    solve_with(
+        ctx,
+        p,
+        &[],
+        SolveConfig {
+            use_target: false,
+            rel: Rel::Subtype,
+            capture_star_arguments: false,
+            minimize: Minimize::Whole,
+            return_type: None,
+            postponed_outputs: &[],
+            kotlin_call_mode: None,
+        },
+    )
 }
 
 /// The checked exceptions each lambda or method-reference argument of a call
@@ -557,15 +693,32 @@ pub(super) fn callback_exceptions<'db>(
         .collect()
 }
 
-fn solve_with<'db>(
-    ctx: &InferenceContext<'db>,
-    p: &Problem<'db>,
-    joined: &[Joined<'db>],
+#[derive(Copy, Clone)]
+struct SolveConfig<'a, 'db> {
     use_target: bool,
     rel: Rel,
     capture_star_arguments: bool,
     minimize: Minimize,
+    return_type: Option<Type<'db>>,
+    postponed_outputs: &'a [u16],
+    kotlin_call_mode: Option<KotlinCallMode>,
+}
+
+fn solve_with<'db>(
+    ctx: &InferenceContext<'db>,
+    p: &Problem<'db>,
+    joined: &[Joined<'db>],
+    config: SolveConfig<'_, 'db>,
 ) -> Solution<'db> {
+    let SolveConfig {
+        use_target,
+        rel,
+        capture_star_arguments,
+        minimize,
+        return_type,
+        postponed_outputs,
+        kotlin_call_mode,
+    } = config;
     let db = ctx.db;
     let policy: &dyn InferencePolicy<'db> = if super::flow::is_java(ctx) {
         &JavaPolicy
@@ -867,6 +1020,15 @@ fn solve_with<'db>(
             sess.push_bound(*id, Bound::equal(t, BoundSource::Explicit));
         }
     }
+    let substituted_return_type = return_type.map(&to_vars);
+    if let Some(ret) = substituted_return_type {
+        sess.set_return_type(ret);
+    }
+    for &index in postponed_outputs {
+        if let Some(&id) = ids.get(usize::from(index)) {
+            sess.mark_postponed_output(id);
+        }
+    }
 
     // Which variables each one's declared bounds mention (`R extends
     // Collection<V>`), read from the declaration as written.
@@ -912,6 +1074,22 @@ fn solve_with<'db>(
     } else {
         Influence::default()
     };
+    let effective_mode = match kotlin_call_mode {
+        Some(KotlinCallMode::Full) => CompletionMode::Kotlin(KotlinCompletionMode::Full),
+        Some(KotlinCallMode::Partial) => CompletionMode::Kotlin(KotlinCompletionMode::Partial),
+        Some(KotlinCallMode::PclaPostponedCall) => {
+            CompletionMode::Kotlin(KotlinCompletionMode::PclaPostponedCall)
+        }
+        Some(KotlinCallMode::AutoPartial) => {
+            sess.incorporate(db, policy);
+            let mode = match substituted_return_type {
+                Some(ret) => compute_completion_mode(db, &sess, ret),
+                None => KotlinCompletionMode::Full,
+            };
+            CompletionMode::Kotlin(mode)
+        }
+        None => p.mode,
+    };
     // A relation between two open Kotlin variables is not information by
     // itself. Capture the evidence before Full completion can replace one
     // side of that relation with a declared-bound default.
@@ -921,7 +1099,8 @@ fn solve_with<'db>(
     } else {
         None
     };
-    sess.solve(db, policy, p.mode);
+    sess.solve(db, policy, effective_mode);
+    let completed_partially = effective_mode.is_partial();
     // The only capture variables are those of the return type's capture
     // (JLS 18.5.2.1), so one that fails is the return type not fitting the
     // target: javac holds that capture fixed, and its failure is
@@ -942,11 +1121,12 @@ fn solve_with<'db>(
             influence,
             target_irreducible,
             target_contradicted: false,
+            completed_partially,
         };
     }
     let kept_captures = Kept {
         captures: &kept,
-        expressions: p.mode != crate::infer::CompletionMode::Applicability,
+        expressions: !completed_partially,
         all: false,
     };
     let every_capture = Kept {
@@ -976,13 +1156,14 @@ fn solve_with<'db>(
         // `IncorporatedFromDeclaredBound`) inform the variable.
         informed.push(var.is_some_and(|v| {
             v.bounds.all().any(|b| {
-                matches!(
-                    b.source,
-                    BoundSource::Argument(_)
-                        | BoundSource::ExpectedType
-                        | BoundSource::Incorporated
-                        | BoundSource::IncorporatedFromDeclaredBound
-                )
+                !matches!(b.ty.kind(db), TypeKind::Error)
+                    && matches!(
+                        b.source,
+                        BoundSource::Argument(_)
+                            | BoundSource::ExpectedType
+                            | BoundSource::Incorporated
+                            | BoundSource::IncorporatedFromDeclaredBound
+                    )
             })
         }));
         if let Some(evidence) = &kotlin_evidence {
@@ -1066,6 +1247,7 @@ fn solve_with<'db>(
         influence,
         target_irreducible,
         target_contradicted: false,
+        completed_partially,
     }
 }
 
@@ -1361,9 +1543,22 @@ fn fresh_vars<'db>(
         .collect();
     let var_tys: Vec<Type<'db>> = ids.iter().map(|id| sess.var_type(db, *id)).collect();
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, owner, t, &var_tys);
-    for index in throws {
-        if let Some(id) = ids.get(usize::from(*index)) {
-            sess.mark_throws(*id);
+    if super::flow::is_java(ctx) {
+        for index in throws {
+            if let Some(id) = ids.get(usize::from(*index)) {
+                sess.mark_throws(*id);
+            }
+        }
+    } else {
+        for (index, tp) in vlie_hir::class_type_params(db, ctx.view, owner)
+            .iter()
+            .enumerate()
+        {
+            if tp.is_reified
+                && let Some(&id) = ids.get(index)
+            {
+                sess.mark_reified(id);
+            }
         }
     }
     for (id, declared) in ids.iter().zip(declared_bounds) {
@@ -1479,7 +1674,11 @@ fn join_call<'db>(
         {
             continue;
         }
-        let arg = super::overload::captured_argument(ctx, *arg, param, k);
+        let arg = if super::flow::is_java(ctx) {
+            super::overload::captured_argument(ctx, *arg, param, k)
+        } else {
+            *arg
+        };
         let arg = suspend_converted(db, param, arg);
         sess.add_constraint(
             db,
@@ -1500,7 +1699,6 @@ fn join_call<'db>(
     let site = argument_capture_site(source);
     let ret = to_vars(call.ret);
     if super::flow::is_java(ctx) && minimize != Minimize::Whole {
-        sess.incorporate(db, policy);
         let mut roots = sess.vars_in(db, ret);
         if minimize == Minimize::ToCheck {
             roots.extend(&own_deferred);
@@ -1510,7 +1708,10 @@ fn join_call<'db>(
                     .filter_map(|&index| ids.get(usize::from(index)).copied()),
             );
         }
-        sess.minimize(db, first, &roots);
+        if sess.has_var_outside(first, &roots) {
+            sess.incorporate(db, policy);
+            sess.minimize(db, first, &roots);
+        }
     }
     deferred.extend(own_deferred);
     if super::flow::is_java(ctx) {

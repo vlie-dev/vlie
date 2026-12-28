@@ -148,6 +148,9 @@ impl<'db> KotlinCandidate<'db> {
             if !lambda_arity_fits(ctx, param, arg) || is_no_function_for(ctx, arg, param) {
                 return false;
             }
+            let nested = expressions
+                .get(index)
+                .and_then(|expr| ctx.nested_calls.get(expr));
             if generics
                 .as_ref()
                 .is_some_and(|(owner, _)| param.mentions_type_param_of(ctx.db, *owner))
@@ -163,6 +166,30 @@ impl<'db> KotlinCandidate<'db> {
                 open.push((param, arg));
                 continue;
             }
+            if let Some(nested) = nested {
+                let fits = !solve::solve_joint(
+                    ctx,
+                    &Problem {
+                        owner: nested.owner,
+                        declared_bounds: nested.declared_bounds.clone(),
+                        pairs: nested.pairs.clone(),
+                        return_target: Some((nested.ret, param)),
+                        lower: nested.lower.clone(),
+                        exact: nested.exact.clone(),
+                        mode: crate::infer::CompletionMode::Kotlin(
+                            crate::infer::KotlinCompletionMode::Full,
+                        ),
+                        exceptions: Default::default(),
+                    },
+                    &nested.joined,
+                    solve::Retry::Never,
+                )
+                .inconsistent;
+                if !fits {
+                    return false;
+                }
+                continue;
+            }
             let checker = if matches!(arg.kind(ctx.db), TypeKind::TypeParam { .. }) {
                 &mut lenient
             } else {
@@ -174,7 +201,7 @@ impl<'db> KotlinCandidate<'db> {
         }
         match generics {
             Some((owner, declared_bounds)) if !open.is_empty() => {
-                !solve::solve_for_applicability(
+                !solve::solve_for_kotlin_applicability(
                     ctx,
                     &Problem {
                         owner,
@@ -183,10 +210,13 @@ impl<'db> KotlinCandidate<'db> {
                         return_target: None,
                         lower: Vec::new(),
                         exact: Vec::new(),
-                        mode: crate::infer::CompletionMode::Applicability,
+                        mode: crate::infer::CompletionMode::Kotlin(
+                            crate::infer::KotlinCompletionMode::Partial,
+                        ),
                         exceptions: Default::default(),
                     },
                     &joined,
+                    self.signature.result.probe(),
                 )
                 .inconsistent
             }
@@ -341,7 +371,9 @@ impl<'db> KotlinCandidate<'db> {
                         return_target: None,
                         lower: Vec::new(),
                         exact: Vec::new(),
-                        mode: crate::infer::CompletionMode::Full,
+                        mode: crate::infer::CompletionMode::Kotlin(
+                            crate::infer::KotlinCompletionMode::Full,
+                        ),
                         exceptions: Default::default(),
                     },
                 )

@@ -1,0 +1,48 @@
+## Source
+package p
+
+class Alpha
+class Box<T>(var value: T)
+
+fun <T> boxOf(x: T): Box<T> = Box(x)
+fun <U> same(a: U, b: Box<U>): U = a
+fun <U> sameNested(a: U, b: Box<Box<U>>): U = a
+fun acceptAnyBox(b: Box<Any>) {}
+
+fun test(a: Alpha) {
+    same(a, boxOf(a))
+    sameNested(a, boxOf(boxOf(a)))
+    acceptAnyBox(boxOf("hi"))
+}
+
+## Inference: Box.<init>
+  (no expressions)
+
+## Inference: boxOf
+  85..86      "x"                   Path                T0
+  80..87      " Box(x)"             Call                Box<T0>
+
+## Inference: same
+  122..124    " a"                  Path                T0
+
+## Inference: sameNested
+  170..172    " a"                  Path                T0
+
+## Inference: acceptAnyBox
+  202..205    " {}"                 Block               Unit
+
+## Inference: test
+  237..238    "a"                   Path                Alpha
+  246..247    "a"                   Path                Alpha
+  239..248    " boxOf(a)"           Call                Box<Alpha>
+  227..249    ""                    Call                Alpha
+  265..266    "a"                   Path                Alpha
+  280..281    "a"                   Path                Alpha
+  274..282    "boxOf(a)"            Call                Box<Alpha>
+  267..283    " boxOf(boxOf(a))"    Call                Box<Box<Alpha>>
+  249..284    ""                    Call                Alpha
+  <no range>  <?>                   Literal             String
+  308..312    "\"hi\""              StringConcat        String
+  302..313    "boxOf(\"hi\")"       Call                Box<Any>
+  284..314    ""                    Call                Unit
+  225..316    " {"                  Block               Unit

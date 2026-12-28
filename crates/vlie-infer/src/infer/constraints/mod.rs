@@ -17,7 +17,7 @@ use vlie_types::{InferVarId, Nullability, Type, TypeArg, TypeKind};
 use crate::subtype_checker::{SubtypeChecker, promote_by_declared_variance, variance_owner};
 
 use super::bounds::{Bound, BoundSource};
-use super::{CaptureOf, Constraint, InferencePolicy, InferenceSession, Rel};
+use super::{CaptureOf, Constraint, InferencePolicy, InferenceSession, Reduced, Rel};
 
 /// Policy-controlled switches for neutral structural constraint reduction.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub(crate) fn reduce_var_bound<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
     c: Constraint<'db>,
-    out: &mut Vec<(InferVarId, Bound<'db>)>,
+    out: &mut Reduced<'db>,
 ) -> bool {
     if let Some(id) = sess.var_of(db, c.lhs) {
         // α REL T  →  α <: T (or α = T)
@@ -47,7 +47,7 @@ pub(crate) fn reduce_var_bound<'db>(
             Rel::Equal => Bound::equal(c.rhs, c.source),
             Rel::Subtype | Rel::Compatible => Bound::upper(c.rhs, c.source),
         };
-        out.push((id, bound));
+        out.push_bound(id, bound);
         return true;
     }
     if let Some(id) = sess.var_of(db, c.rhs) {
@@ -56,7 +56,7 @@ pub(crate) fn reduce_var_bound<'db>(
             Rel::Equal => Bound::equal(c.lhs, c.source),
             Rel::Subtype | Rel::Compatible => Bound::lower(c.lhs, c.source),
         };
-        out.push((id, bound));
+        out.push_bound(id, bound);
         return true;
     }
     false
@@ -76,7 +76,7 @@ pub(crate) fn reduce_structural<'db>(
     sess: &InferenceSession<'db>,
     c: Constraint<'db>,
     options: ReductionOptions,
-    out: &mut Vec<(InferVarId, Bound<'db>)>,
+    out: &mut Reduced<'db>,
 ) -> bool {
     // §18.2.4: a rigid type variable or capture is never equal to a class,
     // interface or array type.
@@ -473,7 +473,7 @@ fn reduce_type_argument<'db>(
     rel: Rel,
     source: BoundSource,
     options: ReductionOptions,
-    out: &mut Vec<(InferVarId, Bound<'db>)>,
+    out: &mut Reduced<'db>,
 ) -> bool {
     use TypeArg::{Contravariant, Covariant, Invariant, Star};
     let promoted;
@@ -595,34 +595,41 @@ fn reduce_type_variable<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
     owner: TypeId<'db>,
-    index: u16,
+    mut index: u16,
     c: Constraint<'db>,
-    out: &mut Vec<(InferVarId, Bound<'db>)>,
+    out: &mut Reduced<'db>,
 ) -> bool {
     if matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error) {
         return true;
     }
-    let Some(declared) = vlie_hir::class_type_params(db, sess.view, owner)
-        .get(usize::from(index))
-        .map(|tp| tp.bounds.len())
-    else {
-        return true;
+    // Follow sibling type-variable bounds iteratively with a cycle guard
+    // (`<T, U extends T>`) so cyclic declarations never overflow the stack
+    // (`REQ-9889`).
+    let mut visited = FxHashSet::default();
+    let ids = loop {
+        if !visited.insert(index) {
+            return match c.rhs.kind(db) {
+                TypeKind::Applied { base, .. } => is_top_class(db, *base),
+                _ => false,
+            };
+        }
+        let Some(declared) = vlie_hir::class_type_params(db, sess.view, owner)
+            .get(usize::from(index))
+            .map(|tp| tp.bounds.len())
+        else {
+            return true;
+        };
+        let ids = crate::declared_bounds::type_param_bound_classes(db, sess.view, owner, index);
+        let vars = crate::declared_bounds::type_param_bound_siblings(db, sess.view, owner, index);
+        if ids.len() + vars.len() < declared {
+            return true;
+        }
+        if let Some(&next) = vars.first() {
+            index = next;
+            continue;
+        }
+        break ids;
     };
-    let ids = crate::declared_bounds::type_param_bound_classes(db, sess.view, owner, index);
-    let vars = crate::declared_bounds::type_param_bound_siblings(db, sess.view, owner, index);
-    if ids.len() + vars.len() < declared {
-        return true;
-    }
-    // A bound that is itself a type variable (`<T, U extends T>`): `S`'s
-    // supertypes are that variable's.
-    if let Some(v) = vars.first() {
-        let lhs = Type::new(
-            db,
-            TypeKind::TypeParam { owner, index: *v },
-            c.lhs.nullability(db),
-        );
-        return policy.reduce(db, sess, Constraint { lhs, ..c }, out);
-    }
     let TypeKind::Applied { base: target, .. } = c.rhs.kind(db) else {
         // No declared bound of a type variable is an array type.
         return false;
@@ -767,42 +774,61 @@ pub(crate) fn captured_type<'db>(
 }
 
 /// Add to `owners` the owner of each type variable `t` names at any depth: in
-/// a type argument, an array's element type, an intersection's part, or a
-/// capture's bounds.
+/// a type argument, an array's element type, a function type, an
+/// intersection's part, a flexible or alias type, or a capture's bounds.
 pub(crate) fn collect_type_variable_owners<'db>(
     db: &'db dyn Db,
     t: Type<'db>,
     owners: &mut FxHashSet<TypeId<'db>>,
 ) {
-    match t.kind(db) {
-        TypeKind::TypeParam { owner, .. } => {
-            owners.insert(*owner);
-        }
-        TypeKind::Applied { args, outer, .. } => {
-            for arg in args.iter() {
-                if let TypeArg::Invariant(a) | TypeArg::Covariant(a) | TypeArg::Contravariant(a) =
-                    arg
-                {
-                    collect_type_variable_owners(db, *a, owners);
+    let mut work = vec![t];
+    while let Some(current) = work.pop() {
+        match current.kind(db) {
+            TypeKind::TypeParam { owner, .. } => {
+                owners.insert(*owner);
+            }
+            TypeKind::Applied { args, outer, .. } => {
+                for arg in args.iter() {
+                    if let TypeArg::Invariant(a)
+                    | TypeArg::Covariant(a)
+                    | TypeArg::Contravariant(a) = arg
+                    {
+                        work.push(*a);
+                    }
+                }
+                if let Some(outer) = outer {
+                    work.push(*outer);
                 }
             }
-            if let Some(outer) = outer {
-                collect_type_variable_owners(db, *outer, owners);
+            TypeKind::Array(element) => work.push(*element),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => {
+                if let Some(receiver) = receiver {
+                    work.push(*receiver);
+                }
+                work.extend(params.iter().copied());
+                work.push(*ret);
             }
-        }
-        TypeKind::Array(element) => collect_type_variable_owners(db, *element, owners),
-        TypeKind::Intersection(parts) => {
-            for part in parts.iter() {
-                collect_type_variable_owners(db, *part, owners);
+            TypeKind::Intersection(parts) => {
+                work.extend(parts.iter().copied());
             }
-        }
-        TypeKind::Captured { upper, lower, .. } => {
-            collect_type_variable_owners(db, *upper, owners);
-            if let Some(lower) = lower {
-                collect_type_variable_owners(db, *lower, owners);
+            TypeKind::Flexible { lower, upper } => {
+                work.push(*lower);
+                work.push(*upper);
             }
+            TypeKind::Alias { expansion, .. } => work.push(*expansion),
+            TypeKind::Captured { upper, lower, .. } => {
+                work.push(*upper);
+                if let Some(lower) = lower {
+                    work.push(*lower);
+                }
+            }
+            _ => {}
         }
-        _ => {}
     }
 }
 

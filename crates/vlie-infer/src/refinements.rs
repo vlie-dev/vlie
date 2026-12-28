@@ -495,7 +495,10 @@ fn apply_narrowing<'db>(
             } else {
                 ty
             };
-            let mut checker = SubtypeChecker::new(db, view);
+            let mut owners = FxHashSet::default();
+            crate::infer::constraints::collect_type_variable_owners(db, ty, &mut owners);
+            crate::infer::constraints::collect_type_variable_owners(db, *narrow_ty, &mut owners);
+            let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
             if checker.is_subtype(*narrow_ty, ty) {
                 *narrow_ty
             } else {

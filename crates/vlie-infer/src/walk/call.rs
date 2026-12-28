@@ -3953,6 +3953,14 @@ pub(super) fn infer_call_result<'db>(
         return generic_result;
     }
     if let Some(candidate) = &candidate {
+        if !super::flow::is_java(ctx) {
+            finalize_nested_kotlin_args_against_params(
+                ctx,
+                &candidate.params,
+                candidate.varargs,
+                args,
+            );
+        }
         crate::java_nullability::check_call_arguments_for_warning_mismatch(
             ctx,
             &candidate.params,
@@ -4450,7 +4458,11 @@ fn resolve_generic_method<'db>(
                     .enumerate()
                     .map(|(i, t)| (i as u16, *t))
                     .collect(),
-                mode: crate::infer::CompletionMode::Full,
+                mode: if super::flow::is_java(ctx) {
+                    crate::infer::CompletionMode::Full
+                } else {
+                    crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full)
+                },
                 exceptions: Default::default(),
             },
         );
@@ -4522,21 +4534,31 @@ fn resolve_generic_method<'db>(
         .collect();
     pairs.extend(extension_constraint(ctx, candidate, expr_id));
     // The formals whose actual says something about them, be it that its own
-    // type is in error. `null` and a function literal without a type of its
-    // own say nothing.
+    // type is in error. `null`, a function literal without a type of its own,
+    // and a partially completed nested call joined into this solve say nothing
+    // unreadable (joined calls participate directly in the constraint system).
     let unread: Vec<Type<'db>> = pairs
         .iter()
         .enumerate()
-        .filter(|(index, _)| !joined.iter().any(|j| j.pair == *index))
-        .map(|(_, pair)| pair)
-        .filter(|(_, actual)| match actual.kind(ctx.db) {
-            TypeKind::Never => false,
-            TypeKind::Function { .. } => {
-                !actual.has_error(ctx.db) && !type_contains_any_postponed(ctx, *actual)
-            }
-            _ => !type_contains_any_postponed(ctx, *actual),
+        .filter(|(k, (_, actual))| {
+            let is_clean_joined = joined.iter().any(|j| {
+                j.pair == *k
+                    && !matches!(
+                        &j.kind,
+                        super::solve::JoinedKind::Call(nested)
+                            if nested_call_has_error_arg(ctx, nested)
+                    )
+            });
+            !is_clean_joined
+                && match actual.kind(ctx.db) {
+                    TypeKind::Never => false,
+                    TypeKind::Function { .. } => {
+                        !actual.has_error(ctx.db) && !type_contains_any_postponed(ctx, *actual)
+                    }
+                    _ => !type_contains_any_postponed(ctx, *actual),
+                }
         })
-        .map(|(formal, _)| *formal)
+        .map(|(_, (formal, _))| *formal)
         .collect();
 
     // A Kotlin function's declared return type can constrain the call through
@@ -4578,7 +4600,27 @@ fn resolve_generic_method<'db>(
         .map(|(_, actual)| *actual)
         .chain(target)
         .collect();
-    let mode = super::solve::completion_mode(ctx, expr_id, target);
+    let interacts_with_postponed = pairs
+        .iter()
+        .any(|(_, actual)| type_contains_any_postponed(ctx, *actual))
+        || target.is_some_and(|t| type_contains_any_postponed(ctx, t));
+    let in_argument_position = (ctx.call_arguments.contains(&expr_id)
+        || ctx.lambda_results.contains(&expr_id))
+        && !ctx.call_receivers.contains(&expr_id);
+    let has_pending_callbacks = args
+        .iter()
+        .any(|&arg| is_callback_argument(ctx, arg) && ctx.in_progress.expr_tys.get(arg).is_none());
+    let proper_target =
+        target.is_some_and(|t| !t.has_error(ctx.db) && !type_contains_any_postponed(ctx, t));
+    let kotlin_call_mode = if interacts_with_postponed {
+        super::solve::KotlinCallMode::PclaPostponedCall
+    } else if has_pending_callbacks && in_argument_position && !proper_target {
+        super::solve::KotlinCallMode::Partial
+    } else if in_argument_position && !proper_target {
+        super::solve::KotlinCallMode::AutoPartial
+    } else {
+        super::solve::KotlinCallMode::Full
+    };
     let exceptions = super::solve::Exceptions {
         throws: candidate.throws.clone(),
         callbacks: super::solve::callback_exceptions(ctx, &param_types, args),
@@ -4590,40 +4632,52 @@ fn resolve_generic_method<'db>(
         return_target: target.map(|t| (ret_ty, t)),
         lower,
         exact: Vec::new(),
-        mode,
+        mode: crate::infer::CompletionMode::Kotlin(crate::infer::KotlinCompletionMode::Full),
         exceptions,
     };
     let jointly_inferred = !joined.is_empty();
-    let sol = super::solve::solve_joint(ctx, &problem, &joined, super::solve::Retry::WithoutTarget);
+    let sol = super::solve::solve_kotlin_call(ctx, &problem, &joined, ret_ty, kotlin_call_mode);
     if let Some(ty) = finish_unsettled_generic_call(ctx, expr_id, tp_owner, ret_ty, &sol) {
         return Some(ty);
     }
-    if !sol.inconsistent && mode == crate::infer::CompletionMode::Applicability {
-        ctx.nested_calls.insert(
-            expr_id,
-            super::solve::NestedCall {
-                call: expr_id,
-                owner: tp_owner,
-                declared_bounds: problem.declared_bounds.clone(),
-                pairs: problem.pairs.clone(),
-                joined,
-                ret: ret_ty,
-                throws: Vec::new(),
-                exact: Vec::new(),
-                lower: problem.lower.clone(),
-                pending: args
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(i, &arg)| {
-                        (is_callback_argument(ctx, arg)
-                            && ctx.in_progress.expr_tys.get(arg).is_none())
-                        .then_some((i, arg))
-                    })
-                    .collect(),
-            },
-        );
-    } else if !sol.inconsistent {
-        super::kotlin_call::record_nested(ctx, expr_id, &sol);
+    if sol.completed_partially {
+        if !sol.inconsistent {
+            let exact: Vec<(u16, Type<'db>)> = sol
+                .types
+                .iter()
+                .enumerate()
+                .filter_map(|(i, ty)| ty.map(|t| (u16::try_from(i).unwrap_or(u16::MAX), t)))
+                .collect();
+            ctx.nested_calls.insert(
+                expr_id,
+                super::solve::NestedCall {
+                    call: expr_id,
+                    owner: tp_owner,
+                    declared_bounds: problem.declared_bounds.clone(),
+                    pairs: problem.pairs.clone(),
+                    joined: joined.clone(),
+                    ret: ret_ty,
+                    throws: Vec::new(),
+                    exact,
+                    lower: problem.lower.clone(),
+                    pending: args
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(i, &arg)| {
+                            (is_callback_argument(ctx, arg)
+                                && ctx.in_progress.expr_tys.get(arg).is_none())
+                            .then_some((i, arg))
+                        })
+                        .collect(),
+                },
+            );
+        } else {
+            ctx.nested_calls.remove(&expr_id);
+        }
+    } else {
+        if !sol.inconsistent {
+            super::kotlin_call::record_nested(ctx, expr_id, &sol);
+        }
         ctx.nested_calls.remove(&expr_id);
     }
     let mut solved = sol.types_or_error(ctx.db);
@@ -4632,7 +4686,7 @@ fn resolve_generic_method<'db>(
     // Library signatures can fall back to erased JVM types. Only a source
     // declaration's inference decides K10003 to K10009.
     if candidate.declared_in_class_file(ctx) {
-        if !sol.inconsistent && mode != crate::infer::CompletionMode::Applicability {
+        if !sol.inconsistent && !sol.completed_partially {
             ctx.in_progress
                 .method_type_args
                 .insert(expr_id, (tp_owner, solved.clone()));
@@ -4642,10 +4696,7 @@ fn resolve_generic_method<'db>(
         )));
     }
 
-    if !has_expected_context
-        || jointly_inferred
-        || mode == crate::infer::CompletionMode::Applicability
-    {
+    if !has_expected_context || jointly_inferred || sol.completed_partially {
         for (i, tp_name) in own.names.iter().enumerate() {
             if sol.informed[i] {
                 continue;
@@ -4655,7 +4706,7 @@ fn resolve_generic_method<'db>(
             for &excess in builder_args[i]
                 .iter()
                 .skip(1)
-                .filter(|_| !has_expected_context)
+                .filter(|_| !has_expected_context && !sol.completed_partially)
             {
                 ctx.in_progress
                     .diagnostics
@@ -4682,7 +4733,7 @@ fn resolve_generic_method<'db>(
                     .is_empty()
                     || uses_receiver_out_of_sight(ctx, &builder_args[i]);
                 if !is_constrained {
-                    if mode == crate::infer::CompletionMode::Applicability {
+                    if sol.completed_partially {
                         ctx.kotlin_nested_no_information
                             .entry(expr_id)
                             .or_default()
@@ -4700,7 +4751,7 @@ fn resolve_generic_method<'db>(
             }
             // K10008 / K10009: the other two builder-inference restrictions,
             // whether or not the body's calls solved the variable.
-            if !has_expected_context && !builder_args[i].is_empty() {
+            if !has_expected_context && !sol.completed_partially && !builder_args[i].is_empty() {
                 let id = InferVarId::new(mint_postponed_var_id(expr_id, i as u16));
                 check_postponed_receiver_escapes(ctx, id, &builder_args[i]);
                 check_postponed_anonymous_type(ctx, expr_id, solved[i]);
@@ -4710,12 +4761,17 @@ fn resolve_generic_method<'db>(
 
     // K10004 and K10005. An argument that is itself still unresolved could be
     // what the contradiction is really about, so a call carrying one reports
-    // nothing (invariant 1).
-    if sol.inconsistent
-        && !arg_concrete
-            .iter()
-            .any(|a| a.has_error(ctx.db) || type_contains_any_postponed(ctx, *a))
-    {
+    // nothing (invariant 1). A partially completed nested call joined through
+    // `ctx.nested_calls` is NOT unresolved unless one of its own arguments is.
+    let has_unresolved_arg = arg_concrete.iter().enumerate().any(|(k, a)| {
+        if let Some(j) = joined.iter().find(|j| j.pair == k) {
+            matches!(&j.kind, super::solve::JoinedKind::Call(nested)
+                if nested_call_has_error_arg(ctx, nested))
+        } else {
+            a.has_error(ctx.db) || type_contains_any_postponed(ctx, *a)
+        }
+    });
+    if sol.inconsistent && !has_unresolved_arg {
         match sol
             .mismatched_argument
             .and_then(|k| Some((usize::from(k), *args.get(usize::from(k))?)))
@@ -4755,7 +4811,7 @@ fn resolve_generic_method<'db>(
     // A call in an argument position whose target isn't known yet may still
     // have its type arguments widened by the enclosing call, so only a call
     // inferred whole records them.
-    if !sol.inconsistent && mode != crate::infer::CompletionMode::Applicability {
+    if !sol.inconsistent && !sol.completed_partially {
         ctx.in_progress
             .method_type_args
             .insert(expr_id, (tp_owner, solved.clone()));
@@ -6791,6 +6847,9 @@ pub(super) fn type_selected_member<'db>(
             ctx.postponed_bindings.entry(id).or_default().push(ty);
         }
     }
+    if !super::flow::is_java(ctx) {
+        finalize_nested_kotlin_args_against_params(ctx, &candidate.params, candidate.varargs, args);
+    }
     crate::java_nullability::check_call_arguments_for_warning_mismatch(
         ctx,
         &candidate.params,
@@ -6799,6 +6858,101 @@ pub(super) fn type_selected_member<'db>(
         arg_tys,
     );
     Some(InferTy::Resolved(candidate.result.read(ctx)))
+}
+
+/// Whether `call` (or any nested call joined inside it) carries a genuinely
+/// erroneous or postponed argument of its own.
+fn nested_call_has_error_arg<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &super::solve::NestedCall<'db>,
+) -> bool {
+    let mut stack = vec![call];
+    while let Some(cur) = stack.pop() {
+        for (k, (_, arg)) in cur.pairs.iter().enumerate() {
+            if let Some(j) = cur.joined.iter().find(|j| j.pair == k) {
+                if let super::solve::JoinedKind::Call(inner) = &j.kind {
+                    stack.push(inner);
+                }
+                continue;
+            }
+            if arg.has_error(ctx.db) || type_contains_any_postponed(ctx, *arg) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Finalize any partially completed nested Kotlin arguments passed to a
+/// non-generic enclosing Kotlin call against its concrete parameter types,
+/// recording their solved type arguments and expression types at every depth.
+fn finalize_nested_kotlin_args_against_params<'db>(
+    ctx: &mut InferenceContext<'db>,
+    params: &[Type<'db>],
+    is_vararg: bool,
+    args: &[ExprId<'db>],
+) {
+    if ctx.nested_calls.is_empty() {
+        return;
+    }
+    let fixed = if is_vararg {
+        params.len().saturating_sub(1)
+    } else {
+        params.len()
+    };
+    let vararg_elem =
+        is_vararg
+            .then(|| params.last())
+            .flatten()
+            .and_then(|p| match p.kind(ctx.db) {
+                TypeKind::Array(elem) => Some(*elem),
+                _ => None,
+            });
+    for (k, &arg_expr) in args.iter().enumerate() {
+        let Some(nested) = ctx.nested_calls.get(&arg_expr).cloned() else {
+            continue;
+        };
+        let param = if k < fixed {
+            params.get(k).copied()
+        } else {
+            vararg_elem
+        };
+        let Some(param) = param else {
+            continue;
+        };
+        let sol = super::solve::solve_joint(
+            ctx,
+            &super::solve::Problem {
+                owner: nested.owner,
+                declared_bounds: nested.declared_bounds.clone(),
+                pairs: nested.pairs.clone(),
+                return_target: Some((nested.ret, param)),
+                lower: nested.lower.clone(),
+                exact: nested.exact.clone(),
+                mode: crate::infer::CompletionMode::Kotlin(
+                    crate::infer::KotlinCompletionMode::Full,
+                ),
+                exceptions: Default::default(),
+            },
+            &nested.joined,
+            super::solve::Retry::Never,
+        );
+        if sol.inconsistent || sol.unsettled {
+            continue;
+        }
+        if sol.types.iter().all(Option::is_some) {
+            let resolved: Vec<Type<'db>> = sol.types.iter().filter_map(|t| *t).collect();
+            ctx.in_progress
+                .method_type_args
+                .insert(arg_expr, (nested.owner, resolved.clone()));
+            let final_ret = substitute_type_params(ctx, nested.owner, nested.ret, &resolved);
+            ctx.in_progress
+                .expr_tys
+                .insert(arg_expr, InferTy::Resolved(final_ret));
+        }
+        super::kotlin_call::record_nested(ctx, arg_expr, &sol);
+        ctx.nested_calls.remove(&arg_expr);
+    }
 }
 
 /// The indices of the methods named `method_name` that `tid` itself

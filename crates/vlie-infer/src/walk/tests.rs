@@ -5971,6 +5971,7 @@ fn kotlin_unsettled_inference_reports_k_internal_error_once() {
         influence: Default::default(),
         target_irreducible: false,
         target_contradicted: false,
+        completed_partially: false,
     };
 
     let first = super::call::finish_unsettled_generic_call(
@@ -6000,4 +6001,56 @@ fn kotlin_unsettled_inference_reports_k_internal_error_once() {
         ctx.in_progress.diagnostics[0].range,
         ctx.expr_diagnostic_range(call_expr)
     );
+}
+
+/// Wide `myListOf(Pair(0, v), ...)` (150 elements) completes cleanly without
+/// super-linear blowup or false diagnostics.
+#[test]
+fn kotlin_nested_partial_calls_scale_wide_pair_list() {
+    use std::fmt::Write as _;
+
+    let mut pair_args = String::new();
+    for i in 0..150 {
+        if i > 0 {
+            pair_args.push_str(", ");
+        }
+        let _ = write!(pair_args, "Pair({i}, v)");
+    }
+    let src = format!(
+        "class Val
+         class Pair<out A, out B>(val first: A, val second: B)
+         class MyList<out T>
+         fun <T> myListOf(vararg xs: T): MyList<T> = MyList()
+         fun wide(v: Val) = myListOf({pair_args})"
+    );
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_kotlin(&src);
+    db.seal_workspace();
+    let kinds: Vec<_> = crate::type_diagnostics(db.db(), sf)
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert!(kinds.is_empty(), "expected clean inference, got {kinds:?}");
+}
+
+/// Deep nested `id(id(...(1)...))` (30 levels) completes cleanly without
+/// super-linear blowup or false diagnostics.
+#[test]
+fn kotlin_nested_partial_calls_scale_deep_id_chain() {
+    let mut nested_id = String::from("1");
+    for _ in 0..30 {
+        nested_id = format!("id({nested_id})");
+    }
+    let src = format!(
+        "fun <T> id(x: T): T = x
+         fun deep() = {nested_id}"
+    );
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_kotlin(&src);
+    db.seal_workspace();
+    let kinds: Vec<_> = crate::type_diagnostics(db.db(), sf)
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert!(kinds.is_empty(), "expected clean inference, got {kinds:?}");
 }

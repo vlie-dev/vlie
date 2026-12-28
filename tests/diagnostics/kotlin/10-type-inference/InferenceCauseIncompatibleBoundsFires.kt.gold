@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a7baa015a82e6f9e ARGUMENT_TYPE_MISMATCH@10:13
+class Alpha
+class Beta
+class Box<U>
+
+fun <X> pair(p: Box<X>, q: Box<X>) {}
+
+fun test(a: Box<Alpha>, b: Box<Beta>) {
+    pair(a, a)
+    pair(a, b)
+ // ^^^^^^^^^^ K10004
+}
+
+## Diagnostics
+  (count: 1)
+K10004    KIncompatibleInferenceBounds         Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.  10:5..10:15   "pair(a, b)"
