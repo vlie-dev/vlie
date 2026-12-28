@@ -189,12 +189,15 @@ return the property's type with receiver arguments substituted.
   (`sam_constructor_parameter`), at the type arguments the call writes,
   else at those of the interface type the call is expected to give. In
   both cases an unsolved SAM return type argument is refined from the
-  inferred body type via `refine_sam_return_type_arg`.
-  `kotlin_descriptor` applies the target declaration's Kotlin
-  fun-interface or Java SAM eligibility rule (SPC-0550): a Kotlin lambda
-  converts to a Kotlin `fun interface`, to a Java single-abstract-method
-  interface (`Runnable`, `Comparator`, sealed ones included), and
-  through Kotlin's function-type classes
+  inferred body type via `refine_sam_return_type_arg`. A lambda passed
+  to a generic class constructor takes its SAM target from the
+  constructor's partially instantiated candidate, including class type
+  arguments fixed by the expected constructed type or other call
+  arguments (SPC-0550). `kotlin_descriptor` applies the target
+  declaration's Kotlin fun-interface or Java SAM eligibility rule
+  (SPC-0550): a Kotlin lambda converts to a Kotlin `fun interface`, to a
+  Java single-abstract-method interface (`Runnable`, `Comparator`,
+  sealed ones included), and through Kotlin's function-type classes
   (`kotlin.jvm.functions.Function1` in a Java signature), and to no
   Kotlin interface declared without `fun` (`REQ-2058`), whether declared
   in source or read from a class file (`kotlin.Comparable`,
