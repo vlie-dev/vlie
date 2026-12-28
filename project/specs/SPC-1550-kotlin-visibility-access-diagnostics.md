@@ -163,10 +163,14 @@ Every code in this theme has `Error` severity and is non-configurable.
   inherited Java field of its name. When no accessible member property
   exists across the receiver's member classes, `x.name` takes the
   property of a Java getter `getName()` the code can access, then an
-  extension property, and reports nothing (`REQ-9917`, `REQ-9716`). When
-  no accessible member property, getter, or extension answers, `x.name`
-  falls back to the inaccessible field and reports `K04002`. A Java
-  `protected` member is accessible in its package too.
+  extension property, and reports nothing (`REQ-9917`, `REQ-9716`).
+  Likewise, an inaccessible member or Java getter on an inner implicit
+  receiver never shadows an accessible property, Java getter, or
+  extension on an outer receiver or in lexical scope. When no accessible
+  member property, getter, extension, or outer value answers, the access
+  falls back to the nearest inaccessible candidate and reports `K04002`
+  for source members (uses of class-file members get no Kotlin access
+  check). A Java `protected` member is accessible in its package too.
 - **Message**:
   `"Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope."`
 - **Emission**: Type inference (`vlie-infer`) and import map

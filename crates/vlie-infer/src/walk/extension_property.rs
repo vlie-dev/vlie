@@ -164,9 +164,9 @@ pub(super) fn before<'db>(
         )
         .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
     };
-    // What a receiver gives beside its declared member.
-    let provided = |receiver: Type<'db>, getters: Getters| {
-        super::java_property::find(ctx, expr, receiver, name, getters)
+    // What an accessible getter or extension gives beside a declared member.
+    let accessible_provided = |receiver: Type<'db>| {
+        super::java_property::find(ctx, expr, receiver, name, Getters::Accessible)
             .map(|property| ImplicitProperty::Java(Box::new(property)))
             .or_else(|| {
                 extends
@@ -174,6 +174,10 @@ pub(super) fn before<'db>(
                     .flatten()
                     .map(ImplicitProperty::Extension)
             })
+    };
+    let hidden_getter = |receiver: Type<'db>| {
+        super::java_property::find(ctx, expr, receiver, name, Getters::Any)
+            .map(|property| ImplicitProperty::Java(Box::new(property)))
     };
     let hidden = |receiver: Type<'db>| {
         super::resolve::kotlin_property_hidden(
@@ -183,20 +187,15 @@ pub(super) fn before<'db>(
             super::resolve::FieldScope::InstanceOnly,
         )
     };
-    let through = |receiver: Type<'db>| {
-        if hidden(receiver) {
-            provided(receiver, Getters::Accessible).or_else(|| member(receiver))
-        } else {
-            member(receiver).or_else(|| provided(receiver, Getters::Any))
-        }
-    };
     // Walk the interleaved lexical receiver tower up to the receiver that
     // supplied `found`: each function literal or outer receiver around an
     // enclosing local/anonymous class resolves its own members as well as
     // Java getters and extensions, while a class or own declared extension
     // whose own members `vlie-resolve` already searched checks Java getters
     // and extensions. A nullable receiver gives a member only when nothing
-    // else does.
+    // else does. An inaccessible member or Java getter on an inner receiver
+    // is kept only as a fallback when no accessible member, getter,
+    // extension, or outer `found` value answers.
     let found_has_value = found.iter().any(|candidate| match candidate {
         ResolvedName::Member {
             owner,
@@ -206,15 +205,43 @@ pub(super) fn before<'db>(
             receiver: owner,
             member_index,
         } => super::resolve::member_is_value(ctx, *owner, *member_index),
+        ResolvedName::ScriptProperty { .. } => true,
         _ => false,
     });
+    let found_has_accessible_value = found.iter().any(|candidate| match candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => {
+            super::resolve::member_is_value(ctx, *owner, *member_index)
+                && !super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
+        }
+        ResolvedName::ScriptProperty { .. } => true,
+        _ => false,
+    });
+    let mut hidden_fallback: Option<ImplicitProperty<'db>> = None;
     for receiver in super::receivers::scoped_value_receivers_before(ctx, expr, found) {
         if receiver.resolves_members {
             if !found.is_empty() && receiver.ty.nullability(ctx.db) == Nullability::Nullable {
                 continue;
             }
-            if let Some(read) = through(receiver.ty) {
+            let is_hidden = hidden(receiver.ty);
+            if !is_hidden && let Some(read) = member(receiver.ty) {
                 return Some(read);
+            }
+            if let Some(read) = accessible_provided(receiver.ty) {
+                return Some(read);
+            }
+            if hidden_fallback.is_none() {
+                hidden_fallback = if is_hidden {
+                    member(receiver.ty).or_else(|| hidden_getter(receiver.ty))
+                } else {
+                    hidden_getter(receiver.ty)
+                };
             }
         } else {
             let is_hidden = hidden(receiver.ty);
@@ -224,13 +251,11 @@ pub(super) fn before<'db>(
             {
                 return Some(read);
             }
-            let getters = if is_hidden {
-                Getters::Accessible
-            } else {
-                Getters::Any
-            };
-            if let Some(read) = provided(receiver.ty, getters) {
+            if let Some(read) = accessible_provided(receiver.ty) {
                 return Some(read);
+            }
+            if hidden_fallback.is_none() {
+                hidden_fallback = hidden_getter(receiver.ty);
             }
         }
     }
@@ -249,6 +274,9 @@ pub(super) fn before<'db>(
         && let Some(property) = on_implicit_receiver(ctx, expr, name)
     {
         return Some(ImplicitProperty::Extension(property));
+    }
+    if !found_has_accessible_value {
+        return hidden_fallback;
     }
     None
 }
