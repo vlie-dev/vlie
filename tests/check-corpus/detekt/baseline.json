@@ -1,0 +1,1385 @@
+{
+  "entries": [
+    {
+      "file": "detekt-api/src/main/kotlin/dev/detekt/api/ConfigProperty.kt",
+      "line": 101,
+      "code": "K08001"
+    },
+    {
+      "file": "detekt-api/src/test/kotlin/dev/detekt/api/ConfigPropertySpec.kt",
+      "line": 496,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-api/src/test/kotlin/dev/detekt/api/ConfigPropertySpec.kt",
+      "line": 499,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-api/src/test/kotlin/dev/detekt/api/ConfigPropertySpec.kt",
+      "line": 502,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-api/src/test/kotlin/dev/detekt/api/ConfigPropertySpec.kt",
+      "line": 525,
+      "code": "K01028"
+    },
+    {
+      "file": "detekt-api/src/test/kotlin/dev/detekt/api/ConfigPropertySpec.kt",
+      "line": 525,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/main/kotlin/dev/detekt/core/RuleDescriptor.kt",
+      "line": 54,
+      "code": "K12010"
+    },
+    {
+      "file": "detekt-core/src/main/kotlin/dev/detekt/core/RuleDescriptor.kt",
+      "line": 105,
+      "code": "K08001"
+    },
+    {
+      "file": "detekt-core/src/main/kotlin/dev/detekt/core/config/validation/Deprecations.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/main/kotlin/dev/detekt/core/config/validation/Deprecations.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/DeprecatedPropertiesConfigValidatorSpec.kt",
+      "line": 33,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 51,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 110,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 145,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 146,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 147,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 148,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 149,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 260,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 261,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 262,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 263,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 265,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 275,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 276,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 277,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 279,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/InvalidPropertiesConfigValidatorSpec.kt",
+      "line": 280,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/config/validation/ValidateConfigSpec.kt",
+      "line": 56,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/reporting/OutputFacadeSpec.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 47,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 88,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 129,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 129,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 169,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 169,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 210,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-core/src/test/kotlin/dev/detekt/core/suppressors/SuppressionsSpec.kt",
+      "line": 210,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-gradle-plugin/src/main/kotlin/dev/detekt/gradle/internal/DetektPlain.kt",
+      "line": 20,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-gradle-plugin/src/main/kotlin/dev/detekt/gradle/plugin/DetektBasePlugin.kt",
+      "line": 108,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-gradle-plugin/src/main/kotlin/dev/detekt/gradle/plugin/internal/DetektAndroidCompilations.kt",
+      "line": 19,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-psi-utils/src/main/kotlin/dev/detekt/psi/FunctionMatcher.kt",
+      "line": 138,
+      "code": "K12004"
+    },
+    {
+      "file": "detekt-psi-utils/src/main/kotlin/dev/detekt/psi/KtLambdaExpression.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-psi-utils/src/main/kotlin/dev/detekt/psi/KtLambdaExpression.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/main/kotlin/dev/detekt/rules/complexity/LabeledExpression.kt",
+      "line": 63,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-complexity/src/main/kotlin/dev/detekt/rules/complexity/LongParameterList.kt",
+      "line": 53,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-complexity/src/main/kotlin/dev/detekt/rules/complexity/NamedArguments.kt",
+      "line": 62,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-complexity/src/main/kotlin/dev/detekt/rules/complexity/NamedArguments.kt",
+      "line": 85,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/CyclomaticComplexMethodSpec.kt",
+      "line": 181,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/CyclomaticComplexMethodSpec.kt",
+      "line": 182,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/CyclomaticComplexMethodSpec.kt",
+      "line": 183,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/CyclomaticComplexMethodSpec.kt",
+      "line": 184,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/CyclomaticComplexMethodSpec.kt",
+      "line": 185,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/LongMethodSpec.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/LongMethodSpec.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/LongMethodSpec.kt",
+      "line": 150,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-complexity/src/test/kotlin/dev/detekt/rules/complexity/LongMethodSpec.kt",
+      "line": 151,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/main/kotlin/dev/detekt/rules/coroutines/RedundantSuspendModifier.kt",
+      "line": 100,
+      "code": "K06011"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/main/kotlin/dev/detekt/rules/coroutines/SleepInsteadOfDelay.kt",
+      "line": 144,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/main/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySection.kt",
+      "line": 80,
+      "code": "K06008"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/main/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellation.kt",
+      "line": 242,
+      "code": "K20002"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/main/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellation.kt",
+      "line": 263,
+      "code": "K06011"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySectionSpec.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySectionSpec.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySectionSpec.kt",
+      "line": 85,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySectionSpec.kt",
+      "line": 86,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySectionSpec.kt",
+      "line": 139,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySectionSpec.kt",
+      "line": 140,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunInFinallySectionSpec.kt",
+      "line": 141,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellationSpec.kt",
+      "line": 418,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellationSpec.kt",
+      "line": 423,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellationSpec.kt",
+      "line": 1222,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellationSpec.kt",
+      "line": 1227,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellationSpec.kt",
+      "line": 1258,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-coroutines/src/test/kotlin/dev/detekt/rules/coroutines/SuspendFunSwallowedCancellationSpec.kt",
+      "line": 1263,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-exceptions/src/main/kotlin/dev/detekt/rules/exceptions/ObjectExtendsThrowable.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-exceptions/src/main/kotlin/dev/detekt/rules/exceptions/ReturnFromFinally.kt",
+      "line": 125,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-exceptions/src/main/kotlin/dev/detekt/rules/exceptions/ReturnFromFinally.kt",
+      "line": 131,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-exceptions/src/main/kotlin/dev/detekt/rules/exceptions/SwallowedException.kt",
+      "line": 73,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-exceptions/src/test/kotlin/dev/detekt/rules/exceptions/RethrowCaughtExceptionSpec.kt",
+      "line": 206,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-exceptions/src/test/kotlin/dev/detekt/rules/exceptions/RethrowCaughtExceptionSpec.kt",
+      "line": 207,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-ktlint-wrapper/src/test/kotlin/dev/detekt/rules/ktlintwrapper/KtlintRuleSpec.kt",
+      "line": 80,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-ktlint-wrapper/src/test/kotlin/dev/detekt/rules/ktlintwrapper/MaximumLineLengthSpec.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-ktlint-wrapper/src/test/kotlin/dev/detekt/rules/ktlintwrapper/MaximumLineLengthSpec.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-ktlint-wrapper/src/test/kotlin/dev/detekt/rules/ktlintwrapper/NoUnusedImportsSpec.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-ktlint-wrapper/src/test/kotlin/dev/detekt/rules/ktlintwrapper/NoUnusedImportsSpec.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-ktlint-wrapper/src/test/kotlin/dev/detekt/rules/ktlintwrapper/NoUnusedImportsSpec.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-libraries/src/main/kotlin/dev/detekt/rules/libraries/ForbiddenPublicDataClass.kt",
+      "line": 39,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-libraries/src/main/kotlin/dev/detekt/rules/libraries/LibraryCodeMustSpecifyReturnType.kt",
+      "line": 85,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/main/kotlin/dev/detekt/rules/naming/ForbiddenClassName.kt",
+      "line": 23,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/LambdaParameterNamingSpec.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/LambdaParameterNamingSpec.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/LambdaParameterNamingSpec.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/LambdaParameterNamingSpec.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/NoNameShadowingSpec.kt",
+      "line": 244,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/NoNameShadowingSpec.kt",
+      "line": 245,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/NoNameShadowingSpec.kt",
+      "line": 268,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/NoNameShadowingSpec.kt",
+      "line": 269,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/NoNameShadowingSpec.kt",
+      "line": 397,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/NoNameShadowingSpec.kt",
+      "line": 398,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/VariableNamingSpec.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/VariableNamingSpec.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-naming/src/test/kotlin/dev/detekt/rules/naming/VariableNamingSpec.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/main/kotlin/dev/detekt/rules/potentialbugs/ElseCaseInsteadOfExhaustiveWhen.kt",
+      "line": 110,
+      "code": "K12004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/main/kotlin/dev/detekt/rules/potentialbugs/IgnoredReturnValue.kt",
+      "line": 178,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/main/kotlin/dev/detekt/rules/potentialbugs/ImplicitDefaultLocale.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/main/kotlin/dev/detekt/rules/potentialbugs/MissingSuperCall.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/main/kotlin/dev/detekt/rules/potentialbugs/NullableToStringCall.kt",
+      "line": 63,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/main/kotlin/dev/detekt/rules/potentialbugs/PropertyUsedBeforeDeclaration.kt",
+      "line": 149,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/main/kotlin/dev/detekt/rules/potentialbugs/UnnamedParameterUse.kt",
+      "line": 126,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/NullableToStringCallSpec.kt",
+      "line": 101,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/NullableToStringCallSpec.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/NullableToStringCallSpec.kt",
+      "line": 103,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/NullableToStringCallSpec.kt",
+      "line": 123,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/NullableToStringCallSpec.kt",
+      "line": 124,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/NullableToStringCallSpec.kt",
+      "line": 125,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/UnnecessaryNotNullOperatorSpec.kt",
+      "line": 48,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/UnnecessaryNotNullOperatorSpec.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/UnreachableCatchBlockSpec.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-potential-bugs/src/test/kotlin/dev/detekt/rules/potentialbugs/UnreachableCatchBlockSpec.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/CouldBeSequence.kt",
+      "line": 101,
+      "code": "K06008"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/CouldBeSequence.kt",
+      "line": 122,
+      "code": "K12004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/DoubleMutabilityForCollection.kt",
+      "line": 56,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/MapGetWithNotNullAssertionOperator.kt",
+      "line": 109,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/RedundantHigherOrderMapUsage.kt",
+      "line": 130,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryFilter.kt",
+      "line": 108,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/main/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryLet.kt",
+      "line": 136,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/MultilineRawStringIndentationSpec.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/MultilineRawStringIndentationSpec.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryFilterSpec.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryFilterSpec.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryFilterSpec.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-standard-library/src/test/kotlin/dev/detekt/rules/standardlibrary/UnnecessaryFilterSpec.kt",
+      "line": 96,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/AvoidDollarLiteralInterpolation.kt",
+      "line": 58,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/CanBeNonNullable.kt",
+      "line": 261,
+      "code": "K12004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/CanBeNonNullable.kt",
+      "line": 264,
+      "code": "K12004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/DoubleNegativeLambda.kt",
+      "line": 57,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ExplicitCollectionElementAccessMethod.kt",
+      "line": 158,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenAnnotation.kt",
+      "line": 58,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenComment.kt",
+      "line": 98,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenImport.kt",
+      "line": 65,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenImport.kt",
+      "line": 74,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenMethodCall.kt",
+      "line": 97,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenNamedParam.kt",
+      "line": 64,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenOptIn.kt",
+      "line": 34,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ForbiddenSuperclass.kt",
+      "line": 73,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/MagicNumber.kt",
+      "line": 80,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/NullableBooleanCheck.kt",
+      "line": 91,
+      "code": "K12004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ObjectLiteralToLambda.kt",
+      "line": 73,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/ObjectLiteralToLambda.kt",
+      "line": 73,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UnnecessaryFullyQualifiedName.kt",
+      "line": 303,
+      "code": "K06008"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UnnecessaryFullyQualifiedName.kt",
+      "line": 305,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UnnecessaryParentheses.kt",
+      "line": 145,
+      "code": "K06008"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UnusedPrivateClass.kt",
+      "line": 84,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UnusedPrivateClass.kt",
+      "line": 162,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UnusedPrivateFunction.kt",
+      "line": 132,
+      "code": "K11003"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UseDataClass.kt",
+      "line": 166,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UseDataClass.kt",
+      "line": 167,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UseDataClass.kt",
+      "line": 169,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/UseDataClass.kt",
+      "line": 170,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/WildcardImport.kt",
+      "line": 51,
+      "code": "K10006"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/movelambdaout/MoveLambdaOutsideParenthesesInspection.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/movelambdaout/MoveLambdaOutsideParenthesesInspection.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/movelambdaout/MoveLambdaOutsideParenthesesInspection.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/main/kotlin/dev/detekt/rules/style/optional/OptionalUnit.kt",
+      "line": 92,
+      "code": "K12004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/CanBeNonNullableSpec.kt",
+      "line": 247,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/CanBeNonNullableSpec.kt",
+      "line": 248,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ClassOrderingSpec.kt",
+      "line": 264,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ClassOrderingSpec.kt",
+      "line": 265,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ClassOrderingSpec.kt",
+      "line": 266,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ClassOrderingSpec.kt",
+      "line": 288,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ClassOrderingSpec.kt",
+      "line": 289,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ClassOrderingSpec.kt",
+      "line": 290,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/DoubleNegativeLambdaSpec.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/DoubleNegativeLambdaSpec.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 108,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 109,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenAnnotationSpec.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenImportSpec.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenImportSpec.kt",
+      "line": 68,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenMethodCallSpec.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenMethodCallSpec.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenMethodCallSpec.kt",
+      "line": 119,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenMethodCallSpec.kt",
+      "line": 120,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenNamedParamSpec.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenNamedParamSpec.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenNamedParamSpec.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenNamedParamSpec.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenNamedParamSpec.kt",
+      "line": 90,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ForbiddenNamedParamSpec.kt",
+      "line": 91,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 432,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 433,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 434,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 435,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 456,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 457,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 458,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 459,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 460,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 461,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 613,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 614,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 615,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 616,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 617,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 618,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 619,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 620,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 621,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 729,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 730,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1298,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1299,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1300,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1393,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1394,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1395,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1396,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1408,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MagicNumberSpec.kt",
+      "line": 1409,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MaxLineLengthSpec.kt",
+      "line": 427,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MaxLineLengthSpec.kt",
+      "line": 428,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MaxLineLengthSpec.kt",
+      "line": 484,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MaxLineLengthSpec.kt",
+      "line": 489,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MaxLineLengthSpec.kt",
+      "line": 494,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MayBeConstantSpec.kt",
+      "line": 356,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MayBeConstantSpec.kt",
+      "line": 357,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/MayBeConstantSpec.kt",
+      "line": 358,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/OptionalAbstractKeywordSpec.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/OptionalAbstractKeywordSpec.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ProtectedMemberInFinalClassSpec.kt",
+      "line": 79,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ProtectedMemberInFinalClassSpec.kt",
+      "line": 80,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ProtectedMemberInFinalClassSpec.kt",
+      "line": 97,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ProtectedMemberInFinalClassSpec.kt",
+      "line": 98,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/ProtectedMemberInFinalClassSpec.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 138,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 144,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 172,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 178,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 198,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/SerialVersionUIDInSerializableClassSpec.kt",
+      "line": 206,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedImportSpec.kt",
+      "line": 369,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedImportSpec.kt",
+      "line": 370,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedImportSpec.kt",
+      "line": 371,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedImportSpec.kt",
+      "line": 626,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedImportSpec.kt",
+      "line": 627,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedImportSpec.kt",
+      "line": 628,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedImportSpec.kt",
+      "line": 629,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedPrivatePropertySpec.kt",
+      "line": 353,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedPrivatePropertySpec.kt",
+      "line": 354,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedPrivatePropertySpec.kt",
+      "line": 425,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedPrivatePropertySpec.kt",
+      "line": 426,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedPrivatePropertySpec.kt",
+      "line": 446,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedPrivatePropertySpec.kt",
+      "line": 447,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedVariableSpec.kt",
+      "line": 78,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/UnusedVariableSpec.kt",
+      "line": 79,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/optional/MandatoryBracesLoopsSpec.kt",
+      "line": 151,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-rules-style/src/test/kotlin/dev/detekt/rules/style/optional/MandatoryBracesLoopsSpec.kt",
+      "line": 152,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-suppressors/src/test/kotlin/dev/detekt/suppressors/Builders.kt",
+      "line": 34,
+      "code": "K01028"
+    },
+    {
+      "file": "detekt-suppressors/src/test/kotlin/dev/detekt/suppressors/Builders.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "detekt-test/src/main/kotlin/dev/detekt/test/RuleExtensions.kt",
+      "line": 104,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
