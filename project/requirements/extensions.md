@@ -831,7 +831,8 @@ only when the running server supports the backing request.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [editors/vscode/test/package-check.test.ts]
+- tests: [editors/vscode/test/package-check.test.ts,
+  editors/vscode/test/package-local.test.ts]
 
 The extension MUST NOT bundle or start a Java runtime or a Java
 debugger.

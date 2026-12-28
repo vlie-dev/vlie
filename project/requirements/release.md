@@ -140,7 +140,8 @@ encoding MUST use that format's notation.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [editors/vscode/test/package-check.test.ts]
+- tests: [editors/vscode/test/package-check.test.ts,
+  editors/vscode/test/package-local.test.ts]
 
 Each VS Code extension package MUST include a PNG icon of at least 128
 by 128 pixels.

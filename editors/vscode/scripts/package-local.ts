@@ -83,32 +83,13 @@ if (import.meta.main) {
   const { version, args: versionArgs } = packageVersion(root, true);
   const out = resolve(values.out);
   const serverDir = join(root, "server");
-  const vsce = (args: string[]) =>
-    execFileSync(
-      process.execPath,
-      [
-        join(root, "node_modules/@vscode/vsce/vsce"),
-        "package",
-        "--no-dependencies",
-        ...versionArgs,
-        ...args,
-      ],
-      {
-        cwd: root,
-        stdio: ["ignore", "inherit", "inherit"],
-        env: { ...process.env, npm_config_offline: "true" },
-      },
-    );
   try {
     mkdirSync(out, { recursive: true });
+    let platform: Platform | undefined;
     if (values.server) {
       const server = realpathSync(values.server);
       checkVersion(execFileSync(server, ["version"], { encoding: "utf8" }), version);
-      const platform = localPlatform(
-        process.platform,
-        process.arch,
-        existsSync("/etc/alpine-release"),
-      );
+      platform = localPlatform(process.platform, process.arch, existsSync("/etc/alpine-release"));
       const engine = join(dirname(server), engineName(platform));
       if (!existsSync(engine)) {
         throw new Error(
@@ -178,16 +159,31 @@ if (import.meta.main) {
           chmodSync(target, 0o755);
         }
       }
-      execFileSync("node", ["scripts/check-package.ts"], {
-        cwd: root,
-        stdio: "inherit",
-        env: { ...process.env, npm_config_offline: "true" },
-      });
-      vsce(["--target", platform, "--out", join(out, localPackageName(version, platform))]);
     } else {
       rmSync(serverDir, { recursive: true, force: true });
-      vsce(["--out", join(out, localPackageName(version, undefined))]);
     }
+    execFileSync("node", ["scripts/check-package.ts"], {
+      cwd: root,
+      stdio: "inherit",
+      env: { ...process.env, npm_config_offline: "true" },
+    });
+    execFileSync(
+      process.execPath,
+      [
+        join(root, "node_modules/@vscode/vsce/vsce"),
+        "package",
+        "--no-dependencies",
+        ...versionArgs,
+        ...(platform ? ["--target", platform] : []),
+        "--out",
+        join(out, localPackageName(version, platform)),
+      ],
+      {
+        cwd: root,
+        stdio: ["ignore", "inherit", "inherit"],
+        env: { ...process.env, npm_config_offline: "true" },
+      },
+    );
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
