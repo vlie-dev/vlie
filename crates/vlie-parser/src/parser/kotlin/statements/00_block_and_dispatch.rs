@@ -13,11 +13,11 @@ pub(super) use vlie_common::SyntaxKind;
 /// Wraps content in `KT_BLOCK`.
 pub(crate) fn parse_block(p: &mut Parser) {
     let m = p.start();
-    // Track function body depth so property accessor loop knows not to run for local props.
+    // Enter a local statement body so local properties cannot take accessors.
     // Reset newline depth so statement-separating newlines remain significant.
     let saved_ctx = p.context_error_code;
     p.context_error_code = Some(DiagnosticKind::KExpectedLBrace);
-    p.with_function_body(|p| {
+    p.with_local_body(|p| {
         p.with_newlines_reset(|p| {
             p.kt_expect(SyntaxKind::L_BRACE);
             // Restore caller context if one was set, otherwise use KtExpectedRBrace.

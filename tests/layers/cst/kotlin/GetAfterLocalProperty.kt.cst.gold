@@ -1,0 +1,90 @@
+## Source
+fun load() = build {
+    val path = 1
+    get(path) { path }
+    get(path, Widget())
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "load"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    WHITESPACE " "
+    EQ "="
+    KT_CALL_EXPR
+      KT_NAME_EXPR
+        KT_NAME_REF
+          WHITESPACE " "
+          IDENT "build"
+      KT_LAMBDA_EXPR
+        WHITESPACE " "
+        L_BRACE "{"
+        KT_BLOCK
+          KT_PROPERTY_DECL
+            NEWLINE "\n"
+            WHITESPACE "    "
+            KT_VAL_KW "val"
+            KT_NAME
+              WHITESPACE " "
+              IDENT "path"
+            WHITESPACE " "
+            EQ "="
+            KT_LITERAL_EXPR
+              WHITESPACE " "
+              INT_LITERAL "1"
+          KT_CALL_EXPR
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  NEWLINE "\n"
+                  WHITESPACE "    "
+                  IDENT "get"
+              KT_VALUE_ARG_LIST
+                L_PAREN "("
+                KT_VALUE_ARG
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      IDENT "path"
+                R_PAREN ")"
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_BLOCK
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "path"
+              WHITESPACE " "
+              R_BRACE "}"
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                NEWLINE "\n"
+                WHITESPACE "    "
+                IDENT "get"
+            KT_VALUE_ARG_LIST
+              L_PAREN "("
+              KT_VALUE_ARG
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "path"
+              COMMA ","
+              KT_VALUE_ARG
+                KT_CALL_EXPR
+                  KT_NAME_EXPR
+                    KT_NAME_REF
+                      WHITESPACE " "
+                      IDENT "Widget"
+                  KT_VALUE_ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+              R_PAREN ")"
+        NEWLINE "\n"
+        R_BRACE "}"
+  NEWLINE "\n"

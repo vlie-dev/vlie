@@ -292,7 +292,9 @@ pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
         if p.context_error_code.is_none() {
             p.context_error_code = Some(DiagnosticKind::KUnexpectedInLambdaBody);
         }
-        p.with_newlines_reset(|p| crate::parser::kotlin::statements::parse_statements(p));
+        p.with_local_body(|p| {
+            p.with_newlines_reset(crate::parser::kotlin::statements::parse_statements);
+        });
         p.no_trailing_lambda = saved;
         bm.complete(p, SyntaxKind::KT_BLOCK);
     }

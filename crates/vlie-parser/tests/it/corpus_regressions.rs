@@ -84,3 +84,18 @@ fn a_where_clause_still_ends_at_a_newline_or_an_initializer() {
                   fun <T> g(x: T): T where T : Any { return x }\n";
     assert_eq!(kotlin_error_nodes(source), (0, 0));
 }
+
+#[test]
+fn get_calls_after_a_lambda_local_property_are_statements() {
+    let source =
+        include_str!("../../../../tests/diagnostics/kotlin/01-syntax/GetAfterLocalProperty.kt");
+    let parse = parse_kotlin(source, ParseMode::Full);
+    let tree = parse.tree();
+    let getters = tree
+        .syntax()
+        .descendants()
+        .filter(|node| node.kind() == SyntaxKind::KT_GETTER)
+        .count();
+    assert_eq!(getters, 0, "get calls must not become property getters");
+    assert!(parse.errors().is_empty(), "{:?}", parse.errors());
+}

@@ -1197,10 +1197,14 @@ The Kotlin parser MUST parse soft keywords such as `data`, `sealed`, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  crates/vlie-parser/tests/it/corpus_regressions.rs,
+  tests/layers/cst/kotlin/GetAfterLocalProperty.kt,
+  tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt]
 
 The Kotlin parser MUST parse `get` and `set` as property accessors after
-a property declaration and as ordinary identifiers elsewhere.
+a top-level or member property declaration and as ordinary identifiers
+elsewhere, including local statement bodies.
 
 ## REQ-8120
 
