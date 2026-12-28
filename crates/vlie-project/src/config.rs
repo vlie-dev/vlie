@@ -191,6 +191,8 @@ pub enum InvalidSetting {
         "invalid [lint].severity {raw:?}: expected \"error\", \"warning\", \"information\", or \"hint\""
     )]
     InvalidGlobalSeverity { raw: String },
+    #[error("invalid [lint].baseline {path:?}: {reason}")]
+    InvalidBaseline { path: String, reason: &'static str },
     #[error(
         "invalid [lint.groups] value {raw:?} for {group:?}: expected \"error\", \"warning\", \"information\", \"hint\", or \"off\""
     )]

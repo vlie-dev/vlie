@@ -159,6 +159,12 @@ impl From<vlie_analysis::DriverError> for CheckFixError {
     }
 }
 
+impl From<crate::LoadConfigError> for CheckFixError {
+    fn from(err: crate::LoadConfigError) -> Self {
+        Self::Check(err.into())
+    }
+}
+
 fn compile_globs(patterns: &[String]) -> Result<GlobSet, CheckFixError> {
     let mut builder = GlobSetBuilder::new();
     for pattern in patterns {
@@ -244,11 +250,14 @@ impl WorkspaceSession {
             loaded,
             timings: load_timings,
             warm,
-        } = self.prepare(
+        } = self.prepare_with_baseline(
             project_dir,
-            config_path,
-            jobs_flag,
-            min_severity,
+            crate::LoadOptions {
+                config_path,
+                jobs_flag,
+                min_severity,
+                baseline_load: self.baseline_load(),
+            },
             Sources::Project,
             &mut on_warning,
         )?;
@@ -537,6 +546,7 @@ impl WorkspaceSession {
                 warnings: warnings.clone(),
                 skipped_extensions: skipped_extensions.clone(),
                 scope_report,
+                baseline: config.baseline(db),
             },
             fixed_count: fixpoint.fixed_count,
             files_changed: fixpoint.changed_files.len(),

@@ -631,31 +631,33 @@ excluded files do not leak into Salsa as false diagnostics:
   `--file` does not widen the compilation-diagnostic module set, so a
   batch that analyzes one file of a compilation still weighs the errors
   and warnings of its other working-set files (`REQ-6902`). A watch with
-  `--baseline` uses the recorded counts afresh for each report, after
-  collecting the batch diagnostics (`SPC-0760`). Each batch's output, a
-  batch that only removes files included, is flushed to stdout or
-  atomically replaces the `--output` file. Report framing follows
-  `SPC-0760`, and removed files are logged on stderr. Ctrl+C ends the
-  watch cleanly at any point, during loading and between the initial
-  analysis's waves included, before readiness is announced: an
-  async-signal-safe `SIGINT` handler on Unix, and a console control
-  handler for Ctrl+C and Ctrl+Break on Windows; the watch then stops the
-  scanner and watcher, flushes the stub cache once the loop has run, and
-  exits `0`.
+  `--baseline` or a configured `[lint].baseline` uses the recorded
+  counts afresh for each report, after collecting the batch diagnostics
+  (`SPC-0760`, `SPC-0770`). Each batch's output, a batch that only
+  removes files included, is flushed to stdout or atomically replaces
+  the `--output` file. Report framing follows `SPC-0760`, and removed
+  files are logged on stderr. Ctrl+C ends the watch cleanly at any
+  point, during loading and between the initial analysis's waves
+  included, before readiness is announced: an async-signal-safe `SIGINT`
+  handler on Unix, and a console control handler for Ctrl+C and
+  Ctrl+Break on Windows; the watch then stops the scanner and watcher,
+  flushes the stub cache once the loop has run, and exits `0`.
 - **`vlie-lsp` (`crates/vlie-lsp/src/{watch,disk_sync}.rs`)**: Handles
   `workspace/didChangeWatchedFiles` and
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers
   client file watchers (with LSP 3.18 relative patterns when supported)
   over sources, build files, the other sync inputs (`*.gradle`,
   `*.versions.toml`, `gradle.properties`, `gradle-wrapper.properties`,
-  `maven.config`, `extensions.xml`), `.vlie/project.json` and
-  `.vlie.toml`, and falls back to `NativeWatcher::forwarding` when the
-  client lacks watched-file registration. The watcher, or the client's
-  registration, starts before indexing walks the folders and the main
-  loop buffers what it reports while the source scan is in flight, then
-  replays it once the scan is applied (`REQ-8633`). In both modes, once
-  indexing ends, `watch::indexed` spawns `BackgroundScanner` over
-  `vlie_workspace::discover_sources` of the workspace folders and
+  `maven.config`, `extensions.xml`), `.vlie/project.json`, `.vlie.toml`,
+  and configured `[lint].baseline` files, and falls back to
+  `NativeWatcher::forwarding` (watching the deepest existing ancestor
+  when a configured baseline's parent directory does not yet exist) when
+  the client lacks watched-file registration. The watcher, or the
+  client's registration, starts before indexing walks the folders and
+  the main loop buffers what it reports while the source scan is in
+  flight, then replays it once the scan is applied (`REQ-8633`). In both
+  modes, once indexing ends, `watch::indexed` spawns `BackgroundScanner`
+  over `vlie_workspace::discover_sources` of the workspace folders and
   answers its snapshot requests on the main loop (`REQ-1095`,
   `REQ-8259`). Native watcher and scanner events share one `DiskSender`,
   batched by `spawn_disk_batcher` under the server's `Debouncer`

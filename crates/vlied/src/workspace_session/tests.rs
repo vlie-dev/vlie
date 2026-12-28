@@ -669,3 +669,81 @@ fn a_lone_text_on_a_shared_session_reads_no_source() {
     assert!(prepared.loaded.files_indexed.is_empty());
     assert!(!published.load(Ordering::Relaxed));
 }
+
+/// REQ-1269: a retained warm session picks up edits to `[lint].baseline`
+/// between calls and honors adding and removing a CLI `--baseline` override.
+#[test]
+fn warm_session_reloads_configured_baseline_and_override_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("A.java"), "class A { int x = \"s\"; }\n").unwrap();
+    let baseline_path = root.join("baseline.jsonl");
+    std::fs::write(&baseline_path, "").unwrap();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[lint]\nbaseline = \"baseline.jsonl\"\n",
+    )
+    .unwrap();
+
+    let mut session = WorkspaceSession::retained();
+    let first = check(&mut session, root, crate::CheckScope::WorkingSet);
+    assert!(!first.timings.warm);
+    let finding = first
+        .diagnostics
+        .iter()
+        .find(|d| d.diagnostic.code() == "J08001")
+        .expect("expected J08001 finding");
+    let record = format!(
+        "{}\n",
+        serde_json::json!({
+            "file": "A.java",
+            "code": finding.diagnostic.code(),
+            "message": finding.diagnostic.message(),
+        })
+    );
+
+    // Edit the configured baseline on disk; the next warm check loads it.
+    std::fs::write(&baseline_path, &record).unwrap();
+    let mut second = check(&mut session, root, crate::CheckScope::WorkingSet);
+    assert!(second.timings.warm);
+    let configured = second.baseline.clone().expect("configured baseline loaded");
+    crate::output::suppress_baseline(&mut second.diagnostics, &configured).unwrap();
+    assert!(
+        second
+            .diagnostics
+            .iter()
+            .all(|d| d.diagnostic.code() != "J08001")
+    );
+
+    // Set an empty CLI override; the warm check uses the override instead.
+    let empty_path = root.join("empty.jsonl");
+    std::fs::write(&empty_path, "").unwrap();
+    let empty = Arc::new(vlie_workspace::read_baseline(&empty_path, root).unwrap());
+    session.set_baseline_override(Some(empty));
+    let mut third = check(&mut session, root, crate::CheckScope::WorkingSet);
+    assert!(third.timings.warm);
+    let override_b = third.baseline.clone().expect("override baseline loaded");
+    crate::output::suppress_baseline(&mut third.diagnostics, &override_b).unwrap();
+    assert!(
+        third
+            .diagnostics
+            .iter()
+            .any(|d| d.diagnostic.code() == "J08001")
+    );
+
+    // Removing the override reverts to `[lint].baseline` on the next warm check.
+    session.set_baseline_override(None);
+    let mut fourth = check(&mut session, root, crate::CheckScope::WorkingSet);
+    assert!(fourth.timings.warm);
+    let reverted = fourth
+        .baseline
+        .clone()
+        .expect("configured baseline restored");
+    crate::output::suppress_baseline(&mut fourth.diagnostics, &reverted).unwrap();
+    assert!(
+        fourth
+            .diagnostics
+            .iter()
+            .all(|d| d.diagnostic.code() != "J08001")
+    );
+}

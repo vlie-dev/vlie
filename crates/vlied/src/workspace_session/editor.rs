@@ -173,6 +173,16 @@ impl WorkspaceSession {
                 .into_iter()
                 .chain(config.starlark.unknown_key_warnings()),
         );
+        let resolved_config_path = request
+            .config_path
+            .map(Path::to_path_buf)
+            .or_else(|| vlie_project::find_config_file(request.project_dir));
+        let baseline = crate::load_effective_baseline(
+            request.project_dir,
+            resolved_config_path.as_deref(),
+            &config,
+            self.baseline_load(),
+        )?;
         let skipped_extensions =
             crate::record_extension_report(extension_report, &mut warnings, &mut |_| {});
         Ok(crate::CheckOutcome {
@@ -203,6 +213,7 @@ impl WorkspaceSession {
             warnings,
             skipped_extensions,
             scope_report,
+            baseline,
         })
     }
 

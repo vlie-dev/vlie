@@ -12,10 +12,11 @@
 //! `LanguageVersions::overrides` that bootstrap already populated.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use vlie_common::TargetVersions;
 use vlie_project::{Config, RuleSetting};
-use vlie_salsa::{Db, DiagnosticsConfig, LanguageVersions};
+use vlie_salsa::{Baseline, Db, DiagnosticsConfig, LanguageVersions};
 
 /// Overrides `db`'s [`LanguageVersions`] default with `config`'s
 /// `[project].java_version`/`kotlin_version`, preserving whatever per-module
@@ -62,11 +63,14 @@ pub fn apply_refactor_options<D: Db>(db: &mut D, config: &Config) {
 /// `disabled_rules`/`disabled_categories`; entries set to a severity become
 /// `severity_overrides`/`category_overrides`. `[lint.groups]` entries become
 /// `group_overrides` (`None` for `"off"`, `Some(severity)` for a level).
-/// Callers pass `min_severity`, the command line's `--min-severity` floor.
+/// Callers pass `min_severity`, the command line's `--min-severity` floor,
+/// and `baseline`, the loaded baseline matcher from `[lint].baseline` or
+/// `--baseline`.
 pub fn diagnostics_config<D: Db>(
     db: &D,
     config: &Config,
     min_severity: Option<vlie_common::Severity>,
+    baseline: Option<Arc<Baseline>>,
 ) -> DiagnosticsConfig {
     let mut disabled_rules = BTreeSet::new();
     let mut severity_overrides = BTreeMap::new();
@@ -127,6 +131,7 @@ pub fn diagnostics_config<D: Db>(
     )
     .rule_params(config.lint.rule_params.clone())
     .group_overrides(group_overrides)
+    .baseline(baseline)
     .new(db)
 }
 
@@ -290,7 +295,7 @@ mod tests {
             .categories
             .insert(Category::Nullability, RuleSetting::Severity(Severity::Hint));
 
-        let diag_config = diagnostics_config(&db, &config, None);
+        let diag_config = diagnostics_config(&db, &config, None, None);
         let resolve =
             |kind: DiagnosticKind| diag_config.resolve_severity(&db, kind, kind.default_severity());
         assert!(resolve(DiagnosticKind::KDuplicateLabel).is_none());
@@ -310,7 +315,7 @@ mod tests {
         let mut config = Config::default();
         for (generated, expected) in [(None, None), (Some(false), None), (Some(true), Some(true))] {
             config.lint.generated = generated;
-            let diag_config = diagnostics_config(&db, &config, None);
+            let diag_config = diagnostics_config(&db, &config, None, None);
             let resolve = |kind: DiagnosticKind| {
                 diag_config.resolve_severity_in(&db, kind, kind.default_severity(), Generated)
             };
@@ -332,14 +337,14 @@ mod tests {
             .lint
             .categories
             .insert(Category::Nullability, RuleSetting::Off);
-        let off = diagnostics_config(&db, &config, None);
+        let off = diagnostics_config(&db, &config, None, None);
         assert!(!off.runs(&db, kind, base, Default::default, || true));
 
         config.lint.rules.insert(
             kind.code().to_string(),
             RuleSetting::Severity(Severity::Warning),
         );
-        let on = diagnostics_config(&db, &config, None);
+        let on = diagnostics_config(&db, &config, None, None);
         assert_eq!(
             on.resolve_severity(&db, kind, base),
             Some(Severity::Warning)
@@ -356,7 +361,7 @@ mod tests {
 
         // Turning a group off disables its default-on members.
         config.lint.groups.insert(unused, RuleSetting::Off);
-        let off = diagnostics_config(&db, &config, None);
+        let off = diagnostics_config(&db, &config, None, None);
         assert!(
             off.resolve_severity(
                 &db,
@@ -378,7 +383,7 @@ mod tests {
             .lint
             .groups
             .insert(java_unused, RuleSetting::Severity(Severity::Warning));
-        let java_on = diagnostics_config(&db, &config, None);
+        let java_on = diagnostics_config(&db, &config, None, None);
         let default_off = DiagnosticKind::UnusedLocalVariable;
         assert_eq!(
             java_on.resolve_severity(&db, default_off, default_off.default_severity()),
@@ -407,7 +412,7 @@ mod tests {
             DiagnosticKind::UnusedImport.code().to_string(),
             RuleSetting::Severity(Severity::Error),
         );
-        let rule_override = diagnostics_config(&db, &config, None);
+        let rule_override = diagnostics_config(&db, &config, None, None);
         assert_eq!(
             rule_override.resolve_severity(
                 &db,
@@ -424,7 +429,7 @@ mod tests {
         let mut config = Config::default();
         config.lint.enabled = Some(false);
 
-        let diag_config = diagnostics_config(&db, &config, None);
+        let diag_config = diagnostics_config(&db, &config, None, None);
         let resolve =
             |kind: DiagnosticKind| diag_config.resolve_severity(&db, kind, kind.default_severity());
         assert!(resolve(DiagnosticKind::KPlatformTypeCoercion).is_none());
@@ -451,7 +456,7 @@ mod tests {
         )
         .unwrap();
 
-        let diag_config = diagnostics_config(&db, &config, None);
+        let diag_config = diagnostics_config(&db, &config, None, None);
         db.set_diagnostics_config(diag_config);
 
         assert_eq!(
@@ -479,5 +484,24 @@ mod tests {
         );
         let r2 = vlie_salsa::rule_params_for_code(&db, vlie_common::FileId::new(0), "my-ext/R002");
         assert_eq!(r2.get_bool("enabled_flag"), Some(false));
+    }
+
+    #[test]
+    fn diagnostics_config_carries_baseline() {
+        let root = tempfile::tempdir().unwrap();
+        let report = root.path().join("baseline.jsonl");
+        std::fs::write(
+            &report,
+            "{\"file\":\"A.java\",\"code\":\"J08001\",\"message\":\"bad\"}\n",
+        )
+        .unwrap();
+        let loaded = Arc::new(crate::read_baseline(&report, root.path()).unwrap());
+
+        let db = VlieDatabase::new();
+        let diag_config = diagnostics_config(&db, &Config::default(), None, Some(loaded.clone()));
+        assert_eq!(diag_config.baseline(&db), Some(loaded));
+
+        let empty = diagnostics_config(&db, &Config::default(), None, None);
+        assert_eq!(empty.baseline(&db), None);
     }
 }

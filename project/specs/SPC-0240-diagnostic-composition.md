@@ -32,10 +32,10 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                         |
-| Owning crates / modules | `crates/vlie-analysis/src/lib.rs` (`all_diagnostics`), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-service/src/diagnostics.rs` (reporting) |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Owning crates / modules | `crates/vlie-analysis/src/lib.rs` (`all_diagnostics`), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-salsa/src/baseline.rs` (`Baseline`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-service/src/diagnostics.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 `javac`-aligned syntax-error mark filtering and one-Error-per-position
@@ -356,10 +356,15 @@ names have no effect (REQ-3427, REQ-8765).
   workspace-level configuration advisories (`J33061` and `J33062`);
   multi-root workspaces unwrap root-qualified module keys to their model
   module IDs before matching against the owning folder's selection.
-- **CLI baseline suppression**: After consumer severity resolution, a
-  check with `--baseline` filters recorded occurrences from the report
-  using the workspace baseline matcher (`SPC-0760`). The baseline is
-  independent of memoized analysis diagnostics and source suppressions.
+- **Baseline suppression (`REQ-1269`)**: After consumer severity
+  resolution and multi-compilation merging, `vlie check` (including
+  `--watch`) and `vlie lsp` filter recorded occurrences from delivered
+  source and compilation reports using the shared `Baseline` matcher
+  carried on `DiagnosticsConfig` (`SPC-0760`, `SPC-0770`). In
+  `vlie check`, `--baseline <FILE>` overrides `[lint].baseline`. Because
+  `all_diagnostics` and `check_enabled` do not read
+  `DiagnosticsConfig::baseline`, editing the baseline file updates
+  delivered diagnostics without invalidating memoized analysis results.
 - **LSP availability gating (`SPC-0262`)**: For clients supporting
   dynamic capability registration, `vlie-lsp/src/registration.rs`
   registers `textDocument/diagnostic` once

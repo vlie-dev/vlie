@@ -5,6 +5,7 @@
 //! `[lint.categories]`, and `[lint.rules]` (`SPC-0770`, `SPC-0250`).
 
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use smol_str::SmolStr;
@@ -33,6 +34,9 @@ pub struct LintSection {
     /// warnings, also run on generated source. `None` leaves them off there.
     pub generated: Option<bool>,
     pub severity: Option<Severity>,
+    /// `[lint].baseline`: path to a JSON-lines baseline report, resolved
+    /// relative to the `.vlie.toml` directory.
+    pub baseline: Option<PathBuf>,
     /// Valid `[lint.groups]` overrides keyed by [`DiagnosticGroup`].
     pub groups: BTreeMap<DiagnosticGroup, RuleSetting>,
     /// Unrecognized group names present in `[lint.groups]`, in sorted order,
@@ -47,12 +51,14 @@ pub struct LintSection {
 
 impl LintSection {
     /// Returns `true` when every severity and enablement field matches `other`,
-    /// ignoring per-rule parameters (`rule_params`) and ignored unknown groups.
+    /// ignoring per-rule parameters (`rule_params`), baseline (`baseline`),
+    /// and ignored unknown groups.
     pub fn same_severity_config(&self, other: &Self) -> bool {
         let Self {
             enabled,
             generated,
             severity,
+            baseline: _,
             groups,
             unknown_groups: _,
             categories,
@@ -65,6 +71,17 @@ impl LintSection {
             && groups == &other.groups
             && categories == &other.categories
             && rules == &other.rules
+    }
+
+    /// Resolves `[lint].baseline` relative to the directory containing
+    /// `config_path`, or returns `None` when no baseline is configured.
+    #[must_use]
+    pub fn baseline_path(&self, config_path: &Path) -> Option<PathBuf> {
+        let path = self.baseline.as_ref()?;
+        Some(match config_path.parent() {
+            Some(dir) if !dir.as_os_str().is_empty() => dir.join(path),
+            _ => path.clone(),
+        })
     }
 
     /// Warning messages for any unknown group names found in `[lint.groups]`.
@@ -82,6 +99,7 @@ pub(super) struct RawLintSection {
     enabled: Option<bool>,
     generated: Option<bool>,
     severity: Option<String>,
+    baseline: Option<String>,
     #[serde(default)]
     groups: BTreeMap<String, String>,
     #[serde(default)]
@@ -110,6 +128,25 @@ pub(super) fn parse_section(
         .map(|raw| match parse_setting(&raw) {
             Some(RuleSetting::Severity(severity)) => Ok(severity),
             _ => Err(InvalidSetting::InvalidGlobalSeverity { raw }),
+        })
+        .transpose()?;
+
+    let baseline = raw
+        .baseline
+        .map(|path| {
+            if path.trim().is_empty() {
+                return Err(ConfigError::InvalidBaseline {
+                    path,
+                    reason: "must not be empty",
+                });
+            }
+            if path.contains('\0') {
+                return Err(ConfigError::InvalidBaseline {
+                    path,
+                    reason: "must not contain NUL bytes",
+                });
+            }
+            Ok(PathBuf::from(path))
         })
         .transpose()?;
 
@@ -149,6 +186,7 @@ pub(super) fn parse_section(
         enabled: raw.enabled,
         generated: raw.generated,
         severity,
+        baseline,
         groups,
         unknown_groups,
         categories,
@@ -419,6 +457,56 @@ mod tests {
                 setting: InvalidSetting::InvalidRuleSetting { .. },
                 ..
             }
+        ));
+    }
+
+    #[test]
+    fn parses_lint_baseline_and_resolves_relative_to_config_dir() {
+        let config = parse_str("[lint]\nbaseline = \".vlie/baseline.jsonl\"\n").unwrap();
+        assert_eq!(
+            config.lint.baseline,
+            Some(PathBuf::from(".vlie/baseline.jsonl"))
+        );
+        assert_eq!(
+            config.lint.baseline_path(Path::new("/repo/sub/.vlie.toml")),
+            Some(PathBuf::from("/repo/sub/.vlie/baseline.jsonl"))
+        );
+        assert_eq!(
+            config.lint.baseline_path(Path::new(".vlie.toml")),
+            Some(PathBuf::from(".vlie/baseline.jsonl"))
+        );
+
+        let absolute = parse_str("[lint]\nbaseline = \"/shared/baseline.jsonl\"\n").unwrap();
+        assert_eq!(
+            absolute.lint.baseline_path(Path::new("/repo/.vlie.toml")),
+            Some(PathBuf::from("/shared/baseline.jsonl"))
+        );
+
+        let unset = parse_str("[lint]\n").unwrap();
+        assert_eq!(unset.lint.baseline, None);
+        assert_eq!(
+            unset.lint.baseline_path(Path::new("/repo/.vlie.toml")),
+            None
+        );
+        assert!(config.lint.same_severity_config(&unset.lint));
+    }
+
+    #[test]
+    fn rejects_invalid_lint_baseline() {
+        for raw in [
+            "[lint]\nbaseline = \"\"\n",
+            "[lint]\nbaseline = \"   \"\n",
+            "[lint]\nbaseline = \"a\\u0000b.jsonl\"\n",
+        ] {
+            let err = parse_str(raw).unwrap_err();
+            assert!(
+                matches!(err, ConfigError::InvalidBaseline { .. }),
+                "expected InvalidBaseline for {raw:?}, got {err:?}"
+            );
+        }
+        assert!(matches!(
+            parse_str("[lint]\nbaseline = 42\n").unwrap_err(),
+            ConfigError::Toml { .. }
         ));
     }
 }

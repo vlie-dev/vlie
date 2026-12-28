@@ -42,10 +42,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting), `crates/vlie-workspace/src/baseline.rs` (baseline matching). Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Owning modules | `crates/vlie-service/src/diagnostics.rs` (shared reporting and plain labelled messages), `crates/vlie-salsa/src/baseline.rs` (`Baseline`, `FileBaseline` matcher), `crates/vlie-workspace/src/baseline.rs` (`read_baseline`). Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/baseline.rs` (`suppress_baseline`), `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `render_merged_files`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
 
 ## Scope
 
@@ -395,25 +395,27 @@ A watch includes this line in its initial report.
 `vlie check --list-groups` reports no diagnostics: its JSON output is
 the single listing object SPC-0250 defines.
 
-`vlie check --baseline <FILE>` reads the regular UTF-8 JSON-lines report
-as raw bytes through `vlie_vfs::read_bytes` and counts occurrences by
-project-relative file path, diagnostic code, and the rendered message
-(REQ-3221). The matcher normalizes path separators and relative
-components and makes absolute paths under the project root relative. The
-message key normally uses the rendered message verbatim. For workspace
-configuration advisories `J33061` and `J33062`, the file key identifies
-the report location and the matcher omits the absolute workspace label
-and, for `J33061`, the affected-file count. For captured processor
-diagnostics (`J33025`–`J33035`, `J33039`–`J33043`), it omits the sync
-timestamp from the producer's provenance suffix. The compiler message,
-processor identity, missing-library names, and report labels remain part
-of the key. Both the recorded JSON message and the current message
-undergo the same normalization; the displayed message retains its
-original context. The range and severity do not participate in the key.
-It ignores skipped-extension and standalone text-source records. An
+`vlie check --baseline <FILE>` and `.vlie.toml`'s `[lint].baseline`
+(`SPC-0770`, `REQ-1269`) read the regular UTF-8 JSON-lines report as raw
+bytes through `vlie_vfs::read_bytes` into `vlie_salsa::Baseline` and
+count occurrences by project-relative file path, diagnostic code, and
+the rendered message (REQ-3221). In `vlie check`, `--baseline <FILE>`
+overrides `[lint].baseline`. The matcher normalizes path separators and
+relative components and makes absolute paths under the project root
+relative. The message key normally uses the rendered message verbatim.
+For workspace configuration advisories `J33061` and `J33062`, the file
+key identifies the report location and the matcher omits the absolute
+workspace label and, for `J33061`, the affected-file count. For captured
+processor diagnostics (`J33025`–`J33035`, `J33039`–`J33043`), it omits
+the sync timestamp from the producer's provenance suffix. The compiler
+message, processor identity, missing-library names, and report labels
+remain part of the key. Both the recorded JSON message and the current
+message undergo the same normalization; the displayed message retains
+its original context. The range and severity do not participate in the
+key. It ignores skipped-extension and standalone text-source records. An
 empty report suppresses nothing. A malformed record or unreadable file
-is a usage error (exit `2`), with the report path and, for invalid JSON
-or a missing key, the record line in the error.
+is a usage error (exit `2`) in `vlie check`, with the report path and,
+for invalid JSON or a missing key, the record line in the error.
 
 After effective severity filtering, the engine visits diagnostics in
 file and source-position order and consumes one recorded occurrence per

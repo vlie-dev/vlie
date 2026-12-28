@@ -485,3 +485,430 @@ async fn build_descriptors_have_independent_diagnostic_levels() {
         assert_eq!(severity(&report["items"]), level);
     }
 }
+
+/// REQ-1269: `[lint].baseline` filters published LSP diagnostics to match
+/// `vlie check` for Java and Kotlin, and editing the baseline file updates
+/// published diagnostics without a restart.
+#[tokio::test]
+async fn configured_baseline_filters_published_diagnostics_and_reloads_on_edit() {
+    for (file_name, source, kept_code) in [
+        (
+            "A.java",
+            "import java.util.List;\nclass A { int x = \"s\"; }\n",
+            "J50001",
+        ),
+        (
+            "B.kt",
+            "fun f(a: String??) { val x: Int = \"s\" }\n",
+            "K12012",
+        ),
+    ] {
+        // First run without a baseline to capture the exact diagnostic messages.
+        let (mut probe, _probe_ws, probe_uris) =
+            session_on(&[(file_name, source)], json!({})).await;
+        let all_diags = published_until(&mut probe, &probe_uris[0], |all| {
+            all.len() >= 2 && all.iter().any(|d| d["code"] == kept_code)
+        })
+        .await;
+        let recorded = all_diags
+            .iter()
+            .find(|d| d["code"] != kept_code)
+            .unwrap_or_else(|| {
+                panic!("expected a second diagnostic in {file_name}: {all_diags:?}")
+            });
+        let recorded_code = recorded["code"].as_str().unwrap().to_owned();
+        let baseline_text = format!(
+            "{}\n",
+            json!({
+                "file": file_name,
+                "code": recorded["code"],
+                "message": recorded["message"],
+            }),
+        );
+
+        // Start a session with `[lint].baseline = ".vlie/baseline.jsonl"`.
+        let (mut client, workspace, uris) = session_on(
+            &[
+                (file_name, source),
+                (
+                    ".vlie.toml",
+                    "[lint]\nbaseline = \".vlie/baseline.jsonl\"\n",
+                ),
+                (".vlie/baseline.jsonl", &baseline_text),
+            ],
+            json!({}),
+        )
+        .await;
+
+        let filtered = published_until(&mut client, &uris[0], |all| {
+            all.iter().any(|d| d["code"] == kept_code)
+        })
+        .await;
+        assert!(
+            filtered.iter().all(|d| d["code"] != recorded_code),
+            "recorded diagnostic {recorded_code} in {file_name} must be hidden by baseline: {filtered:?}"
+        );
+
+        // Edit the baseline file to empty it; published diagnostics must update without restart.
+        let baseline_file = workspace.path().join(".vlie/baseline.jsonl");
+        std::fs::write(&baseline_file, "").unwrap();
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{"uri": vlie_lsp::uri::from_path(&baseline_file).0, "type": 2}]}),
+            )
+            .await;
+
+        let reloaded = published_until(&mut client, &uris[0], |all| {
+            all.iter().any(|d| d["code"] == recorded_code)
+                && all.iter().any(|d| d["code"] == kept_code)
+        })
+        .await;
+        assert_eq!(reloaded.len(), all_diags.len(), "{reloaded:?}");
+    }
+}
+
+/// REQ-1269: a missing or malformed `[lint].baseline` is reported via a
+/// window warning rather than silently ignored, and fixing the file updates
+/// published diagnostics live.
+#[tokio::test]
+async fn missing_and_malformed_configured_baseline_reports_window_warning() {
+    let source = "import java.util.List;\nclass A {}\n";
+    let (mut client, workspace, uris) = session_on(
+        &[
+            ("A.java", source),
+            (".vlie.toml", "[lint]\nbaseline = \"missing.jsonl\"\n"),
+        ],
+        json!({"window": {"showMessage": {}}}),
+    )
+    .await;
+
+    let has_missing_warning = |msg: &Value| {
+        (msg["method"] == "window/showMessage" || msg["method"] == "window/logMessage")
+            && msg["params"]["message"].as_str().is_some_and(|text| {
+                text.contains("[lint].baseline") && text.contains("missing.jsonl")
+            })
+    };
+    if !client.skipped.iter().any(has_missing_warning) {
+        let deadline = deadline();
+        loop {
+            let warning = client.notification_by("window/showMessage", deadline).await;
+            if has_missing_warning(&warning) {
+                break;
+            }
+        }
+    }
+
+    let shown = published_until(&mut client, &uris[0], |all| {
+        all.iter().any(|d| d["code"] == "J50001")
+    })
+    .await;
+    let unused = shown.iter().find(|d| d["code"] == "J50001").unwrap();
+
+    // Creating the baseline file with the recorded diagnostic suppresses it live.
+    let baseline_file = workspace.path().join("missing.jsonl");
+    std::fs::write(
+        &baseline_file,
+        format!(
+            "{}\n",
+            json!({
+                "file": "A.java",
+                "code": unused["code"],
+                "message": unused["message"],
+            })
+        ),
+    )
+    .unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": vlie_lsp::uri::from_path(&baseline_file).0, "type": 1}]}),
+        )
+        .await;
+
+    let suppressed = published_until(&mut client, &uris[0], |all| {
+        all.iter().all(|d| d["code"] != "J50001")
+    })
+    .await;
+    assert!(suppressed.is_empty(), "{suppressed:?}");
+
+    // Writing malformed JSON to the baseline file warns and restores the diagnostic.
+    std::fs::write(&baseline_file, "{}\n").unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": vlie_lsp::uri::from_path(&baseline_file).0, "type": 2}]}),
+        )
+        .await;
+    let restored = published_until(&mut client, &uris[0], |all| {
+        all.iter().any(|d| d["code"] == "J50001")
+    })
+    .await;
+    assert!(
+        restored.iter().any(|d| d["code"] == "J50001"),
+        "{restored:?}"
+    );
+    assert!(
+        client.skipped.iter().any(|msg| {
+            (msg["method"] == "window/showMessage" || msg["method"] == "window/logMessage")
+                && msg["params"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("[lint].baseline") && text.contains("line 1"))
+        }),
+        "expected malformed baseline warning with line 1"
+    );
+
+    // Deleting the baseline file also reports a warning and keeps diagnostics visible.
+    std::fs::remove_file(&baseline_file).unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": vlie_lsp::uri::from_path(&baseline_file).0, "type": 3}]}),
+        )
+        .await;
+    // Recover by writing a valid baseline again.
+    std::fs::write(
+        &baseline_file,
+        format!(
+            "{}\n",
+            json!({
+                "file": "A.java",
+                "code": unused["code"],
+                "message": unused["message"],
+            })
+        ),
+    )
+    .unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": vlie_lsp::uri::from_path(&baseline_file).0, "type": 1}]}),
+        )
+        .await;
+    let recovered = published_until(&mut client, &uris[0], |all| {
+        all.iter().all(|d| d["code"] != "J50001")
+    })
+    .await;
+    assert!(recovered.is_empty(), "{recovered:?}");
+}
+
+/// REQ-1269: duplicate occurrence counts, pull diagnostics, `.vlie.toml`
+/// baseline path edits, multi-root isolation, and descriptorless configuration
+/// notice suppression (`J33061`).
+#[tokio::test]
+async fn configured_baseline_pull_duplicates_multiroot_config_edit_and_notices() {
+    let workspace = tempfile::tempdir().unwrap();
+    let folder_a = workspace.path().join("a");
+    let folder_b = workspace.path().join("b");
+    std::fs::create_dir_all(&folder_a).unwrap();
+    std::fs::create_dir_all(&folder_b).unwrap();
+
+    // Two identical J08001 errors in A.java; baseline records one of them plus J33061.
+    let dup_source = "class A {\n  int x = \"s\";\n  int y = \"s\";\n}\n";
+    let a_path = folder_a.join("A.java");
+    let b_path = folder_b.join("B.java");
+    std::fs::write(&a_path, dup_source).unwrap();
+    std::fs::write(&b_path, "class B { int x = \"s\"; }\n").unwrap();
+
+    // Probe exact J08001 message via pull on a clean session.
+    let (mut probe, _probe_ws, probe_uris) = session_on(
+        &[("A.java", dup_source)],
+        json!({"textDocument": {"diagnostic": {}}}),
+    )
+    .await;
+    let probe_pull = probe
+        .request(
+            10,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": probe_uris[0]}}),
+        )
+        .await;
+    let probe_items = probe_pull["result"]["items"].as_array().unwrap();
+    let j08001 = probe_items
+        .iter()
+        .find(|d| d["code"] == "J08001")
+        .expect("expected J08001");
+    let baseline_a = format!(
+        "{}\n{}\n",
+        json!({"file": "A.java", "code": "J08001", "message": j08001["message"]}),
+        json!({
+            "file": ".vlie/project.json",
+            "code": "J33061",
+            "message": "Workspace root '/any' has unknown dependencies (affected file count 1). Sync the build or use a supported source layout so a build module claims them.",
+        })
+    );
+    std::fs::write(folder_a.join("base-one.jsonl"), &baseline_a).unwrap();
+    std::fs::write(folder_a.join("base-empty.jsonl"), "").unwrap();
+    std::fs::write(
+        folder_a.join(".vlie.toml"),
+        "[lint]\nbaseline = \"base-one.jsonl\"\n",
+    )
+    .unwrap();
+
+    let (mut client, _server) = crate::session::start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "trace": "messages",
+                "workspaceFolders": [
+                    {"uri": vlie_lsp::uri::from_path(&folder_a).0, "name": "a"},
+                    {"uri": vlie_lsp::uri::from_path(&folder_b).0, "name": "b"},
+                ],
+                "capabilities": {
+                    "textDocument": {"diagnostic": {}},
+                    "workspace": {"diagnostics": {"refreshSupport": true}}
+                }
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client.indexed().await;
+
+    let a_uri = vlie_lsp::uri::from_path(&a_path).0;
+    let b_uri = vlie_lsp::uri::from_path(&b_path).0;
+
+    // Folder A: 2 identical J08001 errors minus 1 recorded = 1 reported (at line 2, second occurrence).
+    let pull_a = client
+        .request(
+            2,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": a_uri}}),
+        )
+        .await;
+    let a_items: Vec<_> = pull_a["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "J08001")
+        .collect();
+    assert_eq!(
+        a_items.len(),
+        1,
+        "expected 1 remaining duplicate: {a_items:?}"
+    );
+    assert_eq!(a_items[0]["range"]["start"]["line"], 2, "{a_items:?}");
+
+    // Folder B has no baseline, so its J08001 is still reported.
+    let pull_b = client
+        .request(
+            3,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": b_uri}}),
+        )
+        .await;
+    assert!(
+        pull_b["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "J08001"),
+        "{pull_b}"
+    );
+
+    // Descriptorless J33061 notice for folder A was suppressed by its baseline.
+    let canonical_a = vlie_vfs::Vfs::canonical_path(&folder_a);
+    assert!(
+        !client.skipped.iter().any(|msg| {
+            (msg["method"] == "window/showMessage" || msg["method"] == "window/logMessage")
+                && msg["params"]["message"].as_str().is_some_and(|text| {
+                    text.contains("J33061") && text.contains(&canonical_a.display().to_string())
+                })
+        }),
+        "baselined J33061 notice for folder A must be suppressed"
+    );
+
+    // Edit `.vlie.toml` in folder A to point to `base-empty.jsonl`; pull now sees both J08001s.
+    let toml_a = folder_a.join(".vlie.toml");
+    std::fs::write(&toml_a, "[lint]\nbaseline = \"base-empty.jsonl\"\n").unwrap();
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{"uri": vlie_lsp::uri::from_path(&toml_a).0, "type": 2}]}),
+        )
+        .await;
+    let pull_a_after = client
+        .request(
+            4,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": a_uri}}),
+        )
+        .await;
+    let a_items_after: Vec<_> = pull_a_after["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "J08001")
+        .collect();
+    assert_eq!(a_items_after.len(), 2, "{a_items_after:?}");
+}
+
+/// REQ-1269: when an external configured baseline's nested parent directory
+/// does not exist at startup, the native watcher observes its later creation
+/// and reloads published diagnostics without a restart.
+#[tokio::test]
+async fn native_watcher_recovers_missing_nested_external_baseline() {
+    let outer = tempfile::tempdir().unwrap();
+    let root = outer.path().join("workspace");
+    std::fs::create_dir_all(&root).unwrap();
+    let source = "import java.util.List;\nclass A {}\n";
+    let a_path = root.join("A.java");
+    std::fs::write(&a_path, source).unwrap();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[lint]\nbaseline = \"../ext/nested/baseline.jsonl\"\n",
+    )
+    .unwrap();
+
+    let (mut client, _server) = crate::session::start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(&root).0,
+                "capabilities": {},
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+
+    let uri = vlie_lsp::uri::from_path(&a_path).0;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": source}}),
+        )
+        .await;
+    let shown = published_until(&mut client, &uri, |all| {
+        all.iter().any(|d| d["code"] == "J50001")
+    })
+    .await;
+    let unused = shown.iter().find(|d| d["code"] == "J50001").unwrap();
+
+    // Create the missing external nested directory and baseline file on disk
+    // without sending any manual didChangeWatchedFiles notification.
+    let nested_dir = outer.path().join("ext/nested");
+    std::fs::create_dir_all(&nested_dir).unwrap();
+    std::fs::write(
+        nested_dir.join("baseline.jsonl"),
+        format!(
+            "{}\n",
+            json!({
+                "file": "A.java",
+                "code": unused["code"],
+                "message": unused["message"],
+            })
+        ),
+    )
+    .unwrap();
+
+    let suppressed = published_until(&mut client, &uri, |all| {
+        all.iter().all(|d| d["code"] != "J50001")
+    })
+    .await;
+    assert!(suppressed.is_empty(), "{suppressed:?}");
+}

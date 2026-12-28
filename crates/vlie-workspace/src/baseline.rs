@@ -1,16 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Count-aware suppression of diagnostics recorded in a JSON-lines report.
+//! Reading JSON-lines baseline reports into [`Baseline`].
 
 use std::io::{self, BufRead};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashMap;
 use serde::Deserialize;
 
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize)]
-struct Entry {
+pub use vlie_salsa::Baseline;
+
+#[derive(Deserialize)]
+struct RawEntry {
     file: PathBuf,
     code: String,
     message: String,
@@ -46,143 +47,46 @@ impl BaselineError {
     }
 }
 
-/// The recorded occurrences of diagnostic keys in a check report.
-#[derive(Clone, Debug)]
-pub struct Baseline {
-    root: PathBuf,
-    canonical_root: PathBuf,
-    counts: FxHashMap<Entry, usize>,
+/// Reads a JSON-lines report, interpreting paths relative to `project_root`.
+///
+/// # Errors
+/// Returns an error naming the report and line for malformed records, or
+/// the report path for an I/O failure.
+pub fn read_baseline(path: &Path, project_root: &Path) -> Result<Baseline, BaselineError> {
+    let bytes =
+        vlie_vfs::read_bytes(path).map_err(|error| BaselineError::new(path, None, error))?;
+    parse_baseline(bytes.as_slice(), project_root, path)
 }
 
-impl Baseline {
-    /// Reads a JSON-lines report, interpreting paths relative to `project_root`.
-    ///
-    /// # Errors
-    /// Returns an error naming the report and line for malformed records, or
-    /// the report path for an I/O failure.
-    pub fn read(path: &Path, project_root: &Path) -> Result<Self, BaselineError> {
-        let bytes =
-            vlie_vfs::read_bytes(path).map_err(|error| BaselineError::new(path, None, error))?;
-        Self::parse(bytes.as_slice(), project_root, path)
-    }
-
-    fn parse(
-        reader: impl BufRead,
-        project_root: &Path,
-        path: &Path,
-    ) -> Result<Self, BaselineError> {
-        let mut baseline = Self {
-            root: normalize_absolute(
-                &std::path::absolute(project_root)
-                    .map_err(|error| BaselineError::new(path, None, error))?,
-            ),
-            canonical_root: normalize_absolute(&vlie_vfs::Vfs::canonical_path(project_root)),
-            counts: FxHashMap::default(),
-        };
-        for (index, line) in reader.lines().enumerate() {
-            let line_number = Some(index + 1);
-            let line = line.map_err(|error| BaselineError::new(path, line_number, error))?;
-            let value: serde_json::Value = serde_json::from_str(&line)
-                .map_err(|error| BaselineError::new(path, line_number, error))?;
-            if is_metadata(&value) {
-                continue;
-            }
-            let mut entry: Entry = serde_json::from_value(value)
-                .map_err(|error| BaselineError::new(path, line_number, error))?;
-            if entry.file.as_os_str().is_empty() || entry.code.is_empty() {
-                return Err(BaselineError::new(
-                    path,
-                    line_number,
-                    BaselineCause::EmptyKey,
-                ));
-            }
-            entry.file = baseline.normalize(&entry.file);
-            entry.message = stable_message(&entry.code, &entry.message);
-            *baseline.counts.entry(entry).or_default() += 1;
+fn parse_baseline(
+    reader: impl BufRead,
+    project_root: &Path,
+    path: &Path,
+) -> Result<Baseline, BaselineError> {
+    let root =
+        std::path::absolute(project_root).map_err(|error| BaselineError::new(path, None, error))?;
+    let canonical_root = vlie_vfs::Vfs::canonical_path(project_root);
+    let mut baseline = Baseline::new(&root, &canonical_root);
+    for (index, line) in reader.lines().enumerate() {
+        let line_number = Some(index + 1);
+        let line = line.map_err(|error| BaselineError::new(path, line_number, error))?;
+        let value: serde_json::Value = serde_json::from_str(&line)
+            .map_err(|error| BaselineError::new(path, line_number, error))?;
+        if is_metadata(&value) {
+            continue;
         }
-        Ok(baseline)
-    }
-
-    fn normalize(&self, path: &Path) -> PathBuf {
-        let path = path.to_string_lossy();
-        let native = if cfg!(windows) {
-            PathBuf::from(path.replace('/', "\\"))
-        } else {
-            PathBuf::from(path.replace('\\', "/"))
-        };
-        let absolute = if native.is_absolute() {
-            native
-        } else {
-            self.root.join(native)
-        };
-        let normalized = normalize_absolute(&absolute);
-        normalized
-            .strip_prefix(&self.root)
-            .or_else(|_| normalized.strip_prefix(&self.canonical_root))
-            .map(Path::to_path_buf)
-            .unwrap_or(normalized)
-    }
-
-    /// Consumes one recorded occurrence of this key, returning whether it
-    /// was suppressed. Call in file and position order, cloning the baseline
-    /// for each independent report to start with the original counts.
-    pub fn suppress(&mut self, file: &Path, code: &str, message: &str) -> bool {
-        let key = Entry {
-            file: self.normalize(file),
-            code: code.to_owned(),
-            message: stable_message(code, message),
-        };
-        let Some(count) = self.counts.get_mut(&key) else {
-            return false;
-        };
-        if *count == 0 {
-            return false;
+        let entry: RawEntry = serde_json::from_value(value)
+            .map_err(|error| BaselineError::new(path, line_number, error))?;
+        if entry.file.as_os_str().is_empty() || entry.code.is_empty() {
+            return Err(BaselineError::new(
+                path,
+                line_number,
+                BaselineCause::EmptyKey,
+            ));
         }
-        *count -= 1;
-        true
+        baseline.record(&entry.file, entry.code, &entry.message);
     }
-}
-
-// These diagnostic templates carry volatile report context. The file key
-// already identifies the workspace descriptor; the affected-file count and
-// capture time describe the current run. Keep every other message component,
-// including the missing library, processor, javac text and report labels.
-// Recognize the rendered templates so reports captured before a checkout move
-// and the current diagnostics go through precisely the same normalization.
-fn stable_message(code: &str, message: &str) -> String {
-    match code {
-        "J33061" => {
-            if let Some((_, rest)) = message.strip_prefix("Workspace root '").and_then(|text| {
-                text.rsplit_once("' has unknown dependencies (affected file count ")
-            }) && let Some((count, tail)) = rest.split_once("). ")
-                && count.parse::<usize>().is_ok()
-            {
-                return format!("Workspace root has unknown dependencies. {tail}");
-            }
-        }
-        "J33062" => {
-            if let Some((_, tail)) = message
-                .strip_prefix("Workspace '")
-                .and_then(|text| text.rsplit_once("' has compilations missing "))
-            {
-                return format!("Workspace has compilations missing {tail}");
-            }
-        }
-        "J33025" | "J33026" | "J33027" | "J33028" | "J33029" | "J33030" | "J33031" | "J33032"
-        | "J33033" | "J33034" | "J33035" | "J33039" | "J33040" | "J33041" | "J33042" | "J33043" => {
-            if let Some((prefix, rest)) =
-                message.rsplit_once("reported by the build's javac at sync ")
-                && let Some((_, tail)) = rest.split_once(')')
-                && (tail.is_empty()
-                    || tail.starts_with(" [only in ")
-                    || tail == " [partial analysis]")
-            {
-                return format!("{prefix}reported by the build's javac){tail}");
-            }
-        }
-        _ => {}
-    }
-    message.to_owned()
+    Ok(baseline)
 }
 
 // These standalone report records carry no diagnostic key. Requiring their
@@ -196,21 +100,6 @@ fn is_metadata(value: &serde_json::Value) -> bool {
         .is_some_and(|items| items.iter().all(serde_json::Value::is_string));
     let text_source = value["file"].is_string() && value["text_source"].is_string();
     (skipped && value["message"].is_string()) || text_source
-}
-
-// Normalize components lexically: baseline entries need not exist on disk.
-fn normalize_absolute(path: &Path) -> PathBuf {
-    let mut normalized = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => (),
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            _ => normalized.push(component),
-        }
-    }
-    normalized
 }
 
 #[cfg(test)]
@@ -228,7 +117,7 @@ mod tests {
             serde_json::json!({"file": "./src/B.kt", "code": "E", "message": "bad"})
         );
         let mut baseline =
-            Baseline::parse(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap();
+            parse_baseline(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap();
         assert!(!baseline.suppress(Path::new("src/A.java"), "E", "other"));
         assert!(!baseline.suppress(Path::new("src/A.java"), "X", "bad"));
         assert!(baseline.suppress(Path::new("src/A.java"), "E", "bad"));
@@ -251,7 +140,7 @@ mod tests {
             .map(|record| format!("{record}\n"))
             .collect::<String>();
         let mut baseline =
-            Baseline::parse(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap();
+            parse_baseline(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap();
         assert!(baseline.suppress(path, "J33061", "Workspace root '/new' has unknown dependencies (affected file count 7). Sync the build."));
         assert!(!baseline.suppress(path, "J33062", "Workspace '/new' has compilations missing Kotlin stdlib. Configure the platform library."));
         assert!(baseline.suppress(
@@ -272,18 +161,18 @@ mod tests {
         let report = root.path().join("baseline.jsonl");
         let record = "{\"file\":\"A.java\",\"code\":\"E\",\"message\":\"café\"}\n";
         std::fs::write(&report, record).unwrap();
-        let mut baseline = Baseline::read(&report, root.path()).unwrap();
+        let mut baseline = read_baseline(&report, root.path()).unwrap();
         assert!(baseline.suppress(Path::new("A.java"), "E", "café"));
 
         let mut invalid = record.as_bytes().to_vec();
         invalid.extend_from_slice(&[0xff, b'\n']);
         std::fs::write(&report, invalid).unwrap();
-        let error = Baseline::read(&report, root.path()).unwrap_err();
+        let error = read_baseline(&report, root.path()).unwrap_err();
         assert_eq!(error.line, Some(2));
         assert!(matches!(error.source, BaselineCause::Io(ref cause)
             if cause.kind() == io::ErrorKind::InvalidData));
 
-        let error = Baseline::read(root.path(), root.path()).unwrap_err();
+        let error = read_baseline(root.path(), root.path()).unwrap_err();
         assert_eq!(error.line, None);
         assert!(matches!(error.source, BaselineCause::Io(ref cause)
             if cause.kind() == io::ErrorKind::InvalidInput));
@@ -298,22 +187,20 @@ mod tests {
             r#"{"file":"A.java","code":"E"}"#,
             r#"{"file":3,"code":"E","message":"bad"}"#,
         ] {
-            let error = Baseline::parse(text.as_bytes(), root.path(), Path::new("baseline.jsonl"))
+            let error = parse_baseline(text.as_bytes(), root.path(), Path::new("baseline.jsonl"))
                 .unwrap_err();
             assert!(error.to_string().contains("line 1"));
             assert!(std::error::Error::source(&error).is_some());
         }
         let metadata = b"{\"file\":\"A.java\",\"text_source\":\"disk\"}\n{\"skipped_extensions\":[],\"message\":\"skipped\"}\n";
         assert!(
-            Baseline::parse(&metadata[..], root.path(), Path::new("baseline.jsonl"))
+            parse_baseline(&metadata[..], root.path(), Path::new("baseline.jsonl"))
                 .unwrap()
-                .counts
                 .is_empty()
         );
         assert!(
-            Baseline::parse(&b""[..], root.path(), Path::new("baseline.jsonl"))
+            parse_baseline(&b""[..], root.path(), Path::new("baseline.jsonl"))
                 .unwrap()
-                .counts
                 .is_empty()
         );
     }

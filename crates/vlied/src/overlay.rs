@@ -119,14 +119,16 @@ fn validate(root: &Path, buffers: &[(PathBuf, Arc<str>)]) -> io::Result<Vec<(Pat
 fn load_for_overlay(
     call: Option<&Arc<crate::CallCancellation>>,
     request: CheckRequest<'_>,
+    baseline_load: crate::BaselineLoad,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(crate::Loaded, crate::LoadTimings), CheckError> {
     let Some(call) = call else {
-        return crate::load(
+        return crate::load_with_baseline(
             request.project_dir,
             request.config_path,
             request.jobs_flag,
             request.min_severity,
+            baseline_load,
             on_warning,
         )
         .map_err(CheckError::from);
@@ -134,11 +136,12 @@ fn load_for_overlay(
     let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         call.scoped(|| {
             vlie_common::cancellation::checkpoint();
-            crate::load(
+            crate::load_with_baseline(
                 request.project_dir,
                 request.config_path,
                 request.jobs_flag,
                 request.min_severity,
+                baseline_load,
                 on_warning,
             )
         })
@@ -191,8 +194,12 @@ impl WorkspaceSession {
         let buffers = validate(request.project_dir, buffers)?;
         let work_before = vlie_analysis::counters::work_counts();
         let checks_before = crate::check_snapshot();
-        let (mut loaded, timings) =
-            load_for_overlay(self.cancellation.as_ref(), request, &mut on_warning)?;
+        let (mut loaded, timings) = load_for_overlay(
+            self.cancellation.as_ref(),
+            request,
+            self.baseline_load(),
+            &mut on_warning,
+        )?;
         loaded.db.set_call(self.cancellation.clone());
         // Proposed texts must never update the checkout's persisted indexes.
         loaded.store = None;

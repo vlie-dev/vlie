@@ -278,16 +278,70 @@ pub(crate) fn configuration_notices(state: &mut ServerState) {
 }
 
 fn descriptorless_configuration(db: &VlieDatabase) -> Vec<vlie_common::Diagnostic> {
-    vlie_analysis::configuration_diagnostics(db)
+    let default_root = db
+        .diagnostics_configs()
+        .first()
+        .map(|(root, _)| vlie_common::path_from_logical(root.as_str()));
+    let mut by_fallback: BTreeMap<std::path::PathBuf, Vec<(usize, vlie_common::Diagnostic)>> =
+        BTreeMap::new();
+    let mut unattributed = Vec::new();
+    for (position, found) in vlie_analysis::configuration_diagnostics(db)
         .into_iter()
-        .filter_map(|found| {
-            let has_descriptor = found.module.as_ref().is_some_and(|module| {
-                db.compiler_options()
-                    .is_some_and(|options| options.descriptors(db).contains_key(module))
+        .enumerate()
+    {
+        let has_descriptor = found.module.as_ref().is_some_and(|module| {
+            db.compiler_options()
+                .is_some_and(|options| options.descriptors(db).contains_key(module))
+        });
+        if has_descriptor {
+            continue;
+        }
+        let fallback_root = match found.diagnostic.kind {
+            vlie_common::DiagnosticKind::IncompleteClasspath
+            | vlie_common::DiagnosticKind::MissingPlatformLibrary => {
+                found.diagnostic.args.first().map(std::path::PathBuf::from)
+            }
+            _ => None,
+        }
+        .or_else(|| default_root.clone());
+        match fallback_root {
+            Some(root) => {
+                let fallback = root.join(".vlie/project.json");
+                by_fallback
+                    .entry(fallback)
+                    .or_default()
+                    .push((position, found.diagnostic));
+            }
+            None => unattributed.push((position, found.diagnostic)),
+        }
+    }
+    let mut kept = unattributed;
+    for (fallback, mut items) in by_fallback {
+        if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, &fallback)
+            .and_then(|config| config.baseline(db))
+            .and_then(|baseline| baseline.file_matcher(&fallback))
+        {
+            let mut order: Vec<usize> = (0..items.len()).collect();
+            order.sort_by(|&a, &b| {
+                let (da, db_diag) = (&items[a].1, &items[b].1);
+                da.code()
+                    .cmp(db_diag.code())
+                    .then_with(|| da.message().cmp(&db_diag.message()))
             });
-            (!has_descriptor).then_some(found.diagnostic)
-        })
-        .collect()
+            let mut keep = vec![true; items.len()];
+            for index in order {
+                let diagnostic = &items[index].1;
+                if remaining.suppress(diagnostic.code(), &diagnostic.message()) {
+                    keep[index] = false;
+                }
+            }
+            let mut keep = keep.into_iter();
+            items.retain(|_| keep.next() == Some(true));
+        }
+        kept.extend(items);
+    }
+    kept.sort_unstable_by_key(|(position, _)| *position);
+    kept.into_iter().map(|(_, diagnostic)| diagnostic).collect()
 }
 
 struct ConfigurationNotices(Vec<vlie_common::Diagnostic>);

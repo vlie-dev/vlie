@@ -150,22 +150,56 @@ pub fn file_diagnostics_from_reports(
     let lines = LineIndex::new(text);
     let codec = PositionCodec::new(rendering.encoding, text, &lines);
     let ids: Vec<_> = views.iter().map(|view| view.unit.file_id(db)).collect();
+    let file_path = vlie_common::path_from_logical(first.unit.path(db).as_str());
+    let baseline =
+        vlie_salsa::diagnostics_config_for_file(db, ids[0]).and_then(|config| config.baseline(db));
     let reports = views.iter().flat_map(|view| {
         let file = view.unit.file_id(db);
         vlie_service::diagnostics::report_view(db, view, None).map(move |item| (file, item))
     });
-    let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) =
-        vlie_service::diagnostics::merge_reported_views(
-            db,
-            reports,
-            |_| ids[0],
-            |_| ids.clone(),
-            |(diagnostic, severity)| vlie_service::diagnostics::FindingMetadata {
-                diagnostic,
-                severity: *severity,
-                partial,
-            },
-        )
+    let mut merged = vlie_service::diagnostics::merge_reported_views(
+        db,
+        reports,
+        |_| ids[0],
+        |_| ids.clone(),
+        |(diagnostic, severity)| vlie_service::diagnostics::FindingMetadata {
+            diagnostic,
+            severity: *severity,
+            partial,
+        },
+    );
+    if let Some(mut remaining) = baseline.and_then(|b| b.file_matcher(&file_path)) {
+        let messages: Vec<String> = merged
+            .iter()
+            .map(|entry| {
+                vlie_service::diagnostics::labelled_message(
+                    &entry.finding.0,
+                    &entry.compilations,
+                    partial,
+                )
+            })
+            .collect();
+        let mut order: Vec<usize> = (0..merged.len()).collect();
+        order.sort_by(|&a, &b| {
+            let (da, db_diag) = (&merged[a].finding.0, &merged[b].finding.0);
+            da.range
+                .start()
+                .cmp(&db_diag.range.start())
+                .then_with(|| da.code().cmp(db_diag.code()))
+                .then_with(|| da.range.end().cmp(&db_diag.range.end()))
+                .then_with(|| messages[a].cmp(&messages[b]))
+        });
+        let mut keep = vec![true; merged.len()];
+        for index in order {
+            let diagnostic = &merged[index].finding.0;
+            if remaining.suppress(diagnostic.code(), &messages[index]) {
+                keep[index] = false;
+            }
+        }
+        let mut keep = keep.into_iter();
+        merged.retain(|_| keep.next() == Some(true));
+    }
+    let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = merged
         .into_iter()
         .map(|merged| {
             let (diagnostic, severity) = merged.finding;
@@ -251,7 +285,28 @@ pub(crate) fn compilation_reports_in(
     let codec = PositionCodec::new(rendering.encoding, "", &lines);
     by_descriptor
         .into_iter()
-        .map(|(path, diagnostics)| {
+        .map(|(path, mut diagnostics)| {
+            if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, &path)
+                .and_then(|config| config.baseline(db))
+                .and_then(|baseline| baseline.file_matcher(&path))
+            {
+                let mut order: Vec<usize> = (0..diagnostics.len()).collect();
+                order.sort_by(|&a, &b| {
+                    let (da, db_diag) = (&diagnostics[a].0, &diagnostics[b].0);
+                    da.code()
+                        .cmp(db_diag.code())
+                        .then_with(|| da.message().cmp(&db_diag.message()))
+                });
+                let mut keep = vec![true; diagnostics.len()];
+                for index in order {
+                    let diagnostic = &diagnostics[index].0;
+                    if remaining.suppress(diagnostic.code(), &diagnostic.message()) {
+                        keep[index] = false;
+                    }
+                }
+                let mut keep = keep.into_iter();
+                diagnostics.retain(|_| keep.next() == Some(true));
+            }
             let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = diagnostics
                 .into_iter()
                 .map(|(diagnostic, severity)| {
@@ -302,6 +357,13 @@ pub(crate) fn descriptor_reports_in(
     let codec = PositionCodec::new(rendering.encoding, "", &lines);
     let diagnostic = Diagnostic::of_compilation(DiagnosticKind::ProjectModelStale, []);
     for path in stale {
+        if let Some(mut remaining) = vlie_salsa::diagnostics_config_for_path(db, path)
+            .and_then(|config| config.baseline(db))
+            .and_then(|baseline| baseline.file_matcher(path))
+            && remaining.suppress(diagnostic.code(), &diagnostic.message())
+        {
+            continue;
+        }
         let key = reports
             .keys()
             .find(|held| same_file(held, path))
