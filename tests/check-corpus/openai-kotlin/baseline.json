@@ -1,0 +1,2850 @@
+{
+  "entries": [
+    {
+      "file": "build-support/src/main/kotlin/Platforms.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "build-support/src/main/kotlin/Platforms.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "build-support/src/main/kotlin/Platforms.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "build-support/src/main/kotlin/Platforms.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/extension/ChatChunk.kt",
+      "line": 14,
+      "code": "K10006"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/extension/ChatChunk.kt",
+      "line": 14,
+      "code": "K10006"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/extension/internal/CosineSimilarity.kt",
+      "line": 13,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/extension/internal/CosineSimilarity.kt",
+      "line": 13,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/extension/internal/CosineSimilarity.kt",
+      "line": 20,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/ResponseMetadata.kt",
+      "line": 17,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AssistantsApi.kt",
+      "line": 30,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AssistantsApi.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AssistantsApi.kt",
+      "line": 63,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AssistantsApi.kt",
+      "line": 74,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AssistantsApi.kt",
+      "line": 101,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AudioApi.kt",
+      "line": 66,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AudioApi.kt",
+      "line": 121,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AudioApi.kt",
+      "line": 169,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AudioApi.kt",
+      "line": 171,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AudioApi.kt",
+      "line": 173,
+      "code": "K10003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AudioApi.kt",
+      "line": 211,
+      "code": "K10003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/AudioApi.kt",
+      "line": 221,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/BatchApi.kt",
+      "line": 63,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/BatchApi.kt",
+      "line": 75,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ChatApi.kt",
+      "line": 59,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ChatApi.kt",
+      "line": 62,
+      "code": "K10003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ChatApi.kt",
+      "line": 156,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ChatApi.kt",
+      "line": 160,
+      "code": "K10003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/CompletionsApi.kt",
+      "line": 44,
+      "code": "K10003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/FilesApi.kt",
+      "line": 34,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/FilesApi.kt",
+      "line": 104,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/FineTunesApi.kt",
+      "line": 75,
+      "code": "K10003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/FineTuningApi.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/FineTuningApi.kt",
+      "line": 38,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/FineTuningApi.kt",
+      "line": 81,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/FineTuningPermissionsApi.kt",
+      "line": 52,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ImagesApi.kt",
+      "line": 66,
+      "code": "K10006"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ImagesApi.kt",
+      "line": 131,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ImagesApi.kt",
+      "line": 132,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ImagesApi.kt",
+      "line": 169,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ImagesApi.kt",
+      "line": 178,
+      "code": "K15001"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ImagesApi.kt",
+      "line": 190,
+      "code": "K15001"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 28,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 32,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 39,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 44,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 49,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 56,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/LiveApi.kt",
+      "line": 59,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/MessagesApi.kt",
+      "line": 30,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/MessagesApi.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/MessagesApi.kt",
+      "line": 63,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/MessagesApi.kt",
+      "line": 69,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/MessagesApi.kt",
+      "line": 85,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 25,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 33,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 41,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 59,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 67,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 73,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 79,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 79,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 87,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 88,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 97,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 97,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 103,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 109,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 115,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 115,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 123,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 124,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 133,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 133,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 143,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 150,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 157,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 163,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 163,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 171,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 172,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 174,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 181,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 181,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 188,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 188,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 193,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 204,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 210,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 210,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 218,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 219,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 229,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 229,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 230,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 238,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 238,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 245,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 245,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 245,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 254,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 254,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 255,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 265,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 265,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 265,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 273,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 281,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 287,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 293,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 293,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 301,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 302,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 311,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 311,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 318,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 318,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 325,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 325,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 331,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 337,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 337,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 344,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 345,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 353,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 353,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 360,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 360,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 366,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 372,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 378,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 378,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 385,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 386,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 394,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 394,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 401,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 401,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 408,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 408,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 408,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 417,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 417,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 418,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 428,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 428,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 428,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 435,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 435,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 445,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 453,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 461,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 467,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 472,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 480,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 488,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 494,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 500,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 500,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 508,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 509,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 518,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 518,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationAdministrationApi.kt",
+      "line": 524,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 23,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 26,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 29,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 41,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 44,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 47,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 56,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 59,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 65,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 71,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 74,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 80,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 86,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 89,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 92,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 95,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 98,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 101,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 104,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 107,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 110,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 110,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationGovernanceApi.kt",
+      "line": 134,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 19,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 20,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 21,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 24,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 25,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 26,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 28,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 30,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 31,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 32,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 33,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 66,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationSpendingApi.kt",
+      "line": 67,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 15,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 18,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 21,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 24,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 27,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 30,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 33,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 36,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 39,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 45,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 48,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 54,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/OrganizationUsageApi.kt",
+      "line": 56,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RealtimeApi.kt",
+      "line": 35,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RealtimeApi.kt",
+      "line": 37,
+      "code": "K10006"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RealtimeApi.kt",
+      "line": 38,
+      "code": "K21001"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RealtimeApi.kt",
+      "line": 41,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RealtimeApi.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RealtimeApi.kt",
+      "line": 43,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RealtimeApi.kt",
+      "line": 44,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ResponsesApi.kt",
+      "line": 101,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ResponsesApi.kt",
+      "line": 118,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 28,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 52,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 71,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 77,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 93,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 110,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 129,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 139,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 151,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 168,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 184,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 190,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/RunsApi.kt",
+      "line": 207,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/SkillsApi.kt",
+      "line": 56,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/SkillsApi.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/SkillsApi.kt",
+      "line": 72,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/SkillsApi.kt",
+      "line": 85,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/SkillsApi.kt",
+      "line": 127,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ThreadsApi.kt",
+      "line": 34,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ThreadsApi.kt",
+      "line": 46,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ThreadsApi.kt",
+      "line": 70,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/ThreadsApi.kt",
+      "line": 81,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/UploadsApi.kt",
+      "line": 31,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/VectorStoresApi.kt",
+      "line": 35,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/VectorStoresApi.kt",
+      "line": 113,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/VectorStoresApi.kt",
+      "line": 197,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/VoiceManagementApi.kt",
+      "line": 47,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/VoiceManagementApi.kt",
+      "line": 62,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/VoiceManagementApi.kt",
+      "line": 76,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/api/VoiceManagementApi.kt",
+      "line": 99,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/extension/HttpRequestBuilder.kt",
+      "line": 18,
+      "code": "K06007"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/http/HttpTransport.kt",
+      "line": 46,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/http/HttpTransport.kt",
+      "line": 62,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/http/HttpTransport.kt",
+      "line": 73,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonMain/kotlin/com.aallam.openai.client/internal/http/HttpTransport.kt",
+      "line": 86,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 20,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 24,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 33,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 37,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 45,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 49,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 53,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 60,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 77,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 80,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 94,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestAudio.kt",
+      "line": 106,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestBatches.kt",
+      "line": 97,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestBatches.kt",
+      "line": 140,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestBatches.kt",
+      "line": 145,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletionChunk.kt",
+      "line": 15,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletionChunk.kt",
+      "line": 22,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 78,
+      "code": "K11004"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 113,
+      "code": "K12004"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 114,
+      "code": "K12004"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 234,
+      "code": "K12004"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 258,
+      "code": "K12004"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 259,
+      "code": "K12004"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 286,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 295,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatCompletions.kt",
+      "line": 330,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestChatVision.kt",
+      "line": 18,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestConversations.kt",
+      "line": 25,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestConversations.kt",
+      "line": 58,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestEmbeddings.kt",
+      "line": 56,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestEmbeddings.kt",
+      "line": 72,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestImages.kt",
+      "line": 30,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestImages.kt",
+      "line": 41,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestImages.kt",
+      "line": 48,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestImages.kt",
+      "line": 52,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestImages.kt",
+      "line": 56,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestImages.kt",
+      "line": 68,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 37,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 45,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 66,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 70,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 86,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 87,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 102,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 104,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestResponses.kt",
+      "line": 127,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestSkills.kt",
+      "line": 21,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/TestSkills.kt",
+      "line": 28,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/extension/TestCosine.kt",
+      "line": 14,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/extension/TestCosine.kt",
+      "line": 22,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/internal/AudioTranscript.kt",
+      "line": 9,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/internal/SkillListing.kt",
+      "line": 30,
+      "code": "K19009"
+    },
+    {
+      "file": "openai-client/src/commonTest/kotlin/com/aallam/openai/client/misc/TestException.kt",
+      "line": 17,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/LegacyEndpointFixtures.kt",
+      "line": 36,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/LegacyEndpointFixtures.kt",
+      "line": 44,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/LegacyEndpointFixtures.kt",
+      "line": 68,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/LegacyEndpointFixtures.kt",
+      "line": 81,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/LegacyEndpointFixtures.kt",
+      "line": 84,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/LegacyEndpointFixtures.kt",
+      "line": 164,
+      "code": "K14031"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestChatVisionJVM.kt",
+      "line": 39,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestContentProvenance.kt",
+      "line": 16,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineAudio.kt",
+      "line": 194,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineAudioTranscript.kt",
+      "line": 10,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineAudioTranscript.kt",
+      "line": 13,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineAudioTranscript.kt",
+      "line": 21,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineAudioTranscript.kt",
+      "line": 24,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineAudioTranscript.kt",
+      "line": 27,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineAuthentication.kt",
+      "line": 26,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineChat.kt",
+      "line": 58,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineChat.kt",
+      "line": 87,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineChat.kt",
+      "line": 109,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineChat.kt",
+      "line": 128,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineChat.kt",
+      "line": 148,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineClient.kt",
+      "line": 26,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineContainers.kt",
+      "line": 93,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineContainers.kt",
+      "line": 101,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineContainers.kt",
+      "line": 104,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineContainers.kt",
+      "line": 105,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineContainers.kt",
+      "line": 122,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineContainers.kt",
+      "line": 123,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineConversations.kt",
+      "line": 44,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineConversations.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineConversations.kt",
+      "line": 96,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineConversations.kt",
+      "line": 135,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineDecisions.kt",
+      "line": 34,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineDecisions.kt",
+      "line": 87,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineDecisions.kt",
+      "line": 92,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineEmbeddingFormats.kt",
+      "line": 24,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineErrorResponses.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineErrorResponses.kt",
+      "line": 89,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineErrorResponses.kt",
+      "line": 90,
+      "code": "K19009"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineFineTuning.kt",
+      "line": 86,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineFineTuning.kt",
+      "line": 113,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineFineTuningOperations.kt",
+      "line": 60,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineFineTuningOperations.kt",
+      "line": 115,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineFineTuningOperations.kt",
+      "line": 119,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineImages.kt",
+      "line": 33,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineImages.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineImages.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineImages.kt",
+      "line": 80,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineImages.kt",
+      "line": 101,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationAdministration.kt",
+      "line": 137,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationAdministration.kt",
+      "line": 138,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationGovernance.kt",
+      "line": 37,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationGovernance.kt",
+      "line": 68,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationGovernance.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationGovernance.kt",
+      "line": 70,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationGovernance.kt",
+      "line": 97,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationGovernance.kt",
+      "line": 99,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationGovernance.kt",
+      "line": 178,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationSpending.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationSpending.kt",
+      "line": 57,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationSpending.kt",
+      "line": 141,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationUsage.kt",
+      "line": 34,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationUsage.kt",
+      "line": 86,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineOrganizationUsage.kt",
+      "line": 100,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRealtime.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRealtime.kt",
+      "line": 89,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRealtime.kt",
+      "line": 186,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRequestOptions.kt",
+      "line": 21,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRequestOptions.kt",
+      "line": 34,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 26,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 48,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 65,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 83,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 103,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 125,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 141,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 155,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 179,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseMetadata.kt",
+      "line": 208,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponseSocket.kt",
+      "line": 168,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponses.kt",
+      "line": 56,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponses.kt",
+      "line": 77,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineResponses.kt",
+      "line": 204,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 31,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 48,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 85,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 102,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 118,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 133,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 151,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrieval.kt",
+      "line": 175,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 60,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 62,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 63,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 72,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 85,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 91,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 100,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRetrievalSourceCompatibility.kt",
+      "line": 116,
+      "code": "K13007"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRunCleanup.kt",
+      "line": 31,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRunCleanup.kt",
+      "line": 63,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRuns.kt",
+      "line": 108,
+      "code": "K12004"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRuns.kt",
+      "line": 184,
+      "code": "K12004"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineRuns.kt",
+      "line": 272,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSafetyAndProvenance.kt",
+      "line": 71,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSkills.kt",
+      "line": 94,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSkills.kt",
+      "line": 102,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSkills.kt",
+      "line": 107,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSkills.kt",
+      "line": 108,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSkills.kt",
+      "line": 125,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSkills.kt",
+      "line": 126,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineSkills.kt",
+      "line": 137,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineStreamingCompatibility.kt",
+      "line": 54,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineStreamingCompatibility.kt",
+      "line": 67,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineStreamingCompatibility.kt",
+      "line": 79,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineStreamingCompatibility.kt",
+      "line": 98,
+      "code": "K06008"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineUploads.kt",
+      "line": 62,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineUploads.kt",
+      "line": 93,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineVoiceManagement.kt",
+      "line": 86,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineVoiceManagement.kt",
+      "line": 211,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineVoiceManagement.kt",
+      "line": 212,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineWebhooks.kt",
+      "line": 77,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-client/src/jvmTest/kotlin/com/aallam/openai/client/TestOfflineWebhooks.kt",
+      "line": 79,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/assistant/AssistantResponseFormat.kt",
+      "line": 128,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/audio/AudioDetails.kt",
+      "line": 34,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/audio/AudioDetails.kt",
+      "line": 43,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/audio/AudioTranscription.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/audio/AudioTranscription.kt",
+      "line": 55,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/audio/AudioTranscription.kt",
+      "line": 72,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/chat/ChatRichContent.kt",
+      "line": 23,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/chat/ChatRichContent.kt",
+      "line": 23,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/chat/internal/ChatAnnotationSerializer.kt",
+      "line": 11,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/chat/internal/ChatAnnotationSerializer.kt",
+      "line": 22,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/chat/internal/ChatAnnotationSerializer.kt",
+      "line": 24,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/chat/internal/ChatAnnotationSerializer.kt",
+      "line": 31,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 14,
+      "code": "K11004"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 17,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 20,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 23,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 26,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 29,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 32,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/core/ResponseMetadata.kt",
+      "line": 38,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/decision/DecisionInput.kt",
+      "line": 207,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/decision/DecisionInput.kt",
+      "line": 213,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/decision/DecisionInput.kt",
+      "line": 223,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/decision/DecisionInput.kt",
+      "line": 224,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/decision/DecisionQuestion.kt",
+      "line": 97,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/decision/DecisionQuestion.kt",
+      "line": 98,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/embedding/EmbeddingInput.kt",
+      "line": 39,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/embedding/EmbeddingInput.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/embedding/EmbeddingInput.kt",
+      "line": 43,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/embedding/EmbeddingInput.kt",
+      "line": 43,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/embedding/EmbeddingInput.kt",
+      "line": 44,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/embedding/EmbeddingResult.kt",
+      "line": 70,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/embedding/EmbeddingResult.kt",
+      "line": 71,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/finetuning/FineTuningJobDetails.kt",
+      "line": 83,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/finetuning/FineTuningJobDetails.kt",
+      "line": 84,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/live/LiveEvent.kt",
+      "line": 67,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/live/LiveEvent.kt",
+      "line": 70,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/live/LiveEvent.kt",
+      "line": 73,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/live/LiveSession.kt",
+      "line": 227,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/live/LiveSession.kt",
+      "line": 228,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/realtime/RealtimeEvent.kt",
+      "line": 29,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/realtime/RealtimeEvent.kt",
+      "line": 31,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/realtime/RealtimeEvent.kt",
+      "line": 37,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/realtime/RealtimeEvent.kt",
+      "line": 43,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/response/ResponseInput.kt",
+      "line": 32,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/response/ResponseInputEntry.kt",
+      "line": 48,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/response/ResponseInputEntry.kt",
+      "line": 85,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 35,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 36,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 37,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 40,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 59,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 64,
+      "code": "K11004"
+    },
+    {
+      "file": "openai-core/src/commonMain/kotlin/com.aallam.openai.api/webhook/WebhookVerifier.kt",
+      "line": 65,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/audio/TestModernAudio.kt",
+      "line": 28,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/audio/TestModernAudio.kt",
+      "line": 46,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/finetuning/TestFineTuningOperations.kt",
+      "line": 17,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/finetuning/TestFineTuningOperations.kt",
+      "line": 20,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/finetuning/TestFineTuningOperations.kt",
+      "line": 44,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestChatCompatibility.kt",
+      "line": 45,
+      "code": "K12005"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestChatParity.kt",
+      "line": 93,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestContainers.kt",
+      "line": 15,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestContainers.kt",
+      "line": 37,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestContainers.kt",
+      "line": 38,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestContainers.kt",
+      "line": 39,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestContainers.kt",
+      "line": 41,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestDecisions.kt",
+      "line": 18,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestDecisions.kt",
+      "line": 23,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestDecisions.kt",
+      "line": 44,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestDecisions.kt",
+      "line": 51,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestDecisions.kt",
+      "line": 87,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestDecisions.kt",
+      "line": 97,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestDecisions.kt",
+      "line": 124,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestEmbeddingFormats.kt",
+      "line": 21,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestEmbeddingFormats.kt",
+      "line": 24,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 17,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 19,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 21,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 24,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 37,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 39,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 48,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 57,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 59,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 60,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 75,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestGovernanceModels.kt",
+      "line": 80,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestImages.kt",
+      "line": 23,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestImages.kt",
+      "line": 39,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 24,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 29,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 30,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 41,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 45,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 50,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 53,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 66,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestLive.kt",
+      "line": 86,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestRealtime.kt",
+      "line": 16,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestRealtime.kt",
+      "line": 19,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestRealtime.kt",
+      "line": 29,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestResponseModernization.kt",
+      "line": 49,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSafetyAndProvenance.kt",
+      "line": 28,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSafetyAndProvenance.kt",
+      "line": 39,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSafetyAndProvenance.kt",
+      "line": 43,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSafetyAndProvenance.kt",
+      "line": 49,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSkills.kt",
+      "line": 24,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSpendControls.kt",
+      "line": 11,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSpendControls.kt",
+      "line": 17,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSpendControls.kt",
+      "line": 18,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestSpendControls.kt",
+      "line": 37,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestVoiceManagement.kt",
+      "line": 13,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestVoiceManagement.kt",
+      "line": 15,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestVoiceManagement.kt",
+      "line": 17,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/misc/TestVoiceManagement.kt",
+      "line": 27,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/moderation/TestModeration.kt",
+      "line": 24,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/moderation/TestModeration.kt",
+      "line": 35,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/moderation/TestModeration.kt",
+      "line": 44,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/moderation/TestModeration.kt",
+      "line": 64,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/moderation/TestModeration.kt",
+      "line": 73,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/moderation/TestModeration.kt",
+      "line": 73,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/moderation/TestModeration.kt",
+      "line": 85,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/webhook/TestWebhookVerifier.kt",
+      "line": 23,
+      "code": "K11002"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/webhook/TestWebhookVerifier.kt",
+      "line": 45,
+      "code": "K11003"
+    },
+    {
+      "file": "openai-core/src/commonTest/kotlin/com/aallam/openai/api/webhook/TestWebhookVerifier.kt",
+      "line": 82,
+      "code": "K11003"
+    },
+    {
+      "file": "sample/jvm/src/main/kotlin/com/aallam/openai/sample/jvm/App.kt",
+      "line": 11,
+      "code": "K11003"
+    },
+    {
+      "file": "sample/jvm/src/main/kotlin/com/aallam/openai/sample/jvm/ChatFunctionCall.kt",
+      "line": 26,
+      "code": "K11004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "7e0cbb8405d6f5db17c01193d542a48f",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
