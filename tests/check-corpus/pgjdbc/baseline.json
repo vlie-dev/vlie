@@ -11,16 +11,6 @@
       "code": "K06004"
     },
     {
-      "file": "build-logic/java-comment-preprocessor/src/main/kotlin/buildlogic/JavaCommentPreprocessorTask.kt",
-      "line": 76,
-      "code": "K06004"
-    },
-    {
-      "file": "build-logic/java-comment-preprocessor/src/main/kotlin/buildlogic/JavaCommentPreprocessorTask.kt",
-      "line": 77,
-      "code": "K06004"
-    },
-    {
       "file": "pgjdbc/src/main/java/org/postgresql/jdbc/ArrayEncoding.java",
       "line": 780,
       "code": "J11006"
