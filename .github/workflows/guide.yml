@@ -44,7 +44,9 @@ jobs:
       - name: Install the JDK, Gradle and Maven
         run: mise install java gradle maven
       # Maven Central rate-limits shared runner addresses, so the builds read
-      # its Google-hosted mirror.
+      # its Google-hosted mirror. Maven takes it from the settings file; Gradle
+      # runs with a home of its own, so it takes it from an init script in the
+      # distribution.
       - name: Run the verified commands
         run: |
           cat > "$RUNNER_TEMP/maven-settings.xml" <<'XML'
@@ -59,4 +61,6 @@ jobs:
           </settings>
           XML
           export MAVEN_ARGS="--settings $RUNNER_TEMP/maven-settings.xml"
+          gradle="$(mise exec gradle -- which gradle)"
+          cp .github/gradle/central-mirror.init.gradle "${gradle%/bin/gradle}/init.d/"
           mise exec java gradle maven -- cargo xtask guide-test
