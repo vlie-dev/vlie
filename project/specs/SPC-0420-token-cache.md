@@ -2,7 +2,7 @@
 id: SPC-0420
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-28
 states:
   [
     REQ-1650,
@@ -22,18 +22,19 @@ states:
 
 | Aspect         | Current state                                                                                      |
 | -------------- | -------------------------------------------------------------------------------------------------- |
-| Implementation | Standalone module with unit tests; unused by Salsa parse queries, `parse_java`, and `parse_kotlin` |
-| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/token_cache/mod.rs`)                                        |
+| Implementation | Standalone module with unit and property tests; unused by Salsa parse queries and full-file parses |
+| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/token_cache/`)                                              |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0170` (subtree reparse)                    |
 
 ## Scope
 
-`TokenCache` provides checkpointed incremental re-lexing of edited
-source regions and splicing into a cached token stream. It is a pure
-performance optimization: every path that cannot safely re-lex
-incrementally falls back to a full re-lex (`REQ-1650`). Full-file
-lexical rules belong to `SPC-0410`, the parse pipeline and Salsa queries
-belong to `SPC-0400`, and CST subtree reparsing belongs to `SPC-0170`.
+`TokenCache` provides snapshot-based incremental re-lexing of edited
+source regions using stateful lexer checkpoints and suffix splicing. It
+is a pure performance optimization: whenever incremental reuse cannot be
+proved, `TokenCache::edit` lexes the new source once from scratch and
+installs the resulting snapshot (`REQ-1650`). Full-file lexical rules
+belong to `SPC-0410`, the parse pipeline and Salsa queries belong to
+`SPC-0400`, and CST subtree reparsing belongs to `SPC-0170`.
 
 In the current parse pipeline, open-document incremental edits use
 body-level CST subtree reparsing
@@ -43,55 +44,71 @@ updates a `TokenCache`.
 
 ### Design boundary and validity conditions
 
-Short-circuiting trivia-only edits avoids full-file re-lexing when
-changes touch only whitespace or comments, which alter no syntactic
-structure. Retaining `TokenCache` and its trivia fast path depends on
-two empirical conditions:
+Short-circuiting trivia-only edits and splicing unchanged token suffixes
+avoids full-file re-lexing when edits touch a local region. Retaining
+`TokenCache` depends on two empirical conditions:
 
-- Profiling shows incremental trivia detection and cache bookkeeping
-  cost less than a full re-lex of a typical open file.
+- Profiling on large open files shows incremental splicing and snapshot
+  bookkeeping cost less per keystroke than a full re-lex.
 - Parsing remains non-incremental at the token level rather than
   adopting fully incremental parsing whose own reuse makes a separate
   token cache redundant.
 
 ## Boundary
 
-`TokenCache`, `Edit`, `EditResult`, `CHECKPOINT_INTERVAL`, and
-`token_stream_in_range` are exposed from `vlie_parser::token_cache`.
+`TokenSnapshot`, `TokenCache`, `Edit`, `EditResult`,
+`CHECKPOINT_INTERVAL`, and `token_stream_in_range` are exposed from
+`vlie_parser::token_cache`.
 
 ```rust
 pub const CHECKPOINT_INTERVAL: usize = 128;
 
+pub struct TokenSnapshot {
+    language: Language,
+    source: Arc<str>,
+    tokens: Arc<[Token]>,
+    offsets: Arc<[u32]>,         // cumulative byte start offset per token
+    diagnostics: Arc<[Diagnostic]>,
+    checkpoints: Arc<[Checkpoint]>, // stateful lexer restart state every 128 tokens
+}
+
 pub struct TokenCache {
- tokens: Vec<Token>,
- offsets: Vec<u32>, // cumulative byte offset of each token
- checkpoints: Vec<Checkpoint>, // one every CHECKPOINT_INTERVAL tokens
- language: Language,
- source: Arc<str>,
+    snapshot: Arc<TokenSnapshot>,
 }
 
 pub struct Edit {
- pub old_start: u32,
- pub old_end: u32,
- pub new_start: u32,
- pub new_len: u32,
+    pub old_start: u32,
+    pub old_end: u32,
+    pub new_start: u32,
+    pub new_len: u32,
 }
 ```
+
+`TokenCache::new(language, source)` lexes `source` once via
+`TokenSnapshot::lex(language, source)` and wraps the resulting immutable
+`Arc<TokenSnapshot>`. `TokenCache::from_snapshot` wraps an existing
+snapshot, and `TokenCache::snapshot` returns `&Arc<TokenSnapshot>`.
 
 `TokenCache::edit(&mut self, new_source: Arc<str>, edits: &[Edit]) -> EditResult`
 returns one of four outcomes:
 
-| `EditResult` variant                | Meaning                                                                                                                                                        |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Unchanged`                         | No edits were supplied                                                                                                                                         |
-| `Trivial`                           | The re-lexed window has the same non-trivia tokens as before; the cache holds the new source, tokens, and offsets and no parser invalidation runs (`REQ-1653`) |
-| `FallbackFullLex`                   | Incremental re-lex cannot proceed safely (string boundary, large edit, or unsupported language) (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`)               |
-| `Replaced { old_range, new_range }` | Incremental re-lex completed and returned the old and new dirty byte ranges                                                                                    |
+| `EditResult` variant                | Meaning                                                                                                                                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Unchanged`                         | Source text did not change; the existing snapshot is retained                                                                                                                                    |
+| `Trivial`                           | Non-trivia tokens (kind, length, and exact source bytes) and lexer diagnostics in the replaced region are unchanged; the cache holds the updated snapshot (`REQ-1653`)                           |
+| `FallbackFullLex`                   | Incremental reuse could not be proved or was disallowed by a guard; the file was lexed once from scratch and installed in the cache (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`, `REQ-8018`) |
+| `Replaced { old_range, new_range }` | Incremental re-lexing updated the cache and returned the replaced old and new byte ranges                                                                                                        |
 
-Additional read accessors on `TokenCache`:
+On every `EditResult` variant—including `FallbackFullLex`—the cache's
+source, tokens, offsets, and lexer diagnostics equal a fresh lex of
+`new_source`. Prior `Arc<TokenSnapshot>` handles obtained before the
+edit remain immutable.
+
+Additional read accessors on both `TokenSnapshot` and `TokenCache`:
 
 - `tokens(&self) -> &[Token]`, `offsets(&self) -> &[u32]`,
-  `language(&self) -> Language`, `source(&self) -> &str`
+  `diagnostics(&self) -> &[Diagnostic]`, `language(&self) -> Language`,
+  `source(&self) -> &str`
 - `token_at_offset(&self, offset: u32) -> Option<(usize, &Token)>` —
   binary-searches `offsets` via `partition_point` to find the token
   covering `offset`
@@ -99,74 +116,123 @@ Additional read accessors on `TokenCache`:
   token `idx`
 - `byte_range(&self) -> Range<u32>` — returns `0..total_len` across the
   cached token stream
+- `TokenSnapshot::source_arc(&self) -> &Arc<str>` and
+  `TokenSnapshot::checkpoint_count(&self) -> usize`
 
 ## Behaviour
 
-### Checkpoints
+### Stateful checkpoints
 
-`TokenCache::new` and `rebuild_checkpoints` place one
-`Checkpoint { token_index }` every `CHECKPOINT_INTERVAL` (128) tokens
-(clamped to `tokens.len.max(1)`). Checkpoints store only `token_index`
-and carry no lexer mode, nested brace-depth stack, or Unicode escape
-state.
+`TokenSnapshot::lex` records a
+`Checkpoint { token_index, byte_offset, state }` every
+`CHECKPOINT_INTERVAL` (128) tokens starting at token index `0`. Each
+checkpoint captures the complete language-specific lexer restart state
+at that token boundary:
+
+- **Java (`JavaLexerState`)**: JLS §3.3 backslash-pairing state
+  (`was_backslash`), Unicode-escape provenance (`was_unicode_escape`),
+  and `in_escape_tail` (true when an active malformed `\u` escape or
+  lone high surrogate `\uD800..=\uDBFF` started before the boundary and
+  reaches or crosses it). Boundaries with `in_escape_tail` set are never
+  used as restart or resync points.
+- **Kotlin (`KotlinLexerState`)**: template mode (`Normal`,
+  `SingleLineString { dollar_count }`, or
+  `MultiLineString { dollar_count }`), brace depth, nested interpolation
+  stack `(Mode, u32)`, pending multi-dollar `INTERPOLATION_PREFIX` count
+  (`pending_dollar_count`), and whether the boundary is byte offset `0`
+  (`at_file_start`, governing `#!` shebang lexing).
 
 ### Edit pipeline
 
-`TokenCache::edit(new_source, edits)` runs the following steps in order:
+`TokenCache::edit(new_source, edits)` runs the following steps in order.
+Every fallback installs `TokenSnapshot::lex(language, new_source)` and
+returns `EditResult::FallbackFullLex`.
 
-1. **Empty batch**: return `EditResult::Unchanged` when `edits` is
-   empty.
-2. **Edit batching (`REQ-8019`)**: sort edits by `old_start` and
-   coalesce entries whose old ranges touch or overlap with
-   `combine_edits` (the merged edit extends `old_end`). A batch that
-   does not coalesce into one edit, and a cache with no tokens, return
-   `EditResult::FallbackFullLex`.
-3. **String boundary guard (`REQ-1651`)**: check with
-   `edit_crosses_string_boundary(dirty_range)` whether
-   `dirty_range.start` or `dirty_range.end` falls inside a token for
-   which `is_stateful_token` holds (`STRING_LITERAL`, `TEXT_BLOCK`,
-   `STRING_TEMPLATE_START`, `STRING_TEMPLATE_END`, `STRING_REF`,
-   `TEMPLATE_ENTRY_START`, `TEMPLATE_ENTRY_END`); if so, return
-   `EditResult::FallbackFullLex`.
-4. **Large-edit threshold (`REQ-1652`)**: locate
-   `[affected_start, affected_end)` in `offsets` via `partition_point`;
-   if more than one token is affected and the count exceeds
-   `total_tokens / 2`, return `EditResult::FallbackFullLex`.
-5. **Window re-lex (`REQ-1650`, `REQ-1653`)**: the window starts at the
-   checkpoint at or before the token that precedes the edited token
-   (saturating at the first token) and ends `4` tokens past the first
-   token at or after `dirty_range.end`. The edit must describe
-   `new_source` (old and new lengths agree with `old_end - old_start`
-   and `new_len`); otherwise return `EditResult::FallbackFullLex`.
-   Return `EditResult::FallbackFullLex` as well when the window or its
-   re-lexed tokens contain a stateful token, when the tokens before the
-   window leave a Kotlin template entry open, or when the lexer reports
-   a diagnostic for the window's span in `new_source`.
-6. **Resynchronization**: lex the window's span in `new_source` (new
-   coordinates, including the inserted text). Unless the window reaches
-   the end of the file, drop the last lexed token (the cut may truncate
-   it) and require a lexed token that, with its successor, equals two
-   consecutive old tokens at their offsets shifted by the edit's length
-   change; the old tokens before that pair are replaced. When no pair
-   matches, return `EditResult::FallbackFullLex`, so an insertion such
-   as `//` that changes the lexing of the rest of the line never leaves
-   a stale tail.
-7. **Splice**: replace the old tokens and offsets with the lexed ones,
-   shift later offsets, rebuild checkpoints, set `self.source`, and
-   return `EditResult::Trivial` when the replaced and the lexed tokens
-   have the same non-trivia tokens (`REQ-1653`), otherwise
-   `EditResult::Replaced` with the old and new byte ranges of the
-   window.
-
-Every result other than `FallbackFullLex` leaves `self.source`,
-`self.tokens`, and `self.offsets` equal to a fresh lex of `new_source`.
-After `FallbackFullLex` the cache is unchanged and the caller rebuilds
-it with a full lex.
+1. **Unsupported language guard (`REQ-7602`)**: languages without a
+   lexer (`Unknown`, `Groovy`, `Scala`, `Clojure`) install an empty
+   snapshot for `new_source` and return `FallbackFullLex`.
+2. **Empty batch**: when `edits` is empty, return `Unchanged` if
+   `new_source` equals the cached source; otherwise treat the batch as
+   stale and fall back to a full lex.
+3. **Edit normalization (`REQ-8019`)**: sort `edits` by
+   `(old_start, old_end, new_start)` in original coordinates. Reject
+   batches with out-of-bounds ranges, overlapping original spans,
+   non-UTF-8 character boundaries, inconsistent cumulative deltas, or
+   mismatched bytes in the prefix, any inter-edit gap, or the suffix
+   (rejecting stale edits). Coalesce valid batches into one spanning
+   edit `[first.old_start, last.old_end)` →
+   `[first.new_start, last.new_end)`. Return `Unchanged` when the
+   replaced old and new slices are byte-identical.
+4. **Empty token stream**: if the previous snapshot has no tokens, fall
+   back to a full lex.
+5. **String, text-block, and template guard (`REQ-1651`)**: scan tokens
+   overlapping, enclosed by, or touching the coalesced edit boundaries
+   and fall back to a full lex if any has kind `STRING_LITERAL`,
+   `TEXT_BLOCK`, `STRING_TEMPLATE_START`, `STRING_TEMPLATE_END`,
+   `STRING_TEMPLATE_PART`, `STRING_REF`, `TEMPLATE_ENTRY_START`,
+   `TEMPLATE_ENTRY_END`, or `INTERPOLATION_PREFIX`.
+6. **Large-edit threshold (`REQ-1652`)**: count tokens touched by the
+   coalesced edit (1 for a zero-length insertion, or the overlapping
+   token count); if the count strictly exceeds `total_tokens / 2`
+   (including any edit on a 1-token cache), fall back to a full lex.
+7. **Single-token fast path (`REQ-8017`, `REQ-1653`)**: when the edit
+   lies within a single token whose post-edit length is non-zero, no
+   diagnostic touches the token or its end boundary, no earlier
+   unbounded-lookahead diagnostic precedes it, and boundary isolation is
+   provable (genuine horizontal whitespace with no adjacent `WHITESPACE`
+   token and no Java EOF-sensitive `U+001A` Ctrl-Z, line comment body
+   after `//`, closed block or doc comment interior between `/*` and
+   `*/`, or a plain identifier or keyword between non-merging
+   delimiter/whitespace barriers, with no Java backslashes and no
+   preceding Kotlin `INTERPOLATION_PREFIX`), re-lex the edited token
+   slice in place. Require a single diagnostic-free token of exact
+   post-edit length and preserved category, shift offsets strictly from
+   `start_idx + 1`, rebase suffix diagnostics and suffix checkpoints by
+   the edit delta, and return `Trivial` when both old and new tokens are
+   trivia or `Replaced` otherwise.
+8. **Stateful checkpoint restart and suffix splice (`REQ-1650`,
+   `REQ-8018`)**: step back two tokens before the first affected token
+   (and past any contiguous Kotlin `$` `ERROR` run) and pick the last
+   restartable checkpoint at or before that index. Fall back when an
+   earlier unbounded-lookahead diagnostic (`JUnterminatedTextBlock`,
+   `KUnterminatedBacktickIdentifier`, or `KNewlineInBacktickIdentifier`)
+   precedes the restart byte. Lex incrementally from the checkpoint's
+   byte offset and saved lexer state over `&new_source[restart_byte..]`,
+   recording new checkpoints every `CHECKPOINT_INTERVAL` tokens. Once
+   the lexer passes `edit.new_end`, resynchronize at the first old token
+   where the mapped byte offset, token boundary, and complete lexer
+   state all match (for Java, matching a stored checkpoint state or a
+   provably clean `INITIAL` boundary after a token without `\` or
+   leading `u`; for Kotlin, advancing a lightweight token-driven state
+   tracker from the nearest preceding checkpoint). Fall back to a full
+   lex if resynchronization fails to converge within `256` newly lexed
+   tokens or `256` displaced old tokens past the edit—both while
+   scanning toward a surviving suffix and when running to EOF without
+   resynchronizing.
+9. **Splice and rebase**: splice prefix tokens/offsets/diagnostics
+   before `restart_byte`, newly lexed middle items, and suffix items
+   from the resync point onward, shifting suffix offsets, suffix
+   diagnostics (including `range`, `reported_at`, `suppression_at`, and
+   `replacement.range`), and suffix checkpoints by the edit deltas while
+   dropping checkpoints at or beyond the final token count (yielding an
+   empty checkpoint slice for an empty token stream) and dropping
+   rebased checkpoints closer than `CHECKPOINT_INTERVAL / 2` to their
+   predecessor. Return `FallbackFullLex` when restarting from token `0`
+   ran to EOF without splicing a suffix. A non-initial checkpoint
+   restart (`restart_token_idx > 0`) that reaches EOF within the
+   `256`-token budget reuses the unchanged prefix `0..restart_token_idx`
+   and returns `Trivial` when non-trivia tokens (kind, length, and exact
+   source bytes) and middle diagnostics match (`REQ-1653`), or
+   `Replaced { old_range: restart_byte..old_len, new_range: restart_byte..new_len }`
+   otherwise. When a suffix is spliced, return `Trivial` under the same
+   predicate or `Replaced` with the spliced window's old and new byte
+   ranges.
 
 ### Range lexing and language fallback
 
 `token_stream_in_range(language, source, range) -> Option<LexOutput>`
-slices `&source[range]` and dispatches to the language lexer:
+validates `source.get(range)` on UTF-8 boundaries and dispatches to the
+language lexer:
 
 | `Language`                              | Result                                        |
 | --------------------------------------- | --------------------------------------------- |
@@ -174,14 +240,9 @@ slices `&source[range]` and dispatches to the language lexer:
 | `Kotlin`, `KotlinScript`                | `Some(lexer::kotlin::token_stream(input))`    |
 | `Unknown`, `Groovy`, `Scala`, `Clojure` | `None` (no panic; triggers `FallbackFullLex`) |
 
-Both `try_single_token_fast_path` and `incremental_relex` treat `None`
-as a clean fallback to `EditResult::FallbackFullLex`, satisfying
-`REQ-7602` and `REQ-1650`.
-
 ## Failure paths
 
-Malformed or incomplete source tokens produce error nodes and recovery
-diagnostics without panicking; deeply nested syntax respects parser
-recursion limits and emits structured diagnostics rather than exhausting
-the stack. Salsa cancellation unwinds cleanly out of parse queries
-without corrupting cached syntax trees.
+Malformed or incomplete source tokens produce error tokens and lexer
+diagnostics without panicking; invalid, stale, overlapping, or
+non-UTF-8-boundary edits fall back cleanly to a full lex of `new_source`
+so the cache never retains stale tokens or diagnostics.

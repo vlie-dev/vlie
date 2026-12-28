@@ -7,49 +7,262 @@
 //! tokenization. `\u0070ublic` is the keyword `public`. Multiple `u`s are allowed:
 //! `\uuuu0041` = `A`.
 //!
-//! Implementation: we precompute a decoded char stream with a byte-offset map.
+//! Implementation: the cursor lazily decodes logical characters on demand
+//! while keeping three characters of lookahead and a byte-offset map.
 //! The lexer operates on decoded chars, but token lengths are computed from the
 //! original byte offsets (preserving losslessness in the green tree).
 
-/// A cursor over Java source that has been decoded from `\uXXXX` escapes.
+/// Complete Java lexer restart state at a token boundary.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct JavaLexerState {
+    /// Whether the preceding raw byte was an unpaired backslash (or a
+    /// `\u005c` escape when `was_unicode_escape` is also true).
+    pub(crate) was_backslash: bool,
+    /// Whether the preceding logical character came from a `\uXXXX` escape.
+    pub(crate) was_unicode_escape: bool,
+    /// Whether a malformed `\u` escape or lone high surrogate started before
+    /// this boundary and extends to or past it (`end >= offset`).
+    pub(crate) in_escape_tail: bool,
+}
+
+impl JavaLexerState {
+    /// Initial state at the start of a Java source file.
+    pub(crate) const INITIAL: Self = Self {
+        was_backslash: false,
+        was_unicode_escape: false,
+        in_escape_tail: false,
+    };
+
+    /// Whether this boundary can serve as a restart or resync point.
+    pub(crate) fn is_restartable(self) -> bool {
+        !self.in_escape_tail
+    }
+}
+
+/// A cursor over Java source that lazily decodes `\uXXXX` escapes.
 ///
-/// Each logical character maps back to a byte range in the original source.
-pub(crate) struct JavaCursor {
+/// Each logical character maps back to an absolute byte range in the original
+/// source file. Lookahead of three decoded characters is maintained ahead of
+/// `pos` so `first`, `second`, and `third` borrow `&self` without decoding the
+/// entire tail during incremental re-lexing.
+pub(crate) struct JavaCursor<'a> {
+    /// Source slice starting at `base_offset`.
+    source: &'a str,
+    /// Absolute byte offset of `source[0]` in the full file.
+    base_offset: u32,
+    /// Next undecoded byte index into `source`.
+    raw_pos: usize,
+    /// Backslash-pairing state at `raw_pos`.
+    raw_was_backslash: bool,
+    /// Unicode-escape provenance state at `raw_pos`.
+    raw_was_unicode_escape: bool,
     /// Decoded characters.
     chars: Vec<char>,
-    /// For each decoded char at index `i`, `byte_offsets[i]` is the starting byte
-    /// offset in the original source. `byte_offsets[chars.len()]` is the total byte length.
+    /// For each decoded char at index `i`, `byte_offsets[i]` is its starting
+    /// byte offset in the full file. `byte_offsets[chars.len()]` is the byte
+    /// offset of `raw_pos`.
     byte_offsets: Vec<u32>,
+    /// Packed `(was_backslash, was_unicode_escape)` state after decoding each
+    /// logical character.
+    after_states: Vec<u8>,
+    /// Initial `(was_backslash, was_unicode_escape)` before `chars[0]`.
+    initial_was_backslash: bool,
+    initial_was_unicode_escape: bool,
     /// Current position in the decoded char stream.
     pos: usize,
     /// Position at the start of the current token.
     token_start: usize,
-    /// Each malformed `\u` escape, as its byte range and code, found by the
-    /// one decoding pass wherever it appears, comments included (JLS 3.3).
+    /// Each malformed `\u` escape, as its absolute byte range and code, found
+    /// wherever it appears, comments included (JLS 3.3).
     malformed: Vec<MalformedEscape>,
+    /// Each lone high surrogate `\uD800..=\uDBFF`, as its absolute byte range.
+    lone_high_surrogates: Vec<(u32, u32)>,
 }
 
 /// A malformed `\u` escape: its start and end byte offsets and its code.
-type MalformedEscape = (u32, u32, vlie_common::DiagnosticKind);
+pub(crate) type MalformedEscape = (u32, u32, vlie_common::DiagnosticKind);
 
-impl JavaCursor {
-    /// Create a new JavaCursor by decoding unicode escapes in the input.
-    pub(crate) fn new(input: &str) -> Self {
-        let (chars, byte_offsets, malformed) = decode_unicode_escapes(input);
-        Self {
-            chars,
-            byte_offsets,
-            pos: 0,
-            token_start: 0,
-            malformed,
-        }
+fn pack_escape_state(was_backslash: bool, was_unicode_escape: bool) -> u8 {
+    u8::from(was_backslash) | (u8::from(was_unicode_escape) << 1)
+}
+
+fn unpack_escape_state(bits: u8) -> (bool, bool) {
+    ((bits & 1) != 0, (bits & 2) != 0)
+}
+
+impl<'a> JavaCursor<'a> {
+    /// Create a new JavaCursor over a full source file from offset 0.
+    pub(crate) fn new(input: &'a str) -> Self {
+        Self::with_capacity(input, 0, JavaLexerState::INITIAL, input.len())
     }
 
-    /// The malformed `\u` escapes of the input, each a byte range and its
-    /// code: `J00007` when no hex digit follows the `u`s, `J00027` when one
-    /// to three do.
+    /// Create an incremental JavaCursor starting at `base_offset` with a saved
+    /// restart state.
+    pub(crate) fn new_incremental(
+        source_tail: &'a str,
+        base_offset: u32,
+        start_state: JavaLexerState,
+    ) -> Self {
+        let cap = source_tail.len().min(256);
+        Self::with_capacity(source_tail, base_offset, start_state, cap)
+    }
+
+    fn with_capacity(
+        source: &'a str,
+        base_offset: u32,
+        start_state: JavaLexerState,
+        capacity: usize,
+    ) -> Self {
+        let mut byte_offsets = Vec::with_capacity(capacity.saturating_add(1));
+        byte_offsets.push(base_offset);
+        let mut cursor = Self {
+            source,
+            base_offset,
+            raw_pos: 0,
+            raw_was_backslash: start_state.was_backslash,
+            raw_was_unicode_escape: start_state.was_unicode_escape,
+            chars: Vec::with_capacity(capacity),
+            byte_offsets,
+            after_states: Vec::with_capacity(capacity),
+            initial_was_backslash: start_state.was_backslash,
+            initial_was_unicode_escape: start_state.was_unicode_escape,
+            pos: 0,
+            token_start: 0,
+            malformed: Vec::new(),
+            lone_high_surrogates: Vec::new(),
+        };
+        cursor.ensure_lookahead();
+        cursor
+    }
+
+    /// Decode characters lazily until at least 3 chars of lookahead are
+    /// available past `self.pos` or the end of `self.source` is reached.
+    fn ensure_lookahead(&mut self) {
+        let needed = self.pos.saturating_add(3);
+        while self.chars.len() < needed && self.decode_one() {}
+    }
+
+    /// Decode one logical character from `self.source[self.raw_pos..]`.
+    ///
+    /// Implements JLS §3.3 unicode escape processing with the backslash-pairing rule:
+    /// - A normal `\` followed by another normal `\` forms a pair — the second `\` is NOT
+    ///   eligible to begin a unicode escape.
+    /// - A `\` that arose from a unicode escape (`\u005c`) does NOT participate in pairing
+    ///   (per JDK-8269150): the next `\u...` is still eligible for escape processing.
+    ///
+    /// An eligible `\u` that names no UTF-16 code unit is malformed and is
+    /// recorded; its characters stay in the stream as written. A lone surrogate
+    /// escape is well formed but has no Rust `char`, so it stays as written too,
+    /// and the literal lexers read it as the one code unit it names.
+    fn decode_one(&mut self) -> bool {
+        let bytes = self.source.as_bytes();
+        let i = self.raw_pos;
+        if i >= bytes.len() {
+            return false;
+        }
+
+        let (ch, next_i, was_backslash, was_unicode_escape) = if bytes[i] == b'\\' {
+            if self.raw_was_backslash && !self.raw_was_unicode_escape {
+                // Second normal backslash in a pair — not escape-eligible
+                ('\\', i + 1, false, false)
+            } else if i + 1 < bytes.len() && bytes[i + 1] == b'u' {
+                if let Some((ch, len)) = try_decode_surrogate_pair(bytes, i) {
+                    (ch, i + len, ch == '\\', true)
+                } else if let Some((ch, len)) = try_decode_at(bytes, i) {
+                    (ch, i + len, ch == '\\', true)
+                } else {
+                    match try_decode_raw_u16(bytes, i) {
+                        Some((val, len)) => {
+                            if (0xD800..=0xDBFF).contains(&val) {
+                                self.lone_high_surrogates.push((
+                                    self.base_offset + i as u32,
+                                    self.base_offset + (i + len) as u32,
+                                ));
+                            }
+                        }
+                        None => {
+                            let mut j = i + 1;
+                            while j < bytes.len() && bytes[j] == b'u' {
+                                j += 1;
+                            }
+                            let digits = bytes[j..]
+                                .iter()
+                                .take(3)
+                                .take_while(|b| b.is_ascii_hexdigit())
+                                .count();
+                            let kind = if digits == 0 {
+                                vlie_common::DiagnosticKind::JInvalidUnicodeEscape
+                            } else {
+                                vlie_common::DiagnosticKind::JLexerInvalidHexDigits
+                            };
+                            self.malformed.push((
+                                self.base_offset + i as u32,
+                                self.base_offset + (j + digits) as u32,
+                                kind,
+                            ));
+                        }
+                    }
+                    ('\\', i + 1, !self.raw_was_backslash, false)
+                }
+            } else {
+                // Normal backslash (not followed by 'u')
+                ('\\', i + 1, !self.raw_was_backslash, false)
+            }
+        } else {
+            let ch = self.source[i..].chars().next().expect(
+                "invariant: `i < self.source.len()` and `raw_pos` advances by whole \
+                 characters, so `self.source[i..]` is non-empty",
+            );
+            (ch, i + ch.len_utf8(), false, false)
+        };
+
+        self.chars.push(ch);
+        self.raw_pos = next_i;
+        self.raw_was_backslash = was_backslash;
+        self.raw_was_unicode_escape = was_unicode_escape;
+        self.byte_offsets.push(self.base_offset + next_i as u32);
+        self.after_states
+            .push(pack_escape_state(was_backslash, was_unicode_escape));
+        true
+    }
+
+    /// The malformed `\u` escapes discovered so far, each an absolute byte
+    /// range and its code: `J00007` when no hex digit follows the `u`s,
+    /// `J00027` when one to three do.
     pub(crate) fn malformed_escapes(&self) -> &[MalformedEscape] {
         &self.malformed
+    }
+
+    /// Absolute byte offset in the full file of the current cursor position.
+    pub(crate) fn current_byte_offset(&self) -> u32 {
+        self.byte_offsets[self.pos]
+    }
+
+    /// Complete Java lexer restart state at the current cursor position.
+    pub(crate) fn current_state(&self) -> JavaLexerState {
+        let (was_backslash, was_unicode_escape) = if self.pos == 0 {
+            (self.initial_was_backslash, self.initial_was_unicode_escape)
+        } else {
+            unpack_escape_state(self.after_states[self.pos - 1])
+        };
+        let cur_offset = self.byte_offsets[self.pos];
+        let in_malformed = self
+            .malformed
+            .iter()
+            .rev()
+            .find(|&&(start, _, _)| start < cur_offset)
+            .is_some_and(|&(_, end, _)| cur_offset <= end);
+        let in_high_surrogate = self
+            .lone_high_surrogates
+            .iter()
+            .rev()
+            .find(|&&(start, _)| start < cur_offset)
+            .is_some_and(|&(_, end)| cur_offset <= end);
+        JavaLexerState {
+            was_backslash,
+            was_unicode_escape,
+            in_escape_tail: in_malformed || in_high_surrogate,
+        }
     }
 
     /// Mark the start of a new token at the current position.
@@ -76,6 +289,7 @@ impl JavaCursor {
     pub(crate) fn advance(&mut self) -> char {
         let ch = self.chars[self.pos];
         self.pos += 1;
+        self.ensure_lookahead();
         ch
     }
 
@@ -122,102 +336,9 @@ impl JavaCursor {
 /// translated, as javac reads the token (JLS 3.3), each with the byte offset
 /// in `text` it starts at, followed by the text's length.
 pub(crate) fn translate_unicode_escapes(text: &str) -> (Vec<char>, Vec<u32>) {
-    let (chars, byte_offsets, _) = decode_unicode_escapes(text);
-    (chars, byte_offsets)
-}
-
-/// Decode all `\uXXXX` sequences in the input, building the char stream and offset map.
-///
-/// Implements JLS §3.3 unicode escape processing with the backslash-pairing rule:
-/// - A normal `\` followed by another normal `\` forms a pair — the second `\` is NOT
-///   eligible to begin a unicode escape.
-/// - A `\` that arose from a unicode escape (`\u005c`) does NOT participate in pairing
-///   (per JDK-8269150): the next `\u...` is still eligible for escape processing.
-///
-/// An eligible `\u` that names no UTF-16 code unit is malformed and is
-/// recorded; its characters stay in the stream as written. A lone surrogate
-/// escape is well formed but has no Rust `char`, so it stays as written too,
-/// and the literal lexers read it as the one code unit it names.
-fn decode_unicode_escapes(input: &str) -> (Vec<char>, Vec<u32>, Vec<MalformedEscape>) {
-    let bytes = input.as_bytes();
-    let mut chars = Vec::with_capacity(bytes.len());
-    let mut byte_offsets = Vec::with_capacity(bytes.len() + 1);
-    let mut malformed = Vec::new();
-    let mut i = 0;
-    let mut was_backslash = false;
-    let mut was_unicode_escape = false;
-
-    while i < bytes.len() {
-        byte_offsets.push(i as u32);
-
-        if bytes[i] == b'\\' {
-            if was_backslash && !was_unicode_escape {
-                // Second normal backslash in a pair — not escape-eligible
-                chars.push('\\');
-                i += 1;
-                was_backslash = false;
-                was_unicode_escape = false;
-                continue;
-            }
-
-            // Check if this backslash starts a unicode escape
-            if i + 1 < bytes.len() && bytes[i + 1] == b'u' {
-                // Try surrogate pair first
-                if let Some((ch, len)) = try_decode_surrogate_pair(bytes, i) {
-                    chars.push(ch);
-                    i += len;
-                    was_unicode_escape = true;
-                    was_backslash = ch == '\\';
-                    continue;
-                }
-                // Try single escape
-                if let Some((ch, len)) = try_decode_at(bytes, i) {
-                    chars.push(ch);
-                    i += len;
-                    was_unicode_escape = true;
-                    was_backslash = ch == '\\';
-                    continue;
-                }
-                if try_decode_raw_u16(bytes, i).is_none() {
-                    let mut j = i + 1;
-                    while j < bytes.len() && bytes[j] == b'u' {
-                        j += 1;
-                    }
-                    let digits = bytes[j..]
-                        .iter()
-                        .take(3)
-                        .take_while(|b| b.is_ascii_hexdigit())
-                        .count();
-                    let kind = if digits == 0 {
-                        vlie_common::DiagnosticKind::JInvalidUnicodeEscape
-                    } else {
-                        vlie_common::DiagnosticKind::JLexerInvalidHexDigits
-                    };
-                    malformed.push((i as u32, (j + digits) as u32, kind));
-                }
-            }
-
-            // Normal backslash (not followed by 'u' or invalid escape)
-            chars.push('\\');
-            i += 1;
-            was_backslash = !was_backslash;
-            was_unicode_escape = false;
-            continue;
-        }
-
-        // Non-backslash character
-        was_backslash = false;
-        was_unicode_escape = false;
-        let ch = input[i..].chars().next().expect(
-            "invariant: the loop runs while `i < input.len()` and advances `i` by whole \
-             characters, so `input[i..]` is a non-empty string",
-        );
-        chars.push(ch);
-        i += ch.len_utf8();
-    }
-
-    byte_offsets.push(input.len() as u32);
-    (chars, byte_offsets, malformed)
+    let mut cursor = JavaCursor::new(text);
+    while cursor.decode_one() {}
+    (cursor.chars, cursor.byte_offsets)
 }
 
 /// Try to decode a `\uXXXX` escape at position `i` in the byte slice.
