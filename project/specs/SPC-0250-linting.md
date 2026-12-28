@@ -2,7 +2,7 @@
 id: SPC-0250
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-1280,
@@ -36,10 +36,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`lib.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`lib.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
 
 Core lint configurability, `.vlie.toml` `[lint]` severity resolution,
 structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn`
@@ -186,6 +186,55 @@ nullability = "off"
   diagnostic reaching it passed that gate. A descriptor's default state
   is its `default = off` field in `kind.rs`, which a unit test holds to
   `javac` 25's default lint categories.
+
+### Built-in diagnostic groups
+
+`vlie_common::DiagnosticGroup`
+(`crates/vlie-common/src/diagnostics/groups.rs`) is the closed set of
+named groups. `members()` derives each group's codes from descriptor
+metadata alone: the theme (`DiagnosticKind::category`), the theme's
+kind, the code's language letter, the default severity, `javac_lint` and
+configurability. No descriptor names a group.
+
+| Group                                         | Members                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------- |
+| A tier, such as `style`                       | The codes of the tier's advisory themes                               |
+| `java/<tier>`, `kotlin/<tier>`                | The tier's codes of that language                                     |
+| `all-advisories`                              | The codes of every advisory theme                                     |
+| `java/advisories`, `kotlin/advisories`        | The advisory-theme codes of that language                             |
+| `compiler-warnings`                           | The codes of compiler-rule themes whose default severity is a warning |
+| `xlint:<category>`, such as `xlint:unchecked` | The codes whose `javac_lint` is that `javac -Xlint` category          |
+
+One table gives each tier its themes, so no theme is in two tiers:
+
+| Tier            | Themes             | Subject                                               |
+| --------------- | ------------------ | ----------------------------------------------------- |
+| `correctness`   | `40`–`43` and `45` | The code most likely computes a wrong result or fails |
+| `suspicious`    | `44` and `47`–`49` | Can be intended, but misleads a reader or hides a bug |
+| `nullness`      | `46`               | Advisory nullness checks                              |
+| `unused`        | `50`–`54`          | Unused, redundant and simplifiable code               |
+| `style`         | `60`–`64`          | Naming, layout and idiom                              |
+| `performance`   | `70`               | Runtime cost                                          |
+| `concurrency`   | `71`               | Threads and shared state                              |
+| `resources`     | `72`               | Resources to close or release                         |
+| `serialization` | `73`               | Serialization hazards                                 |
+| `security`      | `74`               | Security hazards                                      |
+| `migration`     | `80`–`81`          | Legacy APIs and platform usage                        |
+| `javadoc`       | `82`               | Documentation comments                                |
+| `design`        | `83`               | Design of types and members                           |
+
+A group holds only codes that are `configurable` at their default level,
+so no group holds a compiler error without an option of its own, the
+stale-model notice or a `Category::Internal` code. An `xlint:` group
+exists for each category that such a code names. `always`, which marks a
+warning javac prints with no category, and the values that start with
+`-`, which name options of their own, form no group. A theme is switched
+under `[lint.categories]` and has no group spelling.
+
+`DiagnosticGroup::parse` reads a group's exact spelling, the one
+`Display` writes. It rejects any other name with `UnknownGroup`, which
+carries the valid name with the fewest edits from it, ignoring case.
+`.vlie.toml` does not read group names.
 
 ### Stage ownership and structural check skipping
 

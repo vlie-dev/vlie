@@ -53,6 +53,7 @@ pub mod memory;
 mod path;
 pub mod phase_spans;
 pub mod scheduler;
+mod spelling;
 pub mod stage_spans;
 mod syntax_kind;
 pub mod testing;
@@ -61,10 +62,10 @@ mod verdict;
 mod version;
 
 pub use diagnostics::{
-    Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticKind, DiagnosticReport,
-    DiagnosticTag, JavacStage, LevelRule, RelatedInformation, Severity, SeverityOverrides,
-    SourceOrigin, TextReplacement, ThemeKind, TypeName, debug_assert_declared_codes,
-    javac_default_lint,
+    Category, Counterpart, Diagnostic, DiagnosticContext, DiagnosticGroup, DiagnosticKind,
+    DiagnosticReport, DiagnosticTag, GroupLanguage, JavacStage, LevelRule, RelatedInformation,
+    Severity, SeverityOverrides, SourceOrigin, TextReplacement, ThemeKind, Tier, TypeName,
+    UnknownGroup, XlintCategory, debug_assert_declared_codes, javac_default_lint,
 };
 pub use file_id::{ContentHash, FileId, FileStamp};
 pub use fixture::{
@@ -99,6 +100,7 @@ pub use path::{
     configured_user_cache_dir, join_path, logical_path, path_from_bytes, path_from_logical,
     replace_root, repo_group_cache_dir, user_cache_dir, user_config_dir,
 };
+pub use spelling::closest_name;
 pub use syntax_kind::SyntaxKind;
 pub use undecodable::{Undecodable, UndecodableSequence};
 pub use verdict::{
