@@ -219,11 +219,17 @@ pub(super) fn run_generation(
                         Err(e) if e.ends_sync() => return Err(e),
                         Ok(retry) => {
                             state.outcome.merge_from(&state.skipped_native);
-                            collect_failed_generator_tasks(
+                            let retry_summary = collect_failed_generator_tasks(
                                 &retry,
                                 &task_owners,
                                 &mut state.outcome,
                             );
+                            if retry_summary.generator_failures == 0
+                                && retry_summary.ignored_compile_failures > 0
+                            {
+                                model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
+                                return Ok(Some(retry));
+                            }
                         }
                         Err(e) => {
                             state.outcome.merge_from(&state.skipped_native);
@@ -235,18 +241,24 @@ pub(super) fn run_generation(
                     }
                 }
                 let before = state.outcome.has_attribution();
-                collect_failed_generator_tasks(&output, &task_owners, &mut state.outcome);
-                if !state.outcome.has_attribution() && !before {
-                    state.outcome.all_failed = true;
+                let summary =
+                    collect_failed_generator_tasks(&output, &task_owners, &mut state.outcome);
+                let only_user_compile_errors = !before
+                    && summary.generator_failures == 0
+                    && summary.ignored_compile_failures > 0;
+                if !only_user_compile_errors {
+                    if !state.outcome.has_attribution() && !before {
+                        state.outcome.all_failed = true;
+                    }
+                    state.outcome.record_reason(
+                        "some of the build's source generators failed; their output is missing"
+                            .to_owned(),
+                    );
+                    options.report_warn(
+                        "Warning: some of the build's source generators failed; their output is \
+                         missing from the model.",
+                    );
                 }
-                state.outcome.record_reason(
-                    "some of the build's source generators failed; their output is missing"
-                        .to_owned(),
-                );
-                options.report_warn(
-                    "Warning: some of the build's source generators failed; their output is \
-                     missing from the model.",
-                );
             }
             if has_skip_native_codegen(model_args) {
                 state.outcome.merge_from(&state.skipped_native);
@@ -470,13 +482,138 @@ fn record_generator_warning(
     }
 }
 
+#[derive(Default)]
+struct FailedTaskSummary {
+    generator_failures: usize,
+    ignored_compile_failures: usize,
+}
+
+/// Returns `true` when `task` is a JVM language compile task rather than a
+/// dedicated source generator (`ksp*`, `kapt*`, `generate*`).
+fn is_compile_task(task: &str) -> bool {
+    let name = task.rsplit(':').next().unwrap_or(task);
+    name.strip_prefix("compile").is_some_and(|rest| {
+        rest.chars().next().is_some_and(char::is_uppercase)
+            && ["Java", "Kotlin", "Groovy", "Scala"]
+                .iter()
+                .any(|lang| rest.contains(lang))
+    })
+}
+
+fn is_java_compile_task(task: &str) -> bool {
+    let name = task.rsplit(':').next().unwrap_or(task);
+    name.strip_prefix("compile").is_some_and(|rest| {
+        rest.chars().next().is_some_and(char::is_uppercase) && rest.contains("Java")
+    })
+}
+
+fn is_gradle_section_boundary(trimmed: &str) -> bool {
+    trimmed.starts_with("Execution failed for task '")
+        || trimmed.starts_with("* What went wrong:")
+        || trimmed.starts_with("* Try:")
+        || trimmed.starts_with("* Get more help")
+        || trimmed.starts_with("* Exception is:")
+        || trimmed.starts_with("BUILD FAILED")
+        || trimmed.starts_with("Deprecated Gradle features")
+        || (trimmed.len() >= 5 && trimmed.bytes().all(|b| b == b'='))
+}
+
+/// Collects the lines belonging to each `Execution failed for task '<task>'.`
+/// block in Gradle's failure report.
+fn parse_task_failure_blocks(stderr: &str) -> FxHashMap<String, Vec<String>> {
+    let mut blocks: FxHashMap<String, Vec<String>> = FxHashMap::default();
+    let mut current_task: Option<String> = None;
+    for line in stderr.lines() {
+        let trimmed = line.trim();
+        if let Some(task) = trimmed
+            .strip_prefix("Execution failed for task '")
+            .and_then(|rest| rest.split_once('\''))
+            .map(|(task, _)| task)
+        {
+            current_task = Some(task.to_owned());
+            blocks.entry(task.to_owned()).or_default();
+            continue;
+        }
+        if is_gradle_section_boundary(trimmed) {
+            current_task = None;
+            continue;
+        }
+        if let Some(task) = &current_task
+            && let Some(lines) = blocks.get_mut(task)
+        {
+            lines.push(line.to_owned());
+        }
+    }
+    blocks
+}
+
+fn line_indicates_annotation_processor_failure(line: &str, is_java_with_owner: bool) -> bool {
+    let trimmed = line.trim();
+    trimmed.contains("An annotation processor threw an uncaught exception")
+        || trimmed.contains("javax.annotation.processing.Processor")
+        || trimmed.contains("Bad service configuration file")
+        || trimmed.contains("Annotation processor '")
+        || trimmed.contains("Could not instantiate an instance of processor")
+        || trimmed.contains("Annotation processing failed")
+        || (is_java_with_owner && trimmed.starts_with("error: "))
+}
+
+fn is_user_source_compile_failure(
+    task: &str,
+    block_lines: Option<&[String]>,
+    full_stderr: &str,
+    has_registered_owner: bool,
+) -> bool {
+    if !is_compile_task(task) {
+        return false;
+    }
+    let Some(lines) = block_lines else {
+        return false;
+    };
+    let is_compilation_cause = lines.iter().any(|line| {
+        let cause = line.trim().trim_start_matches(['>', ' ']);
+        cause.starts_with("Compilation failed")
+            || cause.starts_with("Compilation error")
+            || cause.starts_with("Kotlin compilation failed")
+    });
+    if !is_compilation_cause {
+        return false;
+    }
+    let is_java_with_owner = has_registered_owner && is_java_compile_task(task);
+    let detail_lines: Vec<&str> = lines
+        .iter()
+        .map(String::as_str)
+        .map(str::trim)
+        .filter(|l| {
+            !l.is_empty()
+                && !l.starts_with("> Compilation failed")
+                && !l.starts_with("> Compilation error")
+                && !l.starts_with("> Kotlin compilation failed")
+                && !l.starts_with("> A failure occurred while executing")
+        })
+        .collect();
+    let has_ap_failure = if detail_lines.is_empty() {
+        full_stderr
+            .lines()
+            .any(|line| line_indicates_annotation_processor_failure(line, is_java_with_owner))
+    } else {
+        detail_lines
+            .iter()
+            .any(|line| line_indicates_annotation_processor_failure(line, is_java_with_owner))
+    };
+    !has_ap_failure
+}
+
 fn collect_failed_generator_tasks(
     output: &std::process::Output,
     task_owners: &FxHashMap<String, Vec<(String, String)>>,
     outcome: &mut GenerationOutcome,
-) {
+) -> FailedTaskSummary {
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
+    let failure_blocks = parse_task_failure_blocks(&stderr);
+    let mut seen: FxHashSet<String> = FxHashSet::default();
+    let mut summary = FailedTaskSummary::default();
     for line in stdout.lines().chain(stderr.lines()) {
         let trimmed = line.trim();
         let task = trimmed
@@ -488,15 +625,32 @@ fn collect_failed_generator_tasks(
                     .and_then(|rest| rest.split_once('\''))
                     .map(|(task, _)| task)
             });
-        if let Some(task) = task {
-            if task == ":vlieGenerate" || task.ends_with(":vlieGenerate") {
-                record_vlie_generate_failure(task, outcome);
-            } else {
-                attribute_task_failure(task, task_owners, outcome);
-                outcome.record_reason(format!("source generator task {task} failed"));
-            }
+        let Some(task) = task else {
+            continue;
+        };
+        if !seen.insert(task.to_owned()) {
+            continue;
         }
+        if task == ":vlieGenerate" || task.ends_with(":vlieGenerate") {
+            record_vlie_generate_failure(task, outcome);
+            summary.generator_failures += 1;
+            continue;
+        }
+        let has_registered_owner = task_owners.contains_key(task);
+        if is_user_source_compile_failure(
+            task,
+            failure_blocks.get(task).map(Vec::as_slice),
+            &stderr,
+            has_registered_owner,
+        ) {
+            summary.ignored_compile_failures += 1;
+            continue;
+        }
+        attribute_task_failure(task, task_owners, outcome);
+        outcome.record_reason(format!("source generator task {task} failed"));
+        summary.generator_failures += 1;
     }
+    summary
 }
 
 /// Apply `outcome` to `config`: mark affected compilations
@@ -639,62 +793,5 @@ fn unplannable_vlie_generate(stderr: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn apply_generation_outcome_preserves_one_line_per_module_root_report() {
-        let mut model: ProjectConfig = serde_json::from_str(
-            r#"{
-                "version": 2,
-                "failed_builds": [{
-                    "path": ".",
-                    "error": "module :processor: 1 unresolved or skipped dependency: org.missing:p:1 (annotationProcessor)",
-                    "unresolved_only": true
-                }],
-                "modules": [
-                    {
-                        "id": ":processor",
-                        "path": "processor",
-                        "source_roots": [{"path": "processor/src/main/java", "kind": "source", "language": "java"}],
-                        "compilations": [{"name": "main", "source_roots": ["processor/src/main/java"], "scopes": ["compile"]}]
-                    },
-                    {
-                        "id": ":gen",
-                        "path": "gen",
-                        "source_roots": [
-                            {"path": "gen/src/main/java", "kind": "source", "language": "java"},
-                            {"path": "gen/src/test/java", "kind": "test", "language": "java"}
-                        ],
-                        "compilations": [
-                            {"name": "main", "source_roots": ["gen/src/main/java"], "scopes": ["compile"]},
-                            {"name": "test", "source_roots": ["gen/src/test/java"], "scopes": ["test"]}
-                        ]
-                    }
-                ]
-            }"#,
-        )
-        .unwrap();
-
-        let mut outcome = GenerationOutcome::default();
-        outcome.record_compilation(":processor".into(), "main".into());
-        outcome.record_reason("source generator task :processor:compileJava failed".into());
-        apply_generation_outcome(&mut model, &outcome);
-
-        // Already-reported module must not add duplicate lines to the root entry.
-        assert_eq!(model.failed_builds.len(), 1);
-        assert_eq!(model.failed_builds[0].error.lines().count(), 1);
-        assert!(model.modules[0].compilations[0].generated_sources_incomplete);
-
-        // A module not already listed gets one concise module-prefixed line.
-        let mut extra = GenerationOutcome::default();
-        extra.record_compilation(":gen".into(), "test".into());
-        apply_generation_outcome(&mut model, &extra);
-
-        let lines: Vec<&str> = model.failed_builds[0].error.lines().collect();
-        assert_eq!(lines.len(), 2, "{lines:?}");
-        assert_eq!(lines[1], "module :gen: source generation failed (test)");
-        assert!(!model.modules[1].compilations[0].generated_sources_incomplete);
-        assert!(model.modules[1].compilations[1].generated_sources_incomplete);
-    }
-}
+#[path = "generation_tests.rs"]
+mod tests;
