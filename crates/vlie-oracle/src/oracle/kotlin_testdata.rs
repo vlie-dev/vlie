@@ -389,6 +389,17 @@ fn stage_one_bundle(
     })
 }
 
+fn make_source_root(root_str: &str, lang: &str) -> SourceRootConfig {
+    SourceRootConfig {
+        path: root_str.to_string(),
+        kind: "source".to_string(),
+        language: Some(lang.to_string()),
+        generated: false,
+        package_prefix: None,
+        excludes: Vec::new(),
+    }
+}
+
 fn write_bundle_project(
     project_dir: &Path,
     bundle: &KotlinTestBundle,
@@ -396,146 +407,13 @@ fn write_bundle_project(
     test_deps: &[DependencyConfig],
 ) -> Result<()> {
     let compiler = build_compiler_config(&bundle.directives);
-    let make_root = |root_str: &str, lang: &str| SourceRootConfig {
-        path: root_str.to_string(),
-        kind: "source".to_string(),
-        language: Some(lang.to_string()),
-        generated: false,
-        package_prefix: None,
-        excludes: Vec::new(),
-    };
-
     let uses_compilations = modules
         .iter()
         .any(|m| !m.refines.is_empty() || !m.friends.is_empty());
-
-    let module_configs: Vec<ModuleConfig> = if uses_compilations {
-        let mut seen_names = FxHashSet::default();
-        let unique_modules: Vec<&StagedModule> = modules
-            .iter()
-            .filter(|m| seen_names.insert(m.name.as_str()))
-            .collect();
-        let known_names: FxHashSet<&str> = unique_modules.iter().map(|m| m.name.as_str()).collect();
-        // Keep only acyclic refinement edges in declaration order (earlier modules
-        // are refined by later modules) so the generated model satisfies
-        // `vlie_project`'s refinement graph validation.
-        let mut earlier = FxHashSet::default();
-        let mut valid_refines: FxHashMap<&str, Vec<String>> = FxHashMap::default();
-        let mut refined_names = FxHashSet::default();
-        for m in &unique_modules {
-            let mut parents = Vec::new();
-            for parent in &m.refines {
-                if parent != &m.name
-                    && earlier.contains(parent.as_str())
-                    && !parents.contains(parent)
-                {
-                    parents.push(parent.clone());
-                    refined_names.insert(parent.as_str());
-                }
-            }
-            valid_refines.insert(m.name.as_str(), parents);
-            earlier.insert(m.name.as_str());
-        }
-
-        let mut source_roots = Vec::with_capacity(unique_modules.len() * 2);
-        let mut compilations = Vec::with_capacity(unique_modules.len());
-        for m in &unique_modules {
-            let root_str = m.root.to_string_lossy().into_owned();
-            source_roots.push(make_root(&root_str, "java"));
-            source_roots.push(make_root(&root_str, "kotlin"));
-
-            let mut depends_on = Vec::new();
-            for dep in m.deps.iter().chain(&m.friends) {
-                if dep != &m.name && known_names.contains(dep.as_str()) && !depends_on.contains(dep)
-                {
-                    depends_on.push(dep.clone());
-                }
-            }
-            let mut friend_compilations = Vec::new();
-            for friend in &m.friends {
-                if friend != &m.name
-                    && known_names.contains(friend.as_str())
-                    && !friend_compilations.contains(friend)
-                {
-                    friend_compilations.push(friend.clone());
-                }
-            }
-            let kmp_depends_on = valid_refines.remove(m.name.as_str()).unwrap_or_default();
-            let target_platform = if refined_names.contains(m.name.as_str()) {
-                TargetPlatform::Common
-            } else {
-                TargetPlatform::Jvm
-            };
-            compilations.push(CompilationConfig {
-                name: m.name.clone(),
-                source_roots: vec![root_str],
-                scopes: vec!["compile".to_string()],
-                depends_on,
-                target_platform,
-                friend_compilations,
-                kmp_depends_on,
-                ..Default::default()
-            });
-        }
-        vec![ModuleConfig {
-            id: ":bundle".to_string(),
-            display_name: Some("bundle".to_string()),
-            path: Some(".".to_string()),
-            source_roots,
-            dependencies: test_deps.to_vec(),
-            dependency_refs: Vec::new(),
-            module_deps: Vec::new(),
-            compiler,
-            compilations,
-            java_module: None,
-            declared_java_module: None,
-            coordinates: None,
-            exported_classpath: Vec::new(),
-            exported_classpath_incomplete: false,
-            unresolved_dependencies: Vec::new(),
-        }]
+    let module_configs = if uses_compilations {
+        vec![build_compilation_module(modules, test_deps, compiler)]
     } else {
-        let known_ids: FxHashMap<&str, String> = modules
-            .iter()
-            .map(|m| (m.name.as_str(), format!(":{}", m.name)))
-            .collect();
-        modules
-            .iter()
-            .map(|m| {
-                let root_str = m.root.to_string_lossy().into_owned();
-                let source_roots =
-                    vec![make_root(&root_str, "java"), make_root(&root_str, "kotlin")];
-                let module_deps: Vec<ModuleDepConfig> = m
-                    .deps
-                    .iter()
-                    .filter_map(|dep| {
-                        known_ids.get(dep.as_str()).map(|id| ModuleDepConfig {
-                            id: id.clone(),
-                            scope: "compile".to_string(),
-                            exported: false,
-                            compilation: None,
-                        })
-                    })
-                    .collect();
-                ModuleConfig {
-                    id: format!(":{}", m.name),
-                    display_name: Some(m.name.clone()),
-                    path: Some(root_str),
-                    source_roots,
-                    dependencies: test_deps.to_vec(),
-                    dependency_refs: Vec::new(),
-                    module_deps,
-                    compiler: compiler.clone(),
-                    compilations: Vec::new(),
-                    java_module: None,
-                    declared_java_module: None,
-                    coordinates: None,
-                    exported_classpath: Vec::new(),
-                    exported_classpath_incomplete: false,
-                    unresolved_dependencies: Vec::new(),
-                }
-            })
-            .collect()
+        build_separate_modules(modules, test_deps, compiler.as_ref())
     };
 
     let config = ProjectConfig {
@@ -553,6 +431,143 @@ fn write_bundle_project(
     write_project_config(project_dir, &config).context("writing .vlie/project.json")?;
     let toml = project_dir.join(".vlie.toml");
     fs::write(&toml, all_lints_toml()).with_context(|| format!("writing {}", toml.display()))
+}
+
+fn build_compilation_module(
+    modules: &[StagedModule],
+    test_deps: &[DependencyConfig],
+    compiler: Option<CompilerConfig>,
+) -> ModuleConfig {
+    let mut seen_names = FxHashSet::default();
+    let unique_modules: Vec<&StagedModule> = modules
+        .iter()
+        .filter(|m| seen_names.insert(m.name.as_str()))
+        .collect();
+    let known_names: FxHashSet<&str> = unique_modules.iter().map(|m| m.name.as_str()).collect();
+    // Keep only acyclic refinement edges in declaration order (earlier modules
+    // are refined by later modules) so the generated model satisfies
+    // `vlie_project`'s refinement graph validation.
+    let mut earlier = FxHashSet::default();
+    let mut valid_refines: FxHashMap<&str, Vec<String>> = FxHashMap::default();
+    let mut refined_names = FxHashSet::default();
+    for m in &unique_modules {
+        let mut parents = Vec::new();
+        for parent in &m.refines {
+            if parent != &m.name && earlier.contains(parent.as_str()) && !parents.contains(parent) {
+                parents.push(parent.clone());
+                refined_names.insert(parent.as_str());
+            }
+        }
+        valid_refines.insert(m.name.as_str(), parents);
+        earlier.insert(m.name.as_str());
+    }
+
+    let mut source_roots = Vec::with_capacity(unique_modules.len() * 2);
+    let mut compilations = Vec::with_capacity(unique_modules.len());
+    for m in &unique_modules {
+        let root_str = m.root.to_string_lossy().into_owned();
+        source_roots.push(make_source_root(&root_str, "java"));
+        source_roots.push(make_source_root(&root_str, "kotlin"));
+
+        let mut depends_on = Vec::new();
+        for dep in m.deps.iter().chain(&m.friends) {
+            if dep != &m.name && known_names.contains(dep.as_str()) && !depends_on.contains(dep) {
+                depends_on.push(dep.clone());
+            }
+        }
+        let mut friend_compilations = Vec::new();
+        for friend in &m.friends {
+            if friend != &m.name
+                && known_names.contains(friend.as_str())
+                && !friend_compilations.contains(friend)
+            {
+                friend_compilations.push(friend.clone());
+            }
+        }
+        let kmp_depends_on = valid_refines.remove(m.name.as_str()).unwrap_or_default();
+        let target_platform = if refined_names.contains(m.name.as_str()) {
+            TargetPlatform::Common
+        } else {
+            TargetPlatform::Jvm
+        };
+        compilations.push(CompilationConfig {
+            name: m.name.clone(),
+            source_roots: vec![root_str],
+            scopes: vec!["compile".to_string()],
+            depends_on,
+            target_platform,
+            friend_compilations,
+            kmp_depends_on,
+            ..Default::default()
+        });
+    }
+    ModuleConfig {
+        id: ":bundle".to_string(),
+        display_name: Some("bundle".to_string()),
+        path: Some(".".to_string()),
+        source_roots,
+        dependencies: test_deps.to_vec(),
+        dependency_refs: Vec::new(),
+        module_deps: Vec::new(),
+        compiler,
+        compilations,
+        java_module: None,
+        declared_java_module: None,
+        coordinates: None,
+        exported_classpath: Vec::new(),
+        exported_classpath_incomplete: false,
+        unresolved_dependencies: Vec::new(),
+    }
+}
+
+fn build_separate_modules(
+    modules: &[StagedModule],
+    test_deps: &[DependencyConfig],
+    compiler: Option<&CompilerConfig>,
+) -> Vec<ModuleConfig> {
+    let known_ids: FxHashMap<&str, String> = modules
+        .iter()
+        .map(|m| (m.name.as_str(), format!(":{}", m.name)))
+        .collect();
+    modules
+        .iter()
+        .map(|m| {
+            let root_str = m.root.to_string_lossy().into_owned();
+            let source_roots = vec![
+                make_source_root(&root_str, "java"),
+                make_source_root(&root_str, "kotlin"),
+            ];
+            let module_deps: Vec<ModuleDepConfig> = m
+                .deps
+                .iter()
+                .filter_map(|dep| {
+                    known_ids.get(dep.as_str()).map(|id| ModuleDepConfig {
+                        id: id.clone(),
+                        scope: "compile".to_string(),
+                        exported: false,
+                        compilation: None,
+                    })
+                })
+                .collect();
+            ModuleConfig {
+                id: format!(":{}", m.name),
+                display_name: Some(m.name.clone()),
+                path: Some(root_str),
+                source_roots,
+                dependencies: test_deps.to_vec(),
+                dependency_refs: Vec::new(),
+                module_deps,
+                compiler: compiler.cloned(),
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
+                unresolved_dependencies: Vec::new(),
+            }
+        })
+        .collect()
 }
 
 fn build_compiler_config(directives: &vlie_common::KotlinTestDirectives) -> Option<CompilerConfig> {

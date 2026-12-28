@@ -194,7 +194,7 @@ actual class Foo
     assert!(units[0].is_multiplatform);
     let classes = staged.project_dir.join("classes/u0");
     let args: Vec<String> =
-        runs::kotlinc_args_for_unit(&staged, &units[0], &FxHashMap::default(), &classes)
+        runs::kotlinc_args_for_unit(&staged, &units[0], &runs::PriorOutputs::default(), &classes)
             .unwrap()
             .into_iter()
             .map(|s| s.to_string_lossy().into_owned())

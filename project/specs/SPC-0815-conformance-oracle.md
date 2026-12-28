@@ -295,17 +295,19 @@ section and directive drift:
   `-Xfragment-sources=<fragment>:<path>`, mapping diagnostics back to
   their staged files across all fragments in the unit. `-cp` carries
   prior `deps` and `friends` outputs (after `annotations-13.0.jar` when
-  present), and `-Xfriend-paths=` carries prior `friends` outputs only.
+  present), `-Xfriend-paths=` carries prior `friends` outputs only, and
+  `-Xjava-source-roots=` exposes the source roots of prior Java-only
+  dependency units.
 - Decides each run's verdict in `kotlin_testdata/runs.rs`. A `kotlinc`
   run is a verdict only when it exits `0`, or exits `1` after printing
   an error diagnostic on a staged source file; a printed path names a
   staged file only when it matches the file's path by whole components
-  and no other staged file of the module. A signal, any other exit
-  status (such as `2` for an internal compiler error), an error exit
-  with no source error, or a run that can't start or be read is a failed
-  run. A `vlie check` run is a verdict only when it exits `0` or `1`;
-  any other exit status, a signal, or a run that can't start is a failed
-  run.
+  and no other staged file of the compilation unit (for `vlie check`,
+  the match is over the whole bundle). A signal, any other exit status
+  (such as `2` for an internal compiler error), an error exit with no
+  source error, or a run that can't start or be read is a failed run. A
+  `vlie check` run is a verdict only when it exits `0` or `1`; any other
+  exit status, a signal, or a run that can't start is a failed run.
 - Leaves a bundle with a failed run out of every figure: its files stay
   out of the acceptance denominator and the diagnostics of both tools on
   it enter no count. The report lists each failed run in `failed_runs`

@@ -346,7 +346,12 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
     } in sections
     {
         if kind == KotlinTestSectionKind::Module {
-            let (name, deps, friends, refines) = parse_module_header(&tag);
+            let ParsedModuleHeader {
+                name,
+                deps,
+                friends,
+                refines,
+            } = parse_module_header(&tag);
             let mut files = Vec::new();
             let stripped = strip_kotlin_diagnostic_markers(&body);
             if has_non_comment_code(&stripped) {
@@ -403,12 +408,25 @@ pub fn parse_kotlin_testdata(raw: &str, default_file_name: &str) -> KotlinTestBu
     }
 }
 
-/// Parses `name(deps)(friends)(refines)` into `(name, deps, friends, refines)`.
-fn parse_module_header(raw: &str) -> (String, Vec<String>, Vec<String>, Vec<String>) {
+/// Parsed components of a `// MODULE: name(deps)(friends)(refines)` header.
+struct ParsedModuleHeader {
+    name: String,
+    deps: Vec<String>,
+    friends: Vec<String>,
+    refines: Vec<String>,
+}
+
+/// Parses `name(deps)(friends)(refines)` into its named components.
+fn parse_module_header(raw: &str) -> ParsedModuleHeader {
     let raw = raw.trim();
     let Some((name, rest)) = raw.split_once('(') else {
         let name = raw.split_whitespace().next().unwrap_or("main");
-        return (name.to_string(), Vec::new(), Vec::new(), Vec::new());
+        return ParsedModuleHeader {
+            name: name.to_string(),
+            deps: Vec::new(),
+            friends: Vec::new(),
+            refines: Vec::new(),
+        };
     };
     let name = name.trim();
     let name = if name.is_empty() { "main" } else { name };
@@ -431,7 +449,12 @@ fn parse_module_header(raw: &str) -> (String, Vec<String>, Vec<String>, Vec<Stri
         tail = after[close + 1..].to_string();
     }
     let [deps, friends, refines] = groups;
-    (name.to_string(), deps, friends, refines)
+    ParsedModuleHeader {
+        name: name.to_string(),
+        deps,
+        friends,
+        refines,
+    }
 }
 
 fn classify_file(name: &str, body: &str) -> Option<(Language, String)> {

@@ -407,3 +407,215 @@ fn multiplatform_unit_runs_kotlinc_once_and_maps_diagnostics_across_fragments() 
         ]
     );
 }
+
+#[test]
+fn kotlinc_args_put_deps_and_friends_on_cp_but_only_friends_on_friend_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let app_root = dir.path().join("src/app");
+    let app_kt = app_root.join("App.kt");
+    let dep_out = dir.path().join("classes/dep");
+    let friend_out = dir.path().join("classes/friend");
+    let app_out = dir.path().join("classes/app");
+    let test = StagedTest {
+        name: "friends.kt".to_string(),
+        project_dir: dir.path().to_path_buf(),
+        bundle: parse_kotlin_testdata("fun f() {}\n", "App.kt"),
+        annotations: None,
+        modules: vec![StagedModule {
+            name: "app".to_string(),
+            deps: vec!["dep".to_string()],
+            friends: vec!["friend".to_string()],
+            refines: Vec::new(),
+            root: app_root,
+            files: vec![("friends.kt::App.kt".to_string(), app_kt, Language::Kotlin)],
+        }],
+    };
+    let units = compilation_units(&test.modules);
+    assert_eq!(units.len(), 1);
+    let mut prior = PriorOutputs::default();
+    prior.classes.insert("dep", dep_out.clone());
+    prior.classes.insert("friend", friend_out.clone());
+
+    let args: Vec<String> = kotlinc_args_for_unit(&test, &units[0], &prior, &app_out)
+        .unwrap()
+        .into_iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    let cp_idx = args.iter().position(|a| a == "-cp").expect("-cp flag");
+    let cp_entries: Vec<PathBuf> = std::env::split_paths(&args[cp_idx + 1]).collect();
+    assert_eq!(cp_entries, vec![dep_out, friend_out.clone()]);
+    assert!(
+        args.contains(&format!("-Xfriend-paths={}", friend_out.display())),
+        "{args:?}"
+    );
+    assert!(
+        !args
+            .iter()
+            .any(|a| a.starts_with("-Xfriend-paths=") && a.contains("classes/dep")),
+        "{args:?}"
+    );
+}
+
+#[test]
+fn compilation_units_separate_lib_and_app_kmp_components_and_chain_cp() {
+    let dir = tempfile::tempdir().unwrap();
+    let module = |name: &str, deps: &[&str], refines: &[&str]| StagedModule {
+        name: name.to_string(),
+        deps: deps.iter().map(|s| (*s).to_string()).collect(),
+        friends: Vec::new(),
+        refines: refines.iter().map(|s| (*s).to_string()).collect(),
+        root: dir.path().join(name),
+        files: vec![(
+            format!("{name}.kt"),
+            dir.path().join(name).join(format!("{name}.kt")),
+            Language::Kotlin,
+        )],
+    };
+    let test = StagedTest {
+        name: "lib_app.kt".to_string(),
+        project_dir: dir.path().to_path_buf(),
+        bundle: parse_kotlin_testdata("fun f() {}\n", "lib_app.kt"),
+        annotations: None,
+        modules: vec![
+            module("lib-common", &[], &[]),
+            module("lib-platform", &[], &["lib-common"]),
+            module("app-common", &["lib-common"], &[]),
+            module("app-platform", &["lib-platform"], &["app-common"]),
+        ],
+    };
+
+    let units = compilation_units(&test.modules);
+    assert_eq!(units.len(), 2);
+    let unit0_names: Vec<&str> = units[0].modules.iter().map(|m| m.name.as_str()).collect();
+    let unit1_names: Vec<&str> = units[1].modules.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(unit0_names, vec!["lib-common", "lib-platform"]);
+    assert_eq!(unit1_names, vec!["app-common", "app-platform"]);
+    assert!(units[0].is_multiplatform);
+    assert!(units[1].is_multiplatform);
+
+    let lib_out = dir.path().join("classes/m0");
+    let app_out = dir.path().join("classes/m1");
+    let mut prior = PriorOutputs::default();
+    prior.classes.insert("lib-common", lib_out.clone());
+    prior.classes.insert("lib-platform", lib_out.clone());
+
+    let args: Vec<String> = kotlinc_args_for_unit(&test, &units[1], &prior, &app_out)
+        .unwrap()
+        .into_iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    let cp_idx = args.iter().position(|a| a == "-cp").expect("-cp flag");
+    let cp_entries: Vec<PathBuf> = std::env::split_paths(&args[cp_idx + 1]).collect();
+    assert_eq!(cp_entries, vec![lib_out]);
+    assert!(
+        args.contains(&"-Xfragments=app-common,app-platform".to_string()),
+        "{args:?}"
+    );
+    assert!(
+        args.contains(&"-Xfragment-refines=app-platform:app-common".to_string()),
+        "{args:?}"
+    );
+}
+
+#[test]
+fn compilation_units_cover_three_level_hmpp_chain_and_java_only_dep_ordering() {
+    let dir = tempfile::tempdir().unwrap();
+    let kt_mod = |name: &str, deps: &[&str], refines: &[&str]| StagedModule {
+        name: name.to_string(),
+        deps: deps.iter().map(|s| (*s).to_string()).collect(),
+        friends: Vec::new(),
+        refines: refines.iter().map(|s| (*s).to_string()).collect(),
+        root: dir.path().join(name),
+        files: vec![(
+            format!("{name}.kt"),
+            dir.path().join(name).join(format!("{name}.kt")),
+            Language::Kotlin,
+        )],
+    };
+
+    // Three-level HMPP: common <- intermediate <- main.
+    let hmpp = StagedTest {
+        name: "hmpp.kt".to_string(),
+        project_dir: dir.path().to_path_buf(),
+        bundle: parse_kotlin_testdata("fun f() {}\n", "hmpp.kt"),
+        annotations: None,
+        modules: vec![
+            kt_mod("common", &[], &[]),
+            kt_mod("intermediate", &[], &["common"]),
+            kt_mod("main", &[], &["intermediate"]),
+        ],
+    };
+    let hmpp_units = compilation_units(&hmpp.modules);
+    assert_eq!(hmpp_units.len(), 1);
+    assert!(hmpp_units[0].is_multiplatform);
+    let hmpp_args: Vec<String> = kotlinc_args_for_unit(
+        &hmpp,
+        &hmpp_units[0],
+        &PriorOutputs::default(),
+        &dir.path().join("classes/hmpp"),
+    )
+    .unwrap()
+    .into_iter()
+    .map(|s| s.to_string_lossy().into_owned())
+    .collect();
+    assert!(
+        hmpp_args.contains(&"-Xfragments=common,intermediate,main".to_string()),
+        "{hmpp_args:?}"
+    );
+    assert!(
+        hmpp_args.contains(&"-Xfragment-refines=intermediate:common".to_string()),
+        "{hmpp_args:?}"
+    );
+    assert!(
+        hmpp_args.contains(&"-Xfragment-refines=main:intermediate".to_string()),
+        "{hmpp_args:?}"
+    );
+
+    // Interleaved Java-only dependency: m1-common, m2-jvm (Java), m3-jvm(m2-jvm)()(m1-common), m4-jvm(m3-jvm).
+    let java_root = dir.path().join("m2-jvm");
+    let java_dep = StagedModule {
+        name: "m2-jvm".to_string(),
+        deps: Vec::new(),
+        friends: Vec::new(),
+        refines: Vec::new(),
+        root: java_root.clone(),
+        files: vec![(
+            "Ann.java".to_string(),
+            java_root.join("Ann.java"),
+            Language::Java,
+        )],
+    };
+    let mixed = StagedTest {
+        name: "mixed.kt".to_string(),
+        project_dir: dir.path().to_path_buf(),
+        bundle: parse_kotlin_testdata("fun f() {}\n", "mixed.kt"),
+        annotations: None,
+        modules: vec![
+            kt_mod("m1-common", &[], &[]),
+            java_dep,
+            kt_mod("m3-jvm", &["m2-jvm"], &["m1-common"]),
+            kt_mod("m4-jvm", &["m3-jvm"], &[]),
+        ],
+    };
+    let units = compilation_units(&mixed.modules);
+    let unit_names: Vec<Vec<&str>> = units
+        .iter()
+        .map(|u| u.modules.iter().map(|m| m.name.as_str()).collect())
+        .collect();
+    assert_eq!(
+        unit_names,
+        vec![vec!["m2-jvm"], vec!["m1-common", "m3-jvm"], vec!["m4-jvm"],]
+    );
+    let mut prior = PriorOutputs::default();
+    prior.java_roots.insert("m2-jvm", java_root.clone());
+    let args: Vec<String> =
+        kotlinc_args_for_unit(&mixed, &units[1], &prior, &dir.path().join("classes/m1"))
+            .unwrap()
+            .into_iter()
+            .map(|s| s.to_string_lossy().into_owned())
+            .collect();
+    assert!(
+        args.contains(&format!("-Xjava-source-roots={}", java_root.display())),
+        "{args:?}"
+    );
+}

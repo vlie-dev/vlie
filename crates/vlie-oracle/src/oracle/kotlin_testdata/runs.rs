@@ -122,11 +122,20 @@ pub(super) fn compilation_units(modules: &[StagedModule]) -> Vec<CompilationUnit
         .collect()
 }
 
+/// Outputs and Java-only source roots produced by earlier compilation units.
+#[derive(Default)]
+pub(super) struct PriorOutputs<'a> {
+    /// Compiled class output directory per earlier module name.
+    pub(super) classes: FxHashMap<&'a str, PathBuf>,
+    /// Source root directory per earlier Java-only module name.
+    pub(super) java_roots: FxHashMap<&'a str, PathBuf>,
+}
+
 /// Builds the `kotlinc` argument list for one [`CompilationUnit`].
 pub(super) fn kotlinc_args_for_unit(
     test: &StagedTest,
     unit: &CompilationUnit<'_>,
-    outputs: &FxHashMap<&str, PathBuf>,
+    prior: &PriorOutputs<'_>,
     classes: &Path,
 ) -> Result<Vec<OsString>> {
     let mut args: Vec<OsString> = Vec::new();
@@ -168,16 +177,22 @@ pub(super) fn kotlinc_args_for_unit(
 
     let mut dep_paths: Vec<PathBuf> = Vec::new();
     let mut friend_paths: Vec<PathBuf> = Vec::new();
+    let mut java_dep_roots: Vec<PathBuf> = Vec::new();
     for module in &unit.modules {
         for dep in module.deps.iter().chain(&module.friends) {
-            if let Some(path) = outputs.get(dep.as_str())
+            if let Some(path) = prior.classes.get(dep.as_str())
                 && !dep_paths.contains(path)
             {
                 dep_paths.push(path.clone());
             }
+            if let Some(root) = prior.java_roots.get(dep.as_str())
+                && !java_dep_roots.contains(root)
+            {
+                java_dep_roots.push(root.clone());
+            }
         }
         for friend in &module.friends {
-            if let Some(path) = outputs.get(friend.as_str())
+            if let Some(path) = prior.classes.get(friend.as_str())
                 && !friend_paths.contains(path)
             {
                 friend_paths.push(path.clone());
@@ -202,6 +217,12 @@ pub(super) fn kotlinc_args_for_unit(
             friends.join(",")
         )));
     }
+    for root in &java_dep_roots {
+        args.push(OsString::from(format!(
+            "-Xjava-source-roots={}",
+            root.display()
+        )));
+    }
 
     args.push(OsString::from("-d"));
     args.push(classes.as_os_str().to_os_string());
@@ -224,7 +245,7 @@ pub(super) fn kotlinc_args_for_unit(
 /// run that holds no verdict.
 pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<ToolRun> {
     let mut diagnostics = Vec::new();
-    let mut outputs: FxHashMap<&str, PathBuf> = FxHashMap::default();
+    let mut prior = PriorOutputs::default();
     let units = compilation_units(&test.modules);
 
     for (idx, unit) in units.iter().enumerate() {
@@ -234,12 +255,24 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
             .flat_map(|m| m.files.iter())
             .any(|(_, _, l)| *l == Language::Kotlin);
         if !has_kt {
+            let has_java = unit
+                .modules
+                .iter()
+                .flat_map(|m| m.files.iter())
+                .any(|(_, _, l)| *l == Language::Java);
+            if has_java {
+                for module in &unit.modules {
+                    prior
+                        .java_roots
+                        .insert(module.name.as_str(), module.root.clone());
+                }
+            }
             continue;
         }
         let classes = test.project_dir.join("classes").join(format!("m{idx}"));
         fs::create_dir_all(&classes)?;
 
-        let args = kotlinc_args_for_unit(test, unit, &outputs, &classes)?;
+        let args = kotlinc_args_for_unit(test, unit, &prior, &classes)?;
         let output = Command::new(kotlinc)
             .args(&args)
             .output()
@@ -273,7 +306,7 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
             )));
         }
         for module in &unit.modules {
-            outputs.insert(module.name.as_str(), classes.clone());
+            prior.classes.insert(module.name.as_str(), classes.clone());
         }
     }
 
