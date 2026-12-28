@@ -30,24 +30,37 @@ case "$format" in
         export DEBIAN_FRONTEND=noninteractive
         install_package() { apt-get install --yes "$1"; }
         remove_package() { apt-get remove --yes vlie; }
-        installed() {
-            [ "$(dpkg-query --show --showformat='${db:Status-Status}' vlie 2>/dev/null)" = installed ]
+        # No record in any state, such as `unpacked` or `config-files`:
+        # `dpkg-query` exits 1 for a package it doesn't know.
+        unrecorded() {
+            if status=$(dpkg-query --show --showformat='${db:Status-Status}' vlie 2>/dev/null); then
+                [ "$status" = not-installed ]
+            else
+                [ $? -eq 1 ]
+            fi
         }
         installed_version() { dpkg-query --show --showformat='${Version}' vlie; }
         owner() {
             found=$(dpkg-query --search "$1") || return 1
             printf '%s\n' "${found%%:*}"
         }
-        license=$root/usr/share/doc/vlie/copyright
+        documents=$root/usr/share/doc/vlie
+        license=$documents/copyright
         names_floor() { grep -Fq "libc6 (>= $floor)"; }
         ;;
     rpm)
         install_package() { dnf install --assumeyes "$1"; }
         remove_package() { dnf remove --assumeyes vlie; }
-        installed() { rpm --query vlie >/dev/null 2>&1; }
+        unrecorded() {
+            if record=$(rpm --query vlie 2>&1); then
+                return 1
+            fi
+            [ "$record" = "package vlie is not installed" ]
+        }
         installed_version() { rpm --query --queryformat '%{VERSION}' vlie; }
         owner() { rpm --query --queryformat '%{NAME}' --file "$1"; }
-        license=$root/usr/share/licenses/vlie/LICENSE
+        documents=$root/usr/share/licenses/vlie
+        license=$documents/LICENSE
         names_floor() {
             grep -Eq "nothing provides glibc >= $(printf '%s' "$floor" | sed 's/\./\\./g')([^0-9.]|\$)"
         }
@@ -55,13 +68,16 @@ case "$format" in
     *) fail "unknown package format: $format" ;;
 esac
 
-# Fails unless neither an executable, nor the license, nor a package record is
-# left.
+# Fails unless nothing of the package is left: neither executable, nor the
+# directory of its license and notices, not even as a dangling link, nor a
+# package record.
 absent() {
-    for path in "$root/usr/bin/vlie" "$root/usr/bin/vlied" "$license"; do
-        [ ! -e "$path" ] || fail "$1 left $path"
+    for path in "$root/usr/bin/vlie" "$root/usr/bin/vlied" "$documents"; do
+        if [ -e "$path" ] || [ -L "$path" ]; then
+            fail "$1 left $path"
+        fi
     done
-    ! installed || fail "$1 left the package installed"
+    unrecorded || fail "$1 left a package record, or the database cannot be read"
 }
 
 expect_version() {

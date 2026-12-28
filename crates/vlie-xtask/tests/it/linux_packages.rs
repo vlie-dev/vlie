@@ -182,11 +182,19 @@ echo "$*" >> "$DOCKER_LOG"
 const PACKAGE_MANAGER: &str = r#"#!/bin/sh
 root=${PACKAGE_ROOT:?}
 state=$root/state
+# A dangling link at `$LEFTOVER`, which a check for the file behind it misses.
+leave_over() {
+  if [ -n "${LEFTOVER:-}" ]; then
+    mkdir -p "$(dirname "$root/$LEFTOVER")"
+    ln -s /nonexistent "$root/$LEFTOVER"
+  fi
+}
 case "${0##*/}" in
   apt-get | dnf)
     if [ "$1" = install ]; then
       if [ -n "${REFUSAL:-}" ]; then
         if [ -n "${PARTIAL:-}" ]; then echo 0 > "$state"; fi
+        leave_over
         echo "$REFUSAL"; exit 100
       fi
       case "$3" in
@@ -194,127 +202,237 @@ case "${0##*/}" in
         *) if [ -z "${NO_UPGRADE:-}" ]; then echo "$NEW_VERSION" > "$state"; fi ;;
       esac
       mkdir -p "$root/usr/bin" "$root/usr/share/doc/vlie" "$root/usr/share/licenses/vlie"
-      cp "$root/vlie" "$root/usr/bin/vlie"
-      cp "$root/vlie" "$root/usr/bin/vlied"
+      cp "${0%/*}/vlie" "$root/usr/bin/vlie"
+      cp "${0%/*}/vlie" "$root/usr/bin/vlied"
       touch "$root/usr/share/doc/vlie/copyright" "$root/usr/share/licenses/vlie/LICENSE"
     else
       if [ -z "${KEEP_FILES:-}" ]; then
         rm -f "$root/usr/bin/vlie" "$root/usr/bin/vlied" \
           "$root/usr/share/doc/vlie/copyright" "$root/usr/share/licenses/vlie/LICENSE"
+        rmdir "$root/usr/share/doc/vlie" "$root/usr/share/licenses/vlie"
       fi
       if [ -z "${KEEP_RECORD:-}" ]; then rm -f "$state"; fi
+      leave_over
     fi ;;
   dpkg-query | rpm)
     case "$*" in
       *--search* | *--file*)
         if [ "${0##*/}" = rpm ]; then printf vlie; else echo "vlie: $3"; fi ;;
-      *Status-Status*) [ -f "$state" ] && printf installed ;;
+      *Status-Status*)
+        if [ -n "${DATABASE_ERROR:-}" ]; then echo "$DATABASE_ERROR" >&2; exit 2; fi
+        [ -f "$state" ] || exit 1
+        printf %s "${STATUS:-installed}" ;;
       *Version* | *VERSION*)
         if [ -n "${QUERY_FAILS:-}" ] && ! grep -qx 0.0.0 "$state"; then exit 1; fi
         printf %s "$(cat "$state")" ;;
-      *) [ -f "$state" ] ;;
+      *)
+        if [ -n "${DATABASE_ERROR:-}" ]; then echo "$DATABASE_ERROR"; exit 1; fi
+        if [ -f "$state" ]; then echo vlie; else echo "package vlie is not installed"; exit 1; fi ;;
     esac ;;
   getconf) echo "glibc ${GLIBC:-2.31}" ;;
 esac
 "#;
 
-fn check_package(mode: &str, format: &str, env: &[(&str, &str)]) -> Result<Output> {
-    let dir = tempfile::tempdir()?;
-    let root = dir.path();
-    let bin = root.join("bin");
-    fs::create_dir(&bin)?;
-    for name in ["apt-get", "dnf", "dpkg-query", "rpm", "getconf"] {
-        write_executable(&bin.join(name), PACKAGE_MANAGER)?;
+/// The stubs, written once for a test's cases: each program is a process of its
+/// own to write, which adds up on a loaded machine.
+struct Container(tempfile::TempDir);
+
+impl Container {
+    fn new() -> Result<Self> {
+        let bin = tempfile::tempdir()?;
+        let manager = bin.path().join("apt-get");
+        write_executable(&manager, PACKAGE_MANAGER)?;
+        for name in ["dnf", "dpkg-query", "rpm", "getconf"] {
+            symlink(&manager, bin.path().join(name))?;
+        }
+        write_executable(&bin.path().join("vlie"), "#!/bin/sh\necho 'vlie 0.0.2'\n")?;
+        Ok(Self(bin))
     }
-    write_executable(&root.join("vlie"), "#!/bin/sh\necho 'vlie 0.0.2'\n")?;
-    // Fedora's layout: `sbin` links to `bin` and comes first on PATH.
-    fs::create_dir_all(root.join("usr/bin"))?;
-    symlink("bin", root.join("usr/sbin"))?;
-    let mut path = root.join("usr/sbin").into_os_string();
-    path.push(":");
-    path.push(root.join("usr/bin"));
-    path.push(":");
-    path.push(prepend_path(&bin)?);
-    Ok(Command::new("sh")
-        .arg(repo_root()?.join("tools/check-linux-package.sh"))
-        .args([mode, format, "0.0.2", "0.0.2", "2.35"])
-        .env("PATH", path)
-        .env("PACKAGE_ROOT", root)
-        .env("NEW_VERSION", "0.0.2")
-        .envs(env.iter().copied())
-        .output()?)
+
+    /// Runs the container check against a fresh file system.
+    fn check(&self, mode: &str, format: &str, env: &[(&str, &str)]) -> Result<Output> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path();
+        // Fedora's layout: `sbin` links to `bin` and comes first on PATH.
+        fs::create_dir_all(root.join("usr/bin"))?;
+        symlink("bin", root.join("usr/sbin"))?;
+        let mut path = root.join("usr/sbin").into_os_string();
+        path.push(":");
+        path.push(root.join("usr/bin"));
+        path.push(":");
+        path.push(prepend_path(self.0.path())?);
+        Ok(Command::new("sh")
+            .arg(repo_root()?.join("tools/check-linux-package.sh"))
+            .args([mode, format, "0.0.2", "0.0.2", "2.35"])
+            .env("PATH", path)
+            .env("PACKAGE_ROOT", root)
+            .env("NEW_VERSION", "0.0.2")
+            .envs(env.iter().copied())
+            .output()?)
+    }
+
+    /// Checks that each case passes, or fails with the given message.
+    fn expect(&self, mode: &str, format: &str, cases: &[Case<'_>]) -> Result<()> {
+        for &(env, message) in cases {
+            let res = self.check(mode, format, env)?;
+            let stderr = String::from_utf8_lossy(&res.stderr);
+            assert_eq!(
+                res.status.success(),
+                message.is_none(),
+                "{format} {env:?}: {stderr}"
+            );
+            if let Some(message) = message {
+                assert!(stderr.contains(message), "{format} {env:?}: {stderr}");
+            }
+        }
+        Ok(())
+    }
 }
 
 /// One run of the container check: the environment, and the message it fails
 /// with, if it does.
 type Case<'a> = (&'a [(&'a str, &'a str)], Option<&'a str>);
 
-fn expect_checks(mode: &str, format: &str, cases: &[Case<'_>]) -> Result<()> {
-    for &(env, message) in cases {
-        let res = check_package(mode, format, env)?;
-        let stderr = String::from_utf8_lossy(&res.stderr);
-        assert_eq!(
-            res.status.success(),
-            message.is_none(),
-            "{format} {env:?}: {stderr}"
-        );
-        if let Some(message) = message {
-            assert!(stderr.contains(message), "{format} {env:?}: {stderr}");
-        }
+/// A file of each part of the package's payload, as `LEFTOVER` paths.
+fn leftovers(format: &str) -> [&'static str; 3] {
+    let notices = if format == "deb" {
+        "usr/share/doc/vlie/THIRD-PARTY-NOTICES.txt"
+    } else {
+        "usr/share/licenses/vlie/THIRD-PARTY-NOTICES.txt"
+    };
+    ["usr/bin/vlie", "usr/bin/vlied", notices]
+}
+
+#[test]
+fn a_package_record_in_any_state_is_not_absence() -> Result<()> {
+    let container = Container::new()?;
+    let refusal = "vlie : Depends: libc6 (>= 2.35) but 2.31 is to be installed";
+    for status in [
+        "unpacked",
+        "half-configured",
+        "half-installed",
+        "config-files",
+    ] {
+        let residual = [("REFUSAL", refusal), ("PARTIAL", "1"), ("STATUS", status)];
+        container.expect(
+            "refused",
+            "deb",
+            &[(&residual, Some("left a package record"))],
+        )?;
+        let removal = [("KEEP_RECORD", "1"), ("STATUS", status)];
+        container.expect(
+            "lifecycle",
+            "deb",
+            &[(&removal, Some("left a package record"))],
+        )?;
+    }
+    let forgotten = [
+        ("REFUSAL", refusal),
+        ("PARTIAL", "1"),
+        ("STATUS", "not-installed"),
+    ];
+    container.expect("refused", "deb", &[(&forgotten, None)])?;
+    // A database that cannot be read shows nothing about the package.
+    for (format, refusal) in [
+        ("deb", refusal),
+        ("rpm", "nothing provides glibc >= 2.35 needed by vlie"),
+    ] {
+        let unreadable = [
+            ("REFUSAL", refusal),
+            ("DATABASE_ERROR", "error: cannot open database"),
+        ];
+        container.expect("refused", format, &[(&unreadable, Some("cannot be read"))])?;
     }
     Ok(())
 }
 
-#[test]
-fn linux_package_lifecycle_requires_the_exact_version_and_a_clean_removal() -> Result<()> {
-    for format in ["deb", "rpm"] {
-        expect_checks(
+fn expect_lifecycle(format: &str) -> Result<()> {
+    let container = Container::new()?;
+    container.expect(
+        "lifecycle",
+        format,
+        &[
+            (&[], None),
+            (&[("NO_UPGRADE", "1")], Some("is '0.0.0', expected '0.0.2'")),
+            (&[("NEW_VERSION", "0.0.3")], Some("is '0.0.3'")),
+            (&[("QUERY_FAILS", "1")], Some("cannot query")),
+            (&[("KEEP_FILES", "1")], Some("removing the package left")),
+            (&[("KEEP_RECORD", "1")], Some("left a package record")),
+        ],
+    )?;
+    for leftover in leftovers(format) {
+        container.expect(
             "lifecycle",
             format,
-            &[
-                (&[], None),
-                (&[("NO_UPGRADE", "1")], Some("is '0.0.0', expected '0.0.2'")),
-                (&[("NEW_VERSION", "0.0.3")], Some("is '0.0.3'")),
-                (&[("QUERY_FAILS", "1")], Some("cannot query")),
-                (&[("KEEP_FILES", "1")], Some("removing the package left")),
-                (&[("KEEP_RECORD", "1")], Some("left the package installed")),
-            ],
+            &[(&[("LEFTOVER", leftover)], Some("removing the package left"))],
         )?;
     }
     Ok(())
 }
 
 #[test]
-fn an_older_glibc_refuses_the_package_and_names_the_floor() -> Result<()> {
-    let apt = "The following packages have unmet dependencies:\n vlie : Depends: libc6 (>= 2.35) but 2.31-13+deb11u11 is to be installed\nE: Unable to correct problems, you have held broken packages.";
-    let dnf = "Error: \n Problem: conflicting requests\n  - nothing provides glibc >= 2.35 needed by vlie-0.0.2-1.x86_64 from @commandline";
-    for (format, refusal) in [("deb", apt), ("rpm", dnf)] {
-        let other_floor = refusal.replace("2.35", "2.99");
-        expect_checks(
+fn a_deb_upgrades_to_the_exact_version_and_removes_cleanly() -> Result<()> {
+    expect_lifecycle("deb")
+}
+
+#[test]
+fn an_rpm_upgrades_to_the_exact_version_and_removes_cleanly() -> Result<()> {
+    expect_lifecycle("rpm")
+}
+
+fn expect_refusal(format: &str, refusal: &str) -> Result<()> {
+    let container = Container::new()?;
+    let other_floor = refusal.replace("2.35", "2.99");
+    container.expect(
+        "refused",
+        format,
+        &[
+            (&[("REFUSAL", refusal)], None),
+            (&[("REFUSAL", &other_floor)], Some("does not name")),
+            (
+                &[("REFUSAL", "E: Unable to locate package")],
+                Some("does not name"),
+            ),
+            (
+                &[("REFUSAL", refusal), ("GLIBC", "2.35")],
+                Some("is not older"),
+            ),
+            (
+                &[("REFUSAL", refusal), ("GLIBC", "2.39")],
+                Some("is not older"),
+            ),
+            (
+                &[("REFUSAL", refusal), ("PARTIAL", "1")],
+                Some("left a package record"),
+            ),
+            (&[], Some("installed the package")),
+        ],
+    )?;
+    for leftover in leftovers(format) {
+        container.expect(
             "refused",
             format,
-            &[
-                (&[("REFUSAL", refusal)], None),
-                (&[("REFUSAL", &other_floor)], Some("does not name")),
-                (
-                    &[("REFUSAL", "E: Unable to locate package")],
-                    Some("does not name"),
-                ),
-                (
-                    &[("REFUSAL", refusal), ("GLIBC", "2.35")],
-                    Some("is not older"),
-                ),
-                (
-                    &[("REFUSAL", refusal), ("GLIBC", "2.39")],
-                    Some("is not older"),
-                ),
-                (
-                    &[("REFUSAL", refusal), ("PARTIAL", "1")],
-                    Some("left the package installed"),
-                ),
-                (&[], Some("installed the package")),
-            ],
+            &[(
+                &[("REFUSAL", refusal), ("LEFTOVER", leftover)],
+                Some("the refused package left"),
+            )],
         )?;
     }
     Ok(())
+}
+
+#[test]
+fn an_older_glibc_refuses_a_deb_and_names_the_floor() -> Result<()> {
+    expect_refusal(
+        "deb",
+        "The following packages have unmet dependencies:\n vlie : Depends: libc6 (>= 2.35) but 2.31-13+deb11u11 is to be installed\nE: Unable to correct problems, you have held broken packages.",
+    )
+}
+
+#[test]
+fn an_older_glibc_refuses_an_rpm_and_names_the_floor() -> Result<()> {
+    expect_refusal(
+        "rpm",
+        "Error: \n Problem: conflicting requests\n  - nothing provides glibc >= 2.35 needed by vlie-0.0.2-1.x86_64 from @commandline",
+    )
 }

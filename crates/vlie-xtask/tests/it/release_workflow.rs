@@ -7,10 +7,11 @@
 
 use std::fmt::Write as _;
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::json;
 
 use crate::executable::write_executable;
@@ -530,6 +531,14 @@ fn linux_packages_are_built_checksummed_attested_and_verified_before_publication
 
 // --- VerifyRelease ---
 
+fn on_path(name: &str) -> Result<PathBuf> {
+    let path = std::env::var_os("PATH").context("PATH is set")?;
+    std::env::split_paths(&path)
+        .map(|dir| dir.join(name))
+        .find(|candidate| candidate.is_file())
+        .with_context(|| format!("{name} is not on PATH"))
+}
+
 struct VerifyReleaseFixture {
     _tmp: tempfile::TempDir,
     assets: PathBuf,
@@ -752,6 +761,51 @@ fn release_verify_rejects_tampered_missing_mismatched_and_wrong_count_assets() -
             String::from_utf8_lossy(&res.stderr)
                 .contains("expected 8 archives, 8 VSIX files and 4 Linux packages")
         );
+    }
+    Ok(())
+}
+
+#[test]
+fn release_verify_requires_a_whole_checksum_record_with_either_checksum_tool() -> Result<()> {
+    const ASSET: &str = "vlie-0.0.2-linux-arm64.rpm";
+    for tool in ["sha256sum", "shasum"] {
+        let f = VerifyReleaseFixture::new()?;
+        // A PATH with one of the two checksum tools.
+        let only = f.assets.with_file_name("only");
+        fs::create_dir(&only)?;
+        for name in ["bash", "cat", "grep", "jq", tool] {
+            symlink(on_path(name)?, only.join(name))?;
+        }
+        let mut path = f.bin.clone().into_os_string();
+        path.push(":");
+        path.push(&only);
+        let path = path.to_str().context("PATH is UTF-8")?;
+        let sums = fs::read_to_string(f.assets.join("SHA256SUMS"))?;
+        let res = f.run("v0.0.2", &[("PATH", path)])?;
+        assert!(
+            res.status.success(),
+            "{tool}: {}",
+            String::from_utf8_lossy(&res.stderr)
+        );
+        let record = sums
+            .lines()
+            .find(|line| line.ends_with(ASSET))
+            .context("the asset's record")?;
+        let digest = record.split_whitespace().next().context("a digest")?;
+        for malformed in [
+            format!("{}  {ASSET}", &digest[1..]),
+            format!("z{}  {ASSET}", &digest[1..]),
+            format!("{digest} {ASSET}"),
+            format!("{digest}  ./{ASSET}"),
+            format!("# {ASSET}"),
+        ] {
+            fs::write(
+                f.assets.join("SHA256SUMS"),
+                sums.replace(record, &malformed),
+            )?;
+            let res = f.run("v0.0.2", &[("PATH", path)])?;
+            assert!(!res.status.success(), "{tool}: {malformed}");
+        }
     }
     Ok(())
 }

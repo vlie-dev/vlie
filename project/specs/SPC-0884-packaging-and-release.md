@@ -135,10 +135,12 @@ package. The package database must then record exactly the version that
 `xtask release-version <version> package` prints and own both
 executables, `vlie version` must match the release, and `vlied` must
 start. Removing the package must leave neither executable, nor the
-license, nor a package record. In `debian:11` and `almalinux:9`, whose
-glibc is older than the floor, the install must fail, name the floor as
-the unmet `libc6` or `glibc` dependency, and leave no file or package
-record. A failure blocks publication.
+directory that holds the license and notices, not even as a dangling
+link, nor a package record in any state. A package database that cannot
+be read fails the check. In `debian:11` and `almalinux:9`, whose glibc
+is older than the floor, the install must fail, name the floor as the
+unmet `libc6` or `glibc` dependency, and leave none of those files or
+records. A failure blocks publication.
 
 ### Native artifact smoke test
 
@@ -512,24 +514,27 @@ a signed tag run continues to `draft`, which needs `verify`,
 verification (`verify-cargo-install`).
 
 `tools/verify-release.sh <tag-or-ref> <dir> [<owner/repo>]` checks
-`SHA256SUMS`, requires 8 archives, 8 VSIX files and 4 Linux packages,
-and for each asset runs `gh attestation verify` (GitHub CLI 2.68 or
-later) against the repository, the `release.yml` signer workflow, and
-the source ref (`refs/tags/<tag>` for a bare tag). It then verifies the
-CycloneDX attestation and requires its predicate to equal the published
-`.cdx.json` file. The `draft` job downloads the draft assets and runs
-the script on them with `refs/tags/<tag>`. The `verify-installers` job
-downloads `xtask-<platform>` (and `xtask-<musl-platform>` on Linux) and
-runs `xtask installer-smoke` to exercise the installer assets on native
-Linux, macOS and Windows runners, including Alpine on both Linux
-architectures. It checks installation, reinstallation, and rejection of
-a corrupted archive. The offline installer tests exercise both POSIX sh
-and PowerShell 7, including default release selection, downgrade
-refusal, attestation availability and failure, and preservation of the
-installed pair when staging or replacing the engine fails. The `release`
-job requires the draft and installer checks to pass before publication.
-After publication it runs the script on a fresh download of the public
-release. The release notes end with a section from
+`SHA256SUMS`, requires for each asset the exact record
+`<sha256>  <name>` that `sha256sum` or `shasum -a 256` writes, so a
+missing or malformed line fails, requires 8 archives, 8 VSIX files and 4
+Linux packages, and for each asset runs `gh attestation verify` (GitHub
+CLI 2.68 or later) against the repository, the `release.yml` signer
+workflow, and the source ref (`refs/tags/<tag>` for a bare tag). It then
+verifies the CycloneDX attestation and requires its predicate to equal
+the published `.cdx.json` file. The `draft` job downloads the draft
+assets and runs the script on them with `refs/tags/<tag>`. The
+`verify-installers` job downloads `xtask-<platform>` (and
+`xtask-<musl-platform>` on Linux) and runs `xtask installer-smoke` to
+exercise the installer assets on native Linux, macOS and Windows
+runners, including Alpine on both Linux architectures. It checks
+installation, reinstallation, and rejection of a corrupted archive. The
+offline installer tests exercise both POSIX sh and PowerShell 7,
+including default release selection, downgrade refusal, attestation
+availability and failure, and preservation of the installed pair when
+staging or replacing the engine fails. The `release` job requires the
+draft and installer checks to pass before publication. After publication
+it runs the script on a fresh download of the public release. The
+release notes end with a section from
 `cargo xtask release-notes verification` that links the workflow run and
 the repository's attestations and shows the verification commands.
 

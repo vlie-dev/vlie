@@ -33,10 +33,11 @@ sbom_type=https://cyclonedx.org/bom
 cd "$dir"
 test -f SHA256SUMS || { echo "::error::$dir has no SHA256SUMS" >&2; exit 1; }
 if command -v sha256sum > /dev/null; then
-  sha256sum --check SHA256SUMS
+  sha256=(sha256sum)
 else
-  shasum -a 256 --check SHA256SUMS
+  sha256=(shasum -a 256)
 fi
+"${sha256[@]}" --check SHA256SUMS
 
 shopt -s nullglob
 assets=(vlie-*.tar.gz vlie-*.zip vlie-*.vsix vlie-*.deb vlie-*.rpm)
@@ -58,9 +59,11 @@ for arch in x64 arm64; do
   done
 done
 
-# `sha256sum --check` reads only the lines it is given, so every asset needs one.
+# `--check` passes over a missing or malformed line, so every asset needs the
+# exact record that the checksum tool writes for it.
 for asset in "${assets[@]}"; do
-  awk -v name="$asset" '$2 == name || $2 == "*" name { found = 1 } END { exit !found }' SHA256SUMS ||
+  record=$("${sha256[@]}" "$asset")
+  grep -Fxq -- "$record" SHA256SUMS ||
     { echo "::error::SHA256SUMS has no checksum for $asset" >&2; exit 1; }
 done
 
