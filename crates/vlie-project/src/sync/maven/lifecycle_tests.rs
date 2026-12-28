@@ -1047,3 +1047,123 @@ fn maven_sync_keeps_kotlin_test_kapt_roots_out_of_main_compilation() {
         ]
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn maven_sync_assigns_groovy_test_stubs_to_test_compilation() {
+    for mixed in [false, true] {
+        let dir = fake_project(true);
+        let root = dir.path().canonicalize().unwrap();
+        let test_stubs = "target/generated-sources/groovy-stubs/test";
+        let main_stubs = "target/generated-sources/groovy-stubs/main";
+        std::fs::create_dir_all(root.join(test_stubs)).unwrap();
+        std::fs::write(
+            root.join(test_stubs).join("SampleTest.java"),
+            "class SampleTest { groovy.lang.MetaClass metaClass; }",
+        )
+        .unwrap();
+        if mixed {
+            std::fs::create_dir_all(root.join(main_stubs)).unwrap();
+            std::fs::write(root.join(main_stubs).join("Sample.java"), "class Sample {}").unwrap();
+        }
+        let groovy_jar = archive(&root, false);
+        let main_goals = if mixed {
+            "<goal>generateStubs</goal><goal>compile</goal>"
+        } else {
+            ""
+        };
+        let pom = effective_pom(std::slice::from_ref(&root)).replace(
+            "</plugins>",
+            &format!(
+                "<plugin><groupId>org.codehaus.gmavenplus</groupId>\
+                 <artifactId>gmavenplus-plugin</artifactId><executions><execution>\
+                 <goals>{main_goals}<goal>generateTestStubs</goal><goal>compileTests</goal>\
+                 </goals></execution></executions></plugin></plugins>"
+            ),
+        );
+        let scope = if mixed { "compile" } else { "test" };
+        let test_jar = root.join("test-only.jar");
+        std::fs::copy(&groovy_jar, &test_jar).unwrap();
+        std::fs::write(root.join("effective-pom.fixture"), pom).unwrap();
+        std::fs::write(
+            root.join("deps.fixture"),
+            format!(
+                "\nThe following files have been resolved:\n   \
+                 org.apache.groovy:groovy:jar:4.0.24:{scope}:{}\n   \
+                 org.example:test-lib:jar:1.0:test:{}\n",
+                groovy_jar.display(),
+                test_jar.display(),
+            ),
+        )
+        .unwrap();
+
+        let options = SyncOptions::new(root.clone());
+        sync_maven(&root, &options).unwrap();
+        let loaded = crate::sync::load_project_config(&root)
+            .unwrap()
+            .expect("synced project model");
+        let module = &loaded.modules[0];
+        let main = module
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .unwrap();
+        assert!(
+            !main
+                .source_roots
+                .iter()
+                .any(|r| Path::new(test_stubs).starts_with(r)),
+            "mixed={mixed}: main compilation covers Groovy test stubs: {:?}",
+            main.source_roots
+        );
+        let test = module
+            .compilations
+            .iter()
+            .find(|c| c.name == "test")
+            .unwrap();
+        assert!(
+            test.source_roots.iter().any(|r| r == test_stubs),
+            "mixed={mixed}: test compilation lacks Groovy test stubs: {:?}",
+            test.source_roots
+        );
+        assert!(
+            module
+                .source_roots
+                .iter()
+                .any(|r| { r.path == test_stubs && r.kind == "test" && r.generated })
+        );
+        if mixed {
+            assert!(main.source_roots.iter().any(|r| r == main_stubs));
+        }
+        let test_idx = loaded
+            .jar_pool
+            .iter()
+            .position(|e| Path::new(&e.path) == test_jar)
+            .unwrap();
+        let groovy_idx = loaded
+            .jar_pool
+            .iter()
+            .position(|e| Path::new(&e.path) == groovy_jar)
+            .unwrap();
+        assert!(
+            test.classpath
+                .contains(&ClasspathItem::Archive { index: groovy_idx })
+        );
+        assert!(
+            test.classpath
+                .contains(&ClasspathItem::Archive { index: test_idx })
+        );
+        assert!(
+            !main
+                .classpath
+                .contains(&ClasspathItem::Archive { index: test_idx })
+        );
+        if !mixed {
+            assert!(
+                !main
+                    .classpath
+                    .contains(&ClasspathItem::Archive { index: groovy_idx })
+            );
+        }
+    }
+}

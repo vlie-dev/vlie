@@ -1519,21 +1519,32 @@ lifecycle-less run before the resolve run.
   `java_compiler_args` (matching `plexus-compiler-javac`), and drops
   class-name operands unless `<fork>true</fork>` (REQ-6948). Adds
   `target/generated-sources` and `target/generated-test-sources`
-  directories containing Java/Kotlin sources (REQ-1134, REQ-9761), marks
-  a build-helper directory as generated only when it lies below the
-  module's build directory, supports extra `maven-compiler-plugin`
-  executions (for example, multi-release `Java21` compilations, see
-  below), resolves Maven toolchains by checking `maven-compiler-plugin`
-  `jdkToolchain` on the `default-compile`/`default-testCompile`
-  execution first, then plugin-level `jdkToolchain`, then
-  `maven-toolchains-plugin`'s `<toolchains><jdk><version>` matched
-  against `~/.m2/toolchains.xml` by exact version or Maven version range
-  (for example, `[21,22)`, REQ-9985), pools archives in `jar_pool`
-  (REQ-8701), places a module's own `main` compilation first in its
-  `test` compilation's `classpath` before resolved dependencies
-  (matching Maven's test classpath order, REQ-9995), and converts
-  reactor sibling classpath entries into `module_deps` edges with
-  `module_edges_complete`.
+  directories containing Java/Kotlin sources (REQ-1134, REQ-9761).
+  GMavenPlus `generateStubs` and `addStubSources` contribute their
+  configured or default output directory
+  (`generated-sources/groovy-stubs/main`) to the main compilation.
+  `generateTestStubs` and `addTestStubSources` contribute their
+  configured or default output directory
+  (`generated-sources/groovy-stubs/test`) to the test compilation. Blank
+  output-directory settings use the next applicable configuration or
+  default. Fallback discovery resolves build and declared root paths
+  through symlink aliases and descends around nested declared roots to
+  discover remaining generated outputs. Its boundaries include declared
+  generated directories even when empty or absent, and the source roots
+  of extra compiler executions. Sync marks a build-helper directory as
+  generated only when it lies below the module's build directory,
+  supports extra `maven-compiler-plugin` executions (for example,
+  multi-release `Java21` compilations, see below), resolves Maven
+  toolchains by checking `maven-compiler-plugin` `jdkToolchain` on the
+  `default-compile`/`default-testCompile` execution first, then
+  plugin-level `jdkToolchain`, then `maven-toolchains-plugin`'s
+  `<toolchains><jdk><version>` matched against `~/.m2/toolchains.xml` by
+  exact version or Maven version range (for example, `[21,22)`,
+  REQ-9985), pools archives in `jar_pool` (REQ-8701), places a module's
+  own `main` compilation first in its `test` compilation's `classpath`
+  before resolved dependencies (matching Maven's test classpath order,
+  REQ-9995), and converts reactor sibling classpath entries into
+  `module_deps` edges with `module_edges_complete`.
 - **Extra compiler executions**: An extra `maven-compiler-plugin`
   execution that names `<compileSourceRoots>` becomes a compilation of
   its own. With no `<includes>` or `<excludes>` (`<testIncludes>` and

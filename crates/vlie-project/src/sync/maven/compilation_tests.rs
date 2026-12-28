@@ -1033,7 +1033,10 @@ EOF\n;; esac\nexit 0\n",
 /// `maven-compiler-plugin` runs `executions` over the sources in `src` and
 /// `test`.
 #[cfg(unix)]
-fn sync_with_compiler_executions(executions: &str) -> crate::sync::ModuleConfig {
+fn sync_with_compiler_executions(
+    executions: &str,
+    setup: impl FnOnce(&Path),
+) -> crate::sync::ModuleConfig {
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
@@ -1047,6 +1050,7 @@ fn sync_with_compiler_executions(executions: &str) -> crate::sync::ModuleConfig 
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, source).unwrap();
     }
+    setup(&root);
     std::fs::write(
         root.join("mvnw"),
         format!(
@@ -1091,6 +1095,7 @@ fn a_filtered_extra_execution_compiles_its_files_and_leaves_main() {
          <compileSourceRoots><compileSourceRoot>${basedir}/src</compileSourceRoot>\
          </compileSourceRoots>\
          <includes><include>module-info.java</include></includes></configuration></execution>",
+        |_| {},
     );
     let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name);
     let main = compilation("main").expect("main survives");
@@ -1124,6 +1129,7 @@ fn an_unfiltered_extra_execution_that_takes_mains_root_leaves_no_dangling_edge()
          <configuration><release>9</release>\
          <compileSourceRoots><compileSourceRoot>${basedir}/src</compileSourceRoot>\
          </compileSourceRoots></configuration></execution>",
+        |_| {},
     );
     assert!(module.compilations.iter().all(|c| c.name != "main"));
     let test = module
@@ -1153,6 +1159,7 @@ fn a_filtered_extra_execution_on_its_own_root_stays_out_of_main_and_test() {
          <testIncludes><testInclude>**/*Test.java</testInclude></testIncludes>\
          <testExcludes><testExclude>Slow*.java</testExclude></testExcludes>\
          </configuration></execution>",
+        |_| {},
     );
     let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
     assert_eq!(compilation("main").source_roots, ["src"]);
@@ -1177,6 +1184,47 @@ fn a_filtered_extra_execution_on_its_own_root_stays_out_of_main_and_test() {
 
 #[cfg(unix)]
 #[test]
+fn generated_fallback_respects_extra_execution_and_empty_declared_outputs() {
+    let module = sync_with_compiler_executions(
+        "<execution><id>generated-test</id><goals><goal>testCompile</goal></goals>\
+         <configuration><compileSourceRoots>\
+         <compileSourceRoot>${basedir}/target/generated-sources/shared/test</compileSourceRoot>\
+         </compileSourceRoots><testIncludes><testInclude>**/*.java</testInclude></testIncludes>\
+         <generatedTestSourcesDirectory>${basedir}/target/generated-sources/empty/test\
+         </generatedTestSourcesDirectory></configuration></execution>",
+        |root| {
+            for path in [
+                "target/generated-sources/shared/main",
+                "target/generated-sources/shared/test",
+                "target/generated-sources/empty/main",
+            ] {
+                let dir = root.join(path);
+                std::fs::create_dir_all(&dir).unwrap();
+                std::fs::write(dir.join("Generated.java"), "class Generated {}").unwrap();
+            }
+            std::fs::create_dir_all(root.join("target/generated-sources/empty/test")).unwrap();
+        },
+    );
+    let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
+    let mut main = compilation("main").source_roots.clone();
+    main.sort();
+    assert_eq!(
+        main,
+        [
+            "src",
+            "target/generated-sources/empty/main",
+            "target/generated-sources/shared/main"
+        ]
+    );
+    assert_eq!(compilation("test").source_roots, ["test"]);
+    assert_eq!(
+        compilation("generated-test").source_roots,
+        ["target/generated-sources/shared/test"]
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn maven_sync_records_class_output_directories_for_default_and_extra_executions() {
     let module = sync_with_compiler_executions(
         "<execution><id>java9</id><goals><goal>compile</goal></goals>\
@@ -1184,6 +1232,7 @@ fn maven_sync_records_class_output_directories_for_default_and_extra_executions(
          <outputDirectory>${basedir}/target/classes-java9</outputDirectory>\
          <compileSourceRoots><compileSourceRoot>${basedir}/src9</compileSourceRoot>\
          </compileSourceRoots></configuration></execution>",
+        |_| {},
     );
     let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
     assert!(
