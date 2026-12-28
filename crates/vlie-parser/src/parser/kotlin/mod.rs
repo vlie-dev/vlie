@@ -882,7 +882,7 @@ mod tests {
         ] {
             let diet = parse_kotlin(src, ParseMode::Diet);
             let full = parse_kotlin(src, ParseMode::Full);
-            let function = |parse: &crate::Parse<crate::KotlinFile>| {
+            let function = |parse: &crate::Parse<crate::ast::kotlin::KtSourceFile>| {
                 format!(
                     "{:#?}",
                     parse

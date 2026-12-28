@@ -251,7 +251,7 @@ mod tests {
         use crate::parser::{ParseMode, parse_java};
 
         let parse = parse_java("class Foo { int x; }", ParseMode::Full);
-        let file = SourceFile::cast(parse.tree().syntax().clone()).unwrap();
+        let file: SourceFile = parse.tree();
 
         // Repetition accessor: SourceFile.items() -> AstChildren<Item>.
         let Item::ClassDecl(class) = file.items().next().expect("one item") else {
@@ -344,7 +344,7 @@ mod tests {
             "import java.util.List;\nimport module java.base;\nimport module com.acme.api;\nclass C {}",
             ParseMode::Full,
         );
-        let file = SourceFile::cast(parse.tree().syntax().clone()).unwrap();
+        let file: SourceFile = parse.tree();
         assert_eq!(file.import_decls().count(), 1);
         let module_imports: Vec<ImportModuleDecl> = file.import_module_decls().collect();
         assert_eq!(module_imports.len(), 2);
@@ -364,5 +364,65 @@ mod tests {
             .map(|r| r.syntax().text().to_string().trim().to_string())
             .collect();
         assert_eq!(second_names, ["com", "acme", "api"]);
+    }
+
+    #[test]
+    fn cast_source_file() {
+        let node = make_node(SyntaxKind::SOURCE_FILE);
+        assert!(SourceFile::can_cast(SyntaxKind::SOURCE_FILE));
+        assert!(!SourceFile::can_cast(SyntaxKind::CLASS_DECL));
+        let file = SourceFile::cast(node).expect("SOURCE_FILE casts to SourceFile");
+        assert_eq!(file.syntax().kind(), SyntaxKind::SOURCE_FILE);
+        assert!(SourceFile::cast(make_node(SyntaxKind::CLASS_DECL)).is_none());
+    }
+
+    #[test]
+    fn java_parse_entry_points_return_source_file() {
+        use crate::parser::{
+            ParseMode, parse_java, parse_java_at, parse_java_expr, parse_java_module,
+            parse_java_type, parse_java_type_params,
+        };
+
+        let unit: SourceFile = parse_java("package p; class C {}", ParseMode::Full).tree();
+        assert_eq!(unit.syntax().kind(), SyntaxKind::SOURCE_FILE);
+        assert!(unit.package_decl().is_some());
+        assert_eq!(unit.items().count(), 1);
+
+        let at_unit: SourceFile = parse_java_at("src/C.java", "class C {}", ParseMode::Full).tree();
+        assert_eq!(at_unit.items().count(), 1);
+
+        let at_module: SourceFile =
+            parse_java_at("src/module-info.java", "module m {}", ParseMode::Diet).tree();
+        assert!(
+            at_module
+                .syntax()
+                .children()
+                .any(|c| c.kind() == SyntaxKind::MODULE_DECL)
+        );
+
+        let module: SourceFile = parse_java_module("module m {}").tree();
+        assert!(
+            module
+                .syntax()
+                .children()
+                .any(|c| c.kind() == SyntaxKind::MODULE_DECL)
+        );
+
+        let ty: SourceFile = parse_java_type("List<String>").tree();
+        assert_eq!(ty.syntax().kind(), SyntaxKind::SOURCE_FILE);
+        assert!(ty.syntax().children().any(|c| Type::can_cast(c.kind())));
+
+        let tparams: SourceFile = parse_java_type_params("<T extends Foo>").tree();
+        assert_eq!(tparams.syntax().kind(), SyntaxKind::SOURCE_FILE);
+        assert!(
+            tparams
+                .syntax()
+                .children()
+                .any(|c| TypeParamList::can_cast(c.kind()))
+        );
+
+        let expr: SourceFile = parse_java_expr("1 + 2").tree();
+        assert_eq!(expr.syntax().kind(), SyntaxKind::SOURCE_FILE);
+        assert!(expr.syntax().children().any(|c| Expr::can_cast(c.kind())));
     }
 }

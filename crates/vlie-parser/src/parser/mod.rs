@@ -28,6 +28,8 @@ use rowan::GreenNode;
 
 use vlie_common::SyntaxKind;
 
+use crate::ast::java::SourceFile;
+use crate::ast::kotlin::KtSourceFile;
 use crate::lexer::Lexed;
 
 use diagnostic::DiagnosticKind;
@@ -186,60 +188,11 @@ impl<T: AstNode> Parse<T> {
     }
 }
 
-// === Temporary placeholder AST nodes ===
-// These will be replaced by codegen from .ungram files.
-
-/// Placeholder Java file root node.
-pub struct JavaFile {
-    node: SyntaxNode,
-}
-
 /// Root SyntaxKind for Java source files.
 const JAVA_FILE_KIND: SyntaxKind = SyntaxKind::SOURCE_FILE;
 
-/// Placeholder Kotlin file root node.
-pub struct KotlinFile {
-    node: SyntaxNode,
-}
-
 /// Root SyntaxKind for Kotlin source files.
 const KOTLIN_FILE_KIND: SyntaxKind = SyntaxKind::KT_SOURCE_FILE;
-
-impl AstNode for KotlinFile {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::KT_SOURCE_FILE && node.parent().is_none() {
-            Some(KotlinFile { node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::KT_SOURCE_FILE
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.node
-    }
-}
-
-impl AstNode for JavaFile {
-    fn cast(node: SyntaxNode) -> Option<Self> {
-        if node.kind() == SyntaxKind::SOURCE_FILE && node.parent().is_none() {
-            Some(JavaFile { node })
-        } else {
-            None
-        }
-    }
-
-    fn can_cast(kind: SyntaxKind) -> bool {
-        kind == SyntaxKind::SOURCE_FILE
-    }
-
-    fn syntax(&self) -> &SyntaxNode {
-        &self.node
-    }
-}
 
 // === Check Counters ===
 
@@ -450,7 +403,7 @@ const JAVA_MODULE_INFO_FILE_NAME: &str = "module-info.java";
 /// Always an ordinary compilation unit: a module declaration in it is
 /// recovered as a misplaced one. Use [`parse_java_at`] when the file's path is
 /// known.
-pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile> {
+pub fn parse_java(source: &str, mode: ParseMode) -> Parse<SourceFile> {
     let lexed = crate::lexer::java::token_stream(source).into();
     parse_java_from(source, &lexed, mode, JavaEntry::CompilationUnit)
 }
@@ -460,7 +413,7 @@ pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile> {
 /// A file named `module-info.java` takes the module entry point
 /// ([`parse_java_module`]), in [`ParseMode::Full`] whatever `mode` asks, as it
 /// has no bodies to skip; every other file is parsed by [`parse_java`].
-pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<JavaFile> {
+pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<SourceFile> {
     let lexed = crate::lexer::java::token_stream(source).into();
     parse_java_at_lexed(path, source, &lexed, mode)
 }
@@ -471,7 +424,7 @@ pub(crate) fn parse_java_at_lexed(
     source: &str,
     lexed: &Lexed,
     mode: ParseMode,
-) -> Parse<JavaFile> {
+) -> Parse<SourceFile> {
     if is_java_module_info_path(path) {
         parse_java_from(source, lexed, ParseMode::Full, JavaEntry::ModuleDescriptor)
     } else {
@@ -485,7 +438,7 @@ pub(crate) fn parse_java_at_lexed(
 /// a completely different grammar (no expressions, types, or statements).
 /// The caller dispatches on the file name, as [`parse_java_at`] does. Always
 /// [`ParseMode::Full`].
-pub fn parse_java_module(source: &str) -> Parse<JavaFile> {
+pub fn parse_java_module(source: &str) -> Parse<SourceFile> {
     let lexed = crate::lexer::java::token_stream(source).into();
     parse_java_from(source, &lexed, ParseMode::Full, JavaEntry::ModuleDescriptor)
 }
@@ -498,7 +451,7 @@ fn parse_java_from(
     lexed: &Lexed,
     mode: ParseMode,
     entry: JavaEntry,
-) -> Parse<JavaFile> {
+) -> Parse<SourceFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -537,7 +490,7 @@ fn parse_java_from(
 ///
 /// Wraps the parsed type in a SOURCE_FILE root node.
 /// Remaining tokens after the type are left as bare tokens in the root.
-pub fn parse_java_type(source: &str) -> Parse<JavaFile> {
+pub fn parse_java_type(source: &str) -> Parse<SourceFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -570,7 +523,7 @@ pub fn parse_java_type(source: &str) -> Parse<JavaFile> {
 }
 
 /// Parse Java type parameters `<T, U extends Bound>` (for testing).
-pub fn parse_java_type_params(source: &str) -> Parse<JavaFile> {
+pub fn parse_java_type_params(source: &str) -> Parse<SourceFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -604,7 +557,7 @@ pub fn parse_java_type_params(source: &str) -> Parse<JavaFile> {
 }
 
 /// Parse a Java expression (for testing).
-pub fn parse_java_expr(source: &str) -> Parse<JavaFile> {
+pub fn parse_java_expr(source: &str) -> Parse<SourceFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -638,7 +591,7 @@ pub fn parse_java_expr(source: &str) -> Parse<JavaFile> {
 /// Parse a Kotlin type reference (for testing).
 ///
 /// Wraps the parsed type in a KT_SOURCE_FILE root node.
-pub fn parse_kotlin_type(source: &str) -> Parse<KotlinFile> {
+pub fn parse_kotlin_type(source: &str) -> Parse<KtSourceFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -670,7 +623,7 @@ pub fn parse_kotlin_type(source: &str) -> Parse<KotlinFile> {
 /// Parse a Kotlin expression (for testing).
 ///
 /// Wraps the parsed expression in a KT_SOURCE_FILE root node.
-pub fn parse_kotlin_expr(source: &str) -> Parse<KotlinFile> {
+pub fn parse_kotlin_expr(source: &str) -> Parse<KtSourceFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
@@ -754,14 +707,14 @@ pub fn parse_java_raw(source: &str) -> usize {
 }
 
 /// Parse a Kotlin source file.
-pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
+pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KtSourceFile> {
     let lexed = crate::lexer::kotlin::token_stream(source).into();
     parse_kotlin_lexed(source, &lexed, mode)
 }
 
 /// Parse a Kotlin script (`.kts`), whose top level holds statements and
 /// expressions beside declarations. They are all children of the file node.
-pub fn parse_kotlin_script(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
+pub fn parse_kotlin_script(source: &str, mode: ParseMode) -> Parse<KtSourceFile> {
     let lexed = crate::lexer::kotlin::token_stream(source).into();
     parse_kotlin_script_lexed(source, &lexed, mode)
 }
@@ -771,7 +724,7 @@ pub(crate) fn parse_kotlin_lexed(
     source: &str,
     lexed: &Lexed,
     mode: ParseMode,
-) -> Parse<KotlinFile> {
+) -> Parse<KtSourceFile> {
     parse_kotlin_with(source, lexed, mode, kotlin::declarations::parse_source_file)
 }
 
@@ -780,7 +733,7 @@ pub(crate) fn parse_kotlin_script_lexed(
     source: &str,
     lexed: &Lexed,
     mode: ParseMode,
-) -> Parse<KotlinFile> {
+) -> Parse<KtSourceFile> {
     parse_kotlin_with(source, lexed, mode, kotlin::declarations::parse_script_file)
 }
 
@@ -789,7 +742,7 @@ fn parse_kotlin_with(
     lexed: &Lexed,
     mode: ParseMode,
     parse_file: fn(&mut self::core::Parser),
-) -> Parse<KotlinFile> {
+) -> Parse<KtSourceFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
