@@ -202,7 +202,9 @@ writers are the daemon, its workers, and a relay, `vlied --log-relay`,
 which `vlied --background` starts and whose input is the daemon's
 standard error. What is written there outside the logging subscriber,
 such as the runtime's message for a stack overflow, therefore rotates
-too, and the relay outlives a daemon that aborts to write it. If the
+too, and the relay outlives a daemon that aborts to write it. The daemon
+and the relay hold the two ends of one pipe, so the relay doesn't depend
+on the process that started them and ends when the daemon does. If the
 relay can't start, standard error is appended to the file that was
 current when the daemon started, outside the limit, and the log says so.
 A foreground daemon writes no file and logs to its standard error.
@@ -251,10 +253,13 @@ text. The message of a panic goes to the client of the session alone.
 with `--token-file <path>` for its token. They also take repeatable
 `--allow-root <dir>`, `--token-root <dir>` and
 `--allow-library-root <dir>` options. `vlie daemon start` passes these
-options to the engine. The daemon serves that address and its local
-endpoint, so the host's own commands and remote ones share one daemon.
-Compatible unconfined calls also share retained workspace sessions. The
-idle time counts clients of both.
+options to the engine, whose reason for a failed start goes to the
+command's standard error. The daemon itself holds none of the command's
+streams, so a reader of its output sees it end when the command does.
+The daemon serves that address and its local endpoint, so the host's own
+commands and remote ones share one daemon. Compatible unconfined calls
+also share retained workspace sessions. The idle time counts clients of
+both.
 
 An address has one of three forms:
 

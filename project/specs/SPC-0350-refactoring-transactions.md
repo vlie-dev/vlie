@@ -648,10 +648,11 @@ Dirty status is queried through `vlie_workspace::write::git_dirty_files`
    a synced `.gitignore` containing `*`; the VFS also excludes `.vlie/`)
    and `.vlie/transactions/<run>/`, copies every file to be replaced,
    deleted, or moved into `<run>/files/` with `sync_all`, atomically
-   writes `<run>/manifest.json` recording each path, encoding, original
-   hash, and intended written hash, and flushes `<run>/files/`,
-   `<run>/`, `.vlie/transactions/`, and `.vlie/` before any source file
-   is mutated.
+   writes `<run>/manifest.json`, with the permissions the system gives a
+   new file, recording each path, encoding, original hash, and intended
+   written hash, and flushes `<run>/files/`, `<run>/`,
+   `.vlie/transactions/`, and `.vlie/` before any source file is
+   mutated.
 2. **Exclusive sibling temporaries**: opens each replacement's sibling
    `.<name>.vlie-tmp` with `create_new(true)`, tracks ownership
    immediately upon creation, writes the encoded bytes preserving the

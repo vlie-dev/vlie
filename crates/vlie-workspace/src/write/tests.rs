@@ -12,8 +12,12 @@ use std::thread;
 use vlie_common::ContentHash;
 
 use super::apply::stage_backups_and_manifest;
-use super::fs_ops::{atomic_rename, open_exclusive_temp, sibling_temp_path, write_and_sync_temp};
-use super::manifest::{generate_run_id, init_run_dir};
+use super::fs_ops::{
+    atomic_rename, open_create_new, open_exclusive_temp, sibling_temp_path, write_and_sync_temp,
+};
+use super::manifest::{
+    Manifest, generate_run_id, init_run_dir, read_manifest, write_manifest_and_flush_tree,
+};
 use super::preflight::preflight_checks;
 use super::{
     FaultHook, FileCreate, FileDelete, FileMove, FileReplacement, NoFault, WriteBatch, WriteError,
@@ -701,4 +705,27 @@ fn concurrent_writers_are_serialized_by_workspace_lock() {
     let err2 = handle2.join().unwrap().unwrap_err();
     assert!(matches!(err2, WriteError::HashMismatch { .. }), "{err2}");
     assert_eq!(read_text(&a), "class A { int first; }");
+}
+
+/// The manifest is a new file like any other. It takes nothing from its
+/// directory, whose attributes Windows refuses on a file.
+#[test]
+fn the_manifest_has_the_permissions_of_a_new_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let run_id = generate_run_id();
+    let run = init_run_dir(dir.path(), &run_id).unwrap();
+    let manifest = Manifest {
+        run_id,
+        entries: Vec::new(),
+    };
+    write_manifest_and_flush_tree(dir.path(), &run, &manifest, &mut NoFault).unwrap();
+    assert_eq!(read_manifest(&run).unwrap(), manifest);
+
+    let ordinary = run.join("ordinary");
+    drop(open_create_new(&ordinary).unwrap());
+    let permissions = |path: &Path| fs::metadata(path).unwrap().permissions();
+    assert_eq!(
+        permissions(&run.join("manifest.json")),
+        permissions(&ordinary)
+    );
 }

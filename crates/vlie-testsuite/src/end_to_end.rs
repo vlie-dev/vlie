@@ -5,7 +5,7 @@
 //! of the test's own.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread::JoinHandle;
@@ -147,16 +147,19 @@ impl EndToEnd {
     /// How often the daemon's log holds `text`.
     #[must_use]
     pub fn logged(&self, text: &str) -> usize {
-        let Ok(files) = std::fs::read_dir(self.runtime.path().join("vlie")) else {
-            return 0;
-        };
-        files
+        self.log().matches(text).count()
+    }
+
+    /// The daemon's log, empty while there is none.
+    fn log(&self) -> String {
+        std::fs::read_dir(self.runtime.path().join("vlie"))
+            .into_iter()
+            .flatten()
             .filter_map(Result::ok)
             .map(|file| file.path())
             .filter(|path| path.extension().is_some_and(|e| e == "log"))
             .filter_map(|path| std::fs::read_to_string(path).ok())
-            .map(|log| log.matches(text).count())
-            .sum()
+            .collect()
     }
 
     /// The workspace sessions the daemon holds, as `vlie daemon list` prints
@@ -174,6 +177,16 @@ impl EndToEnd {
 
 impl Drop for EndToEnd {
     fn drop(&mut self) {
+        // The log goes with the runtime directory, and says what the daemon
+        // was doing when a scenario failed.
+        if std::thread::panicking() {
+            let root = self.root.display();
+            let _ = writeln!(
+                std::io::stderr(),
+                "the log of the daemon for {root}:\n{}",
+                self.log()
+            );
+        }
         // Best effort, and no panic while a test already unwinds: without a
         // daemon there is nothing to stop.
         let Ok(mut stop) = self

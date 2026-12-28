@@ -5,7 +5,8 @@
 
 use std::process::Stdio;
 
-use super::{Home, PATIENCE, check, eventually, is_running};
+use super::process::{kill, left_by};
+use super::{Home, PATIENCE, assert_checked, check, eventually, is_running, project};
 
 #[test]
 fn version_reports_daemon_state_without_starting_one() {
@@ -803,4 +804,51 @@ fn version_reports_effective_daemon_address() {
             .unwrap()
             .success()
     );
+}
+
+/// REQ-0764: the relay of a background daemon's standard error outlives the
+/// process that started both, and ends with the daemon, however that ends.
+#[test]
+fn the_log_relay_runs_as_long_as_the_daemon() {
+    let (home, project) = (Home::new(), project());
+    let engine = std::path::Path::new(&crate::vlie_bin())
+        .with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX));
+    let mut starter = home
+        .configured(engine)
+        .arg("--background")
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap();
+    assert!(starter.wait().unwrap().success(), "{}", home.log());
+    let daemon = home.only_daemon();
+    assert_checked(&check(home.vlie(), project.path()));
+
+    let relays = || {
+        let mut left = left_by(starter.id(), &home.run_dir());
+        left.retain(|&process| process != daemon);
+        left
+    };
+    assert_eq!(relays().len(), 1, "{}", home.log());
+    kill(daemon);
+    eventually("the relay ends", || relays().is_empty());
+}
+
+/// REQ-0761: a daemon started with options keeps no pipe of the command that
+/// started it, so whoever reads the command's output sees it end.
+#[test]
+fn a_daemon_started_with_options_holds_no_stream_of_its_starter() {
+    let (home, project) = (Home::new(), project());
+    let mut start = home.vlie();
+    start
+        .args(["daemon", "start", "--allow-root"])
+        .arg(project.path())
+        .stdin(Stdio::null());
+    let (ended, end) = std::sync::mpsc::channel();
+    std::thread::spawn(move || ended.send(start.output()));
+    let output = end.recv_timeout(PATIENCE);
+
+    let daemon = home.only_daemon();
+    let output = output.expect("the output ends").unwrap();
+    assert!(output.status.success(), "{output:?}\n{}", home.log());
+    assert!(is_running(daemon), "{}", home.log());
 }

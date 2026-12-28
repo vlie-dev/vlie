@@ -9,9 +9,9 @@
 
 use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind, Read, Write as _};
+use std::io::{self, ErrorKind, PipeWriter, Read, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::{Command, Stdio};
 
 use vlie::daemon::{CHUNK, LOG_KEPT, lock_log, log_generation};
 
@@ -148,7 +148,7 @@ pub(crate) fn relay(path: &Path) -> i32 {
 pub(super) fn stderr(path: &Path) -> io::Result<Stdio> {
     let mut log = RotatingLog::open(path)?;
     match spawn_relay(path) {
-        Ok(input) => Ok(input.into()),
+        Ok(output) => Ok(output.into()),
         Err(e) => {
             writeln!(log, "standard error isn't rotated: {e}")?;
             Ok(open(path)?.into())
@@ -156,14 +156,21 @@ pub(super) fn stderr(path: &Path) -> io::Result<Stdio> {
     }
 }
 
-fn spawn_relay(path: &Path) -> io::Result<ChildStdin> {
+/// Starts the relay and returns the end of its input that the daemon writes.
+///
+/// The two processes hold the ends of one pipe, so it works for as long as
+/// they run. The input of a child made with [`Stdio::piped`] doesn't on
+/// Windows: std passes such a pipe to another process through a thread of this
+/// one, which ends once the daemon serves.
+fn spawn_relay(path: &Path) -> io::Result<PipeWriter> {
+    let (input, output) = io::pipe()?;
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg(RELAY_ARG)
         .arg(path)
         // Like the daemon, it keeps no client's directory in use.
         .current_dir(path.parent().unwrap_or(path))
-        .stdin(Stdio::piped())
+        .stdin(input)
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     #[cfg(windows)]
@@ -174,11 +181,8 @@ fn spawn_relay(path: &Path) -> io::Result<ChildStdin> {
 
         command.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
-    command
-        .spawn()?
-        .stdin
-        .take()
-        .ok_or_else(|| io::Error::other("the relay has no input"))
+    command.spawn()?;
+    Ok(output)
 }
 
 #[cfg(test)]

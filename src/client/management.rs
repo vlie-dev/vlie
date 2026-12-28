@@ -113,6 +113,13 @@ fn listen_at(
         command.args(["--log-format", "json"]);
     }
     command.args(args);
+    // The engine gets this process's streams by name. The handles they were
+    // copied from would go to the daemon too, which would keep a pipe to them
+    // open long after the command ended.
+    #[cfg(windows)]
+    if !foreground {
+        vlie::handoff::console::withhold_streams();
+    }
     let status = command.status().map_err(|e| e.to_string())?;
     Ok(status.code().unwrap_or(2))
 }
