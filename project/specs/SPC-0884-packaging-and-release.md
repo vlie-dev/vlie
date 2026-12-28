@@ -466,7 +466,11 @@ fails it. Links to other hosts are not checked.
 
 `cargo xtask guide-test` runs the fenced blocks marked
 `console verified` with the `vlie` of `--vlie` (by default
-`target/debug/vlie`, with `vlied` beside it):
+`target/debug/vlie`, with `vlied` beside it). The pages reach it by the
+name `vlie` on `PATH`, so it must be an executable of that name with an
+executable `vlied` beside it. Before the pages run, a copy of each
+project is built (`mvn -B -q compile`, `gradle -q classes`), and a
+project that does not build fails the run.
 
 - Each page runs in a fresh copy of the Maven project and of the Gradle
   project under `guide/projects/`, its blocks in page order. Each run
@@ -480,8 +484,9 @@ fails it. Links to other hosts are not checked.
   anything.
 - Every command exits 0, except that `exit=N` in the fence states the
   status of the block's last command. A command has ten minutes.
-- A verified block in a language other than `console`, an unknown
-  marker, a block with no command, and a guide with no verified block
+- A verified block in a language other than `console`, a word other than
+  `verified` and `exit=N` after a `console`, `sh`, `bash` or `shell`
+  language, a block with no command, and a guide with no verified block
   are errors.
 
 `.github/workflows/guide.yml` runs the link check and the verified

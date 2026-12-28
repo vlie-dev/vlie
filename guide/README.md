@@ -14,7 +14,8 @@ mise run guide-test         # run the verified commands
 
 Mark a shell block `console verified` to run it in CI. It runs in a
 fresh copy of the Maven project and of the Gradle project under
-[`projects/`](projects/), so it must hold for both.
+[`projects/`](projects/), so it must hold for both. The harness first
+builds each project, so a change to one must keep it compiling.
 
 ````markdown
 ```console verified exit=1
