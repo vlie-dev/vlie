@@ -433,7 +433,15 @@ test assertion ambiguity, generic calls shadowed by a same-named member,
 and unbound callable reference attribution. The `svg-to-compose`
 baseline records two extension property diagnostics on Java flexible
 receiver types. The reference compiler accepts the source locations in
-both projects, and each residual cause has tracked attribution.
+both projects, and each residual cause has tracked attribution. The
+`kotlinx-knit` baseline records 41 diagnostics: 35 in Gradle build logic
+using SAM-with-receiver conversion, one unresolved reduction on a
+chained generic receiver, one captured-variable diagnostic on a non-null
+assertion, two unresolved properties on refined extension receivers, and
+two ambiguous JVM multifile test assertions. The reference compiler
+accepts the source locations with the modeled dependencies and
+applicable compiler plugin, and each residual cause has tracked
+attribution.
 
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the
