@@ -266,7 +266,8 @@ fn scala_only_output_reaches_kotlin_compilation() {
     };
     write(
         "settings.gradle",
-        "rootProject.name = 'scala-output'\ninclude 'scala', 'kotlin', 'groovy', 'java'\n",
+        "rootProject.name = 'scala-output'\n\
+         include 'scala', 'kotlin', 'groovy', 'java', 'failed-scala'\n",
     );
     // The sync test needs the declared output directory, so no Scala compiler
     // download is needed. The Scala/Kotlin sources are the compiler-verified
@@ -283,8 +284,17 @@ fn scala_only_output_reaches_kotlin_compilation() {
          object Helper { def value(): Int = 7 }\n",
     );
     write("scala/libs/api.jar", "");
+    // The failed source set has a declared output but no class directory.
+    write("failed-scala/build.gradle", "plugins { id 'scala' }\n");
+    write(
+        "failed-scala/src/main/scala/Unbuilt.scala",
+        "class Unbuilt {}\n",
+    );
+    let failed_output = root.join("failed-scala/build/classes/scala/main");
     let scala_output = root.join("scala/build/classes/scala/main");
     std::fs::create_dir_all(&scala_output).unwrap();
+    // The model reads directory contents, not the classfile format.
+    std::fs::write(scala_output.join("Helper.class"), b"class output").unwrap();
     // Model the Kotlin plugin's source set and compiler libraries without
     // downloading the plugin, as the KMP model tests do.
     write(
@@ -315,11 +325,15 @@ fn scala_only_output_reaches_kotlin_compilation() {
     // compilations even without Java or Kotlin source roots.
     write("groovy/build.gradle", "plugins { id 'groovy' }\n");
     write("groovy/src/main/groovy/Helper.groovy", "class Helper {}\n");
-    write("groovy/src/test/groovy/TestOnly.groovy", "class TestOnly {}\n");
+    write(
+        "groovy/src/test/groovy/TestOnly.groovy",
+        "class TestOnly {}\n",
+    );
     let groovy_main = root.join("groovy/build/classes/groovy/main");
     let groovy_test = root.join("groovy/build/classes/groovy/test");
     std::fs::create_dir_all(&groovy_main).unwrap();
     std::fs::create_dir_all(&groovy_test).unwrap();
+    std::fs::write(groovy_main.join("Helper.class"), b"class output").unwrap();
     write(
         "java/build.gradle",
         r#"
@@ -329,6 +343,7 @@ fn scala_only_output_reaches_kotlin_compilation() {
             implementation project(':scala')
             implementation project(':groovy')
             testImplementation files(groovyTestOutput)
+            testImplementation project(':failed-scala')
         }
         configurations.compileClasspath.attributes.attribute(
             LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
@@ -336,13 +351,21 @@ fn scala_only_output_reaches_kotlin_compilation() {
         "#,
     );
     write("java/src/main/java/Consumer.java", "class Consumer {}\n");
-    write("java/src/test/java/ConsumerTest.java", "class ConsumerTest {}\n");
+    write(
+        "java/src/test/java/ConsumerTest.java",
+        "class ConsumerTest {}\n",
+    );
 
     let script = bundled_gradle_init_script().unwrap();
     let output = Command::new(gradle)
         .current_dir(&root)
         .args(script.model_args(None))
-        .args(["--offline", "--no-daemon"])
+        .args([
+            "--offline",
+            "--no-daemon",
+            "--max-workers=1",
+            "-Dorg.gradle.jvmargs=-Xmx512m -XX:TieredStopAtLevel=1",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -350,7 +373,7 @@ fn scala_only_output_reaches_kotlin_compilation() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let model: ProjectConfig =
+    let mut model: ProjectConfig =
         serde_json::from_slice(&std::fs::read(root.join(SYNC_OUTPUT)).unwrap()).unwrap();
     assert!(model.failed_builds.is_empty(), "{:?}", model.failed_builds);
     let module = |id: &str| model.modules.iter().find(|m| m.id == id).unwrap();
@@ -364,9 +387,12 @@ fn scala_only_output_reaches_kotlin_compilation() {
     let scala = module(":scala");
     assert!(scala.source_roots.is_empty());
     assert_eq!(scala.compilations.len(), 1, "absent Scala test output");
-    assert!(compilation(":scala", "main").other_outputs.iter().any(|o| {
-        o.compiler == "scalac" && Path::new(&o.path) == scala_output
-    }));
+    assert!(
+        compilation(":scala", "main")
+            .other_outputs
+            .iter()
+            .any(|o| { o.compiler == "scalac" && Path::new(&o.path) == scala_output })
+    );
     assert!(matches!(
         scala.exported_classpath.first(),
         Some(crate::ClasspathItem::Compilation { module, compilation })
@@ -394,9 +420,11 @@ fn scala_only_output_reaches_kotlin_compilation() {
     assert!(groovy.source_roots.is_empty());
     let test = compilation(":groovy", "test");
     assert_eq!(test.depends_on, ["main"]);
-    assert!(test.other_outputs.iter().any(|o| {
-        o.compiler == "groovyc" && Path::new(&o.path) == groovy_test
-    }));
+    assert!(
+        test.other_outputs
+            .iter()
+            .any(|o| { o.compiler == "groovyc" && Path::new(&o.path) == groovy_test })
+    );
     let java = module(":java");
     let main_outputs = java.unanalyzed_outputs(&model, compilation(":java", "main"));
     assert!(main_outputs.contains(&scala_output));
@@ -405,8 +433,29 @@ fn scala_only_output_reaches_kotlin_compilation() {
     let test_outputs = java.unanalyzed_outputs(&model, compilation(":java", "test"));
     assert!(test_outputs.contains(&groovy_main));
     assert!(test_outputs.contains(&groovy_test));
+    assert!(!failed_output.exists());
+    let failed = compilation(":failed-scala", "main");
+    assert!(failed.source_roots.is_empty());
+    assert!(
+        failed
+            .other_outputs
+            .iter()
+            .any(|o| { o.compiler == "scalac" && Path::new(&o.path) == failed_output })
+    );
     let classpath = crate::resolve_classpath(&model);
     for directory in [&scala_output, &groovy_main, &groovy_test] {
         assert!(classpath.jars.iter().any(|jar| &jar.path == directory));
     }
+    // Apply the same attributed outcome that the generation driver records
+    // when compileScala fails before it writes its destination directory.
+    let mut outcome = GenerationOutcome::default();
+    outcome.record_compilation(":failed-scala".into(), "main".into());
+    outcome.record_reason("source generator task :failed-scala:compileScala failed".into());
+    apply_generation_outcome(&mut model, &outcome);
+    assert!(!model.is_complete());
+    let incomplete = model.incomplete_compilations();
+    assert!(incomplete.contains(&(":failed-scala".into(), "main".into())));
+    assert!(incomplete.contains(&(":java".into(), "test".into())));
+    assert!(!incomplete.contains(&(":java".into(), "main".into())));
+    assert!(!incomplete.contains(&(":kotlin".into(), "main".into())));
 }

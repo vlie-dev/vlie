@@ -173,10 +173,11 @@ def vliePacksContent = { producer, File file ->
 }
 // Only compilers that Vlie cannot analyze from source need a class directory.
 // This is the same classification as CompilerOutput.analyzed_from_source.
+def vlieUnanalyzedOutputs = { outputs ->
+    (outputs ?: []).findAll { !(it.compiler in ['javac', 'kotlinc', 'kapt']) }
+}
 def vlieHasUnanalyzedOutput = { outputs ->
-    (outputs ?: []).any { output ->
-        !(output.compiler in ['javac', 'kotlinc', 'kapt']) && new File(output.path).isDirectory()
-    }
+    vlieUnanalyzedOutputs(outputs).any { new File(it.path).isDirectory() }
 }
 // Reports each absent entry that no compilation backs: an output of another
 // project that compiles no sources, or a file under its build directory that
@@ -458,6 +459,29 @@ def vlieJavacOutputDir = { proj, args ->
         }
     }
     dir
+}
+
+// AbstractCompile exposes destinationDirectory from Gradle 6.1 onward.
+// A present but unset modern property must stay unset, and a failed read
+// must not discard the sibling compiler outputs.
+def vlieCompileDestinationDir = { task ->
+    if (task == null) {
+        return null
+    }
+    try {
+        return task.destinationDirectory?.asFile?.getOrNull()
+    } catch (MissingPropertyException missing) {
+        if (missing.property != 'destinationDirectory') {
+            return null
+        }
+    } catch (Exception ignored) {
+        return null
+    }
+    try {
+        return task.destinationDir
+    } catch (Exception ignored) {
+        return null
+    }
 }
 
 // Compare dotted version strings numerically against a major/minor/patch bound.
@@ -1374,14 +1398,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             if (explicitDir != null) {
                 return explicitDir.absolutePath
             }
-            try {
-                def outDir = compileTask.destinationDirectory?.asFile?.getOrNull()
-                if (outDir != null) {
-                    return outDir.absolutePath
-                }
-            } catch (Exception ignored) {
-            }
-            return null
+            return vlieCompileDestinationDir(compileTask)?.absolutePath
         }
         if (chosenVariant != null) {
             try {
@@ -1571,9 +1588,12 @@ allprojects {
             // only declarations are bytecode. Read this once for the model.
             def otherOutputsOf = { p, set ->
                 def outputs = []
+                def javaDir = null
                 try {
-                    def task = p.tasks.findByName(set.compileJavaTaskName)
-                    def javaDir = task?.destinationDirectory?.asFile?.getOrNull()
+                    javaDir = vlieCompileDestinationDir(p.tasks.findByName(set.compileJavaTaskName))
+                } catch (Exception ignored) {
+                }
+                try {
                     def compilers = [
                         kotlin: 'kotlinc',
                         aspectj: 'ajc',
@@ -1582,7 +1602,7 @@ allprojects {
                         kapt: 'kapt',
                     ]
                     set.output.classesDirs.files.each { dir ->
-                        if (dir == javaDir) {
+                        if (dir == javaDir || (javaDir == null && dir.parentFile?.name == 'java')) {
                             return
                         }
                         def kapt = "${File.separator}kapt3${File.separator}"
@@ -1592,6 +1612,40 @@ allprojects {
                 } catch (Exception ignored) {
                 }
                 outputs
+            }
+            // Keep a compilation even if its unanalyzed compiler failed to
+            // produce classes. Generation attribution needs its identity.
+            // Inspect the writers of the declared class directories, so a
+            // resource or another compiler's source cannot stand in for it.
+            def hasUnanalyzedSourcesOf = { p, set, outputs ->
+                def paths = vlieUnanalyzedOutputs(outputs).collect { it.path } as Set
+                if (paths.isEmpty()) {
+                    return false
+                }
+                def writers = [] as LinkedHashSet
+                try {
+                    writers.addAll(set.output.classesDirs.buildDependencies.getDependencies(null))
+                } catch (Exception ignored) {
+                }
+                // Older Gradle exposes the source set's classes lifecycle
+                // task as the writer. Its direct dependencies include the
+                // compile tasks that write the class directories.
+                def lifecycle = writers.find { it.project == p && it.name == set.classesTaskName }
+                if (lifecycle != null) {
+                    try {
+                        writers.addAll(lifecycle.taskDependencies.getDependencies(lifecycle))
+                    } catch (Exception ignored) {
+                    }
+                }
+                writers.any { task ->
+                    try {
+                        task instanceof AbstractCompile &&
+                            paths.contains(vlieCompileDestinationDir(task)?.absolutePath) &&
+                            !task.source.isEmpty()
+                    } catch (Exception ignored) {
+                        false
+                    }
+                }
             }
             def vlieDaemonJavaHome = {
                 def raw = System.getProperty('java.home')
@@ -2049,7 +2103,8 @@ allprojects {
                     proj.sourceSets.each { ss ->
                         def outputs = otherOutputsOf(proj, ss)
                         compilationOutputs[ss.name] = outputs
-                        if (!compilationRoots[ss.name].isEmpty() || vlieHasUnanalyzedOutput(outputs)) {
+                        if (!compilationRoots[ss.name].isEmpty() || vlieHasUnanalyzedOutput(outputs) ||
+                                hasUnanalyzedSourcesOf(proj, ss, outputs)) {
                             compilationNames << ss.name
                         }
                     }
@@ -2494,7 +2549,7 @@ allprojects {
                             compilation.java_home = resolvedJavaHome
                         }
                         try {
-                            def javaDir = task?.destinationDirectory?.asFile?.getOrNull()
+                            def javaDir = vlieCompileDestinationDir(task)
                             def explicitDir = vlieJavacOutputDir(proj, assembledArgs)
                             def effectiveJavaDir = explicitDir ?: javaDir
                             if (effectiveJavaDir != null) {

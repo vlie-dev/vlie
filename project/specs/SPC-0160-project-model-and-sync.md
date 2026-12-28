@@ -1216,15 +1216,16 @@ drop):
   quiet mode hides its own logging.
 - **Model extraction (`vlieProjectModel`)**: Runs serially
   (`--no-parallel`) on `rootProject` only, modeling every source-bearing
-  subproject rather than subsetting at sync time so `vlie check` indexes
-  the whole tree. Scalability comes from deduplicating every JAR and
-  class directory once in `jar_pool` (keyed by absolute path via
-  `internJar`, REQ-8701) and skipping external classpath resolution for
-  modules with neither source roots nor existing class directories from
-  compilers whose sources Vlie does not analyze (recomputed fresh on
-  every sync while keeping those modules and their `module_deps`,
-  REQ-8702). Parallel subproject resolution is avoided because Gradle's
-  cross-project configuration locks serialize or fail
+  or bytecode-bearing subproject rather than subsetting at sync time so
+  `vlie check` indexes the whole tree. Scalability comes from
+  deduplicating every JAR and class directory once in `jar_pool` (keyed
+  by absolute path via `internJar`, REQ-8701) and skipping external
+  classpath resolution for modules with no source roots, no existing
+  unanalyzed compiler output, and no source-bearing compile task writing
+  a declared unanalyzed output (recomputed fresh on every sync while
+  keeping those modules and their `module_deps`, REQ-8702). Parallel
+  subproject resolution is avoided because Gradle's cross-project
+  configuration locks serialize or fail
   (`"was attempted without an exclusive lock"`). Source sets resolve
   leniently via `lenientConfiguration.getArtifacts` and
   `conf.incoming.artifactView { it.lenient = true }` inside `catch`
@@ -1238,26 +1239,27 @@ drop):
   Multiplatform compilations, Android compilations, Kotlin compiler
   plugin configurations (`kotlinCompilerPluginClasspath*`) and processor
   configurations: `annotationProcessor` and the processor configuration
-  of every other source set with sources, which also resolve leniently,
-  the compile task keeping the processors that resolved on its processor
-  path. A compile task's classpath that fails to read whole, whether the
-  source set's own or one the build replaced it with, is read part by
-  part: configurations resolve leniently; composite and callable parts
-  are unwrapped; and the other parts, such as `main`'s output for
-  `test`, stay. The init script looks up the internal filter and
-  subtraction wrapper types at runtime and unwraps those types when
-  present, applying the filter or subtraction to the resolved files. On
-  releases that lack those types, the script compiles and uses the
-  generic file collection read. A part that still can't be read is named
-  as `unreadable classpath part <part>`, and the compilation then
-  records no `classpath`, so it takes the module's resolved
-  dependencies. An Android compilation whose classpath fails to read
-  falls back to the selected variant's `<variant>CompileClasspath`,
+  of every other source set recorded as a compilation, which also
+  resolve leniently, the compile task keeping the processors that
+  resolved on its processor path. A compile task's classpath that fails
+  to read whole, whether the source set's own or one the build replaced
+  it with, is read part by part: configurations resolve leniently;
+  composite and callable parts are unwrapped; and the other parts, such
+  as `main`'s output for `test`, stay. The init script looks up the
+  internal filter and subtraction wrapper types at runtime and unwraps
+  those types when present, applying the filter or subtraction to the
+  resolved files. On releases that lack those types, the script compiles
+  and uses the generic file collection read. A part that still can't be
+  read is named as `unreadable classpath part <part>`, and the
+  compilation then records no `classpath`, so it takes the module's
+  resolved dependencies. An Android compilation whose classpath fails to
+  read falls back to the selected variant's `<variant>CompileClasspath`,
   `<variant>UnitTestCompileClasspath` or
   `<variant>AndroidTestCompileClasspath` configuration, and reports the
   failure as `<source set> classpath` when that configuration is absent.
   A module without source roots resolves and reports the compile
   classpaths of its source sets with existing unanalyzed compiler
+  outputs or source-bearing compile tasks writing declared unanalyzed
   outputs. Other source sets in that module are read only for module
   edges. A Kotlin target, source set or compilation whose reading throws
   is reported as
@@ -1300,9 +1302,10 @@ drop):
   and nested builds report theirs under their own paths. A Gradle run
   that also exits non-zero or was interrupted shares that one entry,
   with the exit or interruption lines first and without the mark. A
-  source set with Java or Kotlin source roots or an existing unanalyzed
-  compiler output directory is recorded as a compilation (REQ-9759). Its
-  identity is used for exported classpaths and sibling compilation
+  source set with Java or Kotlin source roots, an existing unanalyzed
+  compiler output directory, or a compile task with sources writing a
+  declared unanalyzed output is recorded as a compilation (REQ-9759).
+  Its identity is used for exported classpaths and sibling compilation
   edges. Each such compilation records:
 - Source roots, Ant excludes uniting `sourceSets.<name>.java.excludes`
   with `<compileJavaTask>.excludes` (REQ-9903), and generated-source
@@ -1331,8 +1334,9 @@ drop):
   `javax.annotation`, which such a build compiles against; a compilation
   with a `--release`, a toolchain or a forked javac keeps its own home.
   The model also records `java_output` (each compilation's class output
-  directory `-d` from `compileJava.destinationDirectory` or an explicit
-  `-d` in `compilerArgs` scanned with javac's option-operand grammar and
+  directory `-d` from `compileJava.destinationDirectory` (Gradle 6.1 and
+  newer) or `destinationDir` (older releases), or an explicit `-d` in
+  `compilerArgs` scanned with javac's option-operand grammar and
   preserving path spelling verbatim, omitted when unset and no `-d` is
   passed; Android variant and fallback `JavaCompile` tasks use the same
   rule for `main`, `test`, and `androidTest`; Maven resolves explicit
@@ -1930,21 +1934,31 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   bytecode as their only declarations: directories from `javac`,
   `kotlinc`, and `kapt` are analyzed from source
   (`analyzed_from_source == true`), while outputs from other compilers
-  are added as bytecode archives (REQ-9993). Gradle maps
-  non-`compileJava` `ss.output.classesDirs` by directory name (`kotlin`
-  -> `kotlinc`, `aspectj` -> `ajc`, `groovy` -> `groovyc`, `scala` ->
-  `scalac`, `tmp/kapt3/` -> `kapt`, else parent directory name). A
-  Gradle source set with no Java or Kotlin roots and an existing
-  unanalyzed output retains its compilation with empty `source_roots`,
-  its `other_outputs`, its scoped classpath and its API export identity.
-  Consumers of its directories or source-set archive read the same
-  bytecode through their compilation edge, including Java and Kotlin
-  consumers and same-module test compilations. An absent output alone
-  does not create an empty compilation. Maven records a Kotlin module's
-  output directory as `kotlinc`. For Java-to-Kotlin source interop,
-  `vlie-def` projects Kotlin files (`jvm_projection` and
-  `source_facade_classes`) so Java sees Kotlin classes and file facades
-  (`FooKt`, `@file:JvmMultifileClass`) directly from source (REQ-9763).
+  are added as bytecode archives (REQ-9993). Gradle reads the source
+  set's class directories independently of the Java compile task's
+  destination. If that destination cannot be read, the conventional Java
+  class directory is excluded by its parent directory name. It maps the
+  non-`compileJava` directories by name (`kotlin` -> `kotlinc`,
+  `aspectj` -> `ajc`, `groovy` -> `groovyc`, `scala` -> `scalac`,
+  `tmp/kapt3/` -> `kapt`, else parent directory name). A Gradle source
+  set with no Java or Kotlin roots and an existing unanalyzed output, or
+  a source-bearing compile task writing a declared unanalyzed output,
+  retains its compilation with empty `source_roots`, its
+  `other_outputs`, its scoped classpath and its API export identity. The
+  compile task is identified from the class-directory writers, including
+  direct dependencies of the source set's classes lifecycle task on
+  Gradle releases that expose that task as the writer. When generation
+  fails before the compiler writes its output, its compilation carries
+  `generated_sources_incomplete`, which propagates to consumers through
+  the compilation edges. Consumers of its directories or source-set
+  archive read the same bytecode through their compilation edge,
+  including Java and Kotlin consumers and same-module test compilations.
+  An absent output alone does not create an empty compilation. Maven
+  records a Kotlin module's output directory as `kotlinc`. For
+  Java-to-Kotlin source interop, `vlie-def` projects Kotlin files
+  (`jvm_projection` and `source_facade_classes`) so Java sees Kotlin
+  classes and file facades (`FooKt`, `@file:JvmMultifileClass`) directly
+  from source (REQ-9763).
 - **Module placement (REQ-6782)**: `ModuleConfig::java_module` records
   `SourcePath { name }` or `Patch { name }` placements, propagated by
   bootstrap into `ModulePlacements` for the JPMS module graph

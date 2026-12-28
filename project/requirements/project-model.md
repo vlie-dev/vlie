@@ -608,6 +608,7 @@ reported `J11002` that javac doesn't.
   crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/options.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/maven.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
   crates/vlie-project/src/sync/nested.rs, crates/vlie-lsp/src/sync.rs,
@@ -650,11 +651,11 @@ per-module jar sets once references are resolved.
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle/output_tests.rs]
 
-Gradle sync SHOULD skip classpath resolution for modules with neither
-source roots nor an existing class directory from a compiler whose
-sources Vlie does not analyze, recomputing the skip on every sync and
-never skipping a module other modules depend on through project
-dependency edges.
+Gradle sync SHOULD skip classpath resolution for modules with no source
+roots, no existing unanalyzed compiler output, and no source-bearing
+compile task writing a declared unanalyzed output, recomputing the skip
+on every sync and never skipping a module other modules depend on
+through project dependency edges.
 
 ## REQ-8704
 
