@@ -587,6 +587,23 @@ expressions unequal.
   capture variables (`CaptureOf`) whose proper bounds follow JLS §18.3.2
   (`bounds::capture_implied`) and resolve in the `CAPTURED` step
   (`REQ-9765`).
+- Joined Java lambda results and inexact method references contribute
+  captured return types to the bound set, including when a result target
+  is a bare inference variable. These captures participate in dependent
+  declared bounds and type-argument containment before resolution.
+- `type_method_ref` and `finish_lambda` (`walk/java_call.rs`) project
+  invocation-local captures when recording callback types in the Java
+  check phase, regardless of the shape of the result target. The
+  recorded SAM retains the variance of its argument slots, with each
+  instantiation projected. `finish_lambda` also upward-projects the
+  function type's result (JLS §4.10.5) before retyping and checking the
+  body's results. Expression-local captures retain their identity. Split
+  conditional and switch arguments record projected instantiated
+  formals, and method type arguments are projected before recording even
+  when a nested solve keeps the enclosing target's captures. Selected
+  poly argument retyping records the projected check-phase type.
+  Explicit and zero-parameter lambdas record the final projected result
+  in their native function type while retaining the parameter types.
 - Full solves preserve `CaptureSite::Expression` captures
   (`outlives_invocation`), while nested-call
   `CompletionMode::Applicability` solves close them to their bounds

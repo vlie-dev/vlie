@@ -917,6 +917,11 @@ Repeated invocations reuse the assembled sources and start with empty
 measurement caches. The default of 100,000 files is for memory
 measurements.
 
+Run
+`VLIE_PHASES=1 cargo run --release -p vlie-corpus -- check-corpus --no-cache`
+to report `escaped_solver_state` for each checked corpus project, the
+count of types replaced by an error at the inference fixup boundary.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run
 local checks, [WORKFLOW.md](WORKFLOW.md) for issues and pull requests,
 and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.

@@ -17,6 +17,7 @@
 //! | A `try` body deeper than the recursion budget yields its thrown set on a default-size stack. | property over generated input | REQ-2202 | `walk::tests::checked_exception_thrown_set_reaches_deep_call_on_default_stack` |
 //! | A type is closed only when no subtype can exist beyond the listed ones. | pure data structure or algorithm | REQ-9204 | `subtypes::tests::final_sealed_and_private_java_types_are_closed` |
 //! | A method body edit does not run `known_subtypes` again. | incremental recomputation | REQ-9204 | `subtypes::tests::editing_a_method_body_runs_the_query_no_more` |
+//! | A generic method reference records a projected SAM with no invocation-local capture or error type. | pure data structure or algorithm | REQ-2401 | `tests/java_callback_captures.rs::java_method_reference_projects_wildcard_result_before_fixup` |
 //! | A collection-bounded receiver selects `Iterable.intersect` with the common element type instead of an array overload. | pure data structure or algorithm | REQ-5858 | `tests::collection_bounded_receiver_intersect_selects_iterable_extension` |
 
 mod abstract_members;

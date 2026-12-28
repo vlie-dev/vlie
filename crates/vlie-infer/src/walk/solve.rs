@@ -20,7 +20,7 @@
 //! once its atoms have contributed their results and builder receiver bounds.
 
 use vlie_salsa::TypeId;
-use vlie_types::{InferVarFlavour, InferVarId, Type, TypeArg, TypeKind};
+use vlie_types::{CaptureSite, InferVarFlavour, InferVarId, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::infer::java::JavaPolicy;
@@ -1245,8 +1245,10 @@ fn join_argument<'db>(
                                 minimize,
                                 deferred,
                             );
-                            if super::flow::is_java(ctx) {
-                                eager_return(ctx, policy, sess, joined, ret).unwrap_or(joined)
+                            if super::flow::is_java(ctx)
+                                && let Some(eager) = eager_return(ctx, policy, sess, joined, ret)
+                            {
+                                eager
                             } else {
                                 joined
                             }
@@ -1307,10 +1309,7 @@ fn join_argument<'db>(
             let sam_ret = to_vars(sam_ret);
             let mut outputs = sess.vars_in(db, sam_ret);
             if !crate::kotlin_view::is_unit(db, sam_ret) {
-                let site = match source {
-                    BoundSource::Argument(k) => vlie_types::CaptureSite::Argument(k),
-                    _ => vlie_types::CaptureSite::Argument(u16::MAX),
-                };
+                let site = argument_capture_site(source);
                 let ret = super::resolve::capture_java_type(ctx, to_ref_vars(method.ret), site);
                 outputs.extend(sess.vars_in(db, ret));
                 constraints.push(compatible(ret, sam_ret, source));
@@ -1323,6 +1322,14 @@ fn join_argument<'db>(
             deferred.extend(inputs.iter().chain(&outputs));
             sess.add_stuck(db, policy, inputs, outputs, constraints);
         }
+    }
+}
+
+/// The capture conversion site associated with an invocation's argument.
+fn argument_capture_site(source: BoundSource) -> CaptureSite {
+    match source {
+        BoundSource::Argument(k) => CaptureSite::Argument(k),
+        _ => CaptureSite::Argument(u16::MAX),
     }
 }
 
@@ -1490,10 +1497,7 @@ fn join_call<'db>(
     // enclosing call's variables), so `Collectors.toList()`'s
     // `Collector<T, ?, List<T>>` meets `Collector<? super T, A, R>` as
     // `Collector<α, CAP, List<α>>` and `A` is that capture.
-    let site = match source {
-        BoundSource::Argument(k) => vlie_types::CaptureSite::Argument(k),
-        _ => vlie_types::CaptureSite::Argument(u16::MAX),
-    };
+    let site = argument_capture_site(source);
     let ret = to_vars(call.ret);
     if super::flow::is_java(ctx) && minimize != Minimize::Whole {
         sess.incorporate(db, policy);

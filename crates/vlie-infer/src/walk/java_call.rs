@@ -898,7 +898,15 @@ pub(super) fn type_method_ref<'db>(
     let ty =
         super::func::infer_method_ref_combine(ctx, arg, receiver, type_ref.as_ref(), &method_name);
     ctx.pop_expected();
-    ctx.in_progress.record_expr(arg, ty.clone());
+    if let Some(target) = ctx.functional_targets.get_mut(&arg) {
+        *target = super::resolve::project_callback_type(ctx.db, *target);
+    }
+    // Return the live type to the solver, but record its projected SAM type.
+    let recorded = match ty {
+        InferTy::Resolved(t) => InferTy::Resolved(super::resolve::project_callback_type(ctx.db, t)),
+        _ => ty.clone(),
+    };
+    ctx.in_progress.record_expr(arg, recorded);
     match ty {
         InferTy::Resolved(t) => Some(t),
         _ => None,
@@ -1177,9 +1185,13 @@ pub(super) fn infer_generic_invocation<'db>(
     // Only a call inferred whole records its type arguments; one whose
     // context stays open is typed again when the enclosing call is.
     if !sol.inconsistent && mode != crate::infer::CompletionMode::Applicability && !diamond {
+        let recorded = solved
+            .iter()
+            .map(|&ty| super::resolve::project_invocation_captures(db, ty))
+            .collect();
         ctx.in_progress
             .method_type_args
-            .insert(expr_id, (owner, solved.clone()));
+            .insert(expr_id, (owner, recorded));
     }
     let error = InferTy::Resolved(Type::new_error(db));
     let result = super::call::substitute_type_params(ctx, owner, ret, &solved);
@@ -1341,7 +1353,9 @@ fn record_split_arguments<'db>(
         if let Some(formal) = formal_of(ctx, k)
             && !formal.has_error(ctx.db)
         {
-            ctx.in_progress.record_expr(arg, InferTy::Resolved(formal));
+            let recorded = super::resolve::project_callback_type(ctx.db, formal);
+            ctx.in_progress
+                .record_expr(arg, InferTy::Resolved(recorded));
         }
     }
 }
@@ -1428,11 +1442,39 @@ fn finish_lambda<'db>(
             return;
         }
     }
+    let ret = super::resolve::project_invocation_captures(ctx.db, ret);
+    let formal = super::resolve::project_callback_type(ctx.db, formal);
     ctx.lambda_targets.insert(lambda, ret);
     ctx.functional_targets.insert(lambda, formal);
     if implicit {
         ctx.in_progress
             .record_expr(lambda, InferTy::Resolved(formal));
+    } else if let InferTy::Resolved(ty) = ctx.recorded_ty(lambda) {
+        // Explicit and zero-parameter lambdas have a native function type.
+        // Keep their parameter types, but use the result the joint solve
+        // established in place of the provisional body result.
+        let ty = match ty.kind(ctx.db) {
+            TypeKind::Function {
+                receiver,
+                params,
+                suspend,
+                ..
+            } if !ret.has_error(ctx.db) && !super::call::type_contains_any_postponed(ctx, ret) => {
+                Type::new(
+                    ctx.db,
+                    TypeKind::Function {
+                        receiver: *receiver,
+                        params: params.clone(),
+                        ret,
+                        suspend: *suspend,
+                    },
+                    ty.nullability(ctx.db),
+                )
+            }
+            _ => ty,
+        };
+        let ty = super::resolve::project_callback_type(ctx.db, ty);
+        ctx.in_progress.record_expr(lambda, InferTy::Resolved(ty));
     }
     if generic {
         ctx.lambda_inference_sites.insert(lambda, call);
@@ -1468,6 +1510,20 @@ fn finish_lambda<'db>(
             if let InferTy::Resolved(t) = ctx.expr_ty(leaf) {
                 mark_if_unchecked(ctx, call, leaf, t, ret);
             }
+        }
+        // A reference conditional or switch expression in the lambda's
+        // assignment context has the type of its final target (JLS 15.25.3,
+        // 15.28.1). Its earlier attribution could only see open variables.
+        let poly_result = match ctx.bwsm.body.exprs[result] {
+            Expr::If { .. } => super::call::conditional_operand_types(ctx, result).is_some(),
+            Expr::Match {
+                is_expression: true,
+                ..
+            } => true,
+            _ => false,
+        };
+        if poly_result {
+            ctx.in_progress.record_expr(result, InferTy::Resolved(ret));
         }
     }
 }
@@ -1533,7 +1589,9 @@ pub(super) fn check_arguments<'db>(
             check_against_formal(ctx, call, leaf, formal, false);
         }
         if split && super::overload::met_by_form(ctx, arg) && !formal.has_error(ctx.db) {
-            ctx.in_progress.record_expr(arg, InferTy::Resolved(formal));
+            let recorded = super::resolve::project_callback_type(ctx.db, formal);
+            ctx.in_progress
+                .record_expr(arg, InferTy::Resolved(recorded));
         }
     }
 }

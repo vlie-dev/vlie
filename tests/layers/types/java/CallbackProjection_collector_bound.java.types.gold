@@ -1,0 +1,35 @@
+## Source
+import java.util.*;
+import java.util.function.*;
+import java.util.stream.*;
+
+class A {
+    static <R> R with(Supplier<R> s) { return s.get(); }
+    List<String> ref(Stream<String> s) { return s.collect(with(Collectors::toList)); }
+    List<String> lambda(Stream<String> s) { return s.collect(with(() -> Collectors.toList())); }
+}
+
+## Inference: A.with
+  132..134    " s"                  Path                Supplier<T0!>!
+  132..140    " s.get()"            Call                T0!
+  125..141    " return s.get();"    Return              Nothing
+  123..143    " { return s.get(); }"  Block               Unit
+
+## Inference: A.ref
+  191..193    " s"                  Path                Stream<String!>!
+  207..217    "Collectors"          Path                Collectors
+  207..225    "Collectors::toList"  MethodRef           Supplier<Collector<String!, *, List<String!>!>!>!
+  202..226    "with(Collectors::toList)"  Call                Collector<String!, capture of Object!!, List<String!>!>!
+  191..227    " s.collect(with(Collectors::toList))"  Call                List<String!>!
+  184..228    " return s.collect(with(Collectors::toList));"  Return              Nothing
+  182..230    " { return s.collect(with(Collectors::toList)); }"  Block               Unit
+
+## Inference: A.lambda
+  281..283    " s"                  Path                Stream<String!>!
+  302..313    " Collectors"         Path                Collectors
+  302..322    " Collectors.toList()"  Call                Collector<String!, capture of Object!!, List<String!>!>!
+  297..322    "() -> Collectors.toList()"  Lambda              () -> Collector<String!, *, List<String!>!>!
+  292..323    "with(() -> Collectors.toList())"  Call                Collector<String!, capture of Object!!, List<String!>!>!
+  281..324    " s.collect(with(() -> Collectors.toList()))"  Call                List<String!>!
+  274..325    " return s.collect(with(() -> Collectors.toList()));"  Return              Nothing
+  272..327    " { return s.collect(with(() -> Collectors.toList())); }"  Block               Unit

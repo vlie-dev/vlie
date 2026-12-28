@@ -349,6 +349,11 @@ they mutate shared Git, Maven, and Gradle caches:
   verdict and report while stderr carries progress
   (`[done/total] <name> (<secs>s elapsed)`) and timing so merging
   streams does not break byte stability.
+- With `VLIE_PHASES=1` and `--no-cache`, each project report records
+  `escaped_solver_state=<count>` from the engine's inference phase row
+  (SPC-0830). The count includes every type that fixup replaces with
+  `Error` in a release build. An unmeasured or cached check omits the
+  count.
 - **Peak RSS and crash capture (`rusage.rs`, `check.rs`, `REQ-7026`,
   `REQ-7042`).** `vlie check` runs under external `time`
   (`/usr/bin/time` first, then `PATH`; `-l` on BSD/macOS and `-v` on

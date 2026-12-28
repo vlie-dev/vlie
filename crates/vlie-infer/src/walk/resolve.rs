@@ -6343,78 +6343,253 @@ fn meet_with_declared_bound<'db>(
 /// The upward projection of `ty` with respect to every capture it mentions
 /// (JLS 4.10.5), the type a Java `var` declares (JLS 14.4.1): a capture
 /// becomes its upper bound's projection; a type argument that is a capture
-/// becomes `? super L` for a capture with the lower bound `L`, `?` for one
-/// bounded by `Object` and `? extends` its upper bound's projection
+/// becomes `? super L` for a lower bound `L` without a projected capture,
+/// `?` for one bounded by `Object` and `? extends` its upper bound's projection
 /// otherwise; and a type argument that mentions a capture deeper becomes `?
 /// extends` its own projection, or `?` in a `? super` position.
 pub(super) fn upward_projection<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
-    if !mentions_capture(db, ty) {
+    project_captures(db, ty, &|_| true)
+}
+
+/// Upward projection with respect to the captures selected by `project`.
+/// Captures that belong to a Java expression retain their identity when
+/// only invocation-local captures are projected.
+fn project_captures<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    project: &impl Fn(CaptureSite) -> bool,
+) -> Type<'db> {
+    if !mentions_capture(db, ty, project) {
         return ty;
     }
     match ty.kind(db) {
-        TypeKind::Captured { upper, .. } => upward_projection(db, *upper),
+        TypeKind::Captured { upper, site, .. } if project(*site) => {
+            project_captures(db, *upper, project)
+        }
+        TypeKind::Captured {
+            owner,
+            index,
+            upper,
+            lower,
+            site,
+        } => Type::new(
+            db,
+            TypeKind::Captured {
+                owner: *owner,
+                index: *index,
+                upper: project_captures(db, *upper, project),
+                lower: lower.filter(|t| !mentions_capture(db, *t, project)),
+                site: *site,
+            },
+            ty.nullability(db),
+        ),
         TypeKind::Applied { base, args, outer } => {
             let args: Box<[TypeArg<'db>]> = args
                 .iter()
-                .map(|a| match a {
-                    TypeArg::Invariant(t) => match t.kind(db) {
-                        TypeKind::Captured {
-                            lower: Some(lower), ..
-                        } => TypeArg::Contravariant(*lower),
-                        TypeKind::Captured { upper, .. }
-                            if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) =>
-                        {
-                            TypeArg::Star
-                        }
-                        _ if mentions_capture(db, *t) => {
-                            TypeArg::Covariant(upward_projection(db, *t))
-                        }
-                        _ => a.clone(),
-                    },
-                    TypeArg::Covariant(t) => TypeArg::Covariant(upward_projection(db, *t)),
-                    TypeArg::Contravariant(t) if mentions_capture(db, *t) => TypeArg::Star,
-                    TypeArg::Contravariant(_) | TypeArg::Star => a.clone(),
-                })
+                .map(|a| project_argument(db, a, project, true))
                 .collect();
             Type::new(
                 db,
                 TypeKind::Applied {
                     base: *base,
                     args,
-                    outer: outer.map(|o| upward_projection(db, o)),
+                    outer: outer.map(|o| project_captures(db, o, project)),
                 },
                 ty.nullability(db),
             )
         }
         TypeKind::Array(elem) => Type::new(
             db,
-            TypeKind::Array(upward_projection(db, *elem)),
+            TypeKind::Array(project_captures(db, *elem, project)),
             ty.nullability(db),
         ),
         TypeKind::Intersection(parts) => Type::new(
             db,
-            TypeKind::Intersection(parts.iter().map(|p| upward_projection(db, *p)).collect()),
+            TypeKind::Intersection(
+                parts
+                    .iter()
+                    .map(|p| project_captures(db, *p, project))
+                    .collect(),
+            ),
+            ty.nullability(db),
+        ),
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+        } => Type::new(
+            db,
+            TypeKind::Function {
+                receiver: receiver.map(|r| project_captures(db, r, project)),
+                params: params
+                    .iter()
+                    .map(|p| project_captures(db, *p, project))
+                    .collect(),
+                ret: project_captures(db, *ret, project),
+                suspend: *suspend,
+            },
+            ty.nullability(db),
+        ),
+        TypeKind::Flexible { lower, upper } => Type::new(
+            db,
+            TypeKind::Flexible {
+                lower: project_captures(db, *lower, project),
+                upper: project_captures(db, *upper, project),
+            },
+            ty.nullability(db),
+        ),
+        TypeKind::Alias {
+            alias_id,
+            expansion,
+        } => Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id: *alias_id,
+                expansion: project_captures(db, *expansion, project),
+            },
             ty.nullability(db),
         ),
         _ => ty,
     }
 }
 
-/// Whether `ty` mentions a capture at any depth.
-fn mentions_capture<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+/// Project an argument of a parameterized type. The result of projecting a
+/// nested invariant argument is covariant for an ordinary upward projection.
+/// When recording a SAM type, its already instantiated argument is projected
+/// in its own right, keeping the variance of the interface's argument slot.
+fn project_argument<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    arg: &TypeArg<'db>,
+    project: &impl Fn(CaptureSite) -> bool,
+    widen_nested: bool,
+) -> TypeArg<'db> {
+    match arg {
+        TypeArg::Invariant(t) => match t.kind(db) {
+            TypeKind::Captured {
+                lower: Some(lower),
+                site,
+                ..
+            } if project(*site) => {
+                if mentions_capture(db, *lower, project) {
+                    TypeArg::Star
+                } else {
+                    TypeArg::Contravariant(*lower)
+                }
+            }
+            TypeKind::Captured { upper, site, .. } if project(*site) => {
+                if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) {
+                    TypeArg::Star
+                } else {
+                    TypeArg::Covariant(project_captures(db, *upper, project))
+                }
+            }
+            _ if mentions_capture(db, *t, project) => {
+                let projected = project_captures(db, *t, project);
+                if widen_nested && !matches!(t.kind(db), TypeKind::Captured { .. }) {
+                    TypeArg::Covariant(projected)
+                } else {
+                    TypeArg::Invariant(projected)
+                }
+            }
+            _ => arg.clone(),
+        },
+        TypeArg::Covariant(t) => TypeArg::Covariant(project_captures(db, *t, project)),
+        TypeArg::Contravariant(t) if mentions_capture(db, *t, project) => TypeArg::Star,
+        TypeArg::Contravariant(_) | TypeArg::Star => arg.clone(),
+    }
+}
+
+fn invocation_capture(site: CaptureSite) -> bool {
+    !matches!(site, CaptureSite::Expression(_))
+}
+
+/// Upward projection with respect to invocation-local captures. Use this
+/// for a lambda body's final target and types recorded from a joint solve:
+/// a separate attribution cannot name the enclosing invocation's captures.
+pub(super) fn project_invocation_captures<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if !ty.has_transient_capture(db) {
+        return ty;
+    }
+    project_captures(db, ty, &invocation_capture)
+}
+
+/// The callback type to record after checking against a live invocation's
+/// function type. Project each instantiation in the SAM, preserving the
+/// interface's argument slots (e.g. `Supplier<Map<Object, ?>>`).
+pub(super) fn project_callback_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+    if !ty.has_transient_capture(db) {
+        return ty;
+    }
     match ty.kind(db) {
-        TypeKind::Captured { .. } => true,
+        TypeKind::Applied { base, args, outer } => Type::new(
+            db,
+            TypeKind::Applied {
+                base: *base,
+                args: args
+                    .iter()
+                    .map(|a| project_argument(db, a, &invocation_capture, false))
+                    .collect(),
+                outer: outer.map(|o| project_callback_type(db, o)),
+            },
+            ty.nullability(db),
+        ),
+        TypeKind::Intersection(parts) => Type::new(
+            db,
+            TypeKind::Intersection(
+                parts
+                    .iter()
+                    .map(|p| project_callback_type(db, *p))
+                    .collect(),
+            ),
+            ty.nullability(db),
+        ),
+        _ => project_invocation_captures(db, ty),
+    }
+}
+
+/// Whether `ty` mentions a selected capture at any depth.
+fn mentions_capture<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    project: &impl Fn(CaptureSite) -> bool,
+) -> bool {
+    match ty.kind(db) {
+        TypeKind::Captured {
+            site, upper, lower, ..
+        } => {
+            project(*site)
+                || mentions_capture(db, *upper, project)
+                || lower.is_some_and(|t| mentions_capture(db, t, project))
+        }
         TypeKind::Applied { args, outer, .. } => {
-            outer.is_some_and(|o| mentions_capture(db, o))
+            outer.is_some_and(|o| mentions_capture(db, o, project))
                 || args.iter().any(|a| match a {
                     TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                        mentions_capture(db, *t)
+                        mentions_capture(db, *t, project)
                     }
                     TypeArg::Star => false,
                 })
         }
-        TypeKind::Array(elem) => mentions_capture(db, *elem),
-        TypeKind::Intersection(parts) => parts.iter().any(|p| mentions_capture(db, *p)),
+        TypeKind::Array(elem) => mentions_capture(db, *elem, project),
+        TypeKind::Intersection(parts) => parts.iter().any(|p| mentions_capture(db, *p, project)),
+        TypeKind::Function {
+            receiver,
+            params,
+            ret,
+            ..
+        } => {
+            receiver.is_some_and(|r| mentions_capture(db, r, project))
+                || params.iter().any(|p| mentions_capture(db, *p, project))
+                || mentions_capture(db, *ret, project)
+        }
+        TypeKind::Flexible { lower, upper } => {
+            mentions_capture(db, *lower, project) || mentions_capture(db, *upper, project)
+        }
+        TypeKind::Alias { expansion, .. } => mentions_capture(db, *expansion, project),
         _ => false,
     }
 }
