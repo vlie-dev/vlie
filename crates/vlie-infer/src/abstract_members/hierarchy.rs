@@ -73,7 +73,7 @@ impl<'db> InheritedMethodClosure<'db> {
             .map_or(&[], |(_, edges)| edges)
     }
 
-    pub(super) fn reaches(&self, owner: TypeId<'db>, target: TypeId<'db>) -> bool {
+    pub(crate) fn reaches(&self, owner: TypeId<'db>, target: TypeId<'db>) -> bool {
         let mut stack = vec![owner];
         let mut seen = FxHashSet::default();
         while let Some(t) = stack.pop() {

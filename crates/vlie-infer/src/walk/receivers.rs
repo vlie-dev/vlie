@@ -740,67 +740,63 @@ pub(super) fn kotlin_super<'db>(
         .copied()
 }
 
-/// Give the unqualified `super` at `receiver`, in a class of several direct
-/// supertypes, the type of the one whose member `name` the access through it
-/// reaches: a method that takes `arity` arguments, or a property when that
-/// is `None`. The first supertype that implements the member wins, then the
-/// first that declares it, then `Any`, whose members a class of interfaces
-/// only has too, then the first of all.
+/// Give the unqualified `super` at `receiver` the type of the supertype
+/// whose member `name` the access through it reaches: a method that takes
+/// `arity` arguments, or a property when that is `None`. One of
+/// [`crate::kotlin_super_candidates`] is that supertype, and none leaves the
+/// first supertype of all. Two or more make the access ambiguous, which
+/// reaches no member: `super` then has the error type, so nothing is said of
+/// a member picked at random.
 pub(super) fn select_super<'db>(
     ctx: &mut InferenceContext<'db>,
     receiver: ExprId<'db>,
     name: &str,
     arity: Option<usize>,
 ) {
-    if !matches!(ctx.bwsm.body.exprs[receiver], Expr::Super { .. }) {
+    if super::flow::is_java(ctx)
+        || !matches!(
+            ctx.bwsm.body.exprs[receiver],
+            Expr::Super {
+                supertype: None,
+                ..
+            }
+        )
+    {
         return;
     }
     let InferTy::Resolved(ty) = ctx.expr_ty(receiver) else {
         return;
     };
-    let TypeKind::Intersection(direct) = ty.kind(ctx.db) else {
-        return;
+    let lone = [ty];
+    let direct: &[Type<'db>] = match ty.kind(ctx.db) {
+        TypeKind::Intersection(direct) => direct,
+        TypeKind::Applied { .. } => &lone,
+        _ => return,
     };
+    let class_of = |t: Type<'db>| match t.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
+    };
+    let classes: Vec<_> = direct.iter().filter_map(|&t| class_of(t)).collect();
+    let access = arity.map_or(crate::SuperAccess::Property, |arguments| {
+        crate::SuperAccess::Call { arguments }
+    });
     let name = vlie_def::Name::new(name);
-    // Whether the supertype has the member, and whether as an abstract one.
-    let has_member = |supertype: Type<'db>| -> Option<bool> {
-        let inherited = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, supertype);
-        std::iter::once(supertype)
-            .chain(inherited.iter().copied())
-            .find_map(|class| {
-                let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
-                    return None;
-                };
-                let decl = ctx.type_decl(*base);
-                let declared = decl.members_named_in(ctx.db, ctx.file_import_map.language, &name);
-                let mut members = declared
-                    .iter()
-                    .filter(|m| {
-                        matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }) == arity.is_some()
-                    })
-                    .peekable();
-                members.peek()?;
-                Some(match arity {
-                    Some(arity) => {
-                        super::resolve::method_is_abstract(ctx, *base, name.as_str(), arity)
-                    }
-                    None => members.all(|m| m.modifiers.contains(vlie_def::Modifiers::ABSTRACT)),
-                })
-            })
+    let selected = match crate::kotlin_super_candidates(ctx.db, ctx.view, &classes, &name, access)[..]
+    {
+        [] => direct.first().copied().map(InferTy::Resolved),
+        [class] => Some(InferTy::Resolved(
+            direct
+                .iter()
+                .copied()
+                .find(|&t| class_of(t) == Some(class))
+                // A candidate that is no direct supertype is `Any`.
+                .unwrap_or_else(|| crate::kotlin_view::top_class(ctx.db, ctx.view)),
+        )),
+        _ => Some(ctx.error_ty()),
     };
-    let selected = direct
-        .iter()
-        .find(|s| has_member(**s) == Some(false))
-        .or_else(|| direct.iter().find(|s| has_member(**s).is_some()))
-        .copied()
-        .or_else(|| {
-            let any = crate::kotlin_view::top_class(ctx.db, ctx.view);
-            has_member(any).map(|_| any)
-        })
-        .or_else(|| direct.first().copied());
     if let Some(selected) = selected {
-        ctx.in_progress
-            .record_expr(receiver, InferTy::Resolved(selected));
+        ctx.in_progress.record_expr(receiver, selected);
     }
 }
 

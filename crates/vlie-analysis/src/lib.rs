@@ -28,6 +28,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Preview gates and lint follow the compiling JDK, including an older target. | configuration, project-model or command-line parsing | REQ-6224 | `tests::primitive_preview_gates_follow_compiling_jdk` |
+//! | A Kotlin `super` ambiguity follows an override edited into another file. | incremental recomputation | REQ-5903 | `semantic::kotlin::receivers::tests::super_call_ambiguity_follows_an_override_edited_into_another_file` |
 //! | A diagnostic-stage query revalidates the shared reference index of another file after editing it. | incremental recomputation | REQ-9204 | `semantic::reference_index_tests::diagnostic_stage_reads_and_revalidates_another_files_index` |
 //! | Kotlin convention and callable-reference uses share one index. | pure data structure or algorithm | REQ-9930 | `references::tests::shared_index_records_kotlin_conventions_and_callable_references` |
 //! | Java JVM names resolve to Kotlin source declarations. | pure data structure or algorithm | REQ-9905 | `references::tests::shared_index_normalizes_java_calls_to_kotlin_declarations` |

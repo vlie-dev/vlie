@@ -292,9 +292,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   Inapplicable property values leave later tower levels open
   (`SPC-0550`, REQ-9716).
 - A call on a receiver of unknown type takes only an extension as its
-  candidate. A function or class member that declares no receiver
-  doesn't answer it, so the call reports nothing and its type is
-  unknown. (REQ-5854, REQ-6102)
+  candidate, and reports nothing about how its arguments fit it. A
+  function or class member that declares no receiver doesn't answer it,
+  so the call reports nothing and its type is unknown. (REQ-5854,
+  REQ-6102)
 - A bare, receiver-less constructor call such as `Plain()` inside a
   function body resolves as a constructor call when the class is
   declared in the same file, another file, or an enclosing lexical

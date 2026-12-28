@@ -51,6 +51,7 @@ mod refinements;
 mod resolution_facts;
 mod subtype_checker;
 mod subtypes;
+mod super_members;
 mod supertypes;
 mod table;
 mod type_printer;
@@ -89,6 +90,7 @@ pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jv
 pub use subtypes::{
     KnownSubtypes, file_named_types, known_subtypes, warm_subtypes, workspace_subtypes,
 };
+pub use super_members::{SuperAccess, kotlin_super_candidates};
 pub use supertypes::{
     direct_supertypes, is_raw_class_type, parameterized_supertypes, supertypes_resolved,
 };
