@@ -107,7 +107,10 @@ pub fn function_contract<'db>(
         None => {
             allows_bare
                 && method_name.as_str() == "contract"
-                && scopes.local_named(first_expr, "contract").is_none()
+                && scopes
+                    .bindings_named(scopes.scope_of(first_expr), "contract")
+                    .next()
+                    .is_none()
         }
         Some(recv) => {
             method_name.as_str() == "contract"

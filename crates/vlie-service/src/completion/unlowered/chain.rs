@@ -409,6 +409,34 @@ mod tests {
     use crate::completion::tests::labels;
     use crate::completion::{Completions, completion};
 
+    /// REQ-9716: a segment a statement merged into is read, not called, so
+    /// `filters.` offers the members of the property's type though the
+    /// class declares a function `filters`.
+    #[test]
+    fn a_kotlin_segment_beside_a_function_of_its_name_reads_the_property() {
+        let text = "\
+class Box { fun record() {} }
+val filters: Box = Box()
+class Tracker {
+    fun filters() {}
+    fun reset() {}
+    fun f() {
+        /*SITE*/
+        this.reset()
+    }
+}
+";
+        for typing in [Typing::PerKeystroke, Typing::SingleEdit] {
+            let mut db = TestDb::new();
+            let file = db.add_kotlin(text).0;
+            db.seal_workspace();
+            let at = type_at(&mut db, file, "/*SITE*/", "\n        filters.", typing);
+            let found = completion(db.db(), file, at);
+            let names = labels(&found);
+            assert!(names.contains(&"record"), "{typing:?}: {names:?}");
+        }
+    }
+
     /// A field chain before `this.reset()` the way it is typed: per
     /// keystroke and in one edit, the completions at its end for each.
     fn typed_before_this(text: &str, typed: &str) -> Vec<(Typing, Completions)> {

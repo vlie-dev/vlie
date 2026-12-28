@@ -33,7 +33,10 @@ pub(super) enum Mode {
     Visible(Namespace),
     /// A Kotlin name read with no call: functions are no candidates and
     /// end no level of the lookup.
-    KotlinVariable,
+    KotlinVariable {
+        /// Whether a declaration the use can't access is left out.
+        access: bool,
+    },
     KotlinCallee(Namespace),
     Any(Namespace),
     JavaCallee,
@@ -45,12 +48,18 @@ impl Mode {
     fn namespace(self) -> Namespace {
         match self {
             Self::Visible(ns) | Self::Any(ns) | Self::KotlinCallee(ns) => ns,
-            Self::KotlinVariable | Self::JavaCallee | Self::ExtensionProperty => Namespace::Value,
+            Self::KotlinVariable { .. } | Self::JavaCallee | Self::ExtensionProperty => {
+                Namespace::Value
+            }
         }
     }
 
     pub(super) fn check_access(self) -> bool {
-        !matches!(self, Self::Any(_))
+        !matches!(self, Self::Any(_) | Self::KotlinVariable { access: false })
+    }
+
+    fn reads_variables(self) -> bool {
+        matches!(self, Self::KotlinVariable { .. })
     }
 }
 
@@ -281,7 +290,7 @@ impl<'db> Lookup<'_, 'db> {
 
     /// Whether the lookup's caller takes `candidate`, or asked for any.
     fn takes(&self, candidate: &ResolvedName<'db>) -> bool {
-        (self.mode != Mode::KotlinVariable || !self.is_local_function(candidate))
+        (!self.mode.reads_variables() || !self.is_local_function(candidate))
             && self.accepts.is_none_or(|accepts| accepts(candidate))
     }
 
@@ -289,14 +298,10 @@ impl<'db> Lookup<'_, 'db> {
     /// the one it is captured from.
     fn is_local_function(&self, candidate: &ResolvedName<'db>) -> bool {
         match *candidate {
-            ResolvedName::Local(binding) => {
-                self.body.source_map.is_kotlin_local_function(binding)
-            }
-            ResolvedName::Captured { owner, binding } => {
-                vlie_hir::function_body(self.db, owner)
-                    .source_map
-                    .is_kotlin_local_function(binding)
-            }
+            ResolvedName::Local(binding) => self.body.scopes.is_local_function(binding),
+            ResolvedName::Captured { owner, binding } => vlie_hir::function_body(self.db, owner)
+                .scopes
+                .is_local_function(binding),
             _ => false,
         }
     }
@@ -310,9 +315,8 @@ impl<'db> Lookup<'_, 'db> {
             });
         }
         candidates.retain(|candidate| self.takes(candidate));
-        if self.mode == Mode::KotlinVariable {
-            candidates.retain(|candidate| !matches!(candidate, ResolvedName::TopLevelFn { .. }));
-            shared::filter_variables(self.db, self.imports.file, candidates)
+        if self.mode.reads_variables() {
+            shared::without_functions(self.db, self.imports.file, candidates)
         } else if self.mode == Mode::JavaCallee {
             shared::filter_callable(self.db, self.imports.file, candidates)
         } else if self.mode.namespace() != Namespace::Type

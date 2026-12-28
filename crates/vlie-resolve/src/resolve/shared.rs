@@ -127,6 +127,17 @@ pub(super) fn filter_callable<'db>(
         .collect()
 }
 
+/// The candidates a Kotlin name read with no call can mean among
+/// `candidates`: no member function and no top-level one.
+pub fn without_functions<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    from: vlie_salsa::FileId,
+    mut candidates: SmallVec<[ResolvedName<'db>; 1]>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    candidates.retain(|candidate| !matches!(candidate, ResolvedName::TopLevelFn { .. }));
+    filter_variables(db, from, candidates)
+}
+
 /// Drop the candidates that are methods: in Java a simple expression name, or
 /// the first identifier of an ambiguous name, never names a method (JLS
 /// 6.5.2, 6.5.6.1), so a method neither matches nor ends the walk outward to a

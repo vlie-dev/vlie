@@ -599,6 +599,37 @@ fn resolve_path_package_then_type() {
     assert_eq!(result, PathResolution::Unresolved);
 }
 
+/// REQ-9716: the head of a Kotlin path is read, not called, so a member
+/// function of its name ends no lookup before the property further out.
+#[test]
+fn resolve_path_head_passes_over_a_function_of_its_name() {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_kotlin("val names: Int = 1\nclass T { fun names() {}\n fun f() {} }");
+    db.seal_workspace();
+    let file = sf.file_id(db.db());
+    let func = FunctionLoc::of_member(db.db(), file, ItemLoc::top_level(1), 1);
+    let bws = function_body(db.db(), func);
+    let map = file_import_map(db.db(), sf);
+    let path = Path {
+        segments: Box::new([SmolStr::new("names"), SmolStr::new("size")]),
+    };
+    let result = resolve_path(db.db(), &map, func, &bws, bws.scopes.root, &path);
+    let PathResolution::NeedsInference {
+        resolved_prefix, ..
+    } = result
+    else {
+        panic!("the property needs inference: {result:?}");
+    };
+    let ResolvedName::Member {
+        owner,
+        member_index: 0,
+    } = resolved_prefix
+    else {
+        panic!("the top-level property, the file's first item: {resolved_prefix:?}");
+    };
+    assert!(owner.fqn(db.db()).class_path[0].as_str().ends_with("Kt"));
+}
+
 #[test]
 fn resolve_path_type_dot_static_member() {
     let mut db = TestDb::new();

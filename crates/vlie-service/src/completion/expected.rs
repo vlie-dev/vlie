@@ -202,15 +202,31 @@ fn expression_type<'db>(access: &Access<'db>, range: TextRange) -> Option<Type<'
                 .get(&id)
                 .copied()
                 .unwrap_or(body.scopes.root);
-            if let PathResolution::Resolved(names) = vlie_resolve::resolve_path(
-                db,
-                &vlie_resolve::file_import_map(db, access.file),
-                func,
-                &body,
-                scope,
-                path,
-                &vlie_infer::InferredFacts,
-            ) {
+            let imports = vlie_resolve::file_import_map(db, access.file);
+            // A bare target names a variable, never a function of its name.
+            let found = match path.segments.as_ref() {
+                [name] if imports.language.is_kotlin() => {
+                    PathResolution::Resolved(vlie_resolve::resolve_kotlin_variable_in_body(
+                        db,
+                        &imports,
+                        func,
+                        &body,
+                        scope,
+                        name,
+                        &vlie_infer::InferredFacts,
+                    ))
+                }
+                _ => vlie_resolve::resolve_path(
+                    db,
+                    &imports,
+                    func,
+                    &body,
+                    scope,
+                    path,
+                    &vlie_infer::InferredFacts,
+                ),
+            };
+            if let PathResolution::Resolved(names) = found {
                 match names.as_slice() {
                     [ResolvedName::Local(binding)] => {
                         return inference.binding_types.get(*binding).copied();

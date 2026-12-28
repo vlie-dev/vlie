@@ -146,12 +146,15 @@ Every descriptor in this theme has severity `Error` and carries
   `Expr::Call` with no receiver): a call with
   `vlie_resolve::resolve_name_in_body`, and a name read or written with
   `vlie_resolve::resolve_kotlin_variable_in_body`, which takes no
-  function (`SPC-0600`). It flags a name that resolves to
-  instance methods or properties alone (neither `static`, `const`, nor
+  function (`SPC-0600`). It flags a name that resolves to instance
+  methods or properties alone (neither `static`, `const`, nor
   `companion`), own or inherited, of a class around the innermost
   enclosing class that isn't `inner`. That class can be a class, an
   interface, an enum class or an object, and `inner` classes can stand
   inside it. The range is the name. (REQ-5904)
+- For a name read or written, functions count nowhere in this check:
+  neither as what the body can reach nor as what makes a class its
+  holder. A call counts members of any kind.
 - A name is skipped when anything the body can reach has it: a local or
   a parameter, a member of the class or its supertypes, a member of an
   implicit receiver (`vlie_infer::implicit_receivers_at`), as

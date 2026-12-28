@@ -168,8 +168,20 @@ fn inaccessible_owner<'db>(
     if resolved.is_empty() || !resolved.iter().all(instance_member) {
         return None;
     }
+    // A name read with no call is answered by no function, wherever one is.
+    let read = matches!(node, Expr::Path(_));
+    let answering = |found| {
+        if read {
+            vlie_resolve::without_functions(db, file, found)
+        } else {
+            found
+        }
+    };
     let has_member = |class: TypeId<'db>| {
-        !vlie_resolve::members_over_type_closure(db, class, name, file).is_empty()
+        !answering(vlie_resolve::members_over_type_closure(
+            db, class, name, file,
+        ))
+        .is_empty()
     };
     // Every object is its own instance.
     let holder = outer.iter().copied().find(|&class| has_member(class))?;
@@ -193,8 +205,15 @@ fn inaccessible_owner<'db>(
             .iter()
             .filter_map(|&class| vlie_def::companion_type_id(db, class))
             .any(has_member)
-        || !vlie_resolve::resolve_name_in_class(db, &imports, file, &[], name, Namespace::Value)
-            .is_empty();
+        || !answering(vlie_resolve::resolve_name_in_class(
+            db,
+            &imports,
+            file,
+            &[],
+            name,
+            Namespace::Value,
+        ))
+        .is_empty();
     if reachable || in_lambda_of_unknown_call(db, func, body, scope) {
         return None;
     }

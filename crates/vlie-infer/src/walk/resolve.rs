@@ -153,7 +153,7 @@ pub(super) fn infer_path<'db>(
     }
     let scope = path_scope(ctx, expr_id);
     let name = &segments[0];
-    let mut candidates = vlie_common::alloc_stats::measure_allocs(
+    let candidates = vlie_common::alloc_stats::measure_allocs(
         vlie_common::alloc_stats::Phase::ResolveNameInBody,
         || path_candidates(ctx, scope, name),
     );
@@ -206,23 +206,6 @@ pub(super) fn infer_path<'db>(
             }
             None => {}
         }
-    }
-
-    // A Kotlin name that no variable or property answers may still name a
-    // classifier, which comes first below, or only a function: that use is
-    // wrong, but the name is not unresolved.
-    let names_no_variable = !super::flow::is_java(ctx) && candidates.is_empty();
-    if names_no_variable {
-        candidates = crate::resolve_name_in_body(
-            ctx.db,
-            ctx.fim(),
-            ctx.func,
-            &ctx.bwsm,
-            scope,
-            name,
-            Namespace::Value,
-            &ctx.resolution_facts(),
-        );
     }
 
     // J06003: a simple name inherited from two unrelated supertypes (two
@@ -386,6 +369,19 @@ pub(super) fn infer_path<'db>(
                     && enclosing_supertypes_fully_resolved(ctx)
                     // Resolve-then-flag: see the matching Java guard above.
                     && !report_bare_name_inaccessible(ctx, scope, name, expr_id)
+                    // A name only a function answers is wrong here, but not
+                    // unresolved.
+                    && crate::resolve_name_in_body(
+                        ctx.db,
+                        ctx.fim(),
+                        ctx.func,
+                        &ctx.bwsm,
+                        scope,
+                        name,
+                        Namespace::Value,
+                        &ctx.resolution_facts(),
+                    )
+                    .is_empty()
                 {
                     ctx.in_progress
                         .diagnostics
@@ -407,10 +403,7 @@ pub(super) fn infer_path<'db>(
     // instead of poisoning it to `error`. The J06001/J06004 classification above
     // has already run against the empty *value* candidate set, so this does not
     // perturb "cannot find symbol".
-    // A bare Kotlin name is never a function value, so a function sharing a
-    // classifier's name supplies no value for the name, whether it stands as
-    // a qualifier, a callable-reference left side, or a value.
-    if (matches!(resolved, ResolvedName::Error) || names_no_variable)
+    if matches!(resolved, ResolvedName::Error)
         && segments.len() == 1
         && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
     {
@@ -4270,17 +4263,26 @@ fn package_qualified_property<'db>(
     name: &str,
 ) -> Option<vlie_def::SourceTopLevel<'db>> {
     let package = qualifier_prefix_package(ctx, receiver)?;
+    let property = source_package_property(ctx, &package, name)?;
+    let head = package.split('.').next()?;
+    (!names_a_value_or_type(ctx, expr, head)).then_some(property)
+}
+
+/// The top-level source property `name` of `package` that the file can read.
+fn source_package_property<'db>(
+    ctx: &InferenceContext<'db>,
+    package: &str,
+    name: &str,
+) -> Option<vlie_def::SourceTopLevel<'db>> {
     let from = ctx.fim().file;
-    let property = vlie_def::source_package_members(ctx.db, from, &package, name)
+    vlie_def::source_package_members(ctx.db, from, package, name)
         .into_iter()
         .find(|member| {
             !member.is_function
                 && !member.is_extension
                 && (member.visibility != vlie_def::Visibility::Private
                     || vlie_salsa::same_declaring_file(ctx.db, member.file, from))
-        })?;
-    let head = package.split('.').next()?;
-    (!names_a_value_or_type(ctx, expr, head)).then_some(property)
+        })
 }
 
 /// A field a Java lookup met in a supertype, and whether the access may use
@@ -5124,16 +5126,28 @@ fn report_bare_name_inaccessible<'db>(
     name: &str,
     expr_id: ExprId<'db>,
 ) -> bool {
-    let unfiltered = crate::resolve_name_in_body_any(
-        ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
-        name,
-        Namespace::Value,
-        &ctx.resolution_facts(),
-    );
+    let unfiltered = if super::flow::is_java(ctx) {
+        crate::resolve_name_in_body_any(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            Namespace::Value,
+            &ctx.resolution_facts(),
+        )
+    } else {
+        vlie_resolve::resolve_kotlin_variable_in_body_any(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            &ctx.resolution_facts(),
+        )
+    };
     let Some(candidate) = unfiltered.first() else {
         return false;
     };
@@ -5857,6 +5871,9 @@ fn kotlin_classify_qualifier<'db>(
             // needs its own resolve-then-flag check or it resolves silently with
             // no diagnostic at all.
             report_inaccessible_type(ctx, tid, *range);
+            return KtQualifier::Resolved;
+        } else if source_package_property(ctx, &pkg, seg).is_some() {
+            // The rest of the chain selects members of its value.
             return KtQualifier::Resolved;
         }
         let joined = if pkg.is_empty() {

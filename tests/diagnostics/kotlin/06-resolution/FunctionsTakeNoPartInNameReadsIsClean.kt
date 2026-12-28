@@ -1,4 +1,5 @@
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=58c42771201a7658
 val names: List<Int> = listOf(1)
 
 object Registry {

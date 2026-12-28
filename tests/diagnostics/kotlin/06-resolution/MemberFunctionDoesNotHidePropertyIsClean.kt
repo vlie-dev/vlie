@@ -1,4 +1,5 @@
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=9d2e131016ef06ba
 // ===== file: Limits.kt =====
 package p
 

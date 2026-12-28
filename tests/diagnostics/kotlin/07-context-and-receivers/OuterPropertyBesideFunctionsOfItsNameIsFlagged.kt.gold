@@ -1,0 +1,37 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=816f9643f8f45f68 INACCESSIBLE_OUTER_CLASS_RECEIVER@17:26 INACCESSIBLE_OUTER_CLASS_RECEIVER@18:57 INACCESSIBLE_OUTER_CLASS_RECEIVER@19:31 INACCESSIBLE_OUTER_CLASS_RECEIVER@23:27
+class Other {
+    fun byReceiver() {}
+}
+
+fun byTopLevel() {}
+
+class Outer {
+    val byOwn = 1
+    val byCompanion = 2
+    val byReceiver = 3
+    val byTopLevel = 4
+
+    class Nested {
+        fun byOwn() {}
+
+        fun own(): Int = byOwn //~ K07004
+        fun receiver(other: Other): Int = with(other) { byReceiver } //~ K07004
+        fun topLevel(): Int = byTopLevel //~ K07004
+    }
+
+    class WithCompanion {
+        fun read(): Int = byCompanion //~ K07004
+
+        companion object {
+            fun byCompanion() {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 4)
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  17:26..17:31  "byOwn"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  18:57..18:67  "byReceiver"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  19:31..19:41  "byTopLevel"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'WithCompanion' as 'inner', or pass the outer instance explicitly.  23:27..23:38  "byCompanion"

@@ -153,7 +153,7 @@ pub fn introduction_in_force<'db>(
         .all(|&labeled| !completion(labeled).breaks_to_itself)
 }
 
-/// The nearest local binding named `name` visible at `scope` in `bwsm`,
+/// The nearest local variable named `name` visible at `scope` in `bwsm`,
 /// skipping any conditional Java `Pattern` scope whose introduction is not in
 /// force under `is_enhanced` (JLS 6.3.2).
 pub fn local_named_in_force<'db>(
@@ -166,7 +166,7 @@ pub fn local_named_in_force<'db>(
     is_enhanced: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Option<BindingId<'db>> {
     bwsm.scopes
-        .bindings_named(scope, name)
+        .variables_named(scope, name)
         .find(|&(declaring, _)| {
             bwsm.scopes
                 .get(declaring)
