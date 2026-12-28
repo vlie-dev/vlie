@@ -25,6 +25,7 @@
 //! | Baseline reads accept regular UTF-8 files and report invalid bytes and non-regular paths | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::baseline_reads_regular_utf8_reports_through_vfs` |
 //! | A malformed baseline reports its record line | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::baseline_rejects_malformed_records_and_accepts_metadata` |
 //! | A failed write that reaches rollback restores all files and reports the rollback outcome. | an error path that no source file can reach | REQ-0648 | `write::tests::failure_after_first_rename_rolls_back_all_files` |
+//! | A transaction writes its durable manifest with a new file's permissions, never its directory's, which Windows refuses on a file | an error path that no source file can reach | REQ-0648 | `write::tests::the_manifest_has_the_permissions_of_a_new_file` |
 //! | A lint listing names the setting that decides each code's state | configuration, project-model or command-line parsing | REQ-6227 | `lint_listing::tests::a_listing_names_the_deciding_setting` |
 //! | Parsed `[lint.rules]` parameters flow into `DiagnosticsConfig` and are readable through `vlie_salsa` | configuration, project-model or command-line parsing | REQ-1285 | `config::tests::diagnostics_config_copies_rule_params` |
 

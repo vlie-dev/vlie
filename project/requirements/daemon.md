@@ -129,10 +129,10 @@ have been loaded.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
-  src/daemon.rs, crates/vlied/src/daemon/log.rs,
-  crates/vlied/src/logging.rs]
+- tests: [tests/it/daemon/management.rs, tests/it/daemon/log.rs,
+  tests/it/daemon/ends.rs, tests/it/lsp_process.rs,
+  tests/it/lsp_process/recovery.rs, src/daemon.rs,
+  crates/vlied/src/daemon/log.rs, crates/vlied/src/logging.rs]
 
 The user MUST be able to list the workspaces currently served by the
 daemon (`vlied`), such as through `vlie daemon status`. Status MUST

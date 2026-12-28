@@ -17,6 +17,7 @@ use self::process::{is_running, kill};
 
 mod address;
 mod ends;
+mod log;
 mod management;
 mod mcp;
 mod memory;
