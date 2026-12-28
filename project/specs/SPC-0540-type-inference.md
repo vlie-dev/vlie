@@ -332,6 +332,16 @@ fail silently).
   arguments from the dispatch receiver, including inherited arguments,
   substitute the property's extension receiver and result types. A local
   whose value can't be called hides no function of its name.
+- **Kotlin extension properties** (`walk/extension_property.rs`): The
+  nearest level of the implicit-receiver tower and then of the lexical
+  scopes with a property that takes the receiver supplies it. Among the
+  properties of one name at that level, the most specific extension
+  receiver wins by the rule that selects among overloaded functions, and
+  an ambiguous level takes the first one. A receiver of a Java platform
+  type `T!` takes a property of `T` or of `T?`. A nullable receiver is
+  matched as written, so `T?` and a nullable type parameter take it, and
+  then `K12004` isn't reported. When no property takes it, the access
+  resolves as if it were non-null and reports `K12004`.
 - **Kotlin constructor calls** (`walk/call.rs`): A class's constructors
   are candidates beside the functions of its name, so `f(x)` creates the
   class `f` when no function `f` takes `x`. `Outer.Nested(x)` creates a

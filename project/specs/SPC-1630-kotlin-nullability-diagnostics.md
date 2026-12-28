@@ -161,7 +161,12 @@ and nullable-declaration fixes (REQ-7709).
   Java declaration view, including resolved type-parameter bounds
   (SPC-0500). A member extension-property read or call also reports an
   implicit nullable dispatch receiver when no safe declaration applies.
-  A safe outer dispatch receiver takes precedence. (REQ-6154, REQ-9717)
+  A safe outer dispatch receiver takes precedence. An in-scope extension
+  that takes the nullable receiver suppresses the report only when the
+  access can select it: an extension property for a read, an extension
+  function or a property whose value can be called for a call, and an
+  extension function alone for an operator (`K12005`) or an infix call
+  (`K12008`). (REQ-6154, REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.

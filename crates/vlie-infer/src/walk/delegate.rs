@@ -21,7 +21,7 @@ use crate::context::InferenceContext;
 use crate::kotlin_view::holds_null;
 use crate::subtype_checker::SubtypeChecker;
 
-use super::candidate::{Candidate, OwnTypeParams};
+use super::candidate::{Candidate, CandidateResult, OwnTypeParams};
 use super::kotlin_call::{KotlinChoice, KotlinSelection};
 
 /// Outcome of resolving one delegate-operator convention by name over a
@@ -379,12 +379,21 @@ pub(super) fn extension_result<'db>(
     extension: &Candidate<'db>,
     receiver: Type<'db>,
 ) -> Option<Type<'db>> {
+    extension_probe(ctx, extension, receiver).map(|result| result.read(ctx))
+}
+
+/// [`extension_result`] before `extension` is chosen: asking records no use
+/// of an inferred result.
+pub(super) fn extension_probe<'db>(
+    ctx: &InferenceContext<'db>,
+    extension: &Candidate<'db>,
+    receiver: Type<'db>,
+) -> Option<CandidateResult<'db>> {
     let solved = receiver_solution(ctx, extension, receiver)?;
-    let result = extension.result.read(ctx);
-    Some(match &extension.type_params {
+    Some(extension.result.map(|result| match &extension.type_params {
         Some(own) => super::call::substitute_type_params(ctx, own.owner, result, &solved),
         None => result,
-    })
+    }))
 }
 
 /// What a receiver of type `receiver` gives the type parameters of the
@@ -402,7 +411,8 @@ pub(super) fn receiver_solution<'db>(
 
 /// What a receiver of type `receiver` gives each of the type parameters
 /// `own` of an extension on `formal`, and whether the receiver says anything
-/// about it. `None` when the extension takes no such receiver.
+/// about it. `None` when the extension takes no such receiver. A receiver of
+/// a Java platform type `T!` is flexible, so it is taken where `T` is.
 pub(super) fn solve_receiver<'db>(
     ctx: &InferenceContext<'db>,
     formal: Type<'db>,
@@ -422,6 +432,7 @@ pub(super) fn solve_receiver<'db>(
             ctx.view,
             super::resolve::rigid_type_param_owners(ctx).clone(),
         )
+        .with_flexible_platform()
         .is_subtype(receiver, formal)
         .then(Vec::new);
     };

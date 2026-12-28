@@ -340,7 +340,7 @@ pub(super) fn qualified_constructed_class<'db>(
 /// `Expr::Call { receiver: Some(_), .. }` shape as a dot-call — the only
 /// remaining trace of the original syntax is the CST node kind recorded in
 /// the source map for this expression.
-fn is_infix_call_expr<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+pub(super) fn is_infix_call_expr<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
     ctx.bwsm
         .source_map
         .expr_map_back

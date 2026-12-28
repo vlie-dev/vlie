@@ -2692,51 +2692,91 @@ fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) ->
     ctx.resolve_local(receiver).is_some()
 }
 
-/// Whether an extension visible at this access accepts the nullable receiver:
-/// one whose receiver type is nullable and takes the receiver's, or a type
-/// parameter that can be nullable. An unrelated nullable overload can't make
-/// an unsafe access safe because the two declarations share a name.
-pub(crate) fn nullable_receiver_extension_in_scope<'db>(
+/// What an access of a name on a receiver can select, which decides the
+/// extensions that can answer it on a nullable one.
+enum NullableAccess {
+    /// `a.name`, a property.
+    Read,
+    /// `a.name()`, a function or a property whose value can be called.
+    Call,
+    /// An operator or an infix call, a function only.
+    Function,
+}
+
+fn nullable_access<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> NullableAccess {
+    match &ctx.bwsm.body.exprs[expr] {
+        Expr::FieldAccess { .. } => NullableAccess::Read,
+        Expr::Call { .. }
+            if !super::call::is_infix_call_expr(ctx, expr)
+                && super::operator_call::lowered_convention(ctx, expr).is_none() =>
+        {
+            NullableAccess::Call
+        }
+        _ => NullableAccess::Function,
+    }
+}
+
+/// Whether an extension visible at this access takes the nullable receiver as
+/// it is: one whose receiver type is nullable and takes the receiver's, or a
+/// type parameter that can be nullable. Only a declaration the access can
+/// select counts, so a name alone never makes an unsafe access safe.
+fn nullable_receiver_extension_in_scope<'db>(
     ctx: &InferenceContext<'db>,
     access_expr: ExprId<'db>,
     name: &str,
     recv_ty: &InferTy<'db>,
 ) -> bool {
-    use vlie_resolve::ResolvedName;
-
     let InferTy::Resolved(actual) = recv_ty else {
         return false;
     };
-    let property_accepts = |receiver: &vlie_def::TypeRef| {
-        let declared = crate::context::resolve_type_ref_impl(ctx.db, ctx.fim(), receiver);
-        !matches!(declared.kind(ctx.db), TypeKind::Error)
-            && declared.nullability(ctx.db) != Nullability::NotNull
-            && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*actual, declared)
+    let function = || extension_function_takes(ctx, access_expr, name, *actual);
+    let property = |accepts: &dyn Fn(Type<'db>) -> bool| {
+        super::extension_property::taking_receiver(ctx, access_expr, name, *actual, &|property| {
+            accepts(property.ty)
+        })
+        .is_some()
     };
-    if super::resolve::file_extension_receivers_named(ctx, name)
-        .iter()
-        .any(property_accepts)
-    {
-        return true;
+    match nullable_access(ctx, access_expr) {
+        NullableAccess::Read => property(&|_| true),
+        NullableAccess::Call => function() || property(&|value| can_call(ctx, access_expr, value)),
+        NullableAccess::Function => function(),
     }
-    super::call::extensions_in_scope(ctx, access_expr, name, *actual)
+}
+
+/// Whether an extension function named `name` takes `receiver`.
+fn extension_function_takes<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> bool {
+    super::call::extensions_in_scope(ctx, expr, name, receiver)
         .iter()
         .any(|extension| {
-            if let Some(function) = super::candidate::Candidate::extension_function(ctx, extension)
-            {
-                return super::delegate::extension_result(ctx, &function, *actual).is_some();
-            }
-            let ResolvedName::Member {
-                owner,
-                member_index,
-            } = extension
-            else {
-                return false;
-            };
-            ctx.type_decl(*owner)
-                .kotlin_receiver_type(*member_index)
-                .is_some_and(|receiver| property_accepts(&receiver))
+            super::candidate::Candidate::extension_function(ctx, extension).is_some_and(
+                |function| super::delegate::extension_probe(ctx, &function, receiver).is_some(),
+            )
         })
+}
+
+/// Whether a value of type `value` can be called: it is a function, or it has
+/// an `invoke`.
+fn can_call<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>, value: Type<'db>) -> bool {
+    let invoke = vlie_resolve::ConventionName::Invoke.as_str();
+    let member = || {
+        value.nullability(ctx.db) != Nullability::Nullable
+            && (matches!(value.kind(ctx.db), TypeKind::Function { .. })
+                || super::receivers::member_classes(ctx, value)
+                    .into_iter()
+                    .any(|class| match class.kind(ctx.db) {
+                        TypeKind::Applied { base, .. } => !vlie_resolve::members_over_type_closure(
+                            ctx.db, *base, invoke, ctx.file,
+                        )
+                        .is_empty(),
+                        _ => false,
+                    }))
+    };
+    member() || extension_function_takes(ctx, expr, invoke, value)
 }
 
 /// Display a resolved nullable Kotlin receiver.

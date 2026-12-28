@@ -89,10 +89,12 @@ constraint solving and overload applicability policies live in
 
 - `SubtypeChecker`, `is_functional_interface`,
   `parameterized_supertypes`, and `castability` live in `vlie-infer`.
-- Kotlin overload specificity for converted functional signatures uses
-  the checker's `with_flexible_platform` mode. A platform subtype can
-  satisfy a non-null target in that comparison, including the parameter
-  and return components of a function type.
+- Kotlin overload specificity for converted functional signatures and
+  the receiver check of a non-generic extension
+  (`walk/delegate.rs::solve_receiver`) use the checker's
+  `with_flexible_platform` mode. A platform subtype can satisfy a
+  non-null target in those comparisons, including the parameter and
+  return components of a function type.
 - **SAM rule (`subtype_checker/functional.rs`)**:
   `SamRule::{Java, Kotlin}` names the language whose rule decides which
   interfaces a lambda or method reference converts to.

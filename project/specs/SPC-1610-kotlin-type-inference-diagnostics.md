@@ -61,9 +61,9 @@ for source builders.
 - **Implicit-return graph**. A body's inference records the direct
   function and property bodies whose omitted types it uses
   (`InferenceContext::record_implicit_return`, stored as
-  `InferenceResult::implicit_returns_read`). For members and top-level
-  functions, `CandidateResult` carries the inferred type and its
-  declaring function through substitution. Probing a result to guide
+  `InferenceResult::implicit_returns_read`). For functions and extension
+  properties, `CandidateResult` carries the inferred type and its
+  declaring body through substitution. Probing a result to guide
   argument typing or compare candidates records no edge. Consuming the
   selected result records the edge, including when a generic call
   supplies all type arguments explicitly, and when the function is a

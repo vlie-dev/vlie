@@ -8,6 +8,7 @@
 //! inference and the checks of a call read only this value, so a call gets
 //! the same diagnostics and type whichever origin declares its method.
 
+use super::property::BodyClassType;
 use std::sync::Arc;
 
 use smol_str::SmolStr;
@@ -104,6 +105,7 @@ impl<'db> CandidateResult<'db> {
         }
     }
 
+    /// The result of the body `callee` of `file`, which declares no type.
     fn inferred(
         ctx: &InferenceContext<'db>,
         file: vlie_salsa::SourceFile,
@@ -1111,23 +1113,27 @@ impl<'db> Declared<'db> {
             };
             crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
         };
-        let result = match (&signature.ret, &source) {
-            (Some(ty), _) => resolve(ty),
-            (None, Some((file, loc, index, property))) => {
-                super::property::inferred_property_type(ctx, *file, loc, *index, property)
-                    .unwrap_or_else(|| Type::new_error(ctx.db))
+        // An omitted type is a result only the chosen property's reader
+        // depends on, as a function's is.
+        let result =
+            match (&signature.ret, &source) {
+                (Some(ty), _) => Some(CandidateResult::declared(resolve(ty))),
+                (None, Some((file, loc, index, property))) => {
+                    super::property::declared_typing_body(ctx, *file, loc, *index, property)
+                        .map(|body| CandidateResult::inferred(ctx, *file, body))
+                }
+                (None, None) => local.and_then(|p| {
+                    match super::property::body_class_property_source(ctx, owner, p)? {
+                        BodyClassType::Written(ty) => Some(CandidateResult::declared(ty)),
+                        BodyClassType::Inferred(body) => {
+                            let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
+                            Some(CandidateResult::inferred(ctx, file, body))
+                        }
+                    }
+                }),
             }
-            (None, None) => local
-                .and_then(|p| super::property::body_class_property_type(ctx, owner, p))
-                .unwrap_or_else(|| Type::new_error(ctx.db)),
-        };
-        Some(Self::finish(
-            ctx,
-            &signature,
-            own_owner,
-            &resolve,
-            CandidateResult::declared(result),
-        ))
+            .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db)));
+        Some(Self::finish(ctx, &signature, own_owner, &resolve, result))
     }
 
     /// The declaration of `signature`, its types resolved by `resolve`.

@@ -263,9 +263,9 @@ impl<'db> SubtypeChecker<'db> {
         }
     }
 
-    /// Compare Kotlin parameter types during overload specificity using the
-    /// lower nullability bound of a platform subtype. The ordinary subtype
-    /// relation keeps platform-to-non-null coercion separate.
+    /// Read a platform subtype at its lower, non-null bound, as Kotlin does
+    /// for an extension receiver and in overload specificity. The ordinary
+    /// subtype relation keeps platform-to-non-null coercion separate.
     pub(crate) fn with_flexible_platform(self) -> Self {
         Self {
             flexible_platform: true,
