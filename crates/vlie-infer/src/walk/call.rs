@@ -724,13 +724,18 @@ pub(super) fn local_accepts<'db>(
         type_arg_fit: super::candidate::TypeArgFit::Fits,
         called_on: None,
     };
+    let witnesses = super::overload::explicit_type_arg_types(
+        ctx,
+        call.type_args,
+        ctx.expr_position(call.expr_id),
+    );
     super::kotlin_call::KotlinSelection::of_candidates(
         ctx,
         vec![candidate],
         call.expr_id,
         call.arg_tys,
         call.args,
-        &[],
+        &witnesses,
     )
     .applicable_candidate()
     .is_some()

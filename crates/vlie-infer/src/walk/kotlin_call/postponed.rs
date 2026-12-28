@@ -13,7 +13,7 @@ use vlie_types::{InferTy, Type, TypeKind};
 use crate::context::{Expected, InferenceContext};
 use crate::walk::call::{
     called_through_receiver, is_callback_argument, post_call_args, register_kotlin_lambda_args,
-    type_contains_any_postponed, value_in_scope,
+    type_contains_any_postponed,
 };
 use crate::walk::candidate::Candidate;
 use crate::walk::drive::{PostStep, Step, push_post, sched_child_with_expected};
@@ -614,7 +614,7 @@ fn callee<'a, 'db>(
             Some(it) => {
                 crate::walk::implicit_it::callee_type(ctx, expr_id, it).map(InferTy::Resolved)
             }
-            None => value_in_scope(ctx, expr_id, name),
+            None => return Callee::Function(receiver_ty, name),
         },
         (Some(_), Some(InferTy::Resolved(site))) => {
             called_through_receiver(ctx, expr_id, receiver, &receiver_ty, *site, name)

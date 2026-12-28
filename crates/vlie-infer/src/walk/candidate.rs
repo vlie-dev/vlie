@@ -198,19 +198,18 @@ pub(crate) struct Candidate<'db> {
     pub(super) called_on: Option<Type<'db>>,
 }
 
-/// How a Java call's explicit type arguments fit a candidate's own type
-/// parameters, which javac checks before the arguments and their number
-/// (`Infer.rawInstantiate`).
+/// How a call's explicit type arguments fit the candidate's type parameters.
+/// Java checks their count and bounds in `Infer.rawInstantiate`; Kotlin
+/// requires the declared count in `MapTypeArguments`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum TypeArgFit {
-    /// They fit, or the call writes none, or the method declares none and
-    /// ignores them.
+    /// They fit, the call writes none, or Java ignores the witnesses of
+    /// a non-generic method.
     Fits,
     /// They are as many as its type parameters and fall outside their
     /// declared bounds, javac's `explicit.param.do.not.conform.to.bounds`.
     OutsideBounds,
-    /// They are another number than its type parameters, javac's
-    /// `wrong.number.type.args`.
+    /// The written count differs from the declared type-parameter count.
     WrongCount,
 }
 

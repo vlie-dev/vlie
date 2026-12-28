@@ -62,9 +62,7 @@ pub(super) fn literal_receivers_by_shape<'db>(
     args: &[ExprId<'db>],
 ) -> Vec<Type<'db>> {
     literal_receivers(ctx, expr, name, &|name| {
-        candidates_for_bare(ctx, expr, name)
-            .into_iter()
-            .any(|c| map_candidate_for_shape(ctx, expr, args, c).is_some())
+        shape_applies(ctx, expr, args, &[], false, name)
     })
 }
 
@@ -222,6 +220,69 @@ fn nearer_extensions<'db>(
     })
 }
 
+/// A name with no structural candidate can still denote a nominal value
+/// whose invoke operator is resolved by the value-call path.
+fn unmapped_value_can_invoke<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    super::call::value_callee_type(ctx, expr, name).is_none_or(|ty| {
+        !matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Function { .. }))
+            && !super::call::value_not_invokable(ctx, expr, &ty)
+    })
+}
+
+fn nominal_value_can_invoke<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    (matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })
+        || super::call::value_callee_type(ctx, expr, name).is_some())
+        && !super::call::is_local_function_declaration(ctx, name)
+        && unmapped_value_can_invoke(ctx, expr, name)
+}
+
+fn mapped_candidates_by_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    name: &ResolvedName<'db>,
+) -> Vec<Candidate<'db>> {
+    let candidates = candidates_for_bare(ctx, expr, name);
+    if candidates.is_empty()
+        && nominal_value_can_invoke(ctx, expr, name)
+        && let Some(InferTy::Resolved(ty)) = super::call::value_callee_type(ctx, expr, name)
+    {
+        return super::func::invoke_callback_candidates(ctx, expr, ty, args, known_arg_tys);
+    }
+    candidates
+        .into_iter()
+        .filter_map(|c| map_candidate_for_shape(ctx, expr, args, c))
+        .collect()
+}
+
+fn shape_applies<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    require_known: bool,
+    name: &ResolvedName<'db>,
+) -> bool {
+    nominal_value_can_invoke(ctx, expr, name)
+        || (mapped_candidates_by_shape(ctx, expr, args, known_arg_tys, name)
+            .iter()
+            .any(|c| {
+                super::func::potentially_applicable(ctx, c, args)
+                    && (!require_known
+                        || super::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
+            })
+            && is_receiver_supplied(ctx, expr, name))
+}
+
 /// The candidates of the bare call `expr` to `name` with `args`, before the
 /// types of its lambda arguments are known: per the Kotlin Language
 /// Specification ("Overload resolution -> Scope tower"), those of the nearest
@@ -234,34 +295,33 @@ pub(super) fn candidates_by_shape<'db>(
     name: &str,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
-) -> Vec<Candidate<'db>> {
-    let mapped = |name: &ResolvedName<'db>| {
-        candidates_for_bare(ctx, expr, name)
-            .into_iter()
-            .filter_map(|c| map_candidate_for_shape(ctx, expr, args, c))
-    };
-    let select = |require_known: bool| -> Vec<Candidate<'db>> {
-        let fits = |name: &ResolvedName<'db>| {
-            mapped(name).any(|c| {
-                super::func::potentially_applicable(ctx, &c, args)
-                    && (!require_known
-                        || super::func::candidate_fits_known_args(ctx, &c, args, known_arg_tys))
-            }) && is_receiver_supplied(ctx, expr, name)
-        };
+) -> Option<Vec<Candidate<'db>>> {
+    let select = |require_known: bool| -> Option<Vec<Candidate<'db>>> {
+        let known = if require_known { known_arg_tys } else { &[] };
+        let fits =
+            |name: &ResolvedName<'db>| shape_applies(ctx, expr, args, known, require_known, name);
         let names = in_scope(ctx, expr, name, &|name| {
-            matches!(name, ResolvedName::Local(_)) || fits(name)
+            (matches!(name, ResolvedName::Local(_))
+                && !super::overload::call_has_explicit_type_args(ctx, expr))
+                || fits(name)
         });
         let chosen = choose_receiver(ctx, expr, names, &fits);
-        nearer_extensions(ctx, expr, name, &chosen, &fits)
-            .unwrap_or(chosen)
+        let chosen = nearer_extensions(ctx, expr, name, &chosen, &fits).unwrap_or(chosen);
+        let candidates: Vec<_> = chosen
             .names
             .iter()
-            .flat_map(mapped)
-            .collect()
+            .flat_map(|name| mapped_candidates_by_shape(ctx, expr, args, known, name))
+            .collect();
+        (!candidates.is_empty()
+            || chosen
+                .names
+                .iter()
+                .any(|name| nominal_value_can_invoke(ctx, expr, name)))
+        .then_some(candidates)
     };
     let has_known = known_arg_tys.iter().any(Option::is_some);
     let candidates = select(has_known);
-    if !candidates.is_empty() || !has_known {
+    if candidates.is_some() || !has_known {
         return candidates;
     }
     select(false)
@@ -532,9 +592,7 @@ fn is_applicable<'db>(
     }
     let candidates = candidates_for_bare(ctx, call.expr_id, name);
     if candidates.is_empty() {
-        return super::call::value_callee_type(ctx, call.expr_id, name)
-            .is_none_or(|ty| !matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Function { .. }))
-                && !super::call::value_not_invokable(ctx, call.expr_id, &ty));
+        return unmapped_value_can_invoke(ctx, call.expr_id, name);
     }
     is_receiver_supplied(ctx, call.expr_id, name)
         && candidates

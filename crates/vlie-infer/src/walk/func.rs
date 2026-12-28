@@ -4338,35 +4338,7 @@ fn call_candidates<'db>(
                 _ => return CallCandidates::Functions(statics),
             }
         }
-        let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
-        if members
-            .iter()
-            .any(|candidate| potentially_applicable(ctx, candidate, args))
-        {
-            return CallCandidates::Functions(members);
-        }
-        if !super::flow::is_java(ctx)
-            && args
-                .iter()
-                .any(|&arg| super::call::is_callback_argument(ctx, arg))
-        {
-            let extensions =
-                extension_callback_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
-            if !extensions.is_empty() {
-                return CallCandidates::Extensions(extensions);
-            }
-            if let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name) {
-                let java_members =
-                    receiver_member_candidates(ctx, expr_id, java, method_name, args);
-                if java_members
-                    .iter()
-                    .any(|candidate| potentially_applicable(ctx, candidate, args))
-                {
-                    return CallCandidates::Functions(java_members);
-                }
-            }
-        }
-        return CallCandidates::Functions(members);
+        return receiver_call_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
     }
     if receiver_ty.is_some() {
         return CallCandidates::Functions(Vec::new());
@@ -4385,9 +4357,9 @@ fn call_candidates<'db>(
             }
         }
     }
-    let candidates =
-        super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys);
-    if !candidates.is_empty() {
+    if let Some(candidates) =
+        super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys)
+    {
         return CallCandidates::Functions(candidates);
     }
     if let Some(class) =
@@ -4409,6 +4381,72 @@ fn call_candidates<'db>(
         ));
     }
     CallCandidates::Functions(Vec::new())
+}
+
+/// Mapped member and extension candidates for a call through a value.
+/// Classifier and constructor lookup takes place before this receiver walk.
+fn receiver_call_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    recv: Type<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> CallCandidates<'db> {
+    if !matches!(recv.kind(ctx.db), TypeKind::Applied { .. }) {
+        return CallCandidates::Functions(Vec::new());
+    }
+    let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
+    if members
+        .iter()
+        .any(|candidate| potentially_applicable(ctx, candidate, args))
+    {
+        return CallCandidates::Functions(members);
+    }
+    if !super::flow::is_java(ctx)
+        && args
+            .iter()
+            .any(|&arg| super::call::is_callback_argument(ctx, arg))
+    {
+        let extensions =
+            extension_callback_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
+        if !extensions.is_empty() {
+            return CallCandidates::Extensions(extensions);
+        }
+        if let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name) {
+            let java_members = receiver_member_candidates(ctx, expr_id, java, method_name, args);
+            if java_members
+                .iter()
+                .any(|candidate| potentially_applicable(ctx, candidate, args))
+            {
+                return CallCandidates::Functions(java_members);
+            }
+        }
+    }
+    CallCandidates::Functions(members)
+}
+
+/// Expected-type candidates of a nominal value's implicit invoke call.
+pub(super) fn invoke_callback_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Vec<Candidate<'db>> {
+    match receiver_call_candidates(
+        ctx,
+        expr_id,
+        receiver,
+        ConventionName::Invoke.as_str(),
+        args,
+        known_arg_tys,
+    ) {
+        CallCandidates::Functions(candidates) | CallCandidates::Extensions(candidates) => {
+            candidates
+        }
+        CallCandidates::SamConstructor(_) => Vec::new(),
+    }
 }
 
 /// The expected type at each argument of the Kotlin call `expr_id` to
@@ -5390,13 +5428,15 @@ fn same_candidate_type_arg<'db>(
 fn explicit_witnesses<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
+    candidate: &Candidate<'db>,
     count: usize,
 ) -> Vec<(u16, Type<'db>)> {
     let type_args = super::overload::explicit_type_args_at(ctx, expr_id);
     if type_args.len() != count {
         return Vec::new();
     }
-    type_args
+    let callee_is_java = super::kotlin_call::candidate_is_java(ctx, &candidate.name);
+    crate::java_nullability::adapt_explicit_java_type_args(ctx, callee_is_java, &type_args)
         .into_iter()
         .enumerate()
         .map(|(i, ty)| (i as u16, ty))
@@ -5599,7 +5639,7 @@ fn generic_param_types<'db>(
         Some(InferTy::Resolved(expected)) => Some((candidate.result.probe(), *expected)),
         _ => None,
     };
-    let exact = explicit_witnesses(ctx, expr_id, own.names.len());
+    let exact = explicit_witnesses(ctx, expr_id, candidate, own.names.len());
     let (pairs, joined, return_target) = if exact.is_empty() {
         (pairs, joined, return_target)
     } else {

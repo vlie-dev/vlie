@@ -543,7 +543,13 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/07-context-and-receivers/NestedLocalStatementScopeOrderIsFlagged.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassWithInterfacesClean.kt]
+  tests/diagnostics/kotlin/06-resolution/EnumImplicitSuperclassWithInterfacesClean.kt,
+  crates/vlie-testsuite/tests/nullable_java_generic_call_chain.rs,
+  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainDirect.kt,
+  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainFinally.kt,
+  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericOverloadKeepsReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericCallback.kt,
+  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -636,6 +642,7 @@ are enabled by default, while all other `-Xlint` categories and hidden
   tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgLanguageVersion23.kt,
   tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgStrict.kt,
   tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgWarn.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableCallbackWarn.kt,
   tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityLanguageVersion20.kt,
   tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityStrict.kt,
   tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityWarn.kt,

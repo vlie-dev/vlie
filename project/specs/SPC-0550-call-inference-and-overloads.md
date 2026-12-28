@@ -845,6 +845,18 @@ compiled declarations.
   for both generic and non-generic overloads. A Kotlin call uses one
   applicability rule for fixed and variable arity. Java's phase
   functions assert that their caller is Java.
+- When a Kotlin call writes type arguments, only candidates declaring
+  that number of type parameters are applicable, including Java methods.
+  The same count restricts function, member, and extension candidates
+  before expected-type propagation and callback attribution, allowing
+  the scope tower to continue past candidates with the wrong count.
+  Constructor attribution uses the class type parameters. The written
+  arguments substitute into their parameters and result before
+  specificity comparison. A candidate with the wrong count can supply a
+  recovery type when none matches. The selected Java generic method's
+  parameterized result carries the written arguments into subsequent
+  member calls, including the language level's flexible nullability and
+  warning enhancement for an explicit nullable Java argument.
 - `bare_call::callees` searches lexical declarations (local functions of
   a lexical block, callable values and local classifiers) and implicit
   receiver levels, then named imports, the same package, written star
@@ -852,12 +864,16 @@ compiled declarations.
   declarations, including local extensions, by the enclosing body's
   lexical block as well. A callable value of extension-function type
   offers an implicit-receiver shape where a receiver fits and a shape
-  accepting the receiver as the first written argument. The scope
-  resolver includes source declarations and classpath facades in the
-  corresponding package levels. The argument-applicability predicate
-  allows a level with no applicable candidate to fall through. The value
-  of a Java getter's property on an implicit receiver competes with the
-  level `callees` selects, functions and constructors alike
+  accepting the receiver as the first written argument. Expected-type
+  propagation for ordinary bare calls uses the same scope lookup.
+  Nominal callable values retain their scope eligibility when an invoke
+  operator may apply. Callback attribution uses their invoke candidates
+  before considering outer declarations. The scope resolver includes
+  source declarations and classpath facades in the corresponding package
+  levels. The argument-applicability predicate allows a level with no
+  applicable candidate to fall through. The value of a Java getter's
+  property on an implicit receiver competes with the level `callees`
+  selects, functions and constructors alike
   (`invoke::bare_java_property_call`). Constructors of a classifier
   participate in the call lookup alongside callable declarations of its
   name, including package-qualified calls, local classifiers, and nested
@@ -917,7 +933,13 @@ The scope-order and specificity contracts are exercised by
 `tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`,
 `tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt`, and
 `tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt`
-(REQ-7341).
+(REQ-7341). `NullableJavaGenericCallChainDirect.kt`,
+`NullableJavaGenericCallChainFinally.kt`, and
+`ExplicitJavaGenericOverloadKeepsReceiver.kt` in the same theme exercise
+explicit type-argument applicability and the resulting extension
+receiver (REQ-7341, REQ-9716). `ExplicitJavaGenericCallback.kt` and
+`ExplicitGenericCallbackTower.kt` exercise callback attribution across
+Java overloads, receiver and bare-call scope levels, and constructors.
 `tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt`
 records the result types of explicit and implicit property calls and
 competing candidates. The dispatch-tower diagnostics and type golds

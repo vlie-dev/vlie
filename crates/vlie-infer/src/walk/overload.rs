@@ -2275,7 +2275,7 @@ pub(super) fn call_has_explicit_type_args<'db>(
 /// and a class instance creation's constructor type arguments,
 /// `new <String>C(..)` and `new <String>C(..) { }` (JLS 15.9). Empty for
 /// any other expression.
-fn written_type_args<'a, 'db>(
+pub(super) fn written_type_args<'a, 'db>(
     ctx: &'a InferenceContext<'db>,
     expr_id: ExprId<'db>,
 ) -> &'a [vlie_def::TypeRef] {

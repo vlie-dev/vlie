@@ -656,7 +656,13 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt]
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt,
+  crates/vlie-testsuite/tests/nullable_java_generic_call_chain.rs,
+  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainDirect.kt,
+  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainFinally.kt,
+  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericOverloadKeepsReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericCallback.kt,
+  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that
