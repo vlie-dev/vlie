@@ -349,11 +349,17 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 
 Every development job starts through `cargo xtask <job>`, which runs
 `codegen`, `check-jobs`, `check-contribution`, `check-editor-protocol`,
-`check-zed`, `editor-test`, `guide-test`, `license-headers`,
-`release-version`, `release-notes`, `release-sbom`, `server-notices`,
-`sweep`, `verify`, and `worktree-seed` directly and forwards `corpus`,
-`check-corpus`, `bench`, `oracle`, and `verdict` to their own crates in
-its active build profile (`REQ-9460`). Hot-loop tasks in `mise.toml`
+`check-python`, `check-zed`, `editor-test`, `guide-test`,
+`license-headers`, `release-version`, `release-notes`, `release-sbom`,
+`release-smoke`, `installer-smoke`, `release-acceptance`, `pgo-train`,
+`release-zip`, `server-notices`, `sweep`, `verify`, and `worktree-seed`
+directly and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and
+`verdict` to their own crates in its active build profile (`REQ-9460`).
+`cargo xtask check-python` refuses any tracked `.py` file outside the
+documented allowlist for `editors/sublime/` (corpus and test-data trees
+are excluded), so building, checking, and releasing Vlie requires only
+the Rust, JVM/Kotlin, Node.js, and auxiliary tools pinned in the root
+`mise.toml` and no Python toolchain. Hot-loop tasks in `mise.toml`
 invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid
 nested `cargo run` overhead while `cargo xtask <job>` remains the single
 CLI entry point forwarding every job. Because `vlie-xtask` links no

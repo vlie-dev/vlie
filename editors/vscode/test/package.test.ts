@@ -15,6 +15,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { writeZip } from "./zip.ts";
 import { describe, expect, it, onTestFinished } from "vitest";
 import {
   PLATFORMS,
@@ -103,8 +104,7 @@ describe("npm run package (REQ-0950, REQ-0954, REQ-0965)", () => {
       const name = archiveName(version, platform);
       const archive = join(assets, name);
       if (name.endsWith(".zip")) {
-        // Python writes the zip, as `zip` isn't installed everywhere `unzip` is.
-        execFileSync("python3", ["-m", "zipfile", "-c", archive, ...entries], { cwd: stage });
+        writeZip(archive, stage, entries);
       } else {
         execFileSync("tar", ["-czf", archive, "-C", stage, ...entries]);
       }

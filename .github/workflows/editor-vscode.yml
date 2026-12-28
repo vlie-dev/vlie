@@ -87,7 +87,7 @@ jobs:
       - name: Install the build and editor tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: mise install java maven gradle node python github:EmbarkStudios/cargo-about
+        run: mise install java maven gradle node github:EmbarkStudios/cargo-about
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository
         with:
@@ -112,7 +112,7 @@ jobs:
           mise exec node -- npm ci
           server=../../target/release/vlie
           if [ "$RUNNER_OS" = Windows ]; then server="$server.exe"; fi
-          mise exec node python github:EmbarkStudios/cargo-about -- npm run package:local -- --server "$server" --out out/e2e
+          mise exec node github:EmbarkStudios/cargo-about -- npm run package:local -- --server "$server" --out out/e2e
       - name: Open Maven and Gradle in the installed VSIX
         working-directory: editors/vscode
         run: |

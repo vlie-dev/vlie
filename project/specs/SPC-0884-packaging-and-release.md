@@ -258,11 +258,15 @@ failed native step is retried by re-running that job alone.
 `tools/package-server-archive.sh <platform> <version> <binary-dir> <status-file> <dir> <rust-target>`
 on the exact bytes the native jobs checked. A `.tar.gz` holds `vlie` and
 `vlied` with mode `0755`, restored after artifact download. A Windows
-`.zip` holds `vlie.exe` and `vlied.exe`. All archives also hold
-`LICENSE` and `THIRD-PARTY-NOTICES.txt` at the root. The script writes
-`<platform>.signing` and the server SBOM beside the archive using
-`cargo xtask release-sbom server`. The `checksums` job hashes the
-archives. The SBOM lists both workspace packages and the normal
+`.zip` holds `vlie.exe` and `vlied.exe`, written by
+`cargo xtask release-zip`, which stores deflated entries at the archive
+root, accepts relative entry paths only, and fails on a missing file.
+All archives also hold `LICENSE` and `THIRD-PARTY-NOTICES.txt` at the
+root. The script writes `<platform>.signing` and the server SBOM beside
+the archive using `cargo xtask release-sbom server`. Packaging, the
+Alpine musl smoke checks (run in pinned `alpine:3.22` containers), and
+release acceptance need no Python toolchain. The `checksums` job hashes
+the archives. The SBOM lists both workspace packages and the normal
 dependency closure of the engine, which includes the client library. The
 native verification jobs check the extracted macOS and Windows pairs
 before publication.

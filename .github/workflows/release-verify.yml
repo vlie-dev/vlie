@@ -186,7 +186,7 @@ jobs:
         with:
           version: 2026.12.5
           install: false
-      - run: mise install java maven gradle node python neovim@0.11.5
+      - run: mise install java maven gradle node neovim@0.11.5
         env:
           MISE_GITHUB_TOKEN: ${{ github.token }}
       - run: mise exec node -- npm ci
@@ -203,7 +203,7 @@ jobs:
             gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" > "$RUNNER_TEMP/milestones.json"
             args+=(--milestones "$RUNNER_TEMP/milestones.json")
           fi
-          mise exec java maven gradle node python neovim@0.11.5 -- "$RUNNER_TEMP/xtask/xtask" release-acceptance dist "$VERSION" "${args[@]}"
+          mise exec java maven gradle node neovim@0.11.5 -- "$RUNNER_TEMP/xtask/xtask" release-acceptance dist "$VERSION" "${args[@]}"
 
   # Exercises the documented `cargo install` command from the release tag into
   # an empty root on Linux, macOS and Windows (REQ-0966).

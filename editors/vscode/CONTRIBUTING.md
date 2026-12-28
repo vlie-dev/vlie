@@ -17,7 +17,7 @@ Code. Nothing is published.
    the locked Cargo dependencies for offline packaging:
 
    ```sh
-   mise install github:EmbarkStudios/cargo-about python
+   mise install github:EmbarkStudios/cargo-about
    cargo fetch --locked
    ```
 

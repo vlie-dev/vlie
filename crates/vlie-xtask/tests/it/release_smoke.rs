@@ -13,102 +13,26 @@ use anyhow::Result;
 use crate::executable::write_executable;
 use crate::support::{prepend_path, release_workflows, repo_root, workflow_jobs};
 
-// A stand-in speaks framed JSON-RPC and enforces the client's request order.
-const SERVER: &str = r#"
-import json
-import os
-from pathlib import Path
-import sys
+fn sh_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\'', "'\\''"))
+}
 
-mode = os.environ.get("SMOKE_FAILURE")
-codes = {"JavaSmoke.java": "J08001", "KotlinSmoke.kt": "K08001"}
-assert "VLIE_NO_DAEMON" not in os.environ and "VLIE_DAEMON_ADDR" not in os.environ
-if mode != f"no-daemon-{sys.argv[1]}":
-    method = "lsp" if sys.argv[1] == "lsp" else "command"
-    log = Path(os.environ["VLIE_DAEMON_DIR"]) / "vlie" / "vlied.log"
-    log.parent.mkdir(exist_ok=True)
-    with log.open("a") as daemon:
-        daemon.write(f"vlied: started process=1\nvlied: a worker runs a {method} call\n"
-                     "vlied: stopped, as no client is connected\n")
-if sys.argv[1] == "check":
-    assert sys.argv[2:7] == ["--no-sync", "--format", "json", "--limit", "0"]
-    assert Path(sys.argv[7]).resolve() == Path.cwd()
-    for name, code in codes.items():
-        assert Path(name).is_file()
-        if mode != "missing-cli" or name != "KotlinSmoke.kt":
-            print(json.dumps({"file": name, "code": code, "severity": "error"}))
-    if mode == "skipped-extensions":
-        print(json.dumps({"skipped_extensions": ["own"], "message": "Workspace extensions skipped"}))
-    if mode == "missing-severity":
-        print(json.dumps({"file": "JavaSmoke.java", "code": "J08001"}))
-    sys.exit(2 if mode == "cli-exit" else 1)
-
-assert sys.argv[1:] == ["lsp"]
-def read(method):
-    stream = sys.stdin.buffer
-    header = stream.readline()
-    assert header.startswith(b"Content-Length: "), header
-    assert stream.readline() == b"\r\n"
-    request = json.loads(stream.read(int(header.split(b":", 1)[1])))
-    assert request["method"] == method, request
-    return request
-
-def send(message):
-    body = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False).encode("utf-8")
-    sys.stdout.buffer.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
-    sys.stdout.buffer.flush()
-
-def reply(request, result):
-    send({"id": request["id"], "result": result})
-
-def fail(request, code):
-    send({"id": request["id"], "error": {"code": code, "message": "injected error"}})
-
-request = read("initialize")
-if mode == "initialize-cancelled":
-    fail(request, -32802)
-    sys.exit(0)
-if mode == "initialize-crash":
-    sys.exit("injected initialize panic")
-reply(request, {"capabilities": {"diagnosticProvider": {}}})
-read("initialized")
-send({"method": "$/logTrace", "params": {"message": "indexed café"}})
-for name, code in codes.items():
-    doc = read("textDocument/didOpen")["params"]["textDocument"]
-    assert doc["uri"] == Path(name).resolve().as_uri()
-    assert doc["languageId"] == ("java" if name.endswith(".java") else "kotlin")
-    assert doc["text"] == Path(name).read_text(encoding="utf-8")
-    request = read("textDocument/diagnostic")
-    assert request["params"]["textDocument"]["uri"] == doc["uri"]
-    if mode == "pull-error":
-        fail(request, -32603)
-        sys.exit(0)
-    while mode == "pull-always-cancelled" or (mode == "pull-cancelled-once" and name == "JavaSmoke.java"):
-        fail(request, -32802)
-        retry = read("textDocument/diagnostic")
-        assert retry["id"] > request["id"], retry
-        assert retry["params"] == request["params"], retry
-        request = retry
-        if mode == "pull-cancelled-once":
-            break
-    if mode == "missing-lsp":
-        items = []
-    elif mode == "codeless-lsp" and name == "JavaSmoke.java":
-        items = [{"code": code, "severity": 1}, {"severity": 1}]
-    elif mode == "non-string-code-lsp" and name == "JavaSmoke.java":
-        items = [{"code": code, "severity": 1}, {"code": 123, "severity": 1}]
-    else:
-        items = [{"code": code, "severity": 1}]
-    reply(request, {"kind": "full", "items": items})
-reply(read("shutdown"), None)
-read("exit")
-sys.exit(3 if mode == "lsp-exit" else 0)
-"#;
+fn write_smoke_stub(path: &std::path::Path) -> Result<()> {
+    let stub = crate::test_stub().to_string_lossy().into_owned();
+    write_executable(
+        path,
+        format!(
+            "#!/bin/sh\nVLIE_TEST_STUB_MODE=smoke exec {} \"$@\"\n",
+            sh_quote(&stub)
+        ),
+    )?;
+    Ok(())
+}
 
 fn smoke(failure: &str) -> Result<Output> {
     let dir = tempfile::tempdir()?;
     let binary = dir.path().join("stand-in vlie");
-    write_executable(&binary, format!("#!/usr/bin/env python3\n{SERVER}"))?;
+    write_smoke_stub(&binary)?;
     Ok(Command::new("bash")
         .arg(repo_root()?.join("tools/release-smoke.sh"))
         .arg(&binary)
@@ -250,7 +174,7 @@ exec "$XTASK_BINARY" "$@"
 "#,
     )?;
     let binary = caller_dir.join("stand-in-vlie");
-    write_executable(&binary, format!("#!/usr/bin/env python3\n{SERVER}"))?;
+    write_smoke_stub(&binary)?;
     let path = prepend_path(&bin_dir)?;
     let result = Command::new("bash")
         .arg(repo.join("tools/release-smoke.sh"))

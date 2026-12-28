@@ -46,12 +46,7 @@ out=$(cd "$out" && pwd)
 if [[ "$platform" == win32-* ]]; then
   cp "$binary_dir/vlie.exe" "$binary_dir/vlied.exe" "$stage/"
   rm -f "$out/$name.zip"
-  (cd "$stage" && python3 -I -c '
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
-    for entry in ("vlie.exe", "vlied.exe", "LICENSE", "THIRD-PARTY-NOTICES.txt"):
-        archive.write(entry)
-' "$out/$name.zip")
+  (cd "$root" && cargo --locked xtask release-zip "$out/$name.zip" --dir "$stage" vlie.exe vlied.exe LICENSE THIRD-PARTY-NOTICES.txt)
 else
   cp "$binary_dir/vlie" "$binary_dir/vlied" "$stage/"
   chmod 0755 "$stage/vlie" "$stage/vlied"

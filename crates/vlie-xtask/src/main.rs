@@ -20,6 +20,7 @@
 )]
 
 mod check_jobs;
+mod check_python;
 mod check_zed;
 mod codegen;
 mod contribution;
@@ -69,6 +70,8 @@ enum Command {
     CheckEditorProtocol(editor_protocol::CheckEditorProtocolArgs),
     /// Test the editor clients and prepare their end-to-end projects.
     EditorTest(editor_test::EditorTestArgs),
+    /// Refuse tracked `.py` files outside the documented allowlist and corpus/test data.
+    CheckPython(check_python::CheckPythonArgs),
     /// Check the Zed extension against the grammar pins and the server version.
     CheckZed(check_zed::CheckZedArgs),
     /// Run the verified shell blocks of the user guide on a Maven and a Gradle
@@ -92,6 +95,8 @@ enum Command {
     ReleaseAcceptance(release::acceptance::AcceptanceArgs),
     /// List or run the release PGO and BOLT training workload.
     PgoTrain(release::pgo_train::PgoTrainArgs),
+    /// Create a deflated `.zip` archive from files in a staging directory.
+    ReleaseZip(release::zip_archive::ZipArgs),
     /// Generate the third-party notices for locked release targets.
     ServerNotices(server_notices::ServerNoticesArgs),
     /// Remove the build variants in `target/` no build has used for days.
@@ -145,6 +150,7 @@ fn main() -> Result<ExitCode> {
         Command::CheckContribution(args) => contribution::run(&args),
         Command::CheckEditorProtocol(args) => editor_protocol::run(&args),
         Command::EditorTest(args) => editor_test::run(args),
+        Command::CheckPython(args) => check_python::run(&args),
         Command::CheckZed(args) => check_zed::run(args),
         Command::GuideTest(args) => {
             guide::run(args)?;
@@ -162,6 +168,7 @@ fn main() -> Result<ExitCode> {
         Command::InstallerSmoke(args) => release::installer_smoke::run(args),
         Command::ReleaseAcceptance(args) => release_result(release::acceptance::run(&args)),
         Command::PgoTrain(args) => release::pgo_train::run(&args),
+        Command::ReleaseZip(args) => release_result(release::zip_archive::run(&args)),
         Command::ServerNotices(args) => server_notices::run(&args),
         Command::Sweep(args) => {
             sweep::run(&args)?;

@@ -304,7 +304,7 @@ jobs:
             --volume "$PWD/$BIN:/usr/local/bin/vlie:ro" \
             --volume "$PWD/$ENGINE:/usr/local/bin/vlied:ro" \
             --volume "$PWD/$VLIE_XTASK:/usr/local/bin/xtask:ro" \
-            python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5 \
+            alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
             sh -c 'vlie version && xtask release-smoke /usr/local/bin/vlie'
 
       - name: Sign and notarize (macOS)

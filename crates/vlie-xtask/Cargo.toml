@@ -7,10 +7,17 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 description = "Development automation tasks for Vlie"
+default-run = "xtask"
 
 [[bin]]
 name = "xtask"
 path = "src/main.rs"
+
+[[bin]]
+name = "xtask-test-stub"
+path = "src/bin/xtask_test_stub.rs"
+doc = false
+test = false
 
 # No analysis crate, not even vlie-common: the code generator must build while
 # the parser it generates doesn't (ADR-0408, REQ-9461).
@@ -39,9 +46,9 @@ ungrammar = "1.16"
 url = "2"
 uuid = "1"
 which = "8"
+zip = { workspace = true }
 
 [dev-dependencies]
 flate2 = "1"
 sha2 = "0.10"
 tar = "0.4"
-zip = { workspace = true }

@@ -42,8 +42,13 @@ the first build in a new parallel worktree when you have a compatible
 local build tree to copy.
 
 Pull requests get formatting, codegen, workflow lint, Markdown, SPDX
-header, and contribution checks. Unless no Rust test reads what changed,
-they also get Clippy, the API documentation, and the tests that
+header, Python-file policy, and contribution checks.
+`cargo xtask check-python` refuses any tracked `.py` file outside the
+short allowlist for `editors/sublime/` (corpus and test data excluded),
+so building, checking, and releasing Vlie requires only the Rust,
+JVM/Kotlin, Node.js, and auxiliary tools pinned in the root `mise.toml`
+(and no Python toolchain). Unless no Rust test reads what changed, they
+also get Clippy, the API documentation, and the tests that
 `cargo xtask verify --fast` picks for the change. A pull request that
 changes an editor package also runs the VS Code and thin-client checks,
 and the Vim or Zed checks if it changes theirs. Merge Queue runs every
