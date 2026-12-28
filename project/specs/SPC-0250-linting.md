@@ -636,10 +636,15 @@ them preserves `.vlie.toml` override precedence:
   case, `"all"` for configurable `vlie_only` diagnostics, and declared
   `suppress` names case-sensitively. `@SuppressLint` accepts Vlie codes
   and declared `AndroidLint` issue IDs. `// noinspection` accepts Vlie
-  codes and declared `Vlie` or `AndroidLint` names.
-  `DiagnosticKind::vlie_suppression_name` exposes the preferred neutral
-  or Vlie synonym for documentation and suppression quick fixes while
-  never writing foreign vendor-prefixed names.
+  codes and declared `Vlie` or `AndroidLint` names. Same-line markers
+  (`// vlie:ignore`, `// NOPMD`, `// NOSONAR`, `// nosemgrep`,
+  `// skipcq`) and Checkstyle ranges (`// CHECKSTYLE:OFF` /
+  `// CHECKSTYLE:ON`) suppress configurable Vlie-only diagnostics, with
+  foreign markers restricted to the declared names of their respective
+  tools (`SPC-0240`). `DiagnosticKind::vlie_suppression_name` exposes
+  the preferred neutral or Vlie synonym for documentation and
+  suppression quick fixes while never writing foreign vendor-prefixed
+  names.
 - Detection stages emit only diagnostics. The service registry in
   `vlie_service::fixes` offers import or qualification actions and
   unused-import removal by diagnostic kind, plus organize imports and

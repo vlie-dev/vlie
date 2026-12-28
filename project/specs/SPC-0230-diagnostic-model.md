@@ -196,8 +196,9 @@ Each table entry specifies, in this order:
   `vlie_suppression_name`, default empty), declaring neutral Vlie
   synonyms (`SuppressionTool::Vlie`) and foreign-tool suppression names
   (`ErrorProne`, `NullAway`, `CheckerFramework`, `Pmd`, `SpotBugs`,
-  `Sonar`, `Detekt`, `Ktlint`, `Diktat`, `Eclipse`, `AndroidLint`)
-  indexed lazily in `SuppressionIndex`
+  `Sonar`, `Detekt`, `Ktlint`, `Diktat`, `Eclipse`, `AndroidLint`,
+  `Semgrep`, `DeepSource`, `Checkstyle`) indexed lazily in
+  `SuppressionIndex`
   (`crates/vlie-common/src/diagnostics/suppression_index.rs`).
 - Optional `params = ["name": Bool | Int | String | List, ...]`
   (`params`, default `&[]`), declaring the `RuleParamSpec` schema of
@@ -241,8 +242,12 @@ Additional metadata is derived statically in
   matches Vlie codes and declared `Vlie` or `AndroidLint` names through
   `suppressed_by_comment` (`REQ-1268`), and `@SuppressLint` and XML
   `tools:ignore` match Vlie codes and declared `AndroidLint` issue IDs
-  through `suppressed_by_android_lint`. Every matcher uses the per-file
-  base level to decide configurability.
+  through `suppressed_by_android_lint`. `suppressed_by_marker` requires
+  a configurable `Counterpart::VlieOnly` diagnostic. A foreign marker
+  matches declared names belonging to its tool, and a Vlie marker uses
+  the comment vocabulary. An unnamed marker covers all eligible
+  diagnostics for its tool. Every matcher uses the per-file base level
+  to decide configurability.
 
 `javac_default_lint(category, release, preview)` in `meta/mod.rs`
 describes `javac`'s lint categories rather than Vlie's descriptors:

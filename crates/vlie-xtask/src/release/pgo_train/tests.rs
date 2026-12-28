@@ -158,11 +158,26 @@ fn trainer_rejects_static_profile_without_merge_fdata() -> Result<()> {
     Ok(())
 }
 
+/// Write an executable script via a child process so the parent test process
+/// never opens a writable file descriptor to the target inode, preventing
+/// Linux `ETXTBSY` when a concurrent test thread forks during `fs::write`.
 #[cfg(unix)]
 fn write_exec(path: &Path, body: &str) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::write(path, body)?;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 0755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(body.as_bytes())?;
+    }
+    let status = child.wait()?;
+    if !status.success() {
+        bail!("creating executable script {}: {status}", path.display());
+    }
     Ok(())
 }
 

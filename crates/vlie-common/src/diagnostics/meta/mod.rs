@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Category, Counterpart, DiagnosticKind, Severity, SuppressionIndex};
+use super::{Category, Counterpart, DiagnosticKind, Severity, SuppressionIndex, SuppressionTool};
 
 /// Whether javac enables a lint category before applying explicit `-Xlint`
 /// switches. The compiler's defaults vary by release and preview mode.
@@ -183,6 +183,24 @@ impl DiagnosticKind {
             return false;
         }
         self.code() == name || SuppressionIndex::global().matches_comment(self, name)
+    }
+
+    /// Whether a same-line or range marker suppresses this advisory. `None`
+    /// matches all declared names of the marker's tool (or all configurable
+    /// Vlie-only diagnostics for a [`SuppressionTool::Vlie`] marker).
+    pub fn suppressed_by_marker(
+        self,
+        tool: SuppressionTool,
+        name: Option<&str>,
+        base: Severity,
+    ) -> bool {
+        if !self.configurable_at(base) || self.counterpart() != Counterpart::VlieOnly {
+            return false;
+        }
+        if tool == SuppressionTool::Vlie {
+            return name.is_none_or(|name| self.suppressed_by_comment(name, base));
+        }
+        SuppressionIndex::global().matches_marker(self, tool, name)
     }
 
     /// Returns whether an `@SuppressLint` entry silences this diagnostic at

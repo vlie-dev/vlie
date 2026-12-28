@@ -42,9 +42,9 @@ Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 deduplication, unlimited per-file reporting, configuration and
 compiler-option gating (`vlie_salsa::check_enabled`), source suppression
 (`@SuppressWarnings`, Java `@Deprecated` and `@deprecated`, `@Suppress`,
-`@file:Suppress`, `// noinspection`), multi-compilation view merging,
-and unit-level panic isolation are implemented across the crates listed
-above.
+`@file:Suppress`, `// noinspection`, same-line markers, and Checkstyle
+ranges), multi-compilation view merging, and unit-level panic isolation
+are implemented across the crates listed above.
 
 ## Scope
 
@@ -269,6 +269,22 @@ memo for the edited file.
 | XML `tools:ignore="<ids>"`                  | Annotated XML element from opening `<` through closing `</tag>` | Vlie code or declared `AndroidLint` issue ID, comma-separated (`REQ-7140`)                                                                                                                                    |
 | `// noinspection <names>`                   | Immediately following line                                      | Vlie codes and declared `Vlie` or `AndroidLint` names, separated by commas or whitespace (`REQ-1268`, `REQ-7140`)                                                                                             |
 
+Same-line comments `// NOPMD`, `// NOSONAR`, `// nosemgrep`,
+`// skipcq`, and `// vlie:ignore` cover the line containing the comment.
+Foreign markers select configurable Vlie-only diagnostics with a
+declared name belonging to PMD, SonarQube, Semgrep, or DeepSource,
+respectively. A colon followed by comma- or whitespace-separated rule
+IDs restricts matching to those declared names, including PMD
+`PMD.<Rule>` and SonarQube `squid:S…` aliases for declared bare PMD
+rules and `java:S…` keys, respectively. Text after a foreign marker
+without a colon is a reason. `// vlie:ignore` accepts the same names as
+`// noinspection`; without names it covers every configurable Vlie-only
+diagnostic on the line. `// CHECKSTYLE:OFF` begins a Checkstyle-only
+range through the line before `// CHECKSTYLE:ON`, or through the end of
+the file if there is no closing marker. Marker spellings and rule names
+are case-sensitive. Only line-comment tokens are interpreted. Compiler
+mirrors and non-configurable diagnostics stay visible under all markers.
+
 Java annotations also support qualified `java.lang.SuppressWarnings`,
 qualified `android.annotation.SuppressLint`, and array arguments. The
 category names `text-blocks` and `always` leave those warnings visible.
@@ -285,11 +301,11 @@ forms: Checker Framework `checker` and `checker:key`, PMD `PMD` and
 `RuleName`, `detekt:RuleName`, `detekt.RuleName`, and the rule's
 declared `detekt:<ruleset>:RuleName` (rejecting other rule sets), ktlint
 `ktlint:standard:<rule>`, diktat `<RULE_NAME>` and `diktat`, Eclipse
-warning tokens (`static-access`, `resource`, `restriction`), and Android
-Lint issue IDs. `"all"` in `@SuppressWarnings` and `@Suppress` silences
-every configurable `Counterpart::VlieOnly` diagnostic in scope and
-leaves javac and kotlinc compiler-mirror warnings visible, matching JDK
-25 `javac` and `kotlinc`.
+warning tokens (`static-access`, `resource`, `restriction`), Checkstyle
+check names, and Android Lint issue IDs. `"all"` in `@SuppressWarnings`
+and `@Suppress` silences every configurable `Counterpart::VlieOnly`
+diagnostic in scope and leaves javac and kotlinc compiler-mirror
+warnings visible, matching JDK 25 `javac` and `kotlinc`.
 
 Kotlin annotations compare names in `Counterpart::Kotlinc` ignoring
 ASCII case. Vlie codes, `"all"`, and all declared Vlie and foreign-tool

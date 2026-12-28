@@ -1830,7 +1830,22 @@ fn non_configurable_diagnostics_ignore_all_suppression_names() {
 
     for (kind, base) in fixed_cases {
         assert!(!kind.configurable_at(base), "{} must be fixed", kind.code());
+        let marker_tools = [
+            SuppressionTool::Vlie,
+            SuppressionTool::Pmd,
+            SuppressionTool::Sonar,
+            SuppressionTool::Semgrep,
+            SuppressionTool::DeepSource,
+            SuppressionTool::Checkstyle,
+        ];
+        for tool in marker_tools {
+            assert!(!kind.suppressed_by_marker(tool, None, base));
+            assert!(!kind.suppressed_by_marker(tool, Some(kind.code()), base));
+        }
         for name in &all_probe_names {
+            for tool in marker_tools {
+                assert!(!kind.suppressed_by_marker(tool, Some(name), base));
+            }
             assert!(
                 !kind.suppressed_by_lint_or_code(name, base),
                 "{} must ignore {name:?} in Java annotation",
@@ -2081,5 +2096,64 @@ fn the_deciding_tier_names_the_winning_group() {
             },
             "{settings:?}"
         );
+    }
+}
+
+/// Marker membership is isolated by tool, including tools whose rule names
+/// are represented in the catalog only as their diagnostics are implemented.
+#[test]
+fn marker_suppression_membership_is_tool_scoped() {
+    use super::{SuppressionIndex, SuppressionName, SuppressionTool};
+    const NAMES: &[SuppressionName] = &[
+        SuppressionName {
+            tool: SuppressionTool::Semgrep,
+            name: "example.rule",
+        },
+        SuppressionName {
+            tool: SuppressionTool::DeepSource,
+            name: "JAVA-E0000",
+        },
+        SuppressionName {
+            tool: SuppressionTool::Checkstyle,
+            name: "UnusedImports",
+        },
+    ];
+    let kind = DiagnosticKind::UnusedImport;
+    let other = DiagnosticKind::UnusedLocalVariable;
+    let index = SuppressionIndex::build_from([(kind, NAMES)]);
+    for entry in NAMES {
+        assert!(index.matches_marker(kind, entry.tool, None));
+        assert!(index.matches_marker(kind, entry.tool, Some(entry.name)));
+        assert!(!index.matches_marker(other, entry.tool, None));
+        assert!(!index.matches_marker(kind, entry.tool, Some("unrelated")));
+        assert!(!index.matches_marker(kind, SuppressionTool::Pmd, Some(entry.name)));
+    }
+}
+
+#[test]
+fn marker_suppression_aliases_share_annotation_vocabulary() {
+    let kind = DiagnosticKind::UnusedLocalVariable;
+    for (tool, bare, alias) in [
+        (
+            SuppressionTool::Pmd,
+            "UnusedLocalVariable",
+            "PMD.UnusedLocalVariable",
+        ),
+        (SuppressionTool::Sonar, "java:S1481", "squid:S1481"),
+    ] {
+        for name in [bare, alias] {
+            assert!(kind.suppressed_by_lint_or_code(name, Severity::Warning));
+            assert!(kind.suppressed_by_marker(tool, Some(name), Severity::Warning));
+            assert!(!DiagnosticKind::UnusedImport.suppressed_by_marker(
+                tool,
+                Some(name),
+                Severity::Information
+            ));
+            assert!(!kind.suppressed_by_marker(
+                SuppressionTool::Checkstyle,
+                Some(name),
+                Severity::Warning
+            ));
+        }
     }
 }

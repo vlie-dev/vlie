@@ -18,10 +18,8 @@ use super::{DiagnosticKind, SuppressionName, SuppressionTool};
 pub struct SuppressionIndex {
     /// Indexed token -> `(DiagnosticKind, SuppressionTool)` entries.
     by_name: BTreeMap<SmolStr, Box<[(DiagnosticKind, SuppressionTool)]>>,
-    /// Every kind declaring at least one [`SuppressionTool::Pmd`] name.
-    pmd_kinds: Box<[DiagnosticKind]>,
-    /// Every kind declaring at least one [`SuppressionTool::Diktat`] name.
-    diktat_kinds: Box<[DiagnosticKind]>,
+    /// Every kind declaring a name of each tool.
+    by_tool: BTreeMap<SuppressionTool, Box<[DiagnosticKind]>>,
     /// Checker Framework checker name (before `:` if any) -> kinds.
     checker_prefixes: BTreeMap<&'static str, Box<[DiagnosticKind]>>,
 }
@@ -47,13 +45,10 @@ impl SuppressionIndex {
     ) -> Self {
         let mut by_name: BTreeMap<SmolStr, Vec<(DiagnosticKind, SuppressionTool)>> =
             BTreeMap::new();
-        let mut pmd_kinds = Vec::new();
-        let mut diktat_kinds = Vec::new();
+        let mut by_tool: BTreeMap<SuppressionTool, Vec<DiagnosticKind>> = BTreeMap::default();
         let mut checker_prefixes: BTreeMap<&'static str, Vec<DiagnosticKind>> = BTreeMap::new();
 
         for (kind, names) in entries {
-            let mut has_pmd = false;
-            let mut has_diktat = false;
             for entry in names {
                 push_unique(
                     &mut by_name,
@@ -61,9 +56,11 @@ impl SuppressionIndex {
                     kind,
                     entry.tool,
                 );
+                let kinds = by_tool.entry(entry.tool).or_default();
+                if !kinds.contains(&kind) {
+                    kinds.push(kind);
+                }
                 match entry.tool {
-                    SuppressionTool::Pmd => has_pmd = true,
-                    SuppressionTool::Diktat => has_diktat = true,
                     SuppressionTool::Detekt => {
                         // Canonical detekt declarations use `detekt:<ruleset>:<RuleName>`.
                         // Index the exact ruleset-qualified form (above) plus `RuleName`,
@@ -97,12 +94,6 @@ impl SuppressionIndex {
                     _ => {}
                 }
             }
-            if has_pmd && !pmd_kinds.contains(&kind) {
-                pmd_kinds.push(kind);
-            }
-            if has_diktat && !diktat_kinds.contains(&kind) {
-                diktat_kinds.push(kind);
-            }
         }
 
         Self {
@@ -110,8 +101,10 @@ impl SuppressionIndex {
                 .into_iter()
                 .map(|(k, v)| (k, v.into_boxed_slice()))
                 .collect(),
-            pmd_kinds: pmd_kinds.into_boxed_slice(),
-            diktat_kinds: diktat_kinds.into_boxed_slice(),
+            by_tool: by_tool
+                .into_iter()
+                .map(|(tool, kinds)| (tool, kinds.into_boxed_slice()))
+                .collect(),
             checker_prefixes: checker_prefixes
                 .into_iter()
                 .map(|(k, v)| (k, v.into_boxed_slice()))
@@ -151,25 +144,20 @@ impl SuppressionIndex {
         // 2. PMD: `PMD` matches every check with a PMD name; `PMD.<Rule>`
         //    matches checks declaring `<Rule>` under PMD.
         if name == "PMD" {
-            return self.pmd_kinds.contains(&kind);
+            return self.matches_marker(kind, SuppressionTool::Pmd, None);
         }
-        if let Some(rule) = name.strip_prefix("PMD.") {
-            return self.has_tool_entry(rule, kind, SuppressionTool::Pmd);
+        if name.starts_with("PMD.") {
+            return self.matches_tool_rule(kind, SuppressionTool::Pmd, name);
         }
 
         // 3. diktat: `diktat` matches every check with a diktat name.
         if name == "diktat" {
-            return self.diktat_kinds.contains(&kind);
+            return self.matches_marker(kind, SuppressionTool::Diktat, None);
         }
 
         // 4. SonarQube legacy `squid:Sxxxx` alias for `java:Sxxxx`.
-        if let Some(rule_id) = name.strip_prefix("squid:")
-            && !rule_id.is_empty()
-        {
-            let java_key = format_smolstr!("java:{rule_id}");
-            if self.has_tool_entry(&java_key, kind, SuppressionTool::Sonar) {
-                return true;
-            }
+        if self.matches_tool_rule(kind, SuppressionTool::Sonar, name) {
+            return true;
         }
 
         // 5. Checker Framework: `checker:key` matches a check declaring
@@ -199,6 +187,40 @@ impl SuppressionIndex {
     /// [`SuppressionTool::AndroidLint`] names only.
     pub fn matches_android_lint(&self, kind: DiagnosticKind, name: &str) -> bool {
         self.has_tool_entry(name, kind, SuppressionTool::AndroidLint)
+    }
+
+    /// Match a diagnostic by tool membership, optionally restricted to a name
+    /// belonging to that tool.
+    pub fn matches_marker(
+        &self,
+        kind: DiagnosticKind,
+        tool: SuppressionTool,
+        name: Option<&str>,
+    ) -> bool {
+        match name {
+            Some(name) => self.matches_tool_rule(kind, tool, name),
+            None => self
+                .by_tool
+                .get(&tool)
+                .is_some_and(|kinds| kinds.contains(&kind)),
+        }
+    }
+
+    /// Match an exact tool name or a supported alias in that tool's vocabulary.
+    fn matches_tool_rule(&self, kind: DiagnosticKind, tool: SuppressionTool, name: &str) -> bool {
+        if self.has_tool_entry(name, kind, tool) {
+            return true;
+        }
+        match tool {
+            SuppressionTool::Pmd => name
+                .strip_prefix("PMD.")
+                .is_some_and(|rule| self.has_tool_entry(rule, kind, tool)),
+            SuppressionTool::Sonar => name
+                .strip_prefix("squid:")
+                .filter(|id| !id.is_empty())
+                .is_some_and(|id| self.has_tool_entry(&format_smolstr!("java:{id}"), kind, tool)),
+            _ => false,
+        }
     }
 
     fn has_tool_entry(&self, name: &str, kind: DiagnosticKind, tool: SuppressionTool) -> bool {

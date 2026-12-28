@@ -2,7 +2,7 @@
 id: SPC-1950
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states: [REQ-9966]
 ---
 
@@ -31,7 +31,8 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 - A user turns it off or re-levels it under `[lint.rules]` by code, or
   under `[lint.categories]` by `unused-code` (`SPC-0770`), and
   suppresses one occurrence with `@file:Suppress("K50001")` or
-  `// noinspection K50001` (`SPC-0240`).
+  `// noinspection K50001` (`SPC-0240`), or with same-line
+  `// vlie:ignore` and `// NOSONAR` markers.
 - It runs on Kotlin source and script files, in the HIR tier, because it
   reads inference.
 
@@ -102,6 +103,7 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 | `K50001` | `unresolved-import`           | near miss: an unresolved import, which reports `K03001` alone                                                                                                                                                                                                                                                  |
 | `K50001` | `conflicting-import`          | near miss: two imports of one name, which report `K03005` alone                                                                                                                                                                                                                                                |
 | `K50001` | `suppressed-by-foreign-names` | `@file:Suppress` with `kotlin:S1128`, `UnusedImports`, `detekt:style:UnusedImport`, `ktlint:standard:no-unused-imports`, `UNUSED_IMPORT`, and `diktat` silences `K50001` while leaving unrelated `K32001`, invented detekt rulesets (`detekt:invented:UnusedImport`), and wrong case (`unused_import`) visible |
+| `K50001` | `line-markers`                | Same-line named and unnamed Vlie markers and a SonarQube marker silence imports on their line while adjacent imports and compiler errors remain visible                                                                                                                                                        |
 
 ## Failure paths
 
