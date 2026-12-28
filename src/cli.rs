@@ -796,6 +796,18 @@ pub struct CheckArgs {
     #[arg(long, requires = "fix")]
     pub allow_dirty: bool,
 
+    /// List each diagnostic group and theme with its codes, their state under
+    /// `.vlie.toml` and the setting that decided it, and check nothing.
+    #[arg(
+        long,
+        conflicts_with_all = [
+            "paths", "all", "changed_since", "staged", "watch", "output", "agent_hook",
+            "file", "overlay", "stdin", "disk", "base", "baseline", "min_severity",
+            "limit", "fail_on", "dump_cst", "fix", "session_probe",
+        ]
+    )]
+    pub list_groups: bool,
+
     /// Exercise a retained check's failure and interrupt boundaries.
     #[arg(long, value_enum, hide = true, conflicts_with_all = ["watch", "dump_cst"])]
     pub session_probe: Option<SessionProbe>,

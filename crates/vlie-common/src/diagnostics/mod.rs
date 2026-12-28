@@ -39,5 +39,5 @@ pub use diagnostic::{
 pub use groups::{DiagnosticGroup, GroupLanguage, Tier, UnknownGroup, XlintCategory};
 pub use kind::DiagnosticKind;
 pub use meta::javac_default_lint;
-pub use severity::{Severity, SeverityOverrides, SourceOrigin};
+pub use severity::{DecidingTier, Severity, SeverityDecision, SeverityOverrides, SourceOrigin};
 pub use suppression_index::SuppressionIndex;

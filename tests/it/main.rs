@@ -31,6 +31,7 @@ mod inspection_cli;
 mod ipc_protocol;
 mod kmp_metadata;
 mod kotlin_source_sets;
+mod list_groups;
 mod logging;
 mod lsp_process;
 mod mcp_process;

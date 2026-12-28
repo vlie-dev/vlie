@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-5869,
@@ -118,11 +118,11 @@ configuration watching, and plugin API, with Lombok as its bundled
 extension (`SPC-0331`). Built-in compiler-mirror diagnostics and the
 built-in `Lint` catalog stay in Rust (`REQ-1412`) because they need
 direct Salsa query access to resolution, inference, and CFG internals
-withheld from the untrusted-code sandbox, run on every `vlie check`, and
-running built-ins inside Starlark would invert the trust boundary for no
-incrementality gain. `.vlie.toml` schema parsing lives in `SPC-0770`.
-The commands that run scripts are in `SPC-0750`. The stability window
-for the API version is set by `SPC-0785`.
+withheld from the untrusted-code sandbox, run on every `vlie check` that
+analyzes source, and running built-ins inside Starlark would invert the
+trust boundary for no incrementality gain. `.vlie.toml` schema parsing
+lives in `SPC-0770`. The commands that run scripts are in `SPC-0750`.
+The stability window for the API version is set by `SPC-0785`.
 
 ## Boundary
 

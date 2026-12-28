@@ -388,6 +388,8 @@ extensions are skipped for lack of trust, one notice object with
 `message` (the workspace trust notice). Consumers distinguish the notice
 by the `skipped_extensions` field and exclude it from diagnostic counts.
 A watch includes this line in its initial report.
+`vlie check --list-groups` reports no diagnostics: its JSON output is
+the single listing object SPC-0250 defines.
 
 `vlie check --baseline <FILE>` reads the regular UTF-8 JSON-lines report
 as raw bytes through `vlie_vfs::read_bytes` and counts occurrences by

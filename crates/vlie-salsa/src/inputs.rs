@@ -424,6 +424,18 @@ impl DiagnosticsConfig {
         base: Severity,
         origin: SourceOrigin,
     ) -> Option<Severity> {
+        self.decide_severity_in(db, kind, base, origin).level
+    }
+
+    /// [`resolve_severity_in`](Self::resolve_severity_in) with the tier that
+    /// decided the level.
+    pub fn decide_severity_in(
+        self,
+        db: &dyn crate::Db,
+        kind: vlie_common::DiagnosticKind,
+        base: Severity,
+        origin: SourceOrigin,
+    ) -> vlie_common::SeverityDecision {
         vlie_common::SeverityOverrides {
             disabled_rules: self.disabled_rules(db),
             disabled_categories: self.disabled_categories(db),
@@ -436,7 +448,7 @@ impl DiagnosticsConfig {
             // depend on the setting.
             lint_generated: origin == SourceOrigin::Generated && self.lint_generated(db),
         }
-        .resolve_in(kind, base, origin)
+        .decide_in(kind, base, origin)
     }
 }
 
@@ -1294,6 +1306,45 @@ mod tests {
         let sev = Severity::Warning;
         let copy = sev;
         assert_eq!(sev, copy);
+    }
+
+    /// REQ-6227: a code whose level a Kotlin feature turns into an error is
+    /// fixed there, whatever the configuration says.
+    #[test]
+    fn a_configured_state_follows_the_level_at_its_versions() {
+        let db = crate::VlieDatabase::new();
+        let kind = vlie_common::DiagnosticKind::KWrappedLhsInAssignment;
+        let config = DiagnosticsConfig::builder(
+            BTreeSet::from([kind.code().to_owned()]),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        )
+        .new(&db);
+        let before = vlie_common::TargetVersions::default();
+        let after = vlie_common::TargetVersions {
+            kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(&[
+                "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
+            ]),
+            ..before
+        };
+        assert_eq!(
+            crate::configured_state(&db, config, kind, &before),
+            vlie_common::SeverityDecision {
+                level: None,
+                tier: vlie_common::DecidingTier::Rule,
+            }
+        );
+        assert_eq!(
+            crate::configured_state(&db, config, kind, &after),
+            vlie_common::SeverityDecision {
+                level: Some(Severity::Error),
+                tier: vlie_common::DecidingTier::Fixed,
+            }
+        );
     }
 
     /// The check for a configurable diagnostic runs in a generated file only
