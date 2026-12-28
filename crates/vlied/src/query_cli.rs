@@ -8,7 +8,9 @@ use std::path::Path;
 use vlie::cli::{Commands, OutputFormat, ScriptWorkspace};
 use vlied::navigation::{Query, Request, Row};
 
-use crate::project_cli::{ensure_model_current, report_failure, report_sync_failure, resolve_dir};
+use crate::project_cli::{
+    SyncReporting, ensure_model_current, report_failure, report_sync_failure, resolve_dir,
+};
 use crate::streams::{emit, report};
 
 /// What a query command runs under.
@@ -108,9 +110,12 @@ fn run(query: Query, limit: Option<usize>, target: ScriptWorkspace, context: Con
             root.display()
         ));
     }
-    if let Err(error) =
-        ensure_model_current(&root, target.no_sync, quiet, format, stderr_terminal, None)
-    {
+    if let Err(error) = ensure_model_current(
+        &root,
+        target.no_sync,
+        SyncReporting::for_cli(quiet, format, stderr_terminal),
+        None,
+    ) {
         return report_sync_failure(&error);
     }
     // What the error names, which the query consumes.

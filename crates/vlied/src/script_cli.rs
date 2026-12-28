@@ -21,7 +21,9 @@ use vlie_workspace::write::{WriteError, WriteOptions};
 use vlied::script::{ScriptCall, ScriptLookupError, ScriptWorkspace, evaluation_result};
 use vlied::transaction::write_batch;
 
-use crate::project_cli::{ensure_model_current, report_failure, report_sync_failure, resolve_dir};
+use crate::project_cli::{
+    SyncReporting, ensure_model_current, report_failure, report_sync_failure, resolve_dir,
+};
 use crate::streams::{emit, report};
 
 /// The exit status for a target that matches no declaration or several
@@ -243,9 +245,7 @@ pub(crate) fn evaluate_workspace(
     if let Err(e) = ensure_model_current(
         root,
         no_sync || base.is_some(),
-        options.quiet,
-        options.format,
-        options.stderr_terminal,
+        SyncReporting::for_cli(options.quiet, options.format, options.stderr_terminal),
         Some(cancelled),
     ) {
         return report_sync_failure(&e);

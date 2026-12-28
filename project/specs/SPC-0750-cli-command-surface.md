@@ -743,14 +743,17 @@ their plain output independently of the environment filter.
    build-tool progress. `--quiet` suppresses both the progress lines and
    the start/end lines on success; `--format agent` emits structured
    `sync_started` and `sync_finished` JSON records on stderr
-   (`SPC-0760`). On a failed or cached-failed sync, warns and uses the
+   (`SPC-0760`). When a sibling worktree's template is reused without
+   launching a build tool, only the end line (or `sync_finished` record)
+   is emitted. On a failed or cached-failed sync, warns and uses the
    last synced model or analyzes with an incomplete classpath, exiting
-   by `vlie check`'s own outcome. The warning carries the sync's own
-   reason, and when the failure couldn't be recorded for the next check,
-   the reason it couldn't. When it is stale in an untrusted workspace
-   and `--no-sync` is not passed, prints the refusal on stderr and exits
-   `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a failure to take
-   `.vlie/sync.lock` routes to the general failure exit
+   by `vlie check`'s own outcome (a cached failure emits a plain-text
+   warning on stderr without starting a build tool). The warning carries
+   the sync's own reason, and when the failure couldn't be recorded for
+   the next check, the reason it couldn't. When it is stale in an
+   untrusted workspace and `--no-sync` is not passed, prints the refusal
+   on stderr and exits `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a
+   failure to take `.vlie/sync.lock` routes to the general failure exit
    (`project_cli::report_sync_failure`, exit `2`, `REQ-3227`).
 1. **Workspace and store bootstrap:** Calls
    `vlie_workspace::bootstrap_workspace` to discover and intern source

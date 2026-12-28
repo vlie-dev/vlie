@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use vlie::cli::OutputFormat;
 use vlie_common::evaluation::EvalMode;
 use vlie_lsp::session::TextSource;
 use vlie_mcp::{Code, EvalContext, EvalError, EvalHost, EvalItem, EvalOptions, EvalOutcome};
@@ -14,7 +13,7 @@ use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script, ScriptError
 use vlie_vfs::Vfs;
 use vlied::script::{OpenError, ScriptLookupError, ScriptWorkspace};
 
-use crate::project_cli::{ensure_model_current, format_error_chain, plain};
+use crate::project_cli::{SyncReporting, ensure_model_current, format_error_chain, plain};
 use crate::streams::report;
 
 /// Answers a session's calls. `answer` runs a script over a workspace, which
@@ -83,22 +82,15 @@ pub(crate) fn text_source(options: &EvalOptions) -> TextSource {
 
 /// Brings the project model of `root` up to date in this process.
 pub(crate) fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<(), Failure> {
-    ensure_model_current(
-        root,
-        false,
-        true,
-        OutputFormat::Text,
-        false,
-        Some(cancelled),
-    )
-    .map(drop)
-    .map_err(|e| match e.refusal_message() {
-        Some(refusal) => Failure::Untrusted(format!(
-            "{}; here that option is the argument `no_sync`",
-            plain(&refusal)
-        )),
-        None => Failure::tool(format_error_chain(&e)),
-    })
+    ensure_model_current(root, false, SyncReporting::Silent, Some(cancelled))
+        .map(drop)
+        .map_err(|e| match e.refusal_message() {
+            Some(refusal) => Failure::Untrusted(format!(
+                "{}; here that option is the argument `no_sync`",
+                plain(&refusal)
+            )),
+            None => Failure::tool(format_error_chain(&e)),
+        })
 }
 
 /// Names the text each file in `sources` was read from in each of its

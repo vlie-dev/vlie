@@ -464,10 +464,11 @@ is `command`, `lsp`, or `lsp-reconnect` and whose payload
 the client, the arguments after the program name, the declared path
 mappings, the working directory, the environment without
 `VLIE_DAEMON_TOKEN`, the umask on Unix, whether standard output is a
-terminal, and whether standard output and standard error are the same
-file. Arguments, paths, and variables needn't be Unicode. A string that
-is Unicode travels as text, which either kind of platform reads; one
-that isn't keeps its platform's bytes or code units.
+terminal, whether standard error is a terminal, and whether standard
+output and standard error are the same file. Arguments, paths, and
+variables needn't be Unicode. A string that is Unicode travels as text,
+which either kind of platform reads; one that isn't keeps its platform's
+bytes or code units.
 
 - **Output.** The daemon sends standard output and standard error as
   stream chunks of at most 64 KiB and the client writes each as it
@@ -1127,7 +1128,7 @@ refusal for the protocol is reported with both ranges. A client drops a
 connection accepted at a version outside its own range. The layouts of
 these two frames are the same at every version. The local endpoint
 requires an equal build ID; an address doesn't compare it. This build
-speaks version 7 only. `ipc_protocol_version` versions the channel
+speaks version 8 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 

@@ -80,25 +80,71 @@ pub(crate) fn trust(revoke: Option<PathBuf>, grant: Option<PathBuf>) -> i32 {
     0
 }
 
+/// How [`ensure_model_current`] reports an automatic sync on stderr.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SyncReporting {
+    /// Suppress start, progress, and success lines (still reports warnings/hints).
+    Silent,
+    /// Print one start line and one end line (no build-tool progress lines).
+    StartAndEnd,
+    /// Print the start line, relay ANSI-stripped build-tool progress lines, and
+    /// print the end line.
+    FullProgress,
+    /// Emit structured NDJSON records (`sync_started`, `sync_finished`,
+    /// `unsynced_build`); when `quiet` is true, omit `sync_started` and
+    /// successful `sync_finished` records.
+    Agent { quiet: bool },
+}
+
+impl SyncReporting {
+    /// Choose automatic-sync stderr reporting from CLI flags and terminal state.
+    pub(crate) fn for_cli(
+        quiet: bool,
+        format: vlie::cli::OutputFormat,
+        stderr_terminal: bool,
+    ) -> Self {
+        if format == vlie::cli::OutputFormat::Agent {
+            Self::Agent { quiet }
+        } else if quiet {
+            Self::Silent
+        } else if stderr_terminal {
+            Self::FullProgress
+        } else {
+            Self::StartAndEnd
+        }
+    }
+
+    fn suppresses_success(self) -> bool {
+        matches!(self, Self::Silent | Self::Agent { quiet: true })
+    }
+}
+
+/// Emit `message` as plain text or, under `--format agent`, as the JSON record
+/// returned by `agent_record`.
+fn report_sync_event(
+    reporting: SyncReporting,
+    message: &str,
+    agent_record: impl FnOnce() -> serde_json::Value,
+) {
+    if matches!(reporting, SyncReporting::Agent { .. }) {
+        report(format_args!("{}", agent_record()));
+    } else {
+        report(format_args!("{message}"));
+    }
+}
+
 /// Check, before `vlie check` answers, that the model of `project_dir`
 /// matches its build files, syncing a trusted build without a model or with edits
 /// unless `no_sync` (REQ-0678). A sync that ran, failed or was answered from
-/// the record of a failure is stated on standard error, as is what an
-/// incomplete model lacks, even under `quiet` (REQ-8661); a refusal exits 2
-/// (REQ-0757). When `stderr_terminal` is true (and not `quiet` or `--format agent`),
-/// the sync relays the same progress lines as `vlie sync`; otherwise it prints
-/// one line when the sync starts and one when it ends (structured records in
-/// `--format agent`). Setting `cancel` stops a sync that runs.
+/// the record of a failure is stated on standard error according to `reporting`,
+/// as is what an incomplete model lacks, even when quiet (REQ-8661); a refusal
+/// exits 2 (REQ-0757). Setting `cancel` stops a sync that runs.
 pub(crate) fn ensure_model_current(
     project_dir: &Path,
     no_sync: bool,
-    quiet: bool,
-    format: vlie::cli::OutputFormat,
-    stderr_terminal: bool,
+    reporting: SyncReporting,
     cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<vlie_project::ModelSyncOutcome, vlie_project::SyncError> {
-    use vlie_project::ModelSyncOutcome;
-
     let mode = if no_sync {
         vlie_project::SyncCheckMode::NoSync
     } else {
@@ -107,10 +153,10 @@ pub(crate) fn ensure_model_current(
     // The sync `vlie check` starts keeps the capture choice of the last one.
     let mut options = vlie_project::SyncOptions::new(project_dir.to_path_buf())
         .capture_mode(vlie_project::sync::last_capture_mode(project_dir));
-    if !quiet && format != vlie::cli::OutputFormat::Agent && stderr_terminal {
+    if reporting == SyncReporting::FullProgress {
         options = options.with_progress(|line| report(format_args!("{}", plain(line))));
     }
-    if !quiet {
+    if !reporting.suppresses_success() {
         options = options.with_on_start(move |start| {
             let message = if start.first_sync {
                 format!("vlie: syncing {} model…", start.build_tool)
@@ -120,26 +166,32 @@ pub(crate) fn ensure_model_current(
                     start.build_tool
                 )
             };
-            if format == vlie::cli::OutputFormat::Agent {
-                report(format_args!(
-                    "{}",
-                    serde_json::json!({
-                        "schema_version": 1,
-                        "kind": "sync_started",
-                        "build_tool": start.build_tool,
-                        "first_sync": start.first_sync,
-                        "message": message,
-                    })
-                ));
-            } else {
-                report(format_args!("{message}"));
-            }
+            report_sync_event(reporting, &message, || {
+                serde_json::json!({
+                    "schema_version": 1,
+                    "kind": "sync_started",
+                    "build_tool": start.build_tool,
+                    "first_sync": start.first_sync,
+                    "message": message,
+                })
+            });
         });
     }
     if let Some(cancel) = cancel {
         options = options.cancellable(Arc::clone(cancel));
     }
     let outcome = vlie_project::ensure_model_current(project_dir, &options, mode)?;
+    report_sync_outcome(project_dir, reporting, &outcome);
+    Ok(outcome)
+}
+
+fn report_sync_outcome(
+    project_dir: &Path,
+    reporting: SyncReporting,
+    outcome: &vlie_project::ModelSyncOutcome,
+) {
+    use vlie_project::ModelSyncOutcome;
+
     let fallback = || {
         if project_dir.join(".vlie/project.json").is_file() {
             "the last synced model"
@@ -147,64 +199,50 @@ pub(crate) fn ensure_model_current(
             "an incomplete classpath"
         }
     };
-    match &outcome {
+    match outcome {
         ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped(_) => {}
         ModelSyncOutcome::UntrustedUnsynced { build_tool } => {
             let message = format!(
                 "vlie: {build_tool} project has no synced model; run 'vlie sync --trust' \
                  to resolve its dependencies"
             );
-            if format == vlie::cli::OutputFormat::Agent {
-                report(format_args!(
-                    "{}",
-                    serde_json::json!({
-                        "schema_version": 1,
-                        "kind": "unsynced_build",
-                        "build_tool": build_tool,
-                        "message": message,
-                    })
-                ));
-            } else {
-                report(format_args!("{message}"));
-            }
+            report_sync_event(reporting, &message, || {
+                serde_json::json!({
+                    "schema_version": 1,
+                    "kind": "unsynced_build",
+                    "build_tool": build_tool,
+                    "message": message,
+                })
+            });
         }
-        ModelSyncOutcome::Synced { .. } | ModelSyncOutcome::FirstSynced { .. } if quiet => {}
+        ModelSyncOutcome::Synced { .. } | ModelSyncOutcome::FirstSynced { .. }
+            if reporting.suppresses_success() => {}
         ModelSyncOutcome::FirstSynced { modules } => {
             let message = format!("Synced {modules} module(s) to .vlie/project.json.");
-            if format == vlie::cli::OutputFormat::Agent {
-                report(format_args!(
-                    "{}",
-                    serde_json::json!({
-                        "schema_version": 1,
-                        "kind": "sync_finished",
-                        "status": "ok",
-                        "first_sync": true,
-                        "modules": modules,
-                        "message": message,
-                    })
-                ));
-            } else {
-                report(format_args!("{message}"));
-            }
+            report_sync_event(reporting, &message, || {
+                serde_json::json!({
+                    "schema_version": 1,
+                    "kind": "sync_finished",
+                    "status": "ok",
+                    "first_sync": true,
+                    "modules": modules,
+                    "message": message,
+                })
+            });
         }
         ModelSyncOutcome::Synced { modules } => {
             let message =
                 format!("Build files changed; synced {modules} module(s) to .vlie/project.json.");
-            if format == vlie::cli::OutputFormat::Agent {
-                report(format_args!(
-                    "{}",
-                    serde_json::json!({
-                        "schema_version": 1,
-                        "kind": "sync_finished",
-                        "status": "ok",
-                        "first_sync": false,
-                        "modules": modules,
-                        "message": message,
-                    })
-                ));
-            } else {
-                report(format_args!("{message}"));
-            }
+            report_sync_event(reporting, &message, || {
+                serde_json::json!({
+                    "schema_version": 1,
+                    "kind": "sync_finished",
+                    "status": "ok",
+                    "first_sync": false,
+                    "modules": modules,
+                    "message": message,
+                })
+            });
         }
         ModelSyncOutcome::SyncFailed { error, .. } => {
             let plain_error = plain(error);
@@ -212,20 +250,15 @@ pub(crate) fn ensure_model_current(
                 "Warning: automatic sync failed ({plain_error}); answering from {}.",
                 fallback()
             );
-            if format == vlie::cli::OutputFormat::Agent {
-                report(format_args!(
-                    "{}",
-                    serde_json::json!({
-                        "schema_version": 1,
-                        "kind": "sync_finished",
-                        "status": "failed",
-                        "error": plain_error,
-                        "message": message,
-                    })
-                ));
-            } else {
-                report(format_args!("{message}"));
-            }
+            report_sync_event(reporting, &message, || {
+                serde_json::json!({
+                    "schema_version": 1,
+                    "kind": "sync_finished",
+                    "status": "failed",
+                    "error": plain_error,
+                    "message": message,
+                })
+            });
         }
         ModelSyncOutcome::FailedSyncCached { error, .. } => {
             report(format_args!(
@@ -236,7 +269,6 @@ pub(crate) fn ensure_model_current(
             ));
         }
     }
-    Ok(outcome)
 }
 
 /// State on standard error what keeps `config` from being complete.

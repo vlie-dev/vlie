@@ -663,6 +663,7 @@ fn automatic_sync_in_check_emits_agent_records_for_start_and_end() {
     assert_eq!(started["schema_version"], 1);
     assert_eq!(started["build_tool"], "Gradle");
     assert_eq!(started["first_sync"], true);
+    assert_eq!(started["message"], "vlie: syncing Gradle model…");
     let finished = first_records
         .iter()
         .find(|r| r["kind"] == "sync_finished")
@@ -760,5 +761,240 @@ fn automatic_sync_in_check_relays_progress_lines_when_stderr_is_a_terminal() {
     assert!(
         stderr.contains("Build files changed; synced 1 module(s) to .vlie/project.json."),
         "{stderr}"
+    );
+
+    // Even when stderr is a terminal, `--quiet` suppresses start, progress,
+    // and end lines.
+    std::fs::write(root.join("settings.gradle"), "// tty quiet edit\n").unwrap();
+    let quiet = crate::without_daemon(crate::vlied_beside(&crate::vlie_bin()))
+        .env("XDG_CONFIG_HOME", config.path())
+        .args([
+            "--oneshot",
+            "--client-stderr-terminal=true",
+            "check",
+            "--all",
+            "--quiet",
+            "--project",
+            dir,
+        ])
+        .output()
+        .expect("failed to run vlied binary");
+    let quiet_stderr = String::from_utf8_lossy(&quiet.stderr);
+    assert!(quiet.status.success(), "{quiet_stderr}");
+    assert!(
+        !quiet_stderr.contains("syncing Gradle model"),
+        "{quiet_stderr}"
+    );
+    assert!(
+        !quiet_stderr.contains("Build compiler diagnostics are not captured (capture is off)"),
+        "terminal --quiet should not relay progress lines: {quiet_stderr}"
+    );
+    assert!(
+        !quiet_stderr.contains("Build files changed; synced"),
+        "{quiet_stderr}"
+    );
+
+    // Even when stderr is a terminal, `--format agent` emits structured
+    // records instead of raw build-tool progress lines.
+    std::fs::write(root.join("settings.gradle"), "// tty agent edit\n").unwrap();
+    let agent = crate::without_daemon(crate::vlied_beside(&crate::vlie_bin()))
+        .env("XDG_CONFIG_HOME", config.path())
+        .args([
+            "--oneshot",
+            "--client-stderr-terminal=true",
+            "check",
+            "--all",
+            "--format",
+            "agent",
+            "--project",
+            dir,
+        ])
+        .output()
+        .expect("failed to run vlied binary");
+    let agent_stderr = String::from_utf8_lossy(&agent.stderr);
+    assert!(agent.status.success(), "{agent_stderr}");
+    assert!(
+        !agent_stderr.contains("Build compiler diagnostics are not captured (capture is off)"),
+        "terminal --format agent should not relay raw progress lines: {agent_stderr}"
+    );
+    assert!(
+        agent_stderr.contains(r#""kind":"sync_started""#),
+        "{agent_stderr}"
+    );
+    assert!(
+        agent_stderr.contains(r#""kind":"sync_finished""#),
+        "{agent_stderr}"
+    );
+}
+
+/// REQ-0678: a first automatic sync in text mode prints `vlie: syncing <tool> model…`
+/// for both Gradle and Maven projects.
+#[cfg(unix)]
+#[test]
+fn automatic_sync_first_sync_reports_start_line_for_gradle_and_maven() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let config = tempfile::TempDir::new().unwrap();
+    let vlie = |args: &[&str]| {
+        crate::vlie_command()
+            .env("XDG_CONFIG_HOME", config.path())
+            .args(args)
+            .output()
+            .expect("failed to run vlie binary")
+    };
+
+    // Gradle first sync.
+    let gradle = gradle_build(0);
+    let gradle_dir = gradle.path().to_str().unwrap();
+    assert!(vlie(&["trust", "--grant", gradle_dir]).status.success());
+    let gradle_out = vlie(&["check", "--all", "--project", gradle_dir]);
+    let gradle_stderr = String::from_utf8_lossy(&gradle_out.stderr);
+    assert!(gradle_out.status.success(), "{gradle_stderr}");
+    assert!(
+        gradle_stderr.contains("vlie: syncing Gradle model…"),
+        "{gradle_stderr}"
+    );
+    assert!(
+        gradle_stderr.contains("Synced 1 module(s) to .vlie/project.json."),
+        "{gradle_stderr}"
+    );
+
+    // Maven first sync.
+    let maven = tempfile::TempDir::new().unwrap();
+    let maven_root = maven.path();
+    std::fs::write(maven_root.join("pom.xml"), "<project/>").unwrap();
+    let mvnw = maven_root.join("mvnw");
+    std::fs::write(
+        &mvnw,
+        "#!/bin/sh\n\
+         case \"$*\" in *dependency:list*) mkdir -p .vlie && echo none > .vlie/dependencies.txt;; esac\n\
+         case \"$1\" in help:effective-pom)\n\
+           for arg in \"$@\"; do case \"$arg\" in -Doutput=*) out=\"${arg#-Doutput=}\";; esac; done\n\
+           cat > \"$out\" <<EOF\n\
+         <projects><project><groupId>g</groupId><artifactId>a</artifactId><version>1</version>\
+         <build><directory>$PWD/target</directory><sourceDirectory>$PWD/src/main/java</sourceDirectory></build>\
+         </project></projects>\n\
+         EOF\n\
+           ;;\n\
+         esac\n\
+         exit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&mvnw, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let maven_dir = maven_root.to_str().unwrap();
+    assert!(vlie(&["trust", "--grant", maven_dir]).status.success());
+    let maven_out = vlie(&["check", "--all", "--project", maven_dir]);
+    let maven_stderr = String::from_utf8_lossy(&maven_out.stderr);
+    assert!(maven_out.status.success(), "{maven_stderr}");
+    assert!(
+        maven_stderr.contains("vlie: syncing Maven model…"),
+        "{maven_stderr}"
+    );
+    assert!(
+        maven_stderr.contains("Synced 1 module(s) to .vlie/project.json."),
+        "{maven_stderr}"
+    );
+}
+
+/// REQ-0678: a failing automatic sync in `--format agent` emits `sync_finished`
+/// with `status: "failed"`, `error`, and `message` both with and without
+/// `--quiet`, while `--quiet` suppresses `sync_started`.
+#[cfg(unix)]
+#[test]
+fn automatic_sync_in_check_emits_agent_failure_record_with_and_without_quiet() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    std::fs::write(root.join("settings.gradle"), "// broken 1\n").unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\necho 'BUILD FAILED: broken script' >&2\nexit 1\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let config = tempfile::TempDir::new().unwrap();
+    let vlie = |args: &[&str]| {
+        crate::vlie_command()
+            .env("XDG_CONFIG_HOME", config.path())
+            .args(args)
+            .output()
+            .expect("failed to run vlie binary")
+    };
+    let dir = root.to_str().unwrap();
+    assert!(vlie(&["trust", "--grant", dir]).status.success());
+
+    // Without `--quiet`: both `sync_started` and failed `sync_finished` appear.
+    let failed = vlie(&["check", "--all", "--format", "agent", "--project", dir]);
+    let failed_stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(failed.status.success(), "{failed_stderr}");
+    let records: Vec<serde_json::Value> = failed_stderr
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert!(
+        records.iter().any(|r| r["kind"] == "sync_started"),
+        "expected sync_started in {failed_stderr}"
+    );
+    let finished = records
+        .iter()
+        .find(|r| r["kind"] == "sync_finished")
+        .unwrap_or_else(|| panic!("missing sync_finished in {failed_stderr}"));
+    assert_eq!(finished["schema_version"], 1);
+    assert_eq!(finished["status"], "failed");
+    assert!(
+        finished["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("broken script")),
+        "{finished}"
+    );
+    assert!(
+        finished["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("Warning: automatic sync failed (")),
+        "{finished}"
+    );
+
+    // Edit build file so the failure isn't cached, then run with `--quiet`:
+    // `sync_started` is dropped, but failed `sync_finished` is still emitted.
+    std::fs::write(root.join("settings.gradle"), "// broken 2\n").unwrap();
+    let quiet_failed = vlie(&[
+        "check",
+        "--all",
+        "--quiet",
+        "--format",
+        "agent",
+        "--project",
+        dir,
+    ]);
+    let quiet_stderr = String::from_utf8_lossy(&quiet_failed.stderr);
+    assert!(quiet_failed.status.success(), "{quiet_stderr}");
+    let quiet_records: Vec<serde_json::Value> = quiet_stderr
+        .lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect();
+    assert!(
+        !quiet_records.iter().any(|r| r["kind"] == "sync_started"),
+        "expected --quiet to suppress sync_started in {quiet_stderr}"
+    );
+    let quiet_finished = quiet_records
+        .iter()
+        .find(|r| r["kind"] == "sync_finished")
+        .unwrap_or_else(|| panic!("missing failed sync_finished under --quiet in {quiet_stderr}"));
+    assert_eq!(quiet_finished["schema_version"], 1);
+    assert_eq!(quiet_finished["status"], "failed");
+    assert!(
+        quiet_finished["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("broken script")),
+        "{quiet_finished}"
+    );
+    assert!(
+        quiet_finished["message"]
+            .as_str()
+            .is_some_and(|m| m.starts_with("Warning: automatic sync failed (")),
+        "{quiet_finished}"
     );
 }

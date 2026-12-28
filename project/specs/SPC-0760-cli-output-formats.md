@@ -457,6 +457,11 @@ carries structured JSON records for the sync lifecycle (`SPC-0750`):
   (`1`), `kind` (`"sync_finished"`), `status` (`"failed"`), `error`
   (plain-text failure reason), and `message`.
 
+When a sibling worktree's template is reused without invoking a build
+tool, stderr carries `sync_finished` (`status: "ok"`) without a
+preceding `sync_started` record. A cached failure from an earlier sync
+does not launch a build tool and emits its plain-text warning on stderr.
+
 Each diagnostic line includes `schema_version` (`1`), `file`, `range`
 (0-indexed), `severity`, `code`, `message`, `fixes`, optional `module`,
 and four agent-context fields (all CST byte ranges encoded as
