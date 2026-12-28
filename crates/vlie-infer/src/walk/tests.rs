@@ -6229,3 +6229,143 @@ fn unprojected_nested_capture_preserves_same_key_self_placeholder() {
         "unprojected inner capture with the same (owner, index) must keep its own self-placeholder"
     );
 }
+
+/// An explicit type argument on a Kotlin call excludes non-generic overloads
+/// so a generic Java or Kotlin overload with matching type-parameter arity is
+/// selected instead of a non-generic sibling.
+#[test]
+fn kotlin_explicit_type_arg_excludes_non_generic_overload() {
+    let mut db = TestDb::new();
+    db.add_java("package p; public interface Task<V> { V get(); }");
+    db.add_java("package p; public interface Job { void run(); }");
+    db.add_java("package p; public interface Producer<V> { V call(); }");
+    db.add_java(
+        "package p;
+         public class Pool {
+             public Task<?> submit(Job task) { return null; }
+             public <T> Task<T> submit(Producer<T> task) { return null; }
+         }",
+    );
+    let (sf, _) = db.add_kotlin(
+        r#"
+        package c11
+        import p.Pool
+
+        fun take(x: Int): String = ""
+        fun <T> take(x: T): T = x
+
+        fun useJava(pool: Pool) = pool.submit<Int> { 1 }.get()
+        fun useKotlin() = take<Int>(1)
+        fun usePlain() = take(1)
+        "#,
+    );
+    db.seal_workspace();
+
+    let body_ty = |top_level_index: u32| {
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(top_level_index),
+            0,
+        );
+        let bwsm = vlie_hir::function_body(db.db(), func);
+        let result = crate::inference(db.db(), func);
+        let root = bwsm.body.body_expr.expect("expression body");
+        result
+            .expr_types
+            .get(root)
+            .expect("inferred body expression type")
+    };
+
+    // top_level(0) = take(Int), top_level(1) = take<T>(T),
+    // top_level(2) = useJava, top_level(3) = useKotlin, top_level(4) = usePlain.
+    let java_ty = body_ty(2);
+    assert_eq!(
+        crate::kotlin_view::primitive_of(db.db(), java_ty),
+        Some(vlie_types::PrimitiveType::Int),
+        "pool.submit<Int> {{ 1 }}.get() must select generic submit(Producer<T>) and infer Int, got {:?}",
+        java_ty.kind(db.db())
+    );
+
+    let kotlin_ty = body_ty(3);
+    assert_eq!(
+        crate::kotlin_view::primitive_of(db.db(), kotlin_ty),
+        Some(vlie_types::PrimitiveType::Int),
+        "take<Int>(1) must select generic take<T>(T) and infer Int, got {:?}",
+        kotlin_ty.kind(db.db())
+    );
+
+    let plain_ty = body_ty(4);
+    assert_ne!(
+        crate::kotlin_view::primitive_of(db.db(), plain_ty),
+        Some(vlie_types::PrimitiveType::Int),
+        "take(1) without explicit type arguments must still select non-generic take(Int): String, got {:?}",
+        plain_ty.kind(db.db())
+    );
+}
+
+/// An explicit type argument bypasses a non-generic member function so a
+/// generic extension at a later tower level is selected, and also skips
+/// generic overloads with a different type-parameter arity.
+#[test]
+fn kotlin_explicit_type_arg_falls_through_member_to_generic_extension_and_checks_arity() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        r#"
+        class Box {
+            fun pick(x: Int): String = ""
+        }
+        fun <T> Box.pick(x: T): T = x
+
+        fun <A, B> multi(x: Int): String = ""
+        fun <T> multi(x: T): T = x
+
+        fun useMemberExtension(b: Box) = b.pick<Int>(1)
+        fun usePlainMember(b: Box) = b.pick(1)
+        fun useArity() = multi<Int>(1)
+        "#,
+    );
+    db.seal_workspace();
+
+    let body_ty = |top_level_index: u32| {
+        let func = FunctionLoc::of_member(
+            db.db(),
+            sf.file_id(db.db()),
+            vlie_def::ItemLoc::top_level(top_level_index),
+            0,
+        );
+        let bwsm = vlie_hir::function_body(db.db(), func);
+        let result = crate::inference(db.db(), func);
+        let root = bwsm.body.body_expr.expect("expression body");
+        result
+            .expr_types
+            .get(root)
+            .expect("inferred body expression type")
+    };
+
+    // top_level(0) = class Box, top_level(1) = Box.pick<T>,
+    // top_level(2) = multi<A, B>, top_level(3) = multi<T>,
+    // top_level(4) = useMemberExtension, top_level(5) = usePlainMember,
+    // top_level(6) = useArity.
+    let ext_ty = body_ty(4);
+    assert_eq!(
+        crate::kotlin_view::primitive_of(db.db(), ext_ty),
+        Some(vlie_types::PrimitiveType::Int),
+        "b.pick<Int>(1) must bypass non-generic member and select Box.pick<T>, got {:?}",
+        ext_ty.kind(db.db())
+    );
+
+    let plain_ty = body_ty(5);
+    assert!(
+        plain_ty.is_bare(db.db(), vlie_salsa::WellKnownType::KotlinString),
+        "b.pick(1) without explicit type arguments must still select member pick(Int): String, got {:?}",
+        plain_ty.kind(db.db())
+    );
+
+    let arity_ty = body_ty(6);
+    assert_eq!(
+        crate::kotlin_view::primitive_of(db.db(), arity_ty),
+        Some(vlie_types::PrimitiveType::Int),
+        "multi<Int>(1) must skip two-parameter multi<A, B> and select multi<T>, got {:?}",
+        arity_ty.kind(db.db())
+    );
+}

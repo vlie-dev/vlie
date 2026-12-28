@@ -184,7 +184,7 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
     if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
         return false;
     }
-    let entries = selection.entries();
+    let entries = selection.recovery_entries();
     if entries.is_empty() {
         return false;
     }
@@ -231,7 +231,7 @@ pub(in crate::walk) fn diagnose_refused_java_named_arguments<'db>(
     if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
         return false;
     }
-    if selection.entries().iter().any(|c| {
+    if selection.recovery_entries().iter().any(|c| {
         matches!(
             c.mapping,
             CandidateMapping::Mapped | CandidateMapping::Unmapped
@@ -277,7 +277,7 @@ pub(in crate::walk) fn diagnose_kt_mapping_errors<'db>(
     if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
         return false;
     }
-    let entries = selection.entries();
+    let entries = selection.recovery_entries();
     if entries.is_empty()
         || entries.iter().any(|c| {
             matches!(
@@ -340,7 +340,7 @@ pub(in crate::walk) fn diagnose_kt_mapping_errors<'db>(
     }
 
     // 3. K11004 / K11005: unknown named argument or parameter passed twice.
-    if let [only] = entries {
+    if let [only] = entries.as_slice() {
         match &only.mapping {
             CandidateMapping::ShapeError(ArgumentMappingError::UnknownNamedArgument {
                 arg_index,
@@ -508,7 +508,7 @@ pub(in crate::walk) fn diagnose_kt_mapping_errors<'db>(
             )
         )
     }) {
-        let (expected, supplied) = format_argument_count_parts(&entries[0], args.len());
+        let (expected, supplied) = format_argument_count_parts(entries[0], args.len());
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::with_args(
