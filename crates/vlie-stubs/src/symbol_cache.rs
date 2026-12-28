@@ -352,7 +352,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [format!("p.Sym{name}")]
         );
-        crate::flush_stub_cache();
+        crate::drain_stub_cache();
         assert_eq!(
             read_archive_symbols(&hash, None, None).as_ref(),
             Some(&*built)

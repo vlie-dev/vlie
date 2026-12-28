@@ -379,8 +379,24 @@ pub fn default_cache_dir(project_root: Option<&Path>) -> PathBuf {
     }
 }
 
+#[cfg(not(test))]
 fn xdg_cache_dir() -> PathBuf {
     vlie_common::user_cache_dir().join("stubs")
+}
+
+#[cfg(test)]
+fn xdg_cache_dir() -> PathBuf {
+    use std::sync::OnceLock;
+    static TEST_CACHE_DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    TEST_CACHE_DIR
+        .get_or_init(|| {
+            tempfile::Builder::new()
+                .prefix("vlie-stubs-test-")
+                .tempdir()
+                .expect("create isolated stub cache tempdir")
+        })
+        .path()
+        .join("stubs")
 }
 
 #[cfg(test)]
@@ -474,7 +490,7 @@ mod tests {
         let index = read(original);
         assert!(!index.is_empty());
         assert!(std::sync::Arc::ptr_eq(&index, &read(copy)));
-        crate::flush_stub_cache();
+        crate::drain_stub_cache();
         assert!(read_archive_index(&hash, Some(17)).unwrap() == *index);
     }
 
