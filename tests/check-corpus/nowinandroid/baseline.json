@@ -1,0 +1,255 @@
+{
+  "entries": [
+    {
+      "file": "build-logic/convention/src/main/kotlin/AndroidApplicationFirebaseConventionPlugin.kt",
+      "line": 45,
+      "code": "K06011"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/AndroidApplicationFirebaseConventionPlugin.kt",
+      "line": 46,
+      "code": "K06011"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/RootPlugin.kt",
+      "line": 30,
+      "code": "K06011"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/AndroidCompose.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/AndroidCompose.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/AndroidCompose.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/AndroidCompose.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Badging.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Badging.kt",
+      "line": 115,
+      "code": "K10006"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/GradleManagedDevices.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/GradleManagedDevices.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/GradleManagedDevices.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/GradleManagedDevices.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Graph.kt",
+      "line": 76,
+      "code": "K12004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Graph.kt",
+      "line": 134,
+      "code": "K21002"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Graph.kt",
+      "line": 280,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Graph.kt",
+      "line": 283,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Graph.kt",
+      "line": 286,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Jacoco.kt",
+      "line": 76,
+      "code": "K10006"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/KotlinAndroid.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/KotlinAndroid.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/NiaFlavor.kt",
+      "line": 48,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/NiaFlavor.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/PrintTestApks.kt",
+      "line": 41,
+      "code": "K10006"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 27,
+      "code": "K06011"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 48,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 51,
+      "code": "K06011"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 71,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 73,
+      "code": "K06011"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 76,
+      "code": "K06004"
+    },
+    {
+      "file": "build-logic/convention/src/main/kotlin/com/google/samples/apps/nowinandroid/Spotless.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "core/datastore-proto/build/generated/sources/proto/main/java/com/google/samples/apps/nowinandroid/core/datastore/UserPreferences.java",
+      "line": 1190,
+      "code": "J08007"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
