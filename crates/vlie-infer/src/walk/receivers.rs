@@ -10,7 +10,7 @@ use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::{InferenceContext, LambdaReceiver};
-use crate::refinements::{NarrowTarget, place_read, resolve_local};
+use crate::refinements::{NarrowTarget, place_read};
 
 use super::resolve::{
     declared_enclosing_classes, enclosing_class_type_with_identity_args,
@@ -127,7 +127,7 @@ fn enclosing_receivers<'db>(
     if ctx.lambda_receiver_scopes.is_empty() {
         return Vec::new();
     }
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     let at = scopes.expr_scopes.get(&expr).copied();
     at.into_iter()
         .flat_map(|at| scopes.lambda_scopes(at))
@@ -679,7 +679,7 @@ pub(crate) fn resolve_narrow_target<'db>(
 ) -> Option<NarrowTarget<'db>> {
     let body = &ctx.bwsm.body;
     if super::flow::is_java(ctx) {
-        return resolve_local(expr, body, ctx.scopes()).map(NarrowTarget::Local);
+        return ctx.resolve_local(expr).map(NarrowTarget::Local);
     }
     let (receiver, name) = match &body.exprs[expr] {
         Expr::LocalRef(local) => return Some(NarrowTarget::Local(*local)),
@@ -694,7 +694,7 @@ pub(crate) fn resolve_narrow_target<'db>(
                 None => {
                     // A prepass can identify local writes directly in the
                     // scope tree. Only a member needs the receiver tower.
-                    if let Some(local) = resolve_local(expr, body, ctx.scopes()) {
+                    if let Some(local) = ctx.resolve_local(expr) {
                         return Some(NarrowTarget::Local(local));
                     }
                     let candidates = path_candidates(ctx, path_scope(ctx, expr), name);

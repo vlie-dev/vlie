@@ -55,6 +55,7 @@ pub(super) fn names<'db>(
             cursor.scope,
             vlie_resolve::Namespace::Value,
             None,
+            &vlie_infer::InferredFacts,
         )
     });
     let mut out: Vec<CompletionItem> = cursor

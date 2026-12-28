@@ -69,7 +69,7 @@ pub(super) fn literal_receivers_by_shape<'db>(
 }
 
 fn scope_of<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> ScopeIdx<'db> {
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     scopes
         .expr_scopes
         .get(&expr)
@@ -351,6 +351,7 @@ fn in_scope<'db>(
         name,
         ctx.expr_position(expr),
         vlie_resolve::Namespace::Value,
+        &ctx.resolution_facts(),
         accepts,
     )
 }
@@ -373,6 +374,7 @@ fn in_call_scope<'db>(
         call.method_name,
         ctx.expr_position(call.expr_id),
         vlie_resolve::Namespace::Both,
+        &ctx.resolution_facts(),
         accepts,
     )
 }

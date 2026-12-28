@@ -348,6 +348,7 @@ fn early_instance_member_uses<'db>(
                 scope,
                 name.as_str(),
                 vlie_resolve::Namespace::Value,
+                &vlie_infer::InferredFacts,
             );
             let Some(&vlie_resolve::ResolvedName::Member {
                 owner,

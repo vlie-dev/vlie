@@ -29,8 +29,9 @@ use vlie_types::PrimitiveType;
 use vlie_types::constant::{BinaryOperator, Constant, UnaryOperator};
 
 use crate::import_map::{FileImportMap, file_import_map};
+use crate::resolve::ResolutionFacts;
 
-use self::java::Evaluator;
+use self::java::{ConstantFacts, Evaluator};
 
 /// The constant value of each constant expression of one Java body.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -79,6 +80,14 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     body_constants::set_lru_capacity(db, cap);
 }
 
+/// Whether `bwsm` has any conditional Java pattern introduction whose
+/// resolution can depend on inferred switch selector types.
+fn has_conditional_patterns(bwsm: &BodyWithSourceMap<'_>) -> bool {
+    bwsm.scopes
+        .iter()
+        .any(|(_, scope)| scope.introduced_by.is_some())
+}
+
 /// The constant expressions of `bwsm`, a Java body lowered for `func`'s
 /// scope but not `func`'s own body: the field initialization of a class,
 /// which runs its field initializers and initializer blocks as one body.
@@ -94,6 +103,40 @@ pub fn constants_of_body<'db>(
     Evaluator::new(db, func, bwsm, &fim).all()
 }
 
+/// Like [`constants_of_body`], resolving names under `facts` so pattern
+/// variables introduced after selector-enhanced switches shadow constant fields
+/// of the same name (JLS 6.3.2, 14.11.2, 15.29).
+pub fn constants_of_body_with<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    facts: &dyn ResolutionFacts<'db>,
+) -> BodyConstants<'db> {
+    let Some(sf) = db.lookup_file(func.file(db)) else {
+        return BodyConstants::default();
+    };
+    let fim = file_import_map(db, sf);
+    Evaluator::with_facts(db, func, bwsm, &fim, ConstantFacts::Facts(facts)).all()
+}
+
+/// The constant values of `func`'s body `bwsm` under `facts`.
+///
+/// Reuses the Salsa-memoized [`body_constants`] query whenever `bwsm` has no
+/// conditional pattern introductions (and `func` is outside any local or
+/// anonymous class), avoiding recomputation while keeping `body_constants`
+/// cycle-free below inference.
+pub fn body_constants_with<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    facts: &dyn ResolutionFacts<'db>,
+) -> Arc<BodyConstants<'db>> {
+    if !has_conditional_patterns(bwsm) && func.inner_class(db).is_none() {
+        return body_constants(db, func);
+    }
+    Arc::new(constants_of_body_with(db, func, bwsm, facts))
+}
+
 /// Evaluates the constant expressions of one Java body on demand, for a
 /// caller that runs inside name resolution and so can't read
 /// [`body_constants`]: that query resolves every name of the body, and a
@@ -102,13 +145,36 @@ pub fn constants_of_body<'db>(
 pub(crate) struct OnDemandConstants<'a, 'db>(Evaluator<'a, 'db>);
 
 impl<'a, 'db> OnDemandConstants<'a, 'db> {
-    pub(crate) fn new(
+    pub(crate) fn with_switches(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
         bwsm: &'a BodyWithSourceMap<'db>,
         fim: &'a FileImportMap<'db>,
+        is_enhanced: &'a dyn Fn(ExprId<'db>) -> bool,
     ) -> Self {
-        Self(Evaluator::new(db, func, bwsm, fim))
+        Self(Evaluator::with_facts(
+            db,
+            func,
+            bwsm,
+            fim,
+            ConstantFacts::Switches { func, is_enhanced },
+        ))
+    }
+
+    pub(crate) fn with_facts(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        bwsm: &'a BodyWithSourceMap<'db>,
+        fim: &'a FileImportMap<'db>,
+        facts: &'a dyn ResolutionFacts<'db>,
+    ) -> Self {
+        Self(Evaluator::with_facts(
+            db,
+            func,
+            bwsm,
+            fim,
+            ConstantFacts::Facts(facts),
+        ))
     }
 
     /// The value of `expr`, or `None` when it isn't a constant expression.
@@ -125,6 +191,23 @@ pub fn constant_value<'db>(
     expr: ExprId<'db>,
 ) -> Option<Constant> {
     body_constants(db, func).get(expr).cloned()
+}
+
+/// The value of `expr` in the Java body `func` under `facts`, using the
+/// memoized [`body_constants`] query whenever `bwsm` has no conditional
+/// pattern introductions and `func` is outside any local or anonymous class.
+pub fn constant_value_with<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    fim: &FileImportMap<'db>,
+    expr: ExprId<'db>,
+    facts: &dyn ResolutionFacts<'db>,
+) -> Option<Constant> {
+    if !has_conditional_patterns(bwsm) && func.inner_class(db).is_none() {
+        return constant_value(db, func, expr);
+    }
+    OnDemandConstants::with_facts(db, func, bwsm, fim, facts).eval(expr)
 }
 
 /// The value of `expr` in the Kotlin body `func`, when it is a constant
@@ -158,6 +241,20 @@ pub fn is_restricting_guard<'db>(
     guard: Option<ExprId<'db>>,
 ) -> bool {
     guard.is_some_and(|g| constant_value(db, func, g) != Some(Constant::Boolean(true)))
+}
+
+/// Like [`is_restricting_guard`], evaluating `guard` under `facts`.
+pub fn is_restricting_guard_with<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    fim: &FileImportMap<'db>,
+    guard: Option<ExprId<'db>>,
+    facts: &dyn ResolutionFacts<'db>,
+) -> bool {
+    guard.is_some_and(|g| {
+        constant_value_with(db, func, bwsm, fim, g, facts) != Some(Constant::Boolean(true))
+    })
 }
 
 fn field_constant_cycle_initial<'db>(
@@ -596,7 +693,8 @@ class C {
             });
         }
         let fim = file_import_map(db, sf);
-        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        let mut evaluator =
+            OnDemandConstants::with_facts(db, func, &bwsm, &fim, &crate::WrittenFacts);
         assert_eq!(
             evaluator.eval(root),
             Some(Constant::String("a".repeat(10_000).into()))
@@ -648,7 +746,8 @@ class C {
         };
 
         let fim = file_import_map(db, sf);
-        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        let mut evaluator =
+            OnDemandConstants::with_facts(db, func, &bwsm, &fim, &crate::WrittenFacts);
         assert_eq!(evaluator.eval(initializer), None);
         assert_eq!(evaluator.eval(local), None);
         assert_eq!(evaluator.eval(one), Some(Constant::Int(1)));
@@ -667,7 +766,8 @@ class C {
         }
 
         let fim = file_import_map(db, sf);
-        let mut evaluator = OnDemandConstants::new(db, func, &bwsm, &fim);
+        let mut evaluator =
+            OnDemandConstants::with_facts(db, func, &bwsm, &fim, &crate::WrittenFacts);
         assert_eq!(evaluator.eval(value), Some(Constant::Int(1)));
     }
 

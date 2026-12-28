@@ -272,7 +272,7 @@ impl<'a, 'db> Search<'a, 'db> {
     /// type can be narrower than the one known.
     fn is_smart_cast_unknown(&self) -> bool {
         let ctx = self.ctx;
-        crate::refinements::resolve_local(self.operand, &ctx.bwsm.body, ctx.scopes())
+        ctx.resolve_local(self.operand)
             .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
     }
 

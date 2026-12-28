@@ -348,9 +348,15 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         };
         // Constant evaluation runs below inference, so what a class inherits
         // through an inferred supertype is unseen here.
-        let PathResolution::Resolved(names) =
-            crate::resolve_path(self.db, self.fim, self.func, self.bwsm, scope, &path)
-        else {
+        let PathResolution::Resolved(names) = crate::resolve_path(
+            self.db,
+            self.fim,
+            self.func,
+            self.bwsm,
+            scope,
+            &path,
+            &crate::WrittenFacts,
+        ) else {
             return None;
         };
         match names.first()? {

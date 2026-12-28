@@ -30,6 +30,8 @@ use crate::types::{
     ImportTarget, Namespace, PathResolution, ResolvedName, StarImport, StarImportSource,
 };
 
+mod facts;
+pub use facts::{ResolutionFacts, SwitchFacts, WrittenFacts};
 mod kotlin_scopes;
 pub use kotlin_scopes::package_class;
 mod lookup;
@@ -81,6 +83,13 @@ pub use shared::is_visible;
 /// In a method of a local or anonymous class, the class's inherited members
 /// are resolved through the tracked hierarchy queries
 /// ([`crate::resolved_superclass`] and [`crate::resolved_interfaces`]).
+/// `facts` supplies the inference-dependent facts resolution reads: whether a
+/// Java `switch` statement is enhanced by its selector's type (see
+/// [`ResolutionFacts`]).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
 pub fn resolve_name_in_body<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -89,6 +98,7 @@ pub fn resolve_name_in_body<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
     ns: Namespace,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
@@ -100,7 +110,7 @@ pub fn resolve_name_in_body<'db>(
         accepts: None,
         default_imports: true,
     }
-    .resolve(name)
+    .resolve(name, facts)
 }
 
 /// Resolve the **callee** of an invocation (`f(…)`), which JLS §6.5.7.1 looks
@@ -127,6 +137,7 @@ pub fn resolve_callee_in_body<'db>(
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     let is_java = db
         .lookup_file(func.file(db))
@@ -140,6 +151,7 @@ pub fn resolve_callee_in_body<'db>(
             scope,
             name,
             Namespace::Value,
+            facts,
         );
     }
     let callable = lookup::Lookup {
@@ -152,7 +164,7 @@ pub fn resolve_callee_in_body<'db>(
         accepts: None,
         default_imports: true,
     }
-    .resolve(name);
+    .resolve(name, facts);
     if !callable.is_empty() {
         return callable;
     }
@@ -164,6 +176,7 @@ pub fn resolve_callee_in_body<'db>(
         scope,
         name,
         Namespace::Value,
+        facts,
     )
 }
 
@@ -186,9 +199,10 @@ pub fn resolve_extension_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
+    facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    resolve_matching_value_in_body(db, site, name, accepts)
+    resolve_matching_value_in_body(db, site, name, facts, accepts)
 }
 
 /// Resolve the nearest scope with a value-namespace declaration accepted by
@@ -197,6 +211,7 @@ pub fn resolve_matching_value_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
+    facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -209,7 +224,7 @@ pub fn resolve_matching_value_in_body<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name)
+    .resolve(name, facts)
 }
 
 /// A Kotlin lexical level, with the written block preferred where the scope
@@ -229,6 +244,7 @@ pub fn resolve_kotlin_call_in_body<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
     ns: Namespace,
+    facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     let locals = kotlin_call_locals(db, site, name, at, ns, false, accepts);
@@ -245,7 +261,7 @@ pub fn resolve_kotlin_call_in_body<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name)
+    .resolve(name, facts)
 }
 
 /// The first applicable lexical block of a Kotlin call, including constructors.
@@ -372,6 +388,7 @@ pub fn resolve_extension_in_written_scopes<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
+    facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -384,7 +401,7 @@ pub fn resolve_extension_in_written_scopes<'db>(
         accepts: Some(accepts),
         default_imports: false,
     }
-    .resolve(name)
+    .resolve(name, facts)
 }
 
 /// Resolve `name` to the extension functions `accepts` takes at `scope`, as
@@ -395,6 +412,7 @@ pub fn resolve_extension_in_body_any<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
+    facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -407,7 +425,7 @@ pub fn resolve_extension_in_body_any<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name)
+    .resolve(name, facts)
 }
 
 /// The extension properties named `name` on one dispatch receiver. Local
@@ -447,6 +465,7 @@ pub fn resolve_extension_property_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
     name: &str,
+    facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
@@ -459,7 +478,7 @@ pub fn resolve_extension_property_in_body<'db>(
         accepts: Some(accepts),
         default_imports: true,
     }
-    .resolve(name)
+    .resolve(name, facts)
 }
 
 /// Like [`resolve_name_in_body`], but does not filter candidates by visibility.
@@ -474,6 +493,10 @@ pub fn resolve_extension_property_in_body<'db>(
 /// or a visibility filter (non-empty here) — see
 /// `project/specs/SPC-0600-name-resolution.md`'s
 /// Visibility section for the resolve-then-flag contract this implements.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
 pub fn resolve_name_in_body_any<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
@@ -482,6 +505,7 @@ pub fn resolve_name_in_body_any<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
     ns: Namespace,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
@@ -493,7 +517,7 @@ pub fn resolve_name_in_body_any<'db>(
         accepts: None,
         default_imports: true,
     }
-    .resolve(name)
+    .resolve(name, facts)
 }
 
 // ── resolve_path ─────────────────────────────────────────────────────────────
@@ -518,6 +542,7 @@ pub fn resolve_path<'db>(
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     path: &Path,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> PathResolution<'db> {
     let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
     crate::counters::PATHS_RESOLVED.incr();
@@ -526,8 +551,18 @@ pub fn resolve_path<'db>(
     };
 
     let from_file = func.file(db);
-    let find =
-        |namespace| resolve_name_in_body(db, file_import_map, func, body, scope, first, namespace);
+    let find = |namespace| {
+        resolve_name_in_body(
+            db,
+            file_import_map,
+            func,
+            body,
+            scope,
+            first,
+            namespace,
+            facts,
+        )
+    };
     let mut candidates = find(Namespace::Both);
     // A qualifier is no function: `Color.Red` beside a function `Color`
     // names the class.
@@ -694,26 +729,20 @@ fn walk_scope_tower_locals<'db>(
     bws: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    bws.scopes
-        .bindings_named(scope, name)
-        .find(|&(declaring, _)| {
-            bws.scopes
-                .get(declaring)
-                .and_then(|data| data.introduced_by.as_ref())
-                .is_none_or(|introduction| {
-                    crate::completion::introduction_in_force(
-                        db,
-                        file_import_map,
-                        func,
-                        bws,
-                        introduction,
-                        None,
-                    )
-                })
-        })
-        .map(|(_, binding)| smallvec![ResolvedName::Local(binding)])
-        .unwrap_or_default()
+    let is_enhanced = |switch| facts.switch_is_enhanced(db, func, switch);
+    crate::completion::local_named_in_force(
+        db,
+        file_import_map,
+        func,
+        bws,
+        scope,
+        name,
+        &is_enhanced,
+    )
+    .map(|binding| smallvec![ResolvedName::Local(binding)])
+    .unwrap_or_default()
 }
 
 /// Step 2: the members named `name` of the first Kotlin implicit receiver in
@@ -814,13 +843,15 @@ fn walk_implicit_receivers<'db>(
 /// scope left with none hands the search to the next one out, so a member of
 /// the other namespace never hides a capture. Each class's direct supertypes
 /// come from the tracked hierarchy queries ([`crate::resolved_superclass`] and
-/// [`crate::resolved_interfaces`]).
+/// [`crate::resolved_interfaces`]), and the creating body's enhanced switches
+/// come from `facts`.
 fn anonymous_class_scope<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     name: &str,
     mode: lookup::Mode,
+    facts: &dyn ResolutionFacts<'db>,
     keep: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     use vlie_hir::InnerClass;
@@ -880,16 +911,24 @@ fn anonymous_class_scope<'db>(
 
     let scope = capture_scope(&creator_body, outermost);
     let captured = keep(
-        walk_scope_tower_locals(db, file_import_map, creator, &creator_body, scope, name)
-            .into_iter()
-            .map(|r| match r {
-                ResolvedName::Local(binding) => ResolvedName::Captured {
-                    owner: creator,
-                    binding,
-                },
-                other => other,
-            })
-            .collect(),
+        walk_scope_tower_locals(
+            db,
+            file_import_map,
+            creator,
+            &creator_body,
+            scope,
+            name,
+            facts,
+        )
+        .into_iter()
+        .map(|r| match r {
+            ResolvedName::Local(binding) => ResolvedName::Captured {
+                owner: creator,
+                binding,
+            },
+            other => other,
+        })
+        .collect(),
     );
     // A creator that is itself a member of a class declared in a body sits
     // in that class's scopes and its creator's, outward to the item tree's
@@ -897,7 +936,7 @@ fn anonymous_class_scope<'db>(
     if !captured.is_empty() || creator.inner_class(db).is_none() {
         return captured;
     }
-    anonymous_class_scope(db, file_import_map, creator, name, mode, keep)
+    anonymous_class_scope(db, file_import_map, creator, name, mode, facts, keep)
 }
 
 /// The scope of `creator_body` whose locals a class declared in it

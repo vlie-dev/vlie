@@ -96,11 +96,18 @@ fn render_flow(writer: &GoldWriter) -> String {
             let graph = match writer.primary_language() {
                 Language::Java => {
                     let body = vlie_hir::function_body(db.db(), *function);
-                    let constants = vlie_resolve::constant::body_constants(db.db(), *function);
                     let infer = vlie_infer::inference(db.db(), *function);
                     let view = vlie_def::ClassViewKey::of_file(db.db(), function.file(db.db()));
                     let exhaustive =
                         vlie_cfg::expected_exhaustive_switches(db.db(), view, &body.body, &infer);
+                    let is_enhanced = |switch| exhaustive.contains(&switch);
+                    let facts = vlie_resolve::SwitchFacts::new(*function, &is_enhanced);
+                    let constants = vlie_resolve::constant::body_constants_with(
+                        db.db(),
+                        *function,
+                        &body,
+                        &facts,
+                    );
                     vlie_cfg::cfg(&body.body, &body.scopes, &constants, &exhaustive)
                 }
                 // The Kotlin builder the flow diagnostics run, with its dead

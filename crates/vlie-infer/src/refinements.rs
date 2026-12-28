@@ -725,11 +725,12 @@ pub(crate) fn extract_narrowings<'db>(
     (positive, negative)
 }
 
-/// Resolve an expression to the local binding it references, handling both
-/// `Expr::LocalRef` and single-segment `Expr::Path` (via the scope tree).
-/// `scopes` is the tree as name resolution reads it, `InferenceContext::scopes`
-/// in a walk, or a Java name after an `if` that introduces nothing finds the
-/// pattern variable instead of the field it names.
+/// Resolve an expression to the local binding it references directly against
+/// `scopes`, handling both `Expr::LocalRef` and single-segment `Expr::Path`.
+///
+/// Active inference walks resolve locals through
+/// [`crate::context::InferenceContext::resolve_local`] instead so conditional
+/// Java pattern scopes are judged on demand against the walk's live facts.
 pub(crate) fn resolve_local<'db>(
     expr_id: ExprId<'db>,
     body: &Body<'db>,

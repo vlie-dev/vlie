@@ -550,10 +550,6 @@ pub(crate) struct InferenceContext<'db> {
     /// The syntax sites of `bwsm`, read on the first [`Self::sites`] call, so
     /// a walk that reports nothing at a site never records them (ADR-0862).
     sites: OnceCell<Arc<vlie_hir::BodySites<'db>>>,
-    /// The scope tree as name resolution reads it, when it differs from
-    /// `bwsm.scopes`; computed on the first [`Self::scopes`] call, since a
-    /// body whose walk reads no local never needs it.
-    scopes_in_force: OnceCell<Option<vlie_hir::BodyScopes<'db>>>,
     /// The owners of the type variables rigid in `func`, computed on the
     /// first `walk::resolve::rigid_type_param_owners` call: they depend on
     /// `func` alone, which a context never changes.
@@ -1071,7 +1067,6 @@ impl<'db> InferenceContext<'db> {
             func,
             bwsm,
             sites: OnceCell::new(),
-            scopes_in_force: OnceCell::new(),
             rigid_owners: OnceCell::new(),
             file_import_map,
             table,
@@ -1154,26 +1149,69 @@ impl<'db> InferenceContext<'db> {
         &self.file_import_map
     }
 
-    /// The body's scope tree as name resolution reads it, with each Java
-    /// pattern scope whose statement introduces nothing emptied
-    /// ([`vlie_resolve::completion::scopes_in_force`]). Every walk of the
-    /// scope tree reads this one, so a name after an `if` that introduces
-    /// nothing never finds the pattern variable.
-    pub(crate) fn scopes(&self) -> &vlie_hir::BodyScopes<'db> {
-        self.scopes_in_force
-            .get_or_init(|| {
-                match vlie_resolve::completion::scopes_in_force(
+    /// Live resolution facts for the body currently being inferred: answers
+    /// `switch_is_enhanced` for `self.func` from the selector types already
+    /// inferred in lexical order (without re-entering the `inference` Salsa
+    /// query), and reads enclosing creating bodies through `inference_cyclic`.
+    pub(crate) fn resolution_facts(&self) -> crate::resolution_facts::WalkFacts<'_, 'db> {
+        crate::resolution_facts::WalkFacts::new(self)
+    }
+
+    /// Evaluate a Java compile-time constant expression under the walk's live
+    /// [`Self::resolution_facts`] so pattern bindings introduced after enhanced
+    /// switches shadow constant fields of the same name.
+    pub(crate) fn constant_value(
+        &self,
+        expr: ExprId<'db>,
+    ) -> Option<vlie_types::constant::Constant> {
+        vlie_resolve::constant::constant_value_with(
+            self.db,
+            self.func,
+            &self.bwsm,
+            &self.file_import_map,
+            expr,
+            &self.resolution_facts(),
+        )
+    }
+
+    /// Whether a Java switch case guard restricts the case under the walk's
+    /// live [`Self::resolution_facts`].
+    pub(crate) fn is_restricting_guard(&self, guard: Option<ExprId<'db>>) -> bool {
+        vlie_resolve::constant::is_restricting_guard_with(
+            self.db,
+            self.func,
+            &self.bwsm,
+            &self.file_import_map,
+            guard,
+            &self.resolution_facts(),
+        )
+    }
+
+    /// Resolve `expr` to the local binding it references, checking JLS 6.3.2
+    /// pattern introductions against the live switches already inferred.
+    pub(crate) fn resolve_local(&self, expr: ExprId<'db>) -> Option<BindingId<'db>> {
+        match &self.bwsm.body.exprs[expr] {
+            vlie_hir::Expr::LocalRef(b) => Some(*b),
+            vlie_hir::Expr::Path(p) if p.segments.len() == 1 => {
+                let scope = self.bwsm.scopes.scope_of(expr);
+                let facts = self.resolution_facts();
+                let is_enhanced = |switch| {
+                    vlie_resolve::ResolutionFacts::switch_is_enhanced(
+                        &facts, self.db, self.func, switch,
+                    )
+                };
+                vlie_resolve::completion::local_named_in_force(
                     self.db,
                     &self.file_import_map,
                     self.func,
                     &self.bwsm,
-                ) {
-                    std::borrow::Cow::Borrowed(_) => None,
-                    std::borrow::Cow::Owned(scopes) => Some(scopes),
-                }
-            })
-            .as_ref()
-            .unwrap_or(&self.bwsm.scopes)
+                    scope,
+                    &p.segments[0],
+                    &is_enhanced,
+                )
+            }
+            _ => None,
+        }
     }
 
     /// The InferTy already recorded for `id` by the non-recursive walk, or the

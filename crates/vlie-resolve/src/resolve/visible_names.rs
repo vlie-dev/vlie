@@ -16,7 +16,7 @@ use crate::types::{
 };
 
 use super::shared::{join_package, package_to_string};
-use super::{enclosing_type_id, visible_by_origin};
+use super::{ResolutionFacts, WrittenFacts, enclosing_type_id, visible_by_origin};
 
 /// Collect all names visible at a given scope position — the foundation for
 /// completion.
@@ -39,18 +39,44 @@ use super::{enclosing_type_id, visible_by_origin};
 ///
 /// When `prefix` is `Some(s)`, only candidates whose name starts with `s` are
 /// returned. Pass `None` to collect all candidates.
+///
+/// `facts` supplies the inference-dependent facts for conditional Java pattern
+/// scopes and local/anonymous class supertypes. Scopes with neither read the
+/// memoized `visible_names_in_scope` query directly.
 pub fn visible_names_at<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     scope: ScopeIdx<'db>,
     ns: Namespace,
     prefix: Option<&str>,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> Vec<CompletionCandidate<'db>> {
-    // The candidate set depends on the scope, not on the prefix: `prefix` only
-    // narrows an already-computed answer. Memoizing on `(func, scope, ns)` and
-    // filtering afterwards means typing another character re-filters instead of
-    // re-walking the scope tower, the enclosing class's member closure, and the
-    // import map.
+    // Only scopes under a conditional Java pattern introduction or inside a
+    // local/anonymous class depend on `facts`. Every other scope uses the
+    // Salsa-memoized `visible_names_in_scope` query keyed on `(func, scope, ns)`.
+    let bws = (ns != Namespace::Type).then(|| vlie_hir::function_body(db, func));
+    let needs_facts = bws.as_ref().is_some_and(|bws| {
+        func.inner_class(db).is_some()
+            || bws
+                .scopes
+                .enclosing(scope)
+                .any(|(_, data)| data.introduced_by.is_some())
+    });
+    if needs_facts {
+        let _span =
+            vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
+        crate::counters::SCOPES_ENUMERATED.incr();
+        let Some(sf) = db.lookup_file(func.file(db)) else {
+            return Vec::new();
+        };
+        let file_import_map = crate::import_map::file_import_map(db, sf);
+        let bws = bws.unwrap_or_else(|| vlie_hir::function_body(db, func));
+        let all = visible_names_uncached(db, &file_import_map, func, &bws, scope, ns, facts);
+        return match prefix {
+            None => all,
+            Some(p) => all.into_iter().filter(|c| c.name.starts_with(p)).collect(),
+        };
+    }
     let all = visible_names_in_scope(db, func, scope, ns);
     match prefix {
         None => all.to_vec(),
@@ -121,6 +147,7 @@ fn visible_names_in_scope<'db>(
         &bws,
         scope,
         ns,
+        &WrittenFacts,
     ))
 }
 
@@ -132,14 +159,15 @@ fn visible_names_uncached<'db>(
     bws: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
     ns: Namespace,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> Vec<CompletionCandidate<'db>> {
     // Layer 1: locals and parameters — walk scope tower from innermost outward.
     // Locals are always in the Value namespace.
     // Then, in a member of a local or anonymous class, the locals of each
     // body around it that the class captures, inner body first.
     let layer1 = if ns != Namespace::Type {
-        let mut locals = collect_locals(db, file_import_map, func, bws, scope);
-        locals.extend(collect_captured(db, file_import_map, func));
+        let mut locals = collect_locals(db, file_import_map, func, bws, scope, facts);
+        locals.extend(collect_captured(db, file_import_map, func, facts));
         locals
     } else {
         Vec::new()
@@ -206,10 +234,12 @@ fn collect_locals<'db>(
     func: FunctionLoc<'db>,
     bws: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> Vec<CompletionCandidate<'db>> {
     let mut result = Vec::new();
     let mut seen: FxHashSet<SmolStr> = FxHashSet::default();
     let mut current = Some(scope);
+    let is_enhanced = |switch| facts.switch_is_enhanced(db, func, switch);
     while let Some(idx) = current {
         let Some(data) = bws.scopes.get(idx) else {
             break;
@@ -222,7 +252,7 @@ fn collect_locals<'db>(
                 func,
                 bws,
                 introduction,
-                None,
+                &is_enhanced,
             )
         }) {
             continue;
@@ -248,13 +278,14 @@ fn collect_captured<'db>(
     db: &'db dyn Db,
     map: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
+    facts: &dyn ResolutionFacts<'db>,
 ) -> Vec<CompletionCandidate<'db>> {
     let mut result = Vec::new();
     let mut seen = FxHashSet::default();
     let mut current = func;
     while let Some(site) = super::capture_site(db, current) {
         let creator = site.owner;
-        for local in collect_locals(db, map, creator, &site.body, site.scope) {
+        for local in collect_locals(db, map, creator, &site.body, site.scope, facts) {
             let name = local.name;
             if !seen.insert(name.clone()) {
                 continue;
@@ -275,6 +306,7 @@ fn collect_captured<'db>(
                 func,
                 &name,
                 super::lookup::Mode::Visible(Namespace::Value),
+                facts,
                 &|c| super::shared::filter_variables(db, map.file, c),
             );
             if let Some(kind) = targets.first().and_then(value_candidate) {

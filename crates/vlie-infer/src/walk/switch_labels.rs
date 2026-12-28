@@ -233,7 +233,7 @@ pub(super) fn check_case_label<'db>(
         InferTy::DoubleLiteral => literal(PrimitiveType::Double),
         _ => return,
     };
-    let value = vlie_resolve::constant::constant_value(ctx.db, ctx.func, label);
+    let value = ctx.constant_value(label);
     let named = named(ctx, label, Some(selector));
     let converts = |ctx: &InferenceContext<'db>, to: Type<'db>| {
         SubtypeChecker::new(ctx.db, ctx.view).is_subtype(boxed(ctx, label_ty), to)
@@ -381,7 +381,7 @@ fn label_value<'db>(
     if is_null(ctx, label) {
         return Some(LabelValue::Null);
     }
-    match vlie_resolve::constant::constant_value(ctx.db, ctx.func, label) {
+    match ctx.constant_value(label) {
         Some(Constant::Boolean(v)) => Some(LabelValue::Boolean(v)),
         Some(Constant::Byte(v)) => Some(LabelValue::Integral(i64::from(v))),
         Some(Constant::Short(v)) => Some(LabelValue::Integral(i64::from(v))),
@@ -509,13 +509,12 @@ fn check_switch<'db>(
     let mut found = Vec::new();
     for case in cases {
         let guarded = if case.guard.is_some() {
-            vlie_resolve::constant::is_restricting_guard(ctx.db, ctx.func, case.guard)
+            ctx.is_restricting_guard(case.guard)
         } else {
             case.guarded
         };
         if let Some(guard_expr) = case.guard
-            && vlie_resolve::constant::constant_value(ctx.db, ctx.func, guard_expr)
-                == Some(Constant::Boolean(false))
+            && ctx.constant_value(guard_expr) == Some(Constant::Boolean(false))
         {
             found.push(Diagnostic::new(
                 DiagnosticKind::FalseConstantGuard,
@@ -619,7 +618,7 @@ fn check_switch<'db>(
                     let Pat::Literal(label) = ctx.bwsm.body.pats[pat] else {
                         continue;
                     };
-                    let const_val = vlie_resolve::constant::constant_value(ctx.db, ctx.func, label);
+                    let const_val = ctx.constant_value(label);
                     if !guarded && let Some(Constant::Boolean(value)) = const_val {
                         booleans_seen[usize::from(value)] = true;
                     }

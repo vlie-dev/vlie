@@ -48,14 +48,16 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
         infer: &InferenceResult<'db>,
     ) -> Self {
         let fim = vlie_resolve::file_import_map(db, sf);
-        let constants = vlie_resolve::constant::body_constants(db, func);
         let expected_exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
             db,
             vlie_def::ClassViewKey::of_file(db, func.file(db)),
             &bwsm.body,
             infer,
         );
-        let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm);
+        let is_enhanced = |switch| expected_exhaustive.contains(&switch);
+        let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
+        let constants = vlie_resolve::constant::body_constants_with(db, func, bwsm, &facts);
+        let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm, &is_enhanced);
         Self {
             fim,
             scopes,

@@ -351,16 +351,24 @@ Each `Context` gathers candidates from the database:
    member of a local or anonymous class holding the cursor. A Kotlin
    class initialization body answers only within a property initializer
    or `init` block, or right after an `=`.
-   `vlie_resolve::visible_names_at` enumerates that scope's value names,
-   memoized per scope, including the locals a local or anonymous class
-   captures. Completion omits synthetic bindings without a source name,
-   declarations at or after the cursor, and locals inside their own
-   initializer (`still_declaring`, `REQ-9328`), except a Kotlin local
-   function, which is visible in its own body. A Kotlin
-   primary-constructor parameter, offered in the class's property
-   initializers and `init` blocks, completes as a parameter. In a Kotlin
-   extension function, the members of the extension receiver that a bare
-   name reaches there are offered as members.
+   `vlie_resolve::visible_names_at` enumerates that scope's value names
+   using `vlie_infer::InferredFacts`, including the locals a local or
+   anonymous class captures. Value-namespace scopes outside local or
+   anonymous classes with no enclosing conditional Java pattern
+   introduction read the per-scope `visible_names_in_scope` Salsa memo;
+   scopes inside a local or anonymous class or under a conditional Java
+   pattern introduction evaluate directly with `InferredFacts` so
+   completion observes pattern bindings introduced after enhanced
+   switches and inherited fields of qualified anonymous classes without
+   putting `visible_names_in_scope` on a query cycle. Completion omits
+   synthetic bindings without a source name, declarations at or after
+   the cursor, and locals inside their own initializer
+   (`still_declaring`, `REQ-9328`), except a Kotlin local function,
+   which is visible in its own body. A Kotlin primary-constructor
+   parameter, offered in the class's property initializers and `init`
+   blocks, completes as a parameter. In a Kotlin extension function, the
+   members of the extension receiver that a bare name reaches there are
+   offered as members.
 2. In Kotlin, the members of each implicit lambda receiver in force
    (`completion::implicit`), innermost first, `-5` per level. The
    receivers are those inference gave the function literals around the

@@ -154,12 +154,13 @@ inherited through refinement and transitive source-set refinement.
 | `types.rs`                 | Core types: `Namespace`, `ResolvedName`, `PathResolution`, `ImportTarget`, `StarImport`, `StarImportSource`, `CompletionCandidate`, `CompletionCandidateKind`.                                                                                                                                                                                 |
 | `import_map.rs`            | Layer 1 Salsa queries `file_import_map` and `resolution_diagnostics`, Java/Kotlin explicit, star, static, module, and implicit import resolution, plus import diagnostics.                                                                                                                                                                     |
 | `resolve/mod.rs`           | Layer 2 resolution entry points (`resolve_name_in_body`, `resolve_callee_in_body`, `resolve_extension_in_body`, `resolve_matching_value_in_body`, `resolve_name_in_body_any`, `resolve_name_in_class`, `resolve_path`), enclosing/local/anonymous class scopes, and `members_over_type_closure` / `members_over_type_closure_any`.             |
+| `resolve/facts.rs`         | Inference-supplied `ResolutionFacts` trait (`WrittenFacts`, `SwitchFacts`).                                                                                                                                                                                                                                                                    |
 | `resolve/lookup.rs`        | The shared simple-name lookup (`Lookup`, `Mode`) behind the body entry points and its per-scope Salsa memos `body_uses` and `scope_answers`.                                                                                                                                                                                                   |
 | `resolve/shared.rs`        | Visibility predicate `is_visible`, namespace filtering (`filter_ns`), Java method/variable namespace separation (`filter_callable`, `filter_variables`), and package helpers.                                                                                                                                                                  |
 | `resolve/visible_names.rs` | `visible_names_at` and its Salsa-memoized backing query `visible_names_in_scope`.                                                                                                                                                                                                                                                              |
 | `receivers.rs`             | Kotlin implicit receivers in force (`compute_static_receivers`, `receivers_in_force`), `@DslMarker` discovery (`dsl_markers_of`), and `TypeRef` resolution (`resolve_type_ref_to_id`, `resolve_type_ref_to_id_in_class_scope`, `resolve_type_ref_in_class`, `resolve_supertype_ref`, `on_demand_types`, `enclosing_member_type_is_ambiguous`). |
 | `hierarchy.rs`             | Tracked direct superclass, interface and member-type queries for source and bytecode declarations, with Salsa cycle recovery.                                                                                                                                                                                                                  |
-| `completion.rs`            | JLS 14.22 normal completion and reachability (`completion`, `can_complete_normally`, `introduction_in_force`, `scopes_in_force`, `body_reachability`, `body_walks`, `statement_roots`) for JLS 6.3.2 pattern-variable scoping.                                                                                                                 |
+| `completion.rs`            | JLS 14.22 normal completion and reachability (`completion`, `can_complete_normally`, `selector_type_is_enhanced`, `introduction_in_force`, `local_named_in_force`, `scopes_in_force`, `body_reachability`, `body_walks`, `statement_roots`) for JLS 6.3.2 pattern-variable scoping.                                                            |
 | `constant.rs`              | Shared constant evaluation entry points and field-constant queries.                                                                                                                                                                                                                                                                            |
 | `constant/java.rs`         | Java evaluation (JLS 15.29) for body-wide and on-demand queries.                                                                                                                                                                                                                                                                               |
 | `constant/kotlin.rs`       | Kotlin constant expression and property evaluation.                                                                                                                                                                                                                                                                                            |
@@ -693,27 +694,45 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   `body_constants` from a Salsa query inside name resolution would
   cycle. Every consumer walking `BodyScopes` directly (flow analysis,
   inference walks, and `J05005`/`J05011` redeclaration checks) reads
-  `completion::scopes_in_force` or checks
+  `completion::scopes_in_force`, `completion::local_named_in_force`, or
   `completion::introduction_in_force` so pattern variables whose
   introducing statement does not keep them in scope are never observed.
-  `introduction_in_force` takes the switches inference finds must be
-  exhaustive (`vlie_cfg::expected_exhaustive_switches`, JLS 14.11.2),
-  which can't complete normally by matching no label. That set says
-  which switches the language requires to be exhaustive, not that their
-  labels were verified to cover every value. The `J05005`/`J05011` check
-  passes it. Name resolution passes none, and `scopes_in_force` passes
-  none so that flow analysis and inference, which walk its tree, find
-  the binding name resolution does. Both read a switch's labels alone: a
-  switch with no pattern, `null` or `default` label counts as able to
-  complete normally there.
+  `introduction_in_force`, `local_named_in_force`, and `scopes_in_force`
+  take an on-demand `is_enhanced` predicate answering whether a Java
+  `switch` statement is enhanced by its selector's inferred type
+  (`completion::selector_type_is_enhanced`, JLS 14.11.2), which cannot
+  complete normally by matching no label. The completion walker consults
+  `is_enhanced` only for a switch statement with no `default`, no
+  pattern or `null` label, no completing arm, and no reachable `break`.
+  Inside an active inference walk (`vlie-infer`), `WalkFacts` answers
+  `switch_is_enhanced` for the current body from the selector types
+  already recorded in lexical order in `in_progress.expr_tys` (and for
+  enclosing creating bodies via `inference_cyclic`), avoiding any Salsa
+  query cycle. Callers above inference (`vlie-cfg`, `vlie-analysis`, and
+  `vlie-service`) supply either `vlie_infer::InferredFacts` or
+  `SwitchFacts` over `vlie_cfg::expected_exhaustive_switches`, so
+  resolution, constant folding, inference, flow analysis, and IDE
+  services agree on every introduction. Callers below inference (such as
+  the memoized `body_constants` query) pass `WrittenFacts` (returning
+  `false` for `switch_is_enhanced`) and read case labels alone.
 - **Compile-time constant evaluation (`constant.rs`)**: The JLS 15.29
-  constant evaluator (`body_constants`, `constants_of_body`,
-  `OnDemandConstants`) lives in `vlie-resolve` below both `vlie-cfg` and
-  `vlie-infer` because a constant expression's type follows from
-  literals and declared types of constant variables alone, requiring no
-  `InferenceResult` (`REQ-2700`) and keeping flow folding (`REQ-9729`)
-  and typing narrowing/switch-label folding (`REQ-9780`) in exact
-  agreement. It folds literals, operators, casts to primitive or
+  constant evaluator (`body_constants`, `body_constants_with`,
+  `constants_of_body`, `constants_of_body_with`, `constant_value_with`,
+  `is_restricting_guard_with`, `OnDemandConstants`) lives in
+  `vlie-resolve` below both `vlie-cfg` and `vlie-infer` because a
+  constant expression's type follows from literals and declared types of
+  constant variables alone, requiring no `InferenceResult` (`REQ-2700`)
+  and keeping flow folding (`REQ-9729`) and typing
+  narrowing/switch-label folding (`REQ-9780`) in exact agreement.
+  Because a JLS 6.3.2 pattern variable introduced after an enhanced
+  `switch` over a sealed type can shadow a `static final` constant field
+  of the same name, callers inside or above inference
+  (`InferenceContext`, `completion::Walker`, `vlie-cfg` flow and
+  field-initialization analysis) evaluate through the `*_with` entry
+  points or `OnDemandConstants::with_switches` / `with_facts`, which
+  fast-path to the memoized `body_constants` query whenever a body has
+  neither conditional pattern introductions nor an enclosing local or
+  anonymous class. It folds literals, operators, casts to primitive or
   `String`, conditionals, and constant variables (`final` locals, source
   fields, and bytecode `ConstantValue`), and recovers cyclic
   field-initializer dependencies as non-constant (`None`). A local is a
@@ -763,11 +782,11 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
 
 Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
 
-- `resolve_name_in_body(db, file_import_map, func, body, scope, name, ns) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_name_in_body(db, file_import_map, func, body, scope, name, ns, facts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves a simple identifier in a function body, filtering by
   visibility and (for Java value lookups) excluding methods via
   `filter_variables` (JLS 6.5.2, 6.5.6.1).
-- `resolve_callee_in_body(db, file_import_map, func, body, scope, name) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_callee_in_body(db, file_import_map, func, body, scope, name, facts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves a call target using `filter_callable` (JLS 6.5.7.1 method
   namespace), so fields and locals do not shadow callable methods in
   Java.
@@ -789,7 +808,7 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   uses it to find actual competing values while skipping callable
   declarations (SPC-1570). Predicate-based lookups bypass the per-scope
   memo.
-- `resolve_extension_in_body(db, use_site, name, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_extension_in_body(db, use_site, name, facts, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves Kotlin extension names for receiver and signature lookup:
   the declarations of the nearest scope that has one the caller's
   predicate `accepts`, and only those. A refused declaration neither
@@ -808,7 +827,7 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   with an extension receiver. `resolve_extension_property_in_body`
   supplies lexical and imported declarations. Nullable dispatch
   receivers are used for recovery when no safe declaration answers.
-- `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns, facts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — same tower without visibility filtering, used by `vlie-infer` to
   report access diagnostics (`J04001`/`K04002`) when the filtered lookup
   returns empty (`REQ-2530`).
@@ -819,7 +838,7 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   resolution steps as `resolve_name_in_body` (omitting only body-local
   steps) so annotation element-value resolution never drifts from body
   resolution.
-- `resolve_path(db, file_import_map, func, body, scope, path) -> PathResolution<'db>`
+- `resolve_path(db, file_import_map, func, body, scope, path, facts) -> PathResolution<'db>`
   — resolves multi-segment paths (`a.b.c`) left to right (`REQ-2545`).
 
 Key entry-point invariants:
@@ -841,23 +860,37 @@ Key entry-point invariants:
   local and anonymous class direct supertypes through the tracked
   hierarchy queries (`resolved_superclass` and `resolved_interfaces`),
   which include implicit roots (`java.lang.Object`, `java.lang.Enum`,
-  `java.lang.Record`, `kotlin.Any`). In `member_closure`, method
-  override-hiding tracks receiver-aware erased signatures (including
-  Kotlin extension receivers) and partitions extension properties from
-  ordinary fields/properties so an own ordinary member does not hide an
-  inherited member extension of the same name before a caller's
-  predicate filters candidates. For bodies enclosed by a Java qualified
-  anonymous creation (`outer.new Inner() {}`), `vlie-infer`'s
-  `qualified_anonymous` wrappers (`resolve_name_in_body`,
-  `resolve_name_in_body_any`, `resolve_callee_in_body`) layer inferred
-  supertype members on top of these entry points. `java.lang.Record`,
-  `kotlin.Any`, `kotlin.Enum`) and enum constant bodies (JLS 8.9.1). For
-  a qualified Java anonymous creation (`outer.new Inner() {}`), whose
-  supertype depends on the inferred type of `outer`,
-  `resolved_superclass` returns `None`, never falling back to resolving
-  `Inner` in the creating class's lexical scope; inference and analysis
-  callers read the creating body's inferred supertype through
-  `vlie_infer::{resolve_name_in_body, resolve_name_in_body_any, resolve_callee_in_body}`.
+  `java.lang.Record`, `kotlin.Any`, `kotlin.Enum`) and enum constant
+  bodies (JLS 8.9.1). In `member_closure`, method override-hiding tracks
+  receiver-aware erased signatures (including Kotlin extension
+  receivers) and partitions extension properties from ordinary
+  fields/properties so an own ordinary member does not hide an inherited
+  member extension of the same name before a caller's predicate filters
+  candidates. For a qualified Java anonymous creation
+  (`outer.new Inner() {}`), whose supertype depends on the inferred type
+  of `outer`, `resolved_superclass` returns `None`, never falling back
+  to resolving `Inner` in the creating class's lexical scope; inference
+  and analysis callers read the creating body's inferred supertype
+  through `vlie_infer`'s `qualified_anonymous` wrappers
+  (`vlie_infer::{resolve_name_in_body, resolve_name_in_body_any, resolve_callee_in_body}`).
+- **Explicit `ResolutionFacts` parameter**: Because `vlie-resolve` sits
+  below `vlie-infer`, passing `ResolutionFacts` explicitly to
+  `resolve_name_in_body`, `resolve_callee_in_body`,
+  `resolve_extension_in_body`, `resolve_matching_value_in_body`,
+  `resolve_kotlin_call_in_body`, `resolve_name_in_body_any`,
+  `resolve_path`, and `visible_names_at` keeps every inference
+  dependency explicit and compile-checked at each call site rather than
+  using a database hook or duplicate partial typer. `ResolutionFacts`
+  supplies whether a Java `switch` statement is enhanced by its
+  selector's inferred type (`switch_is_enhanced`). `WrittenFacts`
+  returns `false` for `switch_is_enhanced`. `SwitchFacts` delegates
+  `switch_is_enhanced` to a caller-supplied predicate for constant
+  folding and flow checks that already computed exhaustiveness.
+  `vlie_infer::InferredFacts` answers `switch_is_enhanced` from finished
+  body inference outside a walk, while
+  `InferenceContext::resolution_facts` (`WalkFacts`) answers it for the
+  body under inference from its in-progress selector types without
+  cycling.
 - **Capture site (`capture_site`)**: A member of a class declared in a
   body reads the locals in scope at the declaration of the outermost
   class around it in that body. Name resolution and inference share this
@@ -923,14 +956,15 @@ Key entry-point invariants:
   (implicit receivers, enclosing class members, and the import map),
   together with whether a conditional `Pattern` scope declares the name.
   A lookup reads its name's answer and then, at the use, judges a
-  conditional local with `introduction_in_force` and consults the
-  anonymous and local class chain, which outranks the memoized layers; a
-  name the HIR does not use there, such as a synthesized one, is
-  answered directly. Memo entries are bounded by the uses per scope, not
-  by the occurrences of a name, and repeated occurrences of a name in a
-  scope cost one lookup of the layers after the locals, which the
-  `nonlocal_lookups` counter counts. Both queries carry
-  `unsafe(non_salsa_values)`, because their keys and values hold
+  conditional local with `introduction_in_force` (via the caller's
+  `ResolutionFacts::switch_is_enhanced`) and consults the anonymous and
+  local class chain with the caller's `ResolutionFacts`, which outranks
+  the memoized layers; a name the HIR does not use there, such as a
+  synthesized one, is answered directly. Memo entries are bounded by the
+  uses per scope, not by the occurrences of a name, and repeated
+  occurrences of a name in a scope cost one lookup of the layers after
+  the locals, which the `nonlocal_lookups` counter counts. Both queries
+  carry `unsafe(non_salsa_values)`, because their keys and values hold
   `la_arena` scope and binding indices; they compare structurally so
   Salsa backdates an unchanged answer. Neither reaches inference, so
   they never sit on a query cycle.
@@ -950,16 +984,17 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    creating method, walks each nested body-local class layer (own and
    inherited members via `members_over_type_closure`, backed by
    `resolved_superclass` and `resolved_interfaces`), then captured
-   locals (`ResolvedName::Captured`) from the creating body outward. In
-   Kotlin the captured locals of every body around come before the
-   members of these classes, of implicit receivers and of enclosing
-   classes (`captured`), as kotlinc orders them (REQ-6912), and
-   completion lists them in that order (`resolve/visible_names.rs`). The
-   resolver and Java inference share `class_layers` so both visit member
-   classes of local and anonymous classes in the same order. Inference
-   checks the selected member against the nearest class that declares or
-   inherits it and reports a missing instance across a static boundary
-   (`SPC-1160`).
+   locals (`ResolvedName::Captured`, using `ResolutionFacts` for
+   conditional pattern bindings in creating bodies) from the creating
+   body outward. In Kotlin the captured locals of every body around come
+   before the members of these classes, of implicit receivers and of
+   enclosing classes (`captured`), as kotlinc orders them (REQ-6912),
+   and completion lists them in that order (`resolve/visible_names.rs`).
+   The resolver and Java inference share `class_layers` so both visit
+   member classes of local and anonymous classes in the same order.
+   Inference checks the selected member against the nearest class that
+   declares or inherits it and reports a missing instance across a
+   static boundary (`SPC-1160`).
 3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by
    Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches
    the receivers the function's declaration gives,
@@ -1035,8 +1070,9 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
 
 #### Multi-segment path resolution (`resolve_path`)
 
-1. Resolves segment 0 with `resolve_name_in_body(..., Namespace::Both)`
-   and follows the **first** candidate.
+1. Resolves segment 0 with
+   `resolve_name_in_body(..., Namespace::Both, facts)` and follows the
+   **first** candidate.
 2. For each remaining segment, `resolve_path` classifies directly by
    matching on the previous segment's `ResolvedName` rather than
    maintaining a separate `PathClassification` enum, because
@@ -1229,19 +1265,28 @@ candidates at steps 2–7 and in `resolve_path`:
 
 #### Scope-level completion enumeration (`visible_names_at`)
 
-`visible_names_at(db, func, scope, ns, prefix)`
+`visible_names_at(db, func, scope, ns, prefix, facts)`
 (`crates/vlie-resolve/src/resolve/visible_names.rs`) delegates to the
 Salsa-tracked query
 `visible_names_in_scope(db, func, scope, ns) -> Arc<[CompletionCandidate<'db>]>`
 (`#[salsa::tracked(lru = 256, returns(clone), unsafe(non_salsa_values))]`,
-its capacity set by `set_memo_capacity` from the `MemoBudget`),
-memoizing candidates per `(func, scope, ns)` over the body
+its capacity set by `set_memo_capacity` from the `MemoBudget`) whenever
+`ns == Namespace::Type` or `func` is outside any local/anonymous class
+and no enclosing scope of `scope` carries `introduced_by`, memoizing
+candidates per `(func, scope, ns)` over the body
 `function_body(db, func)` lowers and filtering by `prefix` outside the
-query (`REQ-2520`, `REQ-2521`, `REQ-9106`). Keying on
-`(func, scope, ns)` bounds memo entries by structural scope count
-`O(scopes)` rather than name occurrences, the `lru` cap bounds them
-across a workspace, and keystroke refinement of a prefix re-walks
-neither the scope tower nor the import map.
+query (`REQ-2520`, `REQ-2521`, `REQ-9106`). When `ns != Namespace::Type`
+and `scope` sits inside a local/anonymous class or under a conditional
+Java `Pattern` introduction, `visible_names_at` evaluates directly with
+`facts` so `visible_names_in_scope` never calls inference or sits on a
+query cycle while completion still sees bindings introduced after
+enhanced switches and inherited fields of qualified anonymous classes.
+For memoized scopes, keying on `(func, scope, ns)` bounds memo entries
+by structural scope count `O(scopes)` rather than name occurrences, the
+`lru` cap bounds them across a workspace, and keystroke refinement of a
+prefix re-walks neither the scope tower nor the import map; uncached
+inference-dependent scopes evaluate directly against `facts` on each
+call without entering the memo.
 
 Candidates are collected in priority order and deduplicated by name, a
 candidate outside `ns` never claiming its name ahead of a later one
@@ -1249,13 +1294,14 @@ inside it:
 
 1. Locals in scope at `scope`, nearest declaring scope first (a later
    binding of a scope shadowing an earlier one, a conditional `Pattern`
-   scope counting only where `introduction_in_force` holds), then, in a
-   member of a local or anonymous class, the names of each creating
-   body's locals in scope at the class's declaration, inner body first.
-   Each such name offers what `anonymous_class_scope` resolves it to, so
-   a class layer's own or inherited field of the name shadows the
-   captured local exactly as it does for a variable use; a captured
-   local itself is `CompletionCandidateKind::Captured`.
+   scope counting only where `introduction_in_force` holds under
+   `facts`), then, in a member of a local or anonymous class, the names
+   of each creating body's locals in scope at the class's declaration,
+   inner body first. Each such name offers what `anonymous_class_scope`
+   resolves it to with `facts`, so a class layer's own or inherited
+   field of the name shadows the captured local exactly as it does for a
+   variable use; a captured local itself is
+   `CompletionCandidateKind::Captured`.
 2. In a Kotlin or Kotlin script file and outside `Namespace::Type`, the
    members of the implicit receivers in force that the file can access
    (`collect_implicit_receiver_members` over `receivers_in_force`), so
@@ -1315,10 +1361,15 @@ source.
   multi-static-star field clashes pick the first match silently.
 - Multi-candidate first segments in `resolve_path` follow only the first
   candidate.
-- Callers below inference (such as JLS 15.29 constant folding in
-  `crates/vlie-resolve/src/constant.rs`) read only the tracked hierarchy
-  queries and therefore see no inherited constants inside a qualified
-  Java anonymous class (`outer.new Inner() {}`).
+- Callers below inference (such as the memoized `body_constants` query
+  in `crates/vlie-resolve/src/constant.rs`) read only the tracked
+  hierarchy queries and pass `WrittenFacts`, and therefore see no
+  inherited constants inside a qualified Java anonymous class
+  (`outer.new Inner() {}`) and judge `switch` exhaustiveness from case
+  labels alone; callers inside or above inference use
+  `body_constants_with`, `constants_of_body_with`,
+  `constant_value_with`, or `OnDemandConstants::with_switches` /
+  `with_facts` with `WalkFacts`, `InferredFacts`, or `SwitchFacts`.
 - A `@DslMarker` annotation class absent from the workspace or classpath
   index is skipped, failing toward false negatives (`REQ-2526`).
 - `type_decl` on a missing, anonymous, or error origin returns

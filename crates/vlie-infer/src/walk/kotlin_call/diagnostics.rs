@@ -716,7 +716,7 @@ fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>
             if matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db)) {
                 return true;
             }
-            if let Some(binding) = crate::refinements::resolve_local(id, body, ctx.scopes())
+            if let Some(binding) = ctx.resolve_local(id)
                 && let Some(initializer) = inferred_val_initializer(body, binding)
             {
                 roots.push(initializer);

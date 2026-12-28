@@ -5,7 +5,7 @@
 //! anonymous classes (REQ-6216).
 
 use vlie_resolve::{
-    Namespace, ResolvedName, UseSite, file_import_map, resolve_callee_in_body,
+    Namespace, ResolvedName, UseSite, WrittenFacts, file_import_map, resolve_callee_in_body,
     resolve_extension_in_body, resolve_name_in_body, resolved_interfaces, resolved_nested_type,
     resolved_nested_types, resolved_superclass, resolved_supertypes_complete,
 };
@@ -413,6 +413,7 @@ fn body_resolution_uses_hierarchy_queries_for_local_and_anonymous_classes() {
         local_use_body.scopes.root,
         "baseField",
         Namespace::Value,
+        &WrittenFacts,
     );
     assert!(
         matches!(field_hit.as_slice(), [ResolvedName::Member { owner, .. }] if *owner == java_base),
@@ -425,6 +426,7 @@ fn body_resolution_uses_hierarchy_queries_for_local_and_anonymous_classes() {
         &local_use_body,
         local_use_body.scopes.root,
         "baseMethod",
+        &WrittenFacts,
     );
     assert!(
         matches!(method_hit.as_slice(), [ResolvedName::Member { owner, .. }] if *owner == java_base),
@@ -448,6 +450,7 @@ fn body_resolution_uses_hierarchy_queries_for_local_and_anonymous_classes() {
         &call_nested_body,
         call_nested_body.scopes.root,
         "nestedMethod",
+        &WrittenFacts,
     );
     assert!(
         matches!(nested_hit.as_slice(), [ResolvedName::Member { owner, .. }] if *owner == java_nested),
@@ -480,6 +483,7 @@ fn body_resolution_uses_hierarchy_queries_for_local_and_anonymous_classes() {
             kt_use_body.scopes.root,
             "baseProp",
             Namespace::Value,
+            &WrittenFacts,
         );
         assert!(
             matches!(prop_hit.as_slice(), [ResolvedName::Member { owner, .. }] if *owner == kt_base),
@@ -492,6 +496,7 @@ fn body_resolution_uses_hierarchy_queries_for_local_and_anonymous_classes() {
             &kt_use_body,
             kt_use_body.scopes.root,
             "baseFun",
+            &WrittenFacts,
         );
         assert!(
             matches!(fun_hit.as_slice(), [ResolvedName::Member { owner, .. }] if *owner == kt_base),
@@ -535,30 +540,37 @@ fn kotlin_object_own_method_does_not_suppress_inherited_extension_under_predicat
         body: &body,
         scope: body.scopes.root,
     };
-    let found = resolve_extension_in_body(db, &site, "render", &|candidate| match *candidate {
-        ResolvedName::Member {
-            owner,
-            member_index,
-        } => {
-            if vlie_hir::is_local_or_anonymous(db, owner) {
-                vlie_hir::local_or_anon_member_method(db, owner, member_index)
-                    .is_some_and(|m| m.receiver_type.is_some())
-            } else {
-                vlie_def::type_decl_from(db, file.file_id(db), owner)
-                    .member(db, member_index)
-                    .is_some_and(|m| {
-                        matches!(
-                            m.kind,
-                            vlie_def::MemberDeclKind::Method {
-                                receiver_type_index: Some(_),
-                                ..
-                            }
-                        )
-                    })
-            }
-        }
-        _ => false,
-    });
+    let found =
+        resolve_extension_in_body(
+            db,
+            &site,
+            "render",
+            &WrittenFacts,
+            &|candidate| match *candidate {
+                ResolvedName::Member {
+                    owner,
+                    member_index,
+                } => {
+                    if vlie_hir::is_local_or_anonymous(db, owner) {
+                        vlie_hir::local_or_anon_member_method(db, owner, member_index)
+                            .is_some_and(|m| m.receiver_type.is_some())
+                    } else {
+                        vlie_def::type_decl_from(db, file.file_id(db), owner)
+                            .member(db, member_index)
+                            .is_some_and(|m| {
+                                matches!(
+                                    m.kind,
+                                    vlie_def::MemberDeclKind::Method {
+                                        receiver_type_index: Some(_),
+                                        ..
+                                    }
+                                )
+                            })
+                    }
+                }
+                _ => false,
+            },
+        );
     assert!(
         matches!(found.as_slice(), [ResolvedName::Member { owner, .. }] if *owner == base),
         "expected inherited Base.String.render extension to survive own fun render(), got {found:?}"
@@ -635,6 +647,7 @@ fn resolved_nested_types_and_completeness_revalidate_across_salsa_edits() {
             body.scopes.root,
             "val",
             Namespace::Value,
+            &WrittenFacts,
         )
     }
 

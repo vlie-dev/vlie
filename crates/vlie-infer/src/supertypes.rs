@@ -3812,7 +3812,15 @@ mod tests {
                 .expect("inner call method");
             let bwsm = vlie_hir::function_body(db, method_func);
             let scope = bwsm.scopes.root;
-            let resolved = crate::resolve_callee_in_body(db, &fim, method_func, &bwsm, scope, "m");
+            let resolved = crate::resolve_callee_in_body(
+                db,
+                &fim,
+                method_func,
+                &bwsm,
+                scope,
+                "m",
+                &crate::InferredFacts,
+            );
             assert!(
                 resolved.iter().any(|r| matches!(
                     r,

@@ -113,7 +113,7 @@ impl<'db> Assignment<'db> {
     /// The type of the values the target can hold, a local variable's
     /// declared one whatever its smart cast.
     fn written_type(&self, ctx: &InferenceContext<'db>) -> Type<'db> {
-        crate::refinements::resolve_local(self.target, &ctx.bwsm.body, ctx.scopes())
+        ctx.resolve_local(self.target)
             .and_then(|local| ctx.binding_types.get(&local))
             .map_or_else(
                 || super::overload::arg_type(ctx, &self.receiver),
@@ -296,8 +296,7 @@ impl<'db> Assignment<'db> {
         ) {
             return Some(false);
         }
-        if let Some(local) = crate::refinements::resolve_local(target, &ctx.bwsm.body, ctx.scopes())
-        {
+        if let Some(local) = ctx.resolve_local(target) {
             return Some(ctx.bwsm.body.bindings[local].is_mutable);
         }
         if let Some(property) = ctx.java_properties.get(&target) {

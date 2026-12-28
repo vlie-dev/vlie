@@ -3286,6 +3286,7 @@ mod tests {
             bws.scopes.root,
             crate::Namespace::Type,
             None,
+            &crate::WrittenFacts,
         );
         let names: Vec<&str> = visible.iter().map(|c| c.name.as_str()).collect();
         assert!(!names.contains(&"PackagePrivate"), "{names:?}");

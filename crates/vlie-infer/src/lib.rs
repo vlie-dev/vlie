@@ -37,6 +37,7 @@ mod override_return;
 mod platform_reading;
 mod qualified_anonymous;
 mod refinements;
+mod resolution_facts;
 mod subtype_checker;
 mod subtypes;
 mod supertypes;
@@ -529,6 +530,23 @@ pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceR
     }
 }
 
+/// Inference-dependent facts supplied to name resolution outside an active
+/// inference walk: whether a Java `switch` statement is enhanced by its
+/// selector's inferred type (JLS 14.11.2), read from [`inference`].
+#[derive(Copy, Clone, Debug)]
+pub struct InferredFacts;
+
+impl<'db> vlie_resolve::ResolutionFacts<'db> for InferredFacts {
+    fn switch_is_enhanced(
+        &self,
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        switch: vlie_hir::ExprId<'db>,
+    ) -> bool {
+        resolution_facts::switch_is_enhanced_in(db, func, switch, inference(db, func).as_ref())
+    }
+}
+
 /// Whether the inference graph can reach `func`'s inference from inside
 /// another inference: a body that declares an anonymous or local class, whose
 /// members read the body's captured locals and whose anonymous supertypes the
@@ -969,6 +987,7 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
                 scope.copied().unwrap_or(bwsm.scopes.root),
                 seg,
                 vlie_resolve::Namespace::Value,
+                &InferredFacts,
             );
             if !values.is_empty() {
                 continue;

@@ -4,7 +4,7 @@
 //! Process-isolated work-counter benchmark for REQ-7424 and REQ-8554.
 
 use vlie_hir::{Expr, FunctionLoc, ItemLoc, function_body};
-use vlie_resolve::{Namespace, ResolvedName, resolve_name_in_body, visible_names_at};
+use vlie_resolve::{Namespace, ResolvedName, WrittenFacts, resolve_name_in_body, visible_names_at};
 use vlie_salsa::TestDb;
 
 #[derive(Debug)]
@@ -54,7 +54,16 @@ fn measure(n: usize) -> Work {
         let Expr::Path(path) = expr else { continue };
         let name = &path.segments[0];
         let scope = body.scopes.expr_scopes[&id];
-        let found = resolve_name_in_body(db, &map, func, &body, scope, name, Namespace::Value);
+        let found = resolve_name_in_body(
+            db,
+            &map,
+            func,
+            &body,
+            scope,
+            name,
+            Namespace::Value,
+            &WrittenFacts,
+        );
         if name == "x" {
             assert!(matches!(
                 found.as_slice(),
@@ -70,7 +79,8 @@ fn measure(n: usize) -> Work {
             assert_eq!(body.body.bindings[*binding].name, *name);
         }
         if uses < 2 {
-            let visible = visible_names_at(db, func, scope, Namespace::Value, Some("x"));
+            let visible =
+                visible_names_at(db, func, scope, Namespace::Value, Some("x"), &WrittenFacts);
             assert_eq!(visible.len(), 1);
         }
         uses += 1;

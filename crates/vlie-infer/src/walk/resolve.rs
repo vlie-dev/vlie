@@ -37,6 +37,7 @@ pub(super) fn path_candidates<'db>(
         scope,
         name,
         Namespace::Value,
+        &ctx.resolution_facts(),
     )
 }
 
@@ -4809,6 +4810,7 @@ pub(super) fn names_a_value_or_type<'db>(
         scope,
         head,
         vlie_resolve::Namespace::Value,
+        &ctx.resolution_facts(),
     )
     .iter()
     .any(|name| !super::callable_ref::is_extension(ctx, name));
@@ -4996,6 +4998,7 @@ fn report_bare_name_inaccessible<'db>(
         scope,
         name,
         Namespace::Value,
+        &ctx.resolution_facts(),
     );
     let Some(candidate) = unfiltered.first() else {
         return false;
@@ -5484,10 +5487,13 @@ pub(super) fn resolve_when_shorthand<'db>(
         body: &ctx.bwsm,
         scope: path_scope(ctx, expr_id),
     };
-    let mut ordinary_candidates =
-        resolve_matching_value_in_body(ctx.db, &site, name.as_str(), &|candidate| {
-            is_when_value(ctx, candidate)
-        });
+    let mut ordinary_candidates = resolve_matching_value_in_body(
+        ctx.db,
+        &site,
+        name.as_str(),
+        &ctx.resolution_facts(),
+        &|candidate| is_when_value(ctx, candidate),
+    );
     // The value tower leaves classifier names to infer_path's type fallback.
     // A visible Kotlin classifier that denotes a value can compete too.
     if !leaves.is_empty()

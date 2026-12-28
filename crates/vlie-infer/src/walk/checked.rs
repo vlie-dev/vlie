@@ -998,7 +998,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// If `e` is a bare reference to the innermost active precise-rethrow
     /// binding (JLS §11.2.3), returns its narrowed checked-type set.
     fn precise_rethrow_types(&self, e: ExprId<'db>) -> Option<Vec<TypeId<'db>>> {
-        let binding = crate::refinements::resolve_local(e, &self.ctx.bwsm.body, self.ctx.scopes())?;
+        let binding = self.ctx.resolve_local(e)?;
         self.scope
             .precise_rethrow
             .iter()
