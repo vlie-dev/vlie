@@ -1021,16 +1021,15 @@ impl ModuleConfig {
         out
     }
 
-    /// The paths of the dependency archives a compilation's classpath
-    /// takes, each once: the archives of its ordered
-    /// [`classpath`](CompilationConfig::classpath) in that order where the
-    /// sync recorded one, and otherwise each inline or pooled dependency
-    /// whose scope the compilation lists.
-    pub fn compilation_archives(
-        &self,
-        config: &ProjectConfig,
-        compilation: &CompilationConfig,
-    ) -> Vec<PathBuf> {
+    /// The dependency records a compilation's classpath takes, each path once:
+    /// the archives of its ordered [`classpath`](CompilationConfig::classpath)
+    /// in that order where the sync recorded one, and otherwise each inline or
+    /// pooled dependency whose scope the compilation lists.
+    pub fn compilation_dependencies<'a>(
+        &'a self,
+        config: &'a ProjectConfig,
+        compilation: &'a CompilationConfig,
+    ) -> Vec<&'a DependencyConfig> {
         if !compilation.classpath.is_empty() {
             let mut seen: FxHashSet<&str> = FxHashSet::default();
             return compilation
@@ -1041,26 +1040,44 @@ impl ModuleConfig {
                     ClasspathItem::Compilation { .. } => None,
                 })
                 .filter(|dep| seen.insert(dep.path.as_str()))
-                .map(|dep| PathBuf::from(&dep.path))
                 .collect();
         }
-        self.archives_in_scopes(config, |scope| {
+        self.dependencies_in_scopes(config, |scope| {
             compilation.scopes.iter().any(|s| s == scope)
         })
+    }
+
+    /// The paths of the dependency archives a compilation's classpath
+    /// takes, each once: the archives of its ordered
+    /// [`classpath`](CompilationConfig::classpath) in that order where the
+    /// sync recorded one, and otherwise each inline or pooled dependency
+    /// whose scope the compilation lists.
+    pub fn compilation_archives(
+        &self,
+        config: &ProjectConfig,
+        compilation: &CompilationConfig,
+    ) -> Vec<PathBuf> {
+        self.compilation_dependencies(config, compilation)
+            .into_iter()
+            .map(|dep| PathBuf::from(&dep.path))
+            .collect()
     }
 
     /// The paths of every dependency archive the module names, whichever
     /// scope names it, each once: what javac's classpath for one of its
     /// compilations may leave out.
     pub fn module_archives(&self, config: &ProjectConfig) -> Vec<PathBuf> {
-        self.archives_in_scopes(config, |_| true)
+        self.dependencies_in_scopes(config, |_| true)
+            .into_iter()
+            .map(|dep| PathBuf::from(&dep.path))
+            .collect()
     }
 
-    fn archives_in_scopes(
-        &self,
-        config: &ProjectConfig,
+    fn dependencies_in_scopes<'a>(
+        &'a self,
+        config: &'a ProjectConfig,
         takes: impl Fn(&str) -> bool,
-    ) -> Vec<PathBuf> {
+    ) -> Vec<&'a DependencyConfig> {
         let pooled = self
             .dependency_refs
             .iter()
@@ -1072,7 +1089,6 @@ impl ModuleConfig {
             .filter(|d| takes(&d.scope))
             .chain(pooled)
             .filter(|dep| seen.insert(dep.path.as_str()))
-            .map(|dep| PathBuf::from(&dep.path))
             .collect()
     }
 }

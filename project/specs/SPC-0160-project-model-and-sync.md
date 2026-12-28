@@ -706,11 +706,19 @@ transitive dependents of `generated_sources_incomplete` producers (along
 `depends_on`, `friend_compilations`, `friend_module_compilations`,
 `kmp_depends_on`, `module_deps`, and ordered `classpath` compilation
 entries), and `unresolved_only` failure reports on models written
-without per-compilation flags. `kmp_variants` maps each Kotlin
-Multiplatform library a platform compilation resolves, by
-`group:module`, to the names of the variants it resolves the library to;
-the reader rejects a key that isn't a non-empty `group:module` and an
-empty variant name. Local edges name compilations in the same module.
+without per-compilation flags.
+`kmp_variants` maps each external module whose selected Gradle variants
+carry the `org.jetbrains.kotlin.platform.type` attribute, by
+`group:module`, to the names of those variants; plain Java/POM
+dependencies without that attribute are omitted and may still resolve as
+concrete platform artifacts on the compilation classpath (`SPC-0150`).
+The reader rejects a key that isn't a non-empty `group:module` and an
+empty variant name. `ModuleConfig::compilation_dependencies` resolves a
+compilation's ordered `classpath` archive entries when non-empty and
+otherwise its scoped `dependency_refs` and inline `dependencies`, and
+`resolve_classpath` registers archives from all three sources so
+classpath-only models resolve end-to-end. Local edges name compilations
+in the same module.
 Each `friend_module_compilations` entry names a
 `{ module, compilation }` reference whose internal declarations the
 requesting compilation can read. The reader rejects duplicate or empty

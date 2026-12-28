@@ -120,18 +120,27 @@ pub fn resolve_classpath(config: &crate::sync::ProjectConfig) -> ResolvedClasspa
     // genuine missing dependency.
     let mut seen: FxHashSet<String> = FxHashSet::default();
 
-    // Both shapes are read: a pooled model references `jar_pool` by index,
-    // an older or non-Gradle one carries its jars inline. Chaining them
-    // means neither backend needs to know which the other produced.
+    // Every archive reference shape is read: pooled `dependency_refs`,
+    // ordered `compilation.classpath` archive entries, and inline
+    // `dependencies`. Chaining them ensures models that list archives only in
+    // `compilation.classpath` still register every archive in the pool.
     for module in &config.modules {
         let mut pooled = Vec::with_capacity(module.dependency_refs.len());
+        let mut record_pool_index = |index: usize| match config.jar_pool.get(index) {
+            Some(dep) => pooled.push(dep),
+            None => unresolved.push(UnresolvedArchive::MissingPoolEntry {
+                module: module.id.clone(),
+                index,
+            }),
+        };
         for r in &module.dependency_refs {
-            match config.jar_pool.get(r.index) {
-                Some(dep) => pooled.push(dep),
-                None => unresolved.push(UnresolvedArchive::MissingPoolEntry {
-                    module: module.id.clone(),
-                    index: r.index,
-                }),
+            record_pool_index(r.index);
+        }
+        for compilation in module.effective_compilations() {
+            for item in &compilation.classpath {
+                if let crate::sync::ClasspathItem::Archive { index } = item {
+                    record_pool_index(*index);
+                }
             }
         }
         for dep in module.dependencies.iter().chain(pooled) {

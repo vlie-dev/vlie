@@ -687,15 +687,25 @@ source sets.
 - **Visible source sets**: Each archive's dependency record gives the
   library's `group:module`. For each depending platform, the variants
   its `kmp_variants` record names for that library feed
-  `ProjectStructure::visible_source_sets` (SPC-0730), together with the
-  consuming compilation's `kmp_metadata_visibility` rule (SPC-0160). A
-  library omitted from a present record contributes an empty variant
-  set. The resolved-platforms rule excludes that platform from the
-  intersection; the all-platforms rule hides the library. A platform
-  with no `kmp_variants` record is left out, so the recorded platforms
-  decide; when no platform has a record, or the archive has no
-  coordinates, the compilation reads the source sets that every
-  published variant a consumer resolves on its own includes (SPC-0730).
+  `ProjectStructure::visible_source_sets` and
+  `ProjectStructure::visible_source_sets_for` (SPC-0730), together with
+  the consuming compilation's `kmp_metadata_visibility` rule (SPC-0160).
+  When a platform's `kmp_variants` record omits the library, bootstrap
+  checks `ModuleConfig::compilation_dependencies` (SPC-0160) for a
+  concrete (non-composite) archive with the same `group:module` (such as
+  a plain Java POM JAR whose Gradle variant carries no
+  `org.jetbrains.kotlin.platform.type` attribute); a composite metadata
+  archive alone does not qualify. If a concrete archive is present, the
+  platform contributes `PlatformResolution::ConcreteArtifact`, narrowing
+  the intersection to the library's common source sets rather than
+  hiding the library. Otherwise a library omitted from a present record
+  contributes an empty variant set: the resolved-platforms rule excludes
+  that platform from the intersection, while the all-platforms rule
+  hides the library. A platform with no `kmp_variants` record is left
+  out, so the recorded platforms decide; when no platform has a record,
+  or the archive has no coordinates, the compilation reads the source
+  sets that every published variant a consumer resolves on its own
+  includes (SPC-0730).
 - The classpath scan opens each composite archive once to list its
   source sets, and the module sync opens each once more, through one
   `CompositeArchives` cache, to read its structure. An open reads only

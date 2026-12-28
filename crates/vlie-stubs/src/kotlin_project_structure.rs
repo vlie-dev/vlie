@@ -48,6 +48,24 @@ fn variant_target(name: &str) -> &str {
         .unwrap_or(name)
 }
 
+/// How a platform compilation resolved a composite metadata library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlatformResolution<'a, S> {
+    /// The project model recorded no variant table for this platform
+    /// compilation (for example, its classpath couldn't be resolved); leave
+    /// it out of the intersection.
+    Unrecorded,
+    /// The platform compilation resolved the library to these published
+    /// Gradle variants (empty when the platform did not resolve the library
+    /// at all, which hides the library from any shared source set).
+    Variants(&'a [S]),
+    /// The platform compilation resolved a concrete artifact of the library
+    /// (such as a plain Java POM JAR on JVM) whose Gradle variant carried no
+    /// Kotlin platform attribute; it contributes the source sets every
+    /// standalone variant of the library includes.
+    ConcreteArtifact,
+}
+
 /// What a composite metadata archive's structure metadata declares.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProjectStructure {
@@ -154,7 +172,29 @@ impl ProjectStructure {
         platforms: &[Option<&[S]>],
         visibility: KmpMetadataVisibility,
     ) -> Vec<SmolStr> {
-        let mut recorded = platforms.iter().flatten().peekable();
+        let resolved: Vec<PlatformResolution<'_, S>> = platforms
+            .iter()
+            .map(|p| match p {
+                Some(variants) => PlatformResolution::Variants(variants),
+                None => PlatformResolution::Unrecorded,
+            })
+            .collect();
+        self.visible_source_sets_for(&resolved, visibility)
+    }
+
+    /// [`Self::visible_source_sets`] with an explicit [`PlatformResolution`]
+    /// per depending platform compilation, distinguishing a platform that
+    /// resolved a concrete non-KMP artifact ([`PlatformResolution::ConcreteArtifact`])
+    /// from one that omitted the library altogether.
+    pub fn visible_source_sets_for<S: AsRef<str>>(
+        &self,
+        platforms: &[PlatformResolution<'_, S>],
+        visibility: KmpMetadataVisibility,
+    ) -> Vec<SmolStr> {
+        let mut recorded = platforms
+            .iter()
+            .filter(|p| !matches!(p, PlatformResolution::Unrecorded))
+            .peekable();
         let visible = if recorded.peek().is_none() {
             self.common_source_sets()
         } else {
@@ -202,33 +242,46 @@ impl ProjectStructure {
     }
 
     /// The source sets seen through platform compilations that resolved
-    /// the library to the variants in `platforms`.
+    /// the library as described in `platforms`.
     fn resolved_source_sets<'a, S: AsRef<str> + 'a>(
         &self,
-        platforms: impl Iterator<Item = &'a &'a [S]>,
+        platforms: impl Iterator<Item = &'a PlatformResolution<'a, S>>,
         visibility: KmpMetadataVisibility,
     ) -> BTreeSet<SmolStr> {
         let mut visible: Option<BTreeSet<SmolStr>> = None;
-        for variants in platforms {
-            if variants.is_empty() {
-                if visibility == KmpMetadataVisibility::AllPlatforms {
-                    return BTreeSet::new();
+        for resolution in platforms {
+            let sets: BTreeSet<SmolStr> = match resolution {
+                PlatformResolution::Unrecorded => continue,
+                PlatformResolution::Variants(variants) => {
+                    if variants.is_empty() {
+                        if visibility == KmpMetadataVisibility::AllPlatforms {
+                            return BTreeSet::new();
+                        }
+                        continue;
+                    }
+                    let sets: BTreeSet<SmolStr> = variants
+                        .iter()
+                        .filter_map(|v| {
+                            let name = v.as_ref();
+                            self.variants
+                                .get(name.strip_suffix(PUBLISHED_SUFFIX).unwrap_or(name))
+                        })
+                        .flatten()
+                        .cloned()
+                        .collect();
+                    if sets.is_empty() {
+                        continue;
+                    }
+                    sets
                 }
-                continue;
-            }
-            let sets: BTreeSet<SmolStr> = variants
-                .iter()
-                .filter_map(|v| {
-                    let name = v.as_ref();
-                    self.variants
-                        .get(name.strip_suffix(PUBLISHED_SUFFIX).unwrap_or(name))
-                })
-                .flatten()
-                .cloned()
-                .collect();
-            if sets.is_empty() {
-                continue;
-            }
+                PlatformResolution::ConcreteArtifact => {
+                    let common = self.common_source_sets();
+                    if common.is_empty() {
+                        return BTreeSet::new();
+                    }
+                    common
+                }
+            };
             visible = Some(match visible {
                 Some(acc) => acc.intersection(&sets).cloned().collect(),
                 None => sets,
@@ -547,5 +600,52 @@ mod tests {
             ProjectStructure::parse(br#"{"projectStructure":{"variants":7}}"#),
             Err(ProjectStructureError::Malformed(_))
         ));
+    }
+
+    /// A platform resolving a concrete non-KMP artifact contributes the
+    /// source sets every standalone variant includes, narrowing `nonJvmMain`
+    /// out of `commonMain` without hiding `commonMain`.
+    #[test]
+    fn a_concrete_artifact_platform_narrows_to_common_source_sets() {
+        let structure = kmplib();
+        assert_eq!(
+            names(&structure.visible_source_sets_for(
+                &[
+                    PlatformResolution::ConcreteArtifact,
+                    PlatformResolution::Variants(JS),
+                ],
+                KmpMetadataVisibility::AllPlatforms,
+            )),
+            ["commonMain"]
+        );
+        assert_eq!(
+            names(&structure.visible_source_sets_for::<&str>(
+                &[PlatformResolution::ConcreteArtifact],
+                KmpMetadataVisibility::AllPlatforms,
+            )),
+            ["commonMain"]
+        );
+        let none: &[&str] = &[];
+        assert!(
+            structure
+                .visible_source_sets_for(
+                    &[
+                        PlatformResolution::ConcreteArtifact,
+                        PlatformResolution::Variants(none),
+                    ],
+                    KmpMetadataVisibility::AllPlatforms,
+                )
+                .is_empty()
+        );
+        assert_eq!(
+            names(&structure.visible_source_sets_for(
+                &[
+                    PlatformResolution::ConcreteArtifact,
+                    PlatformResolution::Variants(none),
+                ],
+                KmpMetadataVisibility::ResolvedPlatforms,
+            )),
+            ["commonMain"]
+        );
     }
 }

@@ -69,7 +69,7 @@ pub use kotlin_model::{
 pub use kotlin_module::{KotlinModuleMapping, KotlinPackagePart, parse_kotlin_module};
 pub use kotlin_names::{kotlin_inherited_name, kotlin_mapped_name, receiver_key};
 pub use kotlin_project_structure::{
-    PROJECT_STRUCTURE_ENTRY, ProjectStructure, ProjectStructureError,
+    PROJECT_STRUCTURE_ENTRY, PlatformResolution, ProjectStructure, ProjectStructureError,
 };
 
 /// JAR reading and class indexing.
