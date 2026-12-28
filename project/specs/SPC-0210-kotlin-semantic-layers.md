@@ -108,14 +108,15 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   gold `// MODULE: <id>` markers, `REQ-7904`, `REQ-1111`).
 - **Version gates**:
   `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` implements
-  `K27001` through `K27009` and `K27012` (`SealedInterface`,
+  `K27001` through `K27009`, `K27012`, and `K27018` (`SealedInterface`,
   `ValueClass`, `FunInterface`, `DataObject`, `WhenGuard`,
   `ContextReceiver`, `DefinitelyNonNullType`, `RangeUntilOperator`,
-  `NestedTypeAlias`, and `JvmAnnotationInInterfaceCompanion`), and
-  `feature_gates.rs` implements `K27010`, `K27011` and `K27014`–`K27017`
-  (`TrailingComma`, `MultiDollarInterpolation`, `ExplicitBackingField`,
-  `LocalTypeAlias`, `CollectionLiteral`, `ContractSyntax`). `vlie-cfg`
-  implements `K27013` (`BreakContinueInInlineLambda`).
+  `NestedTypeAlias`, `JvmAnnotationInInterfaceCompanion`, and
+  `NameBasedDestructuring`), and `feature_gates.rs` implements `K27010`,
+  `K27011` and `K27014`–`K27017` (`TrailingComma`,
+  `MultiDollarInterpolation`, `ExplicitBackingField`, `LocalTypeAlias`,
+  `CollectionLiteral`, `ContractSyntax`). `vlie-cfg` implements `K27013`
+  (`BreakContinueInInlineLambda`).
 
 ### Soundness shipping rule
 

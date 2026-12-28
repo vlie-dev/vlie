@@ -85,11 +85,21 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::Language,
         opt_in_flag: Some("-Xnon-local-break-continue"),
     },
+    // LanguageFeature.ExplicitBackingFields (sinceVersion = KOTLIN_2_4, KT-14663);
+    // kotlinc opt-in flag `-Xexplicit-backing-fields`.
     KotlinFeature {
         name: "ExplicitBackingFields",
         since: Some(KotlinVersion::V2_4),
         kind: KotlinFeatureKind::Language,
         opt_in_flag: Some("-Xexplicit-backing-fields"),
+    },
+    // LanguageFeature.NameBasedDestructuring (sinceVersion = KOTLIN_2_5, KT-19627);
+    // kotlinc opt-in flag `-Xname-based-destructuring=only-syntax|name-mismatch|complete`.
+    KotlinFeature {
+        name: "NameBasedDestructuring",
+        since: Some(KotlinVersion::V2_5),
+        kind: KotlinFeatureKind::Language,
+        opt_in_flag: Some("-Xname-based-destructuring"),
     },
     KotlinFeature {
         name: "LocalTypeAliases",
@@ -196,6 +206,11 @@ impl KotlinFeatures {
 
     /// The feature the kotlinc opt-in flag `arg` enables, if it is one.
     pub fn opt_in(arg: &str) -> Option<&'static KotlinFeature> {
+        if let Some(mode) = arg.strip_prefix("-Xname-based-destructuring=") {
+            return matches!(mode, "only-syntax" | "name-mismatch" | "complete")
+                .then(|| kotlin_feature("NameBasedDestructuring"))
+                .flatten();
+        }
         KOTLIN_FEATURES.iter().find(|f| f.opt_in_flag == Some(arg))
     }
 
@@ -323,5 +338,38 @@ mod tests {
         let disabled =
             KotlinFeatures::from_compiler_args(&["-XXLanguage:-IntrinsicConstEvaluation"]);
         assert!(!disabled.enabled("IntrinsicConstEvaluation", KotlinVersion::V2_5));
+    }
+
+    #[test]
+    fn explicit_backing_fields_and_name_based_destructuring_flags() {
+        assert!(!KotlinFeatures::default().enabled("ExplicitBackingFields", KotlinVersion::V2_3));
+        assert!(KotlinFeatures::default().enabled("ExplicitBackingFields", KotlinVersion::V2_4));
+        let ebf = KotlinFeatures::from_compiler_args(&["-Xexplicit-backing-fields"]);
+        assert!(ebf.enabled("ExplicitBackingFields", KotlinVersion::V2_3));
+        assert!(ebf.explicitly_enabled("ExplicitBackingFields"));
+
+        assert!(!KotlinFeatures::default().enabled("NameBasedDestructuring", KotlinVersion::V2_4));
+        assert!(KotlinFeatures::default().enabled("NameBasedDestructuring", KotlinVersion::V2_5));
+        for flag in [
+            "-Xname-based-destructuring",
+            "-Xname-based-destructuring=only-syntax",
+            "-Xname-based-destructuring=name-mismatch",
+            "-Xname-based-destructuring=complete",
+            "-XXLanguage:+NameBasedDestructuring",
+        ] {
+            let features = KotlinFeatures::from_compiler_args(&[flag]);
+            assert!(
+                features.enabled("NameBasedDestructuring", KotlinVersion::V2_4),
+                "{flag}"
+            );
+            assert!(
+                features.explicitly_enabled("NameBasedDestructuring"),
+                "{flag}"
+            );
+        }
+        let invalid = KotlinFeatures::from_compiler_args(&["-Xname-based-destructuring=unknown"]);
+        assert!(!invalid.enabled("NameBasedDestructuring", KotlinVersion::V2_4));
+        let disabled = KotlinFeatures::from_compiler_args(&["-XXLanguage:-NameBasedDestructuring"]);
+        assert!(!disabled.enabled("NameBasedDestructuring", KotlinVersion::V2_5));
     }
 }

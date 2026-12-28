@@ -213,7 +213,7 @@ value types (`ConfigError::InvalidRuleParam`).
 | Key              | Type     | Default (when unset) | Behavior                                                                                              |
 | ---------------- | -------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
 | `java_version`   | `u8`     | `25` (`LATEST`)      | Default Java target release (`0`–`255`); per-module build-tool versions keep precedence (`REQ-3311`). |
-| `kotlin_version` | `string` | `"2.4"` (`LATEST`)   | Default Kotlin target `"major.minor"`; per-module build-tool versions keep precedence (`REQ-3311`).   |
+| `kotlin_version` | `string` | `"2.5"` (`LATEST`)   | Default Kotlin target `"major.minor"`; per-module build-tool versions keep precedence (`REQ-3311`).   |
 
 #### `[lint]`
 

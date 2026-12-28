@@ -1341,6 +1341,10 @@ diagnostics! {
     KCollectionLiteralNotEnabled = "K27016" => kotlinc["UNSUPPORTED_FEATURE", "UNSUPPORTED"], "Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'.";
     /// A `contract [...]` clause, an experimental feature.
     KContractSyntaxNotEnabled = "K27017" => kotlinc["UNSUPPORTED_FEATURE"], "The 'contract [...]' clause is experimental. Enable it with '-XXLanguage:+ContractSyntaxV2', or call 'contract { ... }' in the body.";
+    /// Name-based destructuring (full form `(val x = y) = ...` or bracket form
+    /// `val [x, y] = ...`) appears below its minimum target version (2.5)
+    /// without its opt-in.
+    KNameBasedDestructuringBelowMinVersion = "K27018" => kotlinc["UNSUPPORTED_FEATURE"], "Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.";
 
     // Kotlin Exceptions — inference by-product
     /// A `throw` operand or `catch` parameter type that is not a subtype of

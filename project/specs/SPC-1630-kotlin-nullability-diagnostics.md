@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-6151,
@@ -412,7 +412,7 @@ Each condition for `K12013`–`K12017`, paired with its fixture
 | `K12016` | `explicit-nullable-type-arg-receiver-warn` | Dereferencing `.length` on a Java generic call with explicit `<String?>` when `DontMakeExplicitNullableJavaTypeArgumentsFlexible` is off                                               |
 | `K12016` | `explicit-nullable-type-arg-lv23-gate`     | Gate: Kotlin language version `2.3` defaults `DontMakeExplicitNullableJavaTypeArgumentsFlexible` off and reports `K12016`                                                              |
 | `K12016` | `explicit-nonnull-type-arg-near-miss`      | Near miss: explicit `<String>` into `String` and `<String?>` into `String?` stay clean                                                                                                 |
-| `K12016` | `explicit-nullable-type-arg-strict-gate`   | Gate: default Kotlin 2.4 keeps `<String?>` non-flexible and reports `K12001` instead of `K12016`                                                                                       |
+| `K12016` | `explicit-nullable-type-arg-strict-gate`   | Gate: Kotlin 2.4 and later (including the default) keeps `<String?>` non-flexible and reports `K12001` instead of `K12016`                                                             |
 | `K12016` | `explicit-nullable-type-arg-bytecode-warn` | Binary: compiled `.class` generic method with explicit `<String?>` reports `K12016` when the feature is off                                                                            |
 | `K12016` | `unknown-type-silent`                      | Unknown: explicit `<MissingType?>` reports no `K12016`                                                                                                                                 |
 | `K12016` | `suppressed-by-kotlinc-name`               | `@Suppress("NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA")` silences the annotated declaration while an unsuppressed sibling still warns                             |
@@ -423,7 +423,7 @@ Each condition for `K12013`–`K12017`, paired with its fixture
 | `K12017` | `sam-constructor-when-return-warn`         | `when` branch returning `maybe()` inside a JDK SAM constructor lambda reports `K12017` when the feature is off                                                                         |
 | `K12017` | `sam-constructor-lv20-gate`                | Gate: Kotlin language version `2.0` defaults `ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces` off and reports `K12017`                             |
 | `K12017` | `sam-constructor-near-miss`                | Near miss: nullable `Supplier<String?>`, non-null returns, non-JDK Java SAM interfaces, and `Callable<String>` stay clean                                                              |
-| `K12017` | `sam-constructor-strict-gate`              | Gate: default Kotlin 2.4 reports `K12001` instead of `K12017`                                                                                                                          |
+| `K12017` | `sam-constructor-strict-gate`              | Gate: Kotlin 2.4 and later (including the default) reports `K12001` instead of `K12017`                                                                                                |
 | `K12017` | `unknown-type-silent`                      | Unknown: unresolved SAM type argument reports no `K12017`                                                                                                                              |
 | `K12017` | `suppressed-by-kotlinc-name`               | `@Suppress("TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES")` silences the annotated declaration while an unsuppressed sibling still warns                                                     |
 | `K12017` | `nowarn-configured-off`                    | Configured: `-nowarn` silences `K12017`                                                                                                                                                |

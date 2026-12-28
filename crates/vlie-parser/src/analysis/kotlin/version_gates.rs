@@ -11,6 +11,7 @@
 //! K27008 — RangeUntilOperatorBelowMinVersion
 //! K27009 — NestedTypeAliasBelowMinVersion
 //! K27012 — JvmAnnotationInInterfaceCompanionBelowMinVersion
+//! K27018 — NameBasedDestructuringBelowMinVersion
 //!
 //! Checks that a language feature requiring a newer Kotlin version than the
 //! project's target does not appear in the source. A compilation whose
@@ -63,13 +64,12 @@
 //! [`NestedTypeAliasVersionCheck`] scopes on that parent kind. Left the
 //! `-Xnested-type-aliases` opt-in and became Stable in Kotlin 2.3.
 //! `NameBasedDestructuring` (the full form `(val x = y) = ...` and the bracket
-//! form `val [x, y] = ...`, sinceVersion 2.5; the short form `val (name = a)` has
-//! no stable version) is a
-//! deliberately *not*-yet-implemented gate: 2.5 exceeds this codebase's own
-//! [`KotlinVersion::LATEST`] (2.4), so it would fire unconditionally under
-//! every default-target fixture using the syntax — including `tests/pipeline/kotlin/02-statements/DestructuringFor.kt`,
-//! a fixture that specifically demonstrates the syntax parsing validly. Revisit
-//! once `LATEST` reaches 2.5.
+//! form `val [x, y] = ...`, `sinceVersion = 2.5` in kotlinc's `LanguageFeature`)
+//! is gated by [`NameBasedDestructuringVersionCheck`]. Bracket destructuring
+//! reports once at `[`, and full-form parenthesized destructuring reports at
+//! each component's `val`/`var`, matching `FirDestructuringDeclarationChecker`.
+//! The short form `val (x = y) = ...` (`EnableNameBasedDestructuringShortForm`)
+//! has no stable version and is left ungated.
 //!
 //! A trailing comma (`f(a, b,)`, stable since Kotlin 1.4,
 //! kotlinlang.org/docs/whatsnew14.html) is the last significant element of
@@ -674,6 +674,112 @@ impl SyntaxCheck for JvmAnnotationInInterfaceCompanionVersionCheck {
     }
 }
 
+/// Returns the `val` or `var` keyword token of a `KT_DESTRUCTURING_COMPONENT`,
+/// whether it sits inside `KT_MODIFIER_LIST` (local/`for` declarations) or
+/// directly under the component (lambda parameters).
+fn destructuring_component_val_or_var(component: &SyntaxNode) -> Option<rowan::TextRange> {
+    for element in component.children_with_tokens() {
+        match element {
+            rowan::NodeOrToken::Token(tok)
+                if matches!(tok.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW) =>
+            {
+                return Some(tok.text_range());
+            }
+            rowan::NodeOrToken::Node(child) if child.kind() == SyntaxKind::KT_MODIFIER_LIST => {
+                if let Some(tok) = child
+                    .children_with_tokens()
+                    .filter_map(|e| e.into_token())
+                    .find(|t| matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
+                {
+                    return Some(tok.text_range());
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Name-based destructuring (Kotlin 2.5, `LanguageFeature.NameBasedDestructuring`):
+/// reports the bracket form (`val [x, y] = ...`, `for ([x, y] in ...)`,
+/// `{ [x, y] -> ... }`) at `[`, and the full parenthesized form
+/// (`(val x = a, val y = b) = ...`, `for ((val x = a) in ...)`,
+/// `{ (val x = a) -> ... }`) at each component's `val`/`var`.
+/// The short form (`val (x = a) = ...`) is left ungated.
+pub(super) struct NameBasedDestructuringVersionCheck;
+
+impl SyntaxCheck for NameBasedDestructuringVersionCheck {
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KNameBasedDestructuringBelowMinVersion]
+    }
+
+    fn name(&self) -> &'static str {
+        "KNameBasedDestructuringVersionCheck"
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        super::LANGUAGES
+    }
+
+    fn visit(
+        &self,
+        node: &SyntaxNode,
+        parent_map: &ParentMap,
+        file: FileId,
+        language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        self.visit_with_context(
+            node,
+            parent_map,
+            &SyntaxContext::new(Default::default()),
+            file,
+            language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        if node.kind() != SyntaxKind::KT_DESTRUCTURING_DECL
+            || context
+                .target_versions()
+                .kotlin_feature_enabled("NameBasedDestructuring")
+        {
+            return;
+        }
+        if let Some(l_bracket) = node
+            .children_with_tokens()
+            .filter_map(|e| e.into_token())
+            .find(|t| t.kind() == SyntaxKind::L_BRACKET)
+        {
+            out.push(Diagnostic::new(
+                DiagnosticKind::KNameBasedDestructuringBelowMinVersion,
+                l_bracket.text_range(),
+            ));
+            return;
+        }
+        for component in node
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_DESTRUCTURING_COMPONENT)
+        {
+            if let Some(range) = destructuring_component_val_or_var(&component) {
+                out.push(Diagnostic::new(
+                    DiagnosticKind::KNameBasedDestructuringBelowMinVersion,
+                    range,
+                ));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1061,6 +1167,95 @@ mod tests {
             "interface I { companion object { class N { @JvmField val x = 1 } } }",
         ] {
             assert!(jvm_annotation_diags(source, 1, 2).is_empty(), "{source}");
+        }
+    }
+
+    fn name_based_destructuring_diags(source: &str, versions: TargetVersions) -> Vec<Diagnostic> {
+        check_kotlin_with_version(source, NameBasedDestructuringVersionCheck, versions)
+    }
+
+    #[test]
+    fn name_based_destructuring_full_and_bracket_fire_below_2_5() {
+        let full = "fun f(p: Pair<Int, Int>) { (val x = first, var y = second) = p }";
+        let diags = name_based_destructuring_diags(full, kotlin(2, 4));
+        assert_eq!(diags.len(), 2);
+        assert!(
+            diags
+                .iter()
+                .all(|d| { d.kind == DiagnosticKind::KNameBasedDestructuringBelowMinVersion })
+        );
+        assert_eq!(&full[std::ops::Range::<usize>::from(diags[0].range)], "val");
+        assert_eq!(&full[std::ops::Range::<usize>::from(diags[1].range)], "var");
+
+        let bracket = "fun f(p: Pair<Int, Int>) { val [x, y] = p }";
+        let diags = name_based_destructuring_diags(bracket, kotlin(2, 4));
+        assert_eq!(diags.len(), 1);
+        assert_eq!(
+            diags[0].kind,
+            DiagnosticKind::KNameBasedDestructuringBelowMinVersion
+        );
+        assert_eq!(
+            &bracket[std::ops::Range::<usize>::from(diags[0].range)],
+            "["
+        );
+    }
+
+    #[test]
+    fn name_based_destructuring_fires_in_for_loops_and_lambdas_below_2_5() {
+        for (source, expected) in [
+            (
+                "fun f(xs: List<Pair<Int, Int>>) { for ([a, b] in xs) {} }",
+                1,
+            ),
+            (
+                "fun f(xs: List<Pair<Int, Int>>) { for ((val a = first, val b = second) in xs) {} }",
+                2,
+            ),
+            (
+                "fun f(xs: List<Pair<Int, Int>>) { xs.forEach { [a, b] -> a + b } }",
+                1,
+            ),
+            (
+                "fun f(xs: List<Pair<Int, Int>>) { xs.forEach { (val a = first) -> a } }",
+                1,
+            ),
+        ] {
+            let diags = name_based_destructuring_diags(source, kotlin(2, 4));
+            assert_eq!(diags.len(), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn name_based_destructuring_ok_at_2_5_and_with_opt_in() {
+        let source = "fun f(p: Pair<Int, Int>) { (val x = first) = p; val [u, v] = p }";
+        assert!(name_based_destructuring_diags(source, kotlin(2, 5)).is_empty());
+        assert!(name_based_destructuring_diags(source, TargetVersions::default()).is_empty());
+        for flag in [
+            "-Xname-based-destructuring",
+            "-Xname-based-destructuring=only-syntax",
+            "-Xname-based-destructuring=name-mismatch",
+            "-Xname-based-destructuring=complete",
+            "-XXLanguage:+NameBasedDestructuring",
+        ] {
+            assert!(
+                name_based_destructuring_diags(source, kotlin_with(2, 4, &[flag])).is_empty(),
+                "{flag}"
+            );
+        }
+    }
+
+    #[test]
+    fn short_and_positional_paren_destructuring_stay_ungated() {
+        for source in [
+            "fun f(p: Pair<Int, Int>) { val (a, b) = p }",
+            "fun f(p: Pair<Int, Int>) { val (x = first, y = second) = p }",
+            "fun f(xs: List<Pair<Int, Int>>) { for ((a, b) in xs) {} }",
+            "fun f(xs: List<Pair<Int, Int>>) { xs.forEach { (a, b) -> a + b } }",
+        ] {
+            assert!(
+                name_based_destructuring_diags(source, kotlin(2, 4)).is_empty(),
+                "{source}"
+            );
         }
     }
 }

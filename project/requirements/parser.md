@@ -1682,22 +1682,24 @@ the glued identifier run without an unrelated cascade.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
   tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt,
   tests/diagnostics/kotlin/27-version-gates/MultiDollarInterpolationBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt]
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringAtStable.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringOptIn.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringDisabledAt25.kt,
+  tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringShortFormUngated.kt]
 
 When the target Kotlin version predates a syntax feature, the validator
 SHOULD report the feature's use for trailing commas (1.4, K27010),
 multi-dollar interpolation (2.2, K27011), nested type aliases (2.3,
-K27009), and, once `KotlinVersion::LATEST` reaches 2.5, the 2.5
-name-based destructuring forms `(val x = y) = ...` and
-`val [x, y] = ...`. The short form `val (x = y) = ...` has no stable
-version and is outside the 2.5 obligation. While `KotlinVersion::LATEST`
-is below 2.5, the validator MUST NOT gate those forms, because the gate
-would fire on every default-target file that uses the syntax.
+K27009), and the 2.5 name-based destructuring forms `(val x = y) = ...`
+and `val [x, y] = ...` (2.5, K27018). The short form `val (x = y) = ...`
+has no stable version and is outside the 2.5 obligation.
 
 ## REQ-8176
 

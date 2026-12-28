@@ -2,7 +2,7 @@
 id: SPC-0490
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-28
 states:
   [
     REQ-1980,
@@ -28,11 +28,11 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                          |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 9 Kotlin version-gate checks (`K27001`–`K27017`, of which flow analysis reports `K27013`) |
-| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/analysis/java/version_gates.rs`, `restricted.rs`, `modifier.rs`, `analysis/kotlin/version_gates.rs`, `feature_gates.rs`), `vlie-cfg` (`flow_diagnostics.rs`), `vlie-common` (`crates/vlie-common/src/version.rs`)                               |
-| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0480` (CST validator), `SPC-0180` (target language versions)                                                                                                                                                                                       |
+| Aspect         | Current state                                                                                                                                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 10 Kotlin version-gate checks (`K27001`–`K27018`, of which flow analysis reports `K27013`) |
+| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/analysis/java/version_gates.rs`, `restricted.rs`, `modifier.rs`, `analysis/kotlin/version_gates.rs`, `feature_gates.rs`), `vlie-cfg` (`flow_diagnostics.rs`), `vlie-common` (`crates/vlie-common/src/version.rs`)                                |
+| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0480` (CST validator), `SPC-0180` (target language versions)                                                                                                                                                                                        |
 
 ## Scope
 
@@ -41,7 +41,7 @@ a file's resolved target Java or Kotlin version: the `J27NNN` and
 `K27NNN` version-gate diagnostics, Java restricted-identifier release
 warnings, and release-dependent conditions on other syntax checks. The
 validator runner belongs to `SPC-0480`, and the supported release ranges
-(Java 8–25, Kotlin 1.0–2.4) and project-model version resolution belong
+(Java 8–25, Kotlin 1.0–2.5) and project-model version resolution belong
 to `SPC-0180`.
 
 ## Boundary
@@ -53,7 +53,7 @@ compilation settings per file:
 | Field                | Type            | Meaning                                                                          |
 | -------------------- | --------------- | -------------------------------------------------------------------------------- |
 | `java`               | `JavaVersion`   | Target Java language level (`MIN = 8`, `LATEST = 25`, default `25`)              |
-| `kotlin`             | `KotlinVersion` | Target Kotlin language level (`MIN = 1.0`, `LATEST = 2.4`, default `2.4`)        |
+| `kotlin`             | `KotlinVersion` | Target Kotlin language level (`MIN = 1.0`, `LATEST = 2.5`, default `2.5`)        |
 | `java_preview`       | `bool`          | Whether `--enable-preview` enables preview features of `JavaVersion::LATEST`     |
 | `java_force_preview` | `bool`          | Whether `-XDforcePreview` treats final Java features as preview                  |
 | `java_release`       | `bool`          | Whether `--release N` (rather than `-source N` alone) governs JDK API visibility |
@@ -71,7 +71,7 @@ compilation settings per file:
   (causing false positives on valid modern code) or stay silent (missing
   diagnostics below a feature's minimum release). Different modules in
   one workspace can resolve to different versions; files without a
-  detected version default to Java 25 and Kotlin 2.4 (`SPC-0180`).
+  detected version default to Java 25 and Kotlin 2.5 (`SPC-0180`).
   Revisit per-file validator version plumbing only if Vlie drops support
   for every language release below all gated thresholds (so no gate can
   vary) or if the project model cannot resolve target versions per file.
@@ -173,7 +173,8 @@ the file's kotlinc arguments opt into the feature: `-Xwhen-guards`
 (`ContextParameters`), `-Xcontext-receivers` for a list of bare receiver
 types (`ContextReceivers`), `-Xmulti-dollar-interpolation`,
 `-Xnon-local-break-continue`, `-Xexplicit-backing-fields`,
-`-Xlocal-type-aliases`, `-Xcollection-literals`, or
+`-Xname-based-destructuring` (`=only-syntax`, `=name-mismatch`,
+`=complete`), `-Xlocal-type-aliases`, `-Xcollection-literals`, or
 `-XXLanguage:+Feature` for any of them. A feature no released version
 turns on (`LocalTypeAliases`, `CollectionLiterals`, `ContractSyntaxV2`)
 is reported at every version until its flag or switch enables it. Shared
@@ -202,6 +203,7 @@ features.
 | K27015 | `KLocalTypeAliasNotEnabled`                         | `KT_TYPEALIAS_DECL` in a body                                                                                                                                 | No `-Xlocal-type-aliases`                       | `REQ-6879` |
 | K27016 | `KCollectionLiteralNotEnabled`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation                                                                                                            | No `-Xcollection-literals`                      | `REQ-6881` |
 | K27017 | `KContractSyntaxNotEnabled`                         | The `[...]` of a `contract` clause                                                                                                                            | No `-XXLanguage:+ContractSyntaxV2`              | `REQ-6883` |
+| K27018 | `KNameBasedDestructuringBelowMinVersion`            | `KT_DESTRUCTURING_DECL` with `[` or parenthesized `val`/`var` components                                                                                      | Kotlin < 2.5, no `-Xname-based-destructuring`   | `REQ-8175` |
 
 `CompanionObjectInInvalidContext` (`K14002`) has no version condition
 and accepts companion objects inside interfaces at every Kotlin target
@@ -233,7 +235,7 @@ and accepts companion objects inside interfaces at every Kotlin target
   `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and
   `feature_gates.rs`, and gold fixtures under
   `tests/diagnostics/kotlin/27-version-gates/`, a rejecting and an
-  accepting one for each of `K27001`–`K27012` (`SPC-1780`).
+  accepting one for each of `K27001`–`K27014` and `K27018` (`SPC-1780`).
 - **Default-target fixture rule**: Default-target fixtures run at
   `JavaVersion::LATEST` and `KotlinVersion::LATEST`, so any gate whose
   threshold exceeds `LATEST` fires unconditionally on default fixtures
@@ -241,11 +243,12 @@ and accepts companion objects inside interfaces at every Kotlin target
   version.
 - **Name-based destructuring**: the full form `(val x = y) = ...` and
   the bracket form `val [x, y] = ...`
-  (`LanguageFeature::NameBasedDestructuring`, since Kotlin 2.5) have no
-  gate while `KotlinVersion::LATEST` is 2.4, so they parse without a
-  version diagnostic at every target. The short form
-  `val (name = a) = ...` (`EnableNameBasedDestructuringShortForm`) has
-  no stable version and is likewise ungated.
+  (`LanguageFeature::NameBasedDestructuring`, since Kotlin 2.5) are
+  gated by `K27018` below Kotlin 2.5 unless `-Xname-based-destructuring`
+  (`=only-syntax`, `=name-mismatch`, or `=complete`) or
+  `-XXLanguage:+NameBasedDestructuring` enables the feature. The short
+  form `val (name = a) = ...` (`EnableNameBasedDestructuringShortForm`)
+  has no stable version and stays ungated.
 
 ## Failure paths
 

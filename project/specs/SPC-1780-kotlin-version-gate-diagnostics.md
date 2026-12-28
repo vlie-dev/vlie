@@ -2,7 +2,7 @@
 id: SPC-1780
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-28
 states:
   [
     REQ-6851,
@@ -22,6 +22,7 @@ states:
     REQ-6881,
     REQ-6883,
     REQ-6957,
+    REQ-8175,
   ]
 ---
 
@@ -29,22 +30,22 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                            |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `27` (`version-gates`, compiler rule)                                                                                                                            |
-| Implemented codes | `17` (`K27001`–`K27017`; severity: `17` errors, `0` warnings)                                                                                                    |
-| Reserved codes    | `0`                                                                                                                                                              |
-| Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                |
-| Gold fixtures     | `43` in `27-version-gates/` (a rejecting fixture for every code but `K27015`–`K27017`, and stable, opt-in and near-miss ones); `K27015`–`K27017` in `01-syntax/` |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`flow_diagnostics.rs`, `K27013`)                                                 |
+| Metric            | Value                                                                                                                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `27` (`version-gates`, compiler rule)                                                                                                                                              |
+| Implemented codes | `18` (`K27001`–`K27018`; severity: `18` errors, `0` warnings)                                                                                                                      |
+| Reserved codes    | `0`                                                                                                                                                                                |
+| Counterparts      | `18` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                  |
+| Gold fixtures     | `48` in `27-version-gates/` (a rejecting fixture for every code but `K27015`–`K27017`, and stable, opt-in, explicit-disable and near-miss ones); `K27015`–`K27017` in `01-syntax/` |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`flow_diagnostics.rs`, `K27013`)                                                                   |
 
 ## Scope
 
 Theme `27` covers syntactically valid Kotlin constructs that require a
 newer target language version than the module's configured Kotlin
 version. It also covers constructs of experimental features, which no
-released version turns on. Seventeen error codes (`K27001` through
-`K27017`) are implemented.
+released version turns on. Eighteen error codes (`K27001` through
+`K27018`) are implemented.
 
 ## Boundary
 
@@ -53,11 +54,13 @@ released version turns on. Seventeen error codes (`K27001` through
   only when `SyntaxContext::kotlin_version`
   (`crates/vlie-parser/src/analysis/mod.rs`) is strictly below the
   construct's stable-release threshold (`REQ-7220`).
-- `K27001`–`K27009` and `K27012` run in syntax analysis
+- `K27001`–`K27009`, `K27012`, and `K27018` run in syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/version_gates.rs`) as direct
   `SyntaxCheck` implementations matched on a dedicated CST node or
   operator token, anchored on `node.text_range`; `K27012` anchors on the
-  annotation entry.
+  annotation entry, and `K27018` anchors on `[` for bracket
+  destructuring and on each component's `val`/`var` for full-form
+  parenthesized destructuring.
 - `K27010`, `K27011` and `K27014`–`K27017` are rows of the `GATES` table
   in `analysis/kotlin/feature_gates.rs`. A row names the feature, its
   code and the syntax that uses it, and
@@ -103,20 +106,26 @@ released version turns on. Seventeen error codes (`K27001` through
   `-Xmulti-dollar-interpolation`, as kotlinc accepts those constructs
   early with the flag. `K27011` accepts `-Xmulti-dollar-interpolation`,
   `K27013` `-Xnon-local-break-continue`, `K27014`
-  `-Xexplicit-backing-fields`, `K27015` `-Xlocal-type-aliases` and
-  `K27016` `-Xcollection-literals`. Every feature also has its
-  `-XXLanguage:+Feature` switch, the only one that enables
+  `-Xexplicit-backing-fields`, `K27015` `-Xlocal-type-aliases`, `K27016`
+  `-Xcollection-literals`, and `K27018` `-Xname-based-destructuring`
+  (`=only-syntax`, `=name-mismatch`, or `=complete`). Every feature also
+  has its `-XXLanguage:+Feature` switch, the only one that enables
   `ContractSyntaxV2` (`K27017`). The flags reach the check through
   `TargetVersions::kotlin_features` (`SPC-0180`).
 - Thresholds are the construct's stable release, per the official Kotlin
-  release notes: trailing commas in 1.4
-  (`kotlinlang.org/docs/whatsnew14.html`), multi-dollar interpolation in
-  2.2 (`kotlinlang.org/docs/whatsnew22.html`), and
+  release notes and `LanguageFeature.sinceVersion`: trailing commas in
+  1.4 (`kotlinlang.org/docs/whatsnew14.html`), multi-dollar
+  interpolation in 2.2 (`kotlinlang.org/docs/whatsnew22.html`),
   `@JvmStatic`/`@JvmField` in interface companions in 1.3
-  (`kotlinlang.org/docs/whatsnew13.html`). Each is reported once per
-  construct at the offending token or annotation entry, so nested lists
-  each report their own comma. Name-based destructuring (2.5) is not
-  gated while `KotlinVersion::LATEST` is below 2.5.
+  (`kotlinlang.org/docs/whatsnew13.html`), and name-based destructuring
+  in 2.5 (`LanguageFeature.NameBasedDestructuring`, KT-19627). Each is
+  reported once per construct at the offending token or annotation
+  entry, so nested lists each report their own comma. The short form
+  `val (x = y) = ...` (`EnableNameBasedDestructuringShortForm`) has no
+  stable version and is deliberately left ungated (a documented
+  divergence from `kotlinc`, which reports `UNSUPPORTED_FEATURE` for
+  `EnableNameBasedDestructuringShortForm` when that experimental feature
+  is off, as recorded in `NameBasedDestructuringShortFormUngated.kt`).
 - Per-file target-version resolution and the full threshold catalog live
   in `SPC-0180`.
 
@@ -150,6 +159,7 @@ the names kotlinc reports for the construct below Kotlin 1.3
 | `K27015` | `KLocalTypeAliasNotEnabled`                         | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]`                                                   | syntax analysis |
 | `K27016` | `KCollectionLiteralNotEnabled`                      | Error | none | `kotlinc["UNSUPPORTED_FEATURE", "UNSUPPORTED"]`                                    | syntax analysis |
 | `K27017` | `KContractSyntaxNotEnabled`                         | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]`                                                   | syntax analysis |
+| `K27018` | `KNameBasedDestructuringBelowMinVersion`            | Error | none | `kotlinc["UNSUPPORTED_FEATURE"]`                                                   | syntax analysis |
 
 ### Checks and thresholds
 
@@ -172,6 +182,7 @@ the names kotlinc reports for the construct below Kotlin 1.3
 | `K27015` | `KT_TYPEALIAS_DECL` outside the source file and a class body; anchored on the declaration (REQ-6879)                                                                                                                                                                                                                                                   | none      | `LocalTypeAliases`                            |
 | `K27016` | The outermost `KT_COLLECTION_LITERAL_EXPR` outside an annotation and an annotation class's parameter default (REQ-6881)                                                                                                                                                                                                                                | none      | `CollectionLiterals`                          |
 | `K27017` | The `[...]` of a `contract` clause in a file that imports from `kotlin.contracts`; anchored on the brackets. kotlinc ignores the clause without such an import (REQ-6883)                                                                                                                                                                              | none      | `ContractSyntaxV2`                            |
+| `K27018` | `NameBasedDestructuringVersionCheck`: `KT_DESTRUCTURING_DECL` with `[` (anchored on `[`) or parenthesized components carrying `val`/`var` (anchored on each `val`/`var`); short form `val (x = y) = ...` stays ungated (REQ-8175)                                                                                                                      | `V2_5`    | `NameBasedDestructuring`                      |
 
 ### Message templates
 
@@ -209,6 +220,61 @@ the names kotlinc reports for the construct below Kotlin 1.3
   `"Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'."`
 - `K27017`:
   `"The 'contract [...]' clause is experimental. Enable it with '-XXLanguage:+ContractSyntaxV2', or call 'contract { ... }' in the body."`
+- `K27018`:
+  `"Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses."`
+
+### Quick-fix decision for `K27018`
+
+`K27018` offers no quick fix. Rewriting full-form name-based
+destructuring `(val a = x, var b = y) = p` to positional destructuring
+depends on the receiver's `componentN()` declaration order and can
+silently swap bindings or fail to compile when property order differs
+from names, while raising `languageVersion` to `2.5` is a build-file
+configuration change outside the Kotlin source file.
+
+### Conditions
+
+Each condition for `K27018`, paired with its fixture under
+`tests/diagnostics/kotlin/27-version-gates/` (`REQ-9433`):
+
+| Code     | Condition                        | Kind        | Fixture and what it shows                                                                                                                                                          |
+| -------- | -------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K27018` | `full-form-local-val`            | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: multi-component full-form local destructuring `val` component reports `K27018` on `val` at Kotlin 2.4                                  |
+| `K27018` | `full-form-local-var`            | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: multi-component full-form local destructuring `var` component reports `K27018` on `var` at Kotlin 2.4                                  |
+| `K27018` | `bracket-form-local`             | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: local bracket destructuring `val [c, d] = p` reports `K27018` on `[` at Kotlin 2.4                                                     |
+| `K27018` | `full-form-for`                  | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: `for ((val e = x) in points)` reports `K27018` on `val` at Kotlin 2.4                                                                  |
+| `K27018` | `bracket-form-for`               | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: `for ([g, h] in points)` reports `K27018` on `[` at Kotlin 2.4                                                                         |
+| `K27018` | `full-form-lambda`               | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: lambda parameter `{ (val i = x) -> i }` reports `K27018` on `val` at Kotlin 2.4                                                        |
+| `K27018` | `bracket-form-lambda`            | `fires`     | `NameBasedDestructuringBelowMinVersion.kt`: lambda parameter `{ [j, k] -> j + k }` reports `K27018` on `[` at Kotlin 2.4                                                           |
+| `K27018` | `short-and-positional-near-miss` | `near-miss` | `NameBasedDestructuringShortFormUngated.kt`: short form `val (a = x) = p` and positional `val (b, c) = p` stay ungated at Kotlin 2.4                                               |
+| `K27018` | `stable-at-25`                   | `gate`      | `NameBasedDestructuringAtStable.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.5                                                   |
+| `K27018` | `opt-in-below-25`                | `gate`      | `NameBasedDestructuringOptIn.kt`: full and bracket forms across local, `for`, and lambda positions are accepted at Kotlin 2.4 with `-Xname-based-destructuring=only-syntax`        |
+| `K27018` | `disabled-at-25-full-val`        | `gate`      | `NameBasedDestructuringDisabledAt25.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `val` in multi-component full-form destructuring               |
+| `K27018` | `disabled-at-25-full-var`        | `gate`      | `NameBasedDestructuringDisabledAt25.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `var` in multi-component full-form destructuring               |
+| `K27018` | `disabled-at-25-bracket`         | `gate`      | `NameBasedDestructuringDisabledAt25.kt`: `-XXLanguage:-NameBasedDestructuring` at Kotlin 2.5 re-enables `K27018` on `[` in bracket destructuring                                   |
+| `K27018` | -                                | `unknown`   | Inapplicable: `NameBasedDestructuringVersionCheck` is a pure CST syntax check reading only tokens and `TargetVersions`, never resolving symbols or types                           |
+| `K27018` | -                                | `binary`    | Inapplicable: `NameBasedDestructuringVersionCheck` reads only parsed Kotlin source syntax and never inspects compiled class files                                                  |
+| `K27018` | -                                | `recovery`  | Covered by `NameBasedDestructuringBelowMinVersion.kt`: seven gated forms in one function each report once while subsequent statements and the return expression continue analyzing |
+
+### Oracle verification (`27-version-gates/`)
+
+A directory-wide `kotlinc 2.4.20` oracle sweep (using
+`-language-version 2.5` for default/2.5 fixtures and each fixture's
+`//! language-version:` and `//! options:` headers) over all 48 fixtures
+in `tests/diagnostics/kotlin/27-version-gates/` agrees on all 26
+eligible `language-version >= 2.0` fixtures (including all four
+rejecting, stable, opt-in, and explicit-disable `K27018` fixtures at
+exact `UNSUPPORTED_FEATURE` line:column positions). The remaining 22
+fixtures fall into three documented categories: 19 target
+`language-version <= 1.9` (rejected by `kotlinc 2.4.20` with
+`UNSUPPORTED_LANGUAGE_VERSION`; Vlie retains Kotlin 1.0–1.9 support
+under `REQ-1173`), 2 pass deprecated `-Xcontext-receivers`
+(`ContextReceiversOptIn.kt`, `ContextReceiversDoNotAdmitNamed.kt`;
+retained under `REQ-6856`), and 1 is the documented short-form
+divergence (`NameBasedDestructuringShortFormUngated.kt`; `kotlinc`
+reports `UNSUPPORTED_FEATURE@8:12` for experimental
+`EnableNameBasedDestructuringShortForm`, whereas Vlie leaves it ungated
+under `REQ-8175`).
 
 ## Failure paths
 

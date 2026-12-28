@@ -13,7 +13,7 @@
 ## keeps precedence.
 # [project]
 # java_version = 25
-# kotlin_version = "2.4"
+# kotlin_version = "2.5"
 
 ## Diagnostic severities. A value is "error", "warning", "information" or
 ## "hint"; [lint.groups], [lint.categories] and [lint.rules] also accept "off".
