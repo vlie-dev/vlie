@@ -236,8 +236,23 @@ impl<'db> FlowBody<'db> {
         })
     }
 
-    fn is_kotlin(&self) -> bool {
+    pub(crate) fn is_kotlin(&self) -> bool {
         self.java.is_none()
+    }
+
+    pub(crate) fn bwsm(&self) -> &BodyWithSourceMap<'db> {
+        &self.bwsm
+    }
+
+    pub(crate) fn infer(&self) -> &InferenceResult<'db> {
+        &self.infer
+    }
+
+    pub(crate) fn scopes(&self) -> &BodyScopes<'db> {
+        match &self.java {
+            Some(java) => &java.scopes,
+            None => &self.bwsm.scopes,
+        }
     }
 
     /// The body's control-flow graph.

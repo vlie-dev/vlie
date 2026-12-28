@@ -26,10 +26,15 @@
 //!   that report every flow diagnostic of a body and of a file.
 //! - [`not_effectively_final_locals`] — the Salsa query for the locals of a
 //!   Java body that something reassigns.
+//! - [`single_write_analysis`], [`collection_mutation_analysis`],
+//!   [`nullability_flow`] — shared Java and Kotlin Salsa queries for
+//!   single-write locals and fields, collection mutations, and per-use
+//!   nullability flow.
 
 mod bitset;
 mod builder;
 mod cfg;
+mod collection_mutation;
 pub mod counters;
 mod dataflow;
 mod definite_assignment;
@@ -42,7 +47,10 @@ mod field_init;
 mod flow;
 pub(crate) mod flow_body;
 mod liveness;
+#[path = "nullability_flow.rs"]
+mod nullability;
 mod reachability;
+mod single_write;
 mod ssa;
 mod try_resources;
 mod unused_locals;
@@ -50,6 +58,9 @@ mod unused_locals;
 pub use bitset::BitSet;
 pub use builder::cfg;
 pub use cfg::{BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, Traversal};
+pub use collection_mutation::{
+    CollectionKind, CollectionMutationResult, collection_mutation_analysis,
+};
 pub use dataflow::{Analysis, AnalysisResults, Direction, solve};
 pub use definite_assignment::{
     DefiniteAssignment, DefiniteAssignmentResult, FinalViolation, FinalWrite, UseBeforeAssignment,
@@ -62,5 +73,7 @@ pub use exhaustiveness::expected_exhaustive_switches;
 pub use flow::{file_flow_diagnostics, flow_diagnostics, set_memo_capacity};
 pub use flow_body::FlowBody;
 pub use liveness::{DeadStore, Liveness, LivenessResult, UnreadLocal, liveness};
+pub use nullability::{FlowNullability, NullabilityFlowResult, nullability_flow};
 pub use reachability::{UnreachableResult, reachable_blocks, unreachable_blocks, unreachable_code};
+pub use single_write::{SingleWriteResult, single_write_analysis};
 pub use ssa::{Phi, SsaBlock, SsaForm, SsaOp, SsaVar, reaching_definition};

@@ -2,7 +2,7 @@
 id: SPC-0620
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2700,
@@ -58,6 +58,7 @@ states:
 | CFG builder, bit-vector worklist dataflow, liveness, dominators, SSA                                                     | Implemented (`Dominators`, `SsaForm` library-only) | `crates/vlie-cfg/src/{cfg,builder,dataflow,bitset,dominators,ssa,liveness,reachability,dot}.rs`         |
 | Java flow analysis (JLS 14.22, 16, blank `final` fields, captures, TWR, switch exhaustiveness)                           | Implemented                                        | `crates/vlie-cfg/src/{flow_diagnostics,definite_assignment,field_init,exhaustiveness,unused_locals}.rs` |
 | Kotlin flow analysis (uninitialized locals, `val` reassignment, `tailrec`, non-local jumps, unreachable, missing return) | Implemented for every Kotlin body                  | `crates/vlie-cfg/src/flow_diagnostics.rs`                                                               |
+| Shared Java/Kotlin flow queries (single-write locals/fields, collection mutation, nullability flow)                      | Implemented for Java and Kotlin bodies             | `crates/vlie-cfg/src/{single_write,collection_mutation,nullability_flow}.rs`                            |
 
 ## Scope
 
@@ -127,12 +128,25 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
 
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
+
+#[salsa::tracked(returns(clone), lru = 128, unsafe(non_salsa_values))]
+pub fn single_write_analysis<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<SingleWriteResult<'db>>;
+
+#[salsa::tracked(returns(clone), lru = 128, unsafe(non_salsa_values))]
+pub fn collection_mutation_analysis<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<CollectionMutationResult<'db>>;
+
+#[salsa::tracked(returns(clone), lru = 128, unsafe(non_salsa_values))]
+pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<NullabilityFlowResult<'db>>;
 ```
 
 - `flow_diagnostics` and `file_flow_diagnostics` in
-  `crates/vlie-cfg/src/flow_diagnostics.rs` and
+  `crates/vlie-cfg/src/flow_diagnostics.rs`,
   `not_effectively_final_locals` in
-  `crates/vlie-cfg/src/effective_finality.rs` are the
+  `crates/vlie-cfg/src/effective_finality.rs`, `single_write_analysis`
+  in `crates/vlie-cfg/src/single_write.rs`,
+  `collection_mutation_analysis` in
+  `crates/vlie-cfg/src/collection_mutation.rs`, and `nullability_flow`
+  in `crates/vlie-cfg/src/nullability_flow.rs` are the
   `#[salsa::tracked]` queries in `vlie-cfg`; all other modules remain
   pure Rust functions.
 - `not_effectively_final_locals(db, func)` returns the locals and
@@ -150,30 +164,54 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
   check reads `anywhere`. The lambda and resource-variable checks report
   from `in_body`: for a local only a class assigns, javac reports
   `J21007` at the assignment alone (`REQ-9783`).
-- There are two per-body Salsa boundaries. `flow_diagnostics`
-  (`REQ-8585`) runs every flow diagnostic, and `cfg`,
-  `definite_assignment`, `final_write_violations`, and
-  `unreachable_code` are plain functions recomputed inside it, at the
-  cost of rerunning CFG construction and all flow passes when it
-  invalidates. `not_effectively_final_locals` is separate because
-  semantic tokens need the finality set without the diagnostics, so a
-  body that both ask about has its graph built once by each. Editing one
-  function body invalidates that function's queries; edits that preserve
-  byte offsets keep preceding and same-length-offset bodies cached,
-  whereas length-changing edits shift byte ranges in downstream
-  `BodySourceMap`s and cause downstream `function_body`,
-  `flow_diagnostics` and `not_effectively_final_locals` queries to
-  recompute. Split further analyses into queries of their own only if a
-  consumer needs a sub-step's result (`Cfg`, `Dominators`, `SsaForm`, or
-  `liveness`) cached on its own.
+- `single_write_analysis(db, func)` returns `SingleWriteResult` with
+  `single_write_locals` (locals and parameters of the body and its
+  nested lambdas assigned once on every normal-completion path where
+  declared and never written when possibly already assigned, excluding
+  writes from nested lambdas or Java inner/anonymous classes and
+  ignoring Kotlin mutating `CompoundAssignOperator::Assign` updates) and
+  `single_write_fields` (fields and properties assigned once on every
+  normal-completion path of the body and never written twice, via
+  read-modify-write, in a loop, or in a lambda).
+- `collection_mutation_analysis(db, func)` returns
+  `CollectionMutationResult` classifying locals and parameters whose
+  inferred type is a `List`, `Set`, or `Map` (or subtype thereof via
+  `vlie_infer::parameterized_supertypes`) into `CollectionKind` and
+  recording `mutated_locals` that receive mutating method calls (via
+  `InferenceResult::call_resolutions`, including safe calls and live
+  view/iterator chains), indexed writes (`c[k] = v`), or Kotlin mutating
+  compound assignments (`CompoundAssignOperator::Assign`) on reachable
+  paths, nested lambdas, or Java inner/anonymous classes.
+- `nullability_flow(db, func)` returns `NullabilityFlowResult` mapping
+  each reachable local read expression (`ExprId`) in the body and its
+  nested lambdas to a five-state `FlowNullability` lattice value
+  (`Bottom`, `NotNull`, `AlwaysNull`, `Unknown`, `Nullable`). It runs an
+  edge-sensitive forward pass over `dataflow::solve`, narrowing along
+  `== null`, `!= null`, `instanceof`/`is`/`!is`, safe-call (`?.`), and
+  elvis (`?:`) branch edges, `!!` assertions, and `InferenceResult`
+  smart-cast narrowings, joining duplicated `finally` copies, and
+  preserving narrowed states across lambda captures only for
+  single-write locals.
+- Per-body Salsa queries (`flow_diagnostics` (`REQ-8585`),
+  `not_effectively_final_locals`, `single_write_analysis`,
+  `collection_mutation_analysis`, and `nullability_flow`) each build the
+  body's CFG via `FlowBody` and recompute independently so downstream
+  consumers pay only for the analysis they request. Editing one function
+  body invalidates that function's queries; edits that preserve byte
+  offsets keep preceding and same-length-offset bodies cached, whereas
+  length-changing edits shift byte ranges in downstream `BodySourceMap`s
+  and cause downstream `function_body` and per-body flow queries to
+  recompute.
 - `file_flow_diagnostics` enumerates
   `vlie_hir::file_functions(db, file)` chained with
   `vlie_hir::file_field_initializers(db, file)`, computes each body
   independently (`REQ-2734`), and for Java appends
   `field_init::java_field_init_diagnostics(db, file)`.
-- `set_memo_capacity(db, threads, scale)` scales the LRU capacities of
-  `file_flow_diagnostics`, `flow_diagnostics` and
-  `not_effectively_final_locals`, each 128 by default.
+- `set_memo_capacity(db, budget)` scales the LRU capacities of
+  `file_flow_diagnostics`, `flow_diagnostics`,
+  `not_effectively_final_locals`, `single_write_analysis`,
+  `collection_mutation_analysis`, and `nullability_flow`, each 128 by
+  default.
 
 ## Behaviour
 
@@ -185,7 +223,10 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
 | `cfg.rs`                                           | `Cfg`, `BasicBlock`, `BasicBlockId`, `CfgOp`, `Terminator`, `NestedGraph`, `Traversal`, `rpo`/`po`/`traversal` walks.                                                                                                                                                                                                   |
 | `builder.rs`                                       | `cfg(body, scopes, constants, expected_exhaustive)` and `kotlin_cfg(body, scopes, compound_assign_rebinds, called_in_place, nothing_calls)` HIR → CFG lowering, exception/finally duplication, constant folding, Kotlin dead edges after jumps, and nested lambda graphs.                                               |
 | `bitset.rs`                                        | Fixed-width `BitSet` for dataflow lattice states: a tree of `u64` words that shares unchanged subtrees between sets cloned from one another, keeps them shared through an operation that changes nothing, and holds a subtree of equal bits as one node (`REQ-8530`).                                                   |
-| `dataflow.rs`                                      | Generic forward/backward worklist `Analysis` trait and `solve` engine (10,000-round cap).                                                                                                                                                                                                                               |
+| `dataflow.rs`                                      | Generic forward/backward worklist `Analysis` trait (with optional forward `edge_transfer` refinement) and `solve` engine (10,000-round cap).                                                                                                                                                                            |
+| `single_write.rs`                                  | `single_write_analysis` Salsa query (`SingleWriteResult`) tracking single-write locals, parameters, and fields for Java and Kotlin bodies.                                                                                                                                                                              |
+| `collection_mutation.rs`                           | `collection_mutation_analysis` Salsa query (`CollectionMutationResult`, `CollectionKind`) identifying `List`/`Set`/`Map` locals and mutating calls/operators for Java and Kotlin bodies.                                                                                                                                |
+| `nullability_flow.rs`                              | `nullability_flow` Salsa query (`NullabilityFlowResult`, `FlowNullability`) tracking per-use local nullability across branches, narrowings, loops, `try`/`finally`, and lambdas for Java and Kotlin bodies.                                                                                                             |
 | `definite_assignment.rs`                           | Forward intersection definite assignment (`DefiniteAssignment`), forward possibly-assigned / unassignment tracking, `definite_assignment_with_lambdas`, `final_write_violations`, `not_effectively_final`, `unassigned_at_exit`, `unassigned_at_normal_completion`.                                                     |
 | `reachability.rs`                                  | Iterative DFS `reachable_blocks`, `unreachable_blocks`, and `unreachable_code` (accounting for duplicated `finally` blocks via `expr_copy_blocks`).                                                                                                                                                                     |
 | `flow_body.rs`                                     | `FlowBody`: a body with its flow inputs gathered once (`prepare`, `None` for a declaration with no body), and its `graph`, `definite_assignment`, `java_capture_diagnostics`, `liveness` and `reachability` methods, for timing one pass at a time. `flow_diagnostics` builds its graphs from the same input functions. |
