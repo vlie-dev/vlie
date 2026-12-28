@@ -1,0 +1,31 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fccd7fc17534b2de UNRESOLVED_REFERENCE@20:22 ARGUMENT_TYPE_MISMATCH@23:20
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+// ===== file: a/text/Viewer.kt =====
+package a.text
+
+class Viewer {
+    fun hide() {}
+}
+
+fun Viewer.apply(doc: CharSequence) {}
+
+// ===== file: a/ui/Use.kt =====
+package a.ui
+
+import a.text.Viewer
+import a.text.apply
+
+fun use() {
+    Viewer().apply { missing() }
+    //               ^ K06004 unresolved-in-default-import-lambda
+    Viewer().apply("doc")
+    Viewer().apply(1)
+//  ^ K11003 inapplicable-explicit-and-default-import
+}
+
+## Diagnostics
+  (count: 2)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  20:22..20:31  "missing()"
+K11003    KInapplicableCandidate               None of the candidates for 'apply' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  23:5..23:22   "Viewer().apply(1)"

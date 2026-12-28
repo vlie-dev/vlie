@@ -201,19 +201,20 @@ return the property's type with receiver arguments substituted.
   (`kotlin.jvm.functions.Function1` in a Java signature), and to no
   Kotlin interface declared without `fun` (`REQ-2058`), whether declared
   in source or read from a class file (`kotlin.Comparable`,
-  `kotlin.collections.Iterable`). Against such an interface, a Kotlin
-  lambda with no parameters or with every parameter type written stays
-  in Case A and records `TypeKind::Function`, its result type taken from
-  its body. An implicitly typed one, `{ value -> value.length }`, takes
-  Case C: the initializer check reports `K08001` at the lambda and
-  leaves the lambda's variable unbound
-  (`deferred_lambda_meets_no_interface`), so `K10006` reports the
-  parameter, as kotlinc reports both. A Java lambda keeps Java's rule
-  and converts to a Kotlin interface declared without `fun`. The Kotlin
-  initializer check (`K08001`, `SPC-1590`) uses the same rule, so
-  `val p: Plain = { }` and `val p: Plain = task::act` for a Kotlin
-  `interface Plain` are type mismatches. A call overload whose parameter
-  at a lambda argument is such an interface is not potentially
+  `kotlin.collections.Iterable`), and to no complete Java interface with
+  zero or multiple abstract methods (`java.io.Serializable`,
+  `CharSequence`). Against such an interface, a Kotlin lambda with no
+  parameters or with every parameter type written stays in Case A and
+  records `TypeKind::Function`, its result type taken from its body. An
+  implicitly typed one, `{ value -> value.length }`, takes Case C: the
+  initializer check reports `K08001` at the lambda and leaves the
+  lambda's variable unbound (`deferred_lambda_meets_no_interface`), so
+  `K10006` reports the parameter, as kotlinc reports both. A Java lambda
+  keeps Java's rule and converts to a Kotlin interface declared without
+  `fun`. The Kotlin initializer check (`K08001`, `SPC-1590`) uses the
+  same rule, so `val p: Plain = { }` and `val p: Plain = task::act` for
+  a Kotlin `interface Plain` are type mismatches. A call overload whose
+  parameter at a lambda argument is such an interface is not potentially
   applicable (`walk/func.rs` `potentially_applicable`,
   `walk/overload.rs` `is_never_functional`, `SPC-0550`).
 - **Builder inference / single-call source PCLA (`walk/func.rs`,

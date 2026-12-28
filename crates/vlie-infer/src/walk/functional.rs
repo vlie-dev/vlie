@@ -76,15 +76,23 @@ pub(crate) enum Descriptor<'db> {
 }
 
 /// Whether `ty` is an interface that no lambda or callable reference of the
-/// body's language implements, its abstract methods whatever they are: to
-/// Kotlin, a Kotlin interface declared without `fun` (`SamRule::Kotlin`).
-/// Unlike an interface whose members can't be read, this is known.
+/// body's language implements: a Kotlin interface declared without `fun`
+/// (`SamRule::Kotlin`), or an interface whose complete hierarchy is known to
+/// declare zero or more than one abstract method (`NoAbstracts` /
+/// `SeveralAbstracts`). Unlike an interface whose members can't be read,
+/// this is known.
 pub(crate) fn takes_no_lambda<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> bool {
     matches!(
         ty.kind(ctx.db),
         TypeKind::Applied { base, .. }
-            if functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule())
-                == Some(FunctionalShape::NotFunInterface)
+            if matches!(
+                functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule()),
+                Some(
+                    FunctionalShape::NotFunInterface
+                        | FunctionalShape::NoAbstracts
+                        | FunctionalShape::SeveralAbstracts
+                )
+            )
     )
 }
 

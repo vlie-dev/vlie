@@ -114,3 +114,60 @@ fun Point.configure(block: Point.() -> Unit) {}
     );
     assert_eq!(fields, ["property File0Kt.length"]);
 }
+
+#[test]
+fn inapplicable_explicit_import_extension_falls_back_to_default_import() {
+    let stdlib = r#"
+package kotlin
+
+inline fun <T> T.apply(block: T.() -> Unit): T {
+    block()
+    return this
+}
+"#;
+    let viewer = r#"
+package a.text
+
+interface Doc
+class Viewer {
+    fun hide() {}
+}
+fun Viewer.apply(doc: Doc) {}
+"#;
+    let uses = r#"
+package a.ui
+
+import a.text.Viewer
+import a.text.apply
+
+fun use() {
+    Viewer().apply { hide() }
+}
+"#;
+    let mut db = TestDb::new();
+    db.add_kotlin(stdlib);
+    db.add_kotlin(viewer);
+    let (file, _) = db.add_kotlin(uses);
+    db.seal_workspace();
+    let db = db.db();
+
+    let func = vlie_hir::file_functions(db, file)
+        .into_iter()
+        .next()
+        .expect("use function");
+    let result = vlie_infer::inference(db, func);
+    assert!(
+        result.diagnostics.is_empty(),
+        "expected Viewer().apply {{ hide() }} to resolve via default-imported kotlin.apply, got diagnostics: {:?}",
+        result.diagnostics
+    );
+    let calls: Vec<String> = result
+        .call_resolutions
+        .values()
+        .map(|def| member(db, *def))
+        .collect();
+    assert!(
+        calls.iter().any(|call| call == "fun Viewer.hide"),
+        "expected hide() inside apply lambda to resolve to Viewer.hide, got calls: {calls:?}"
+    );
+}

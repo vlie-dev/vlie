@@ -4350,7 +4350,8 @@ fn call_candidates<'db>(
                 .iter()
                 .any(|&arg| super::call::is_callback_argument(ctx, arg))
         {
-            let extensions = extension_callback_candidates(ctx, expr_id, recv, method_name, args);
+            let extensions =
+                extension_callback_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
             if !extensions.is_empty() {
                 return CallCandidates::Extensions(extensions);
             }
@@ -4384,7 +4385,8 @@ fn call_candidates<'db>(
             }
         }
     }
-    let candidates = super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args);
+    let candidates =
+        super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys);
     if !candidates.is_empty() {
         return CallCandidates::Functions(candidates);
     }
@@ -4456,24 +4458,45 @@ pub(super) fn resolve_call_targets<'db>(
 
 /// The extension candidates used to schedule a receiver call's callbacks,
 /// with the same argument mapping for expected types and disagreements.
+/// Per the Kotlin Language Specification ("Overload resolution -> Call with
+/// an explicit receiver" / "Scope tower"), walks scopes outward until a scope
+/// has at least one extension whose mapped parameters are potentially
+/// applicable to `args` (and accept already-typed plain arguments in
+/// `known_arg_tys` when any scope does), so an inapplicable explicitly
+/// imported extension does not hide a star- or default-imported one.
 fn extension_callback_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Type<'db>,
     method_name: &str,
     args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Candidate<'db>> {
-    super::call::extensions_in_scope(ctx, expr_id, method_name, receiver)
-        .iter()
-        .filter_map(|name| {
-            let candidate = Candidate {
-                called_on: Some(receiver),
-                ..super::extension::candidate(ctx, expr_id, name)?
-            };
-            map_kotlin_candidate(ctx, expr_id, args, candidate)
-        })
-        .filter(|c| potentially_applicable(ctx, c, args))
-        .collect()
+    let map = |name: &ResolvedName<'db>| {
+        let candidate = Candidate {
+            called_on: Some(receiver),
+            ..super::extension::candidate(ctx, expr_id, name)?
+        };
+        map_kotlin_candidate(ctx, expr_id, args, candidate)
+            .filter(|c| potentially_applicable(ctx, c, args))
+    };
+    let has_known = known_arg_tys.iter().any(Option::is_some);
+    let names =
+        super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {
+            map(name).is_some_and(|candidate| {
+                !has_known || candidate_fits_known_args(ctx, &candidate, args, known_arg_tys)
+            })
+        });
+    let candidates: Vec<Candidate<'db>> = names.iter().filter_map(map).collect();
+    if !candidates.is_empty() || !has_known {
+        return candidates;
+    }
+    super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {
+        map(name).is_some()
+    })
+    .iter()
+    .filter_map(map)
+    .collect()
 }
 
 /// A disagreement between extension overloads can concern only the lambda's
@@ -4644,7 +4667,8 @@ fn constructor_candidates<'db>(
         if members.iter().any(fits) {
             return CallCandidates::Functions(members);
         }
-        let extensions = extension_callback_candidates(ctx, expr_id, receiver, name, args);
+        let extensions =
+            extension_callback_candidates(ctx, expr_id, receiver, name, args, known_arg_tys);
         if extensions.iter().any(fits) {
             return CallCandidates::Extensions(extensions);
         }
@@ -4827,7 +4851,7 @@ fn narrow_by_known_args<'db>(
 
 /// Whether `candidate`'s projected concrete parameter types accept every
 /// already-typed plain argument in `known_arg_tys`.
-fn candidate_fits_known_args<'db>(
+pub(super) fn candidate_fits_known_args<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &Candidate<'db>,
     args: &[ExprId<'db>],

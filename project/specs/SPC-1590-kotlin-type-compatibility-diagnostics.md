@@ -82,13 +82,14 @@ Every descriptor in this theme has severity `Error` and carries
   `fun interface Check` with one parameter is clean.
 - An implicitly typed lambda initializer,
   `val m: Measure = { value -> 1 }` for a Kotlin `interface Measure`
-  declared without `fun`, still has the inference variable Case C gave
-  it, which `unify` would bind to `Measure`.
-  `deferred_lambda_meets_no_interface` checks it before `unify` and
-  reports `K08001` at the lambda with actual `(???) -> ???`, one `???`
-  for each parameter, as kotlinc's actual of unknown parameter and
-  result types. The variable stays unbound, so `K10006` reports the
-  parameter.
+  declared without `fun`, or for a complete Java interface with zero or
+  multiple abstract methods (`java.io.Serializable`, `CharSequence`),
+  still has the inference variable Case C gave it, which `unify` would
+  bind to that interface. `deferred_lambda_meets_no_interface` checks it
+  before `unify` and reports `K08001` at the lambda with actual
+  `(???) -> ???`, one `???` for each parameter, as kotlinc's actual of
+  unknown parameter and result types. The variable stays unbound, so
+  `K10006` reports the parameter.
 - A property selected from an object expression supplies its declared
   type to this check. For `val o = object { val z: String = "OK" }`,
   `o.z` is assignable to `String` and the check reports a mismatch when
