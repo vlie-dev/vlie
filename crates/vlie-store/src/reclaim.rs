@@ -15,7 +15,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use heed::RoTxn;
-use heed::types::DecodeIgnore;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::references::{
@@ -257,7 +256,7 @@ impl Store {
     /// can't be looked at counts as there.
     fn gone_checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut gone = Vec::new();
-        let mut iter = self.meta.prefix_iter(txn, META_CHECKOUT)?;
+        let mut iter = self.prefix_cursor(self.meta, txn, META_CHECKOUT)?;
         while let Some((key, record)) = self.step_prefix(&mut iter)? {
             let id = self.last_chunk_16(key)?;
             let record = self.copy_mapped(record)?;
@@ -298,7 +297,7 @@ impl Store {
         let live = self.live(txn)?;
         let checkouts = self.checkouts(txn)?;
         let mut touched = FxHashMap::default();
-        let mut touch_iter = self.meta.prefix_iter(txn, META_TOUCH)?;
+        let mut touch_iter = self.prefix_cursor(self.meta, txn, META_TOUCH)?;
         while let Some((key, at)) = self.step_prefix(&mut touch_iter)? {
             if let (Some(content), Some(at)) = (self.last_chunk_16(key)?, self.read_u64_le(at)?) {
                 touched.insert(content, at);
@@ -311,8 +310,7 @@ impl Store {
             }
             // Only a value that records claims is read, so the pass faults in
             // no other payload page.
-            let keys = self.tables[table.index()].remap_data_type::<DecodeIgnore>();
-            let mut key_iter = keys.iter(txn)?;
+            let mut key_iter = self.key_cursor(self.tables[table.index()], txn)?;
             while let Some(key) = self.step_keys(&mut key_iter)? {
                 let key = self.copy_mapped(key)?;
                 let Some((held, content)) = key
@@ -446,7 +444,7 @@ impl Store {
 
     fn live(&self, txn: &RoTxn<'_>) -> Result<Live, StoreError> {
         let mut live = Live::default();
-        let mut iter = self.meta.prefix_iter(txn, META_REFERENCE)?;
+        let mut iter = self.prefix_cursor(self.meta, txn, META_REFERENCE)?;
         while let Some((key, content)) = self.step_prefix(&mut iter)? {
             let (Some(identity), Some(content)) =
                 (self.last_chunk_16(key)?, self.first_chunk_16(content)?)

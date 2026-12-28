@@ -170,7 +170,7 @@ impl Store {
         let prefix = [META_REFERENCE, &checkout.id].concat();
         let mut taken = wanted.clone();
         let mut gone = Vec::new();
-        let mut iter = self.meta.prefix_iter(txn, &prefix)?;
+        let mut iter = self.prefix_cursor(self.meta, txn, &prefix)?;
         while let Some((key, content)) = self.step_prefix(&mut iter)? {
             let Some(identity) = self.last_chunk_16(key)? else {
                 continue;
@@ -214,7 +214,7 @@ impl Store {
     /// The id of every checkout the store records.
     pub(crate) fn checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut checkouts = Vec::new();
-        let mut iter = self.meta.prefix_iter(txn, META_CHECKOUT)?;
+        let mut iter = self.prefix_cursor(self.meta, txn, META_CHECKOUT)?;
         while let Some((key, _)) = self.step_prefix(&mut iter)? {
             checkouts.extend(self.last_chunk_16(key)?);
         }

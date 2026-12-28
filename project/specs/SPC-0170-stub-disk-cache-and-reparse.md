@@ -140,7 +140,9 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
   than the 8-byte checksum via `split_at_checked(8)` as well as checksum
   mismatches; either failure returns a miss, marks the store corrupt so
   subsequent reads in the process miss, and causes the next
-  `Store::open_new` to clear and rebuild the store (REQ-8628). LMDB
+  `Store::open_new` to clear and rebuild the store (REQ-8628). A read
+  that loses mapped pages, at a cursor open as at a lookup, is discarded
+  and marks the store corrupt the same way (REQ-8632; SPC-0175). LMDB
   commits write transactions atomically and serializes cross-process
   writers with its own lock (REQ-8250). A writer waits at most 2 seconds
   for the `writer.lock` file lock a peer holds before the store runs

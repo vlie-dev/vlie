@@ -271,3 +271,54 @@ impl Guard {
             .is_some_and(|end| self.file.metadata().is_ok_and(|m| m.len() >= end as u64))
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    use crate::{Store, StoreError, Table};
+
+    type Open = fn(&Store, &heed::RoTxn<'_>) -> Result<(), StoreError>;
+
+    /// REQ-8632: opening a cursor reads the table's record from the B-tree, so
+    /// pages lost there must abort the read. A zero page substituted under
+    /// LMDB gives it root page 0, on which it aborts the process.
+    #[test]
+    fn a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page() {
+        let prefix: Open = |store, txn| store.checkouts(txn).map(drop);
+        let keys: Open = |store, txn| {
+            let db = store.tables[Table::Stubs.index()];
+            store.key_cursor(db, txn).map(drop)
+        };
+        for open in [prefix, keys] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = Store::shared(dir.path()).unwrap();
+            let data = std::fs::OpenOptions::new()
+                .write(true)
+                .open(store.path().join("data.mdb"))
+                .unwrap();
+            let len = data.metadata().unwrap().len();
+            assert_ne!(store.guard.mapping(store.env).len, 0);
+
+            let result = store.read(|txn| {
+                data.set_len(0).unwrap();
+                open(&store, txn)
+            });
+
+            assert!(
+                matches!(result, Err(StoreError::Corrupt { table: "data.mdb" })),
+                "{result:?}"
+            );
+            assert!(store.is_corrupt());
+            // `mapping` reads the meta page outside any guard, so give the
+            // file its length back first. A substituted page stays
+            // substituted.
+            data.set_len(len).unwrap();
+            // A substituted page splits the data file's mapping, so no region
+            // of the map's full length is left to find.
+            assert_ne!(
+                store.guard.mapping(store.env).len,
+                0,
+                "a zero page replaced part of the map under LMDB"
+            );
+        }
+    }
+}
