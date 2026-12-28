@@ -207,13 +207,16 @@ parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/DefaultParamSuperCallIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/EnumMissingConstructorDelegationIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/IllegalSuperDelegationWithPrimaryIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallDefaultPastInheritedAbstractIsFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallTrailingLambdaPastDefaultIsFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperCallTrailingLambdaFillsLastParameterIsClean.kt]
 
 When a Kotlin super call omits arguments covered only by default values,
 the semantic analysis MUST report K13012

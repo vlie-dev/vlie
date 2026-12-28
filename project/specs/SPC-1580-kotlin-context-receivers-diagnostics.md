@@ -11,8 +11,8 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ## Status
 
 - **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all
-  emitted, all with `Counterpart::Kotlinc`, with 31 gold fixtures under
-  `tests/diagnostics/kotlin/07-context-and-receivers/`, 13 of which fire
+  emitted, all with `Counterpart::Kotlinc`, with 50 gold fixtures under
+  `tests/diagnostics/kotlin/07-context-and-receivers/`, 20 of which fire
   a `K07*` code.
 - **Reserved cards:** 0.
 - **Emitting crates:**
@@ -39,7 +39,8 @@ reserved cards.
   `vlie-analysis` (`semantic/kotlin/receivers.rs`). `K07001` and
   `K07002` inspect receiver-scope ancestry over the CST; `K07003`
   resolves types via `SemanticContext::resolve_type_ref_at` and inspects
-  `vlie_def::type_decl` / `members_by_name`.
+  `vlie_infer::kotlin_super_candidates`, the rule inference also types
+  an unqualified `super` by.
 - `K07004` runs as a file-level HIR check (`HirFileCheck`) in
   `vlie-analysis` (`hir/kotlin/outer_receivers.rs`). It resolves the
   names of each lowered body and reads inference results for the
@@ -103,12 +104,35 @@ Every descriptor in this theme has severity `Error` and carries
 - Trigger: `KotlinAmbiguousSuperCheck` flags an unqualified `super.m`
   (no `<Type>` qualifier child on `KT_SUPER_EXPR`) inside a
   `KT_CLASS_DECL` or `KT_OBJECT_DECL` when two or more resolved direct
-  supertypes in the explicit supertype list have a bounded supertype
-  closure (depth `< 16`) declaring a member named `m`. The `Object`
-  superclass of an interface isn't counted, and neither is a supertype
-  that another counted supertype extends. Qualified `super<Type>.m`,
-  unresolved supertypes, and fewer than two resolved matches are
-  skipped. (REQ-5903)
+  supertypes in the explicit supertype list are candidates for it.
+  Qualified `super<Type>.m` and unresolved supertypes are skipped.
+  (REQ-5903)
+- Candidates: `vlie_infer::kotlin_super_candidates`, which follows FIR's
+  `findTypesForSuperCandidates` and selects by name, not by argument
+  types:
+  - A lone supertype is the candidate, except for a call of `equals`,
+    `hashCode` or `toString` with `Any`'s arity.
+  - Of several supertypes holding the name, one that another of them
+    extends is dropped.
+  - A supertype's scope holds the functions and properties of the name
+    (a property access reads properties alone, such an `Any` call
+    functions alone) that it declares or inherits, private ones among
+    them, without the static ones and those a subtype of their owner
+    overrides. A function overrides one with the same parameter
+    erasures, a property one of the same name, and a private declaration
+    overrides none.
+  - `java.lang.Object` stands for `Any`: of its members a class's scope
+    holds `equals`, `hashCode` and `toString`, and an interface's none.
+  - A class that delegates an interface (`: I by value`) implements each
+    of its members.
+  - A supertype whose scope holds an implementation is a candidate. An
+    interface function without a body, an interface property without an
+    accessor body, and an `abstract` member are not implementations.
+  - With no implementing candidate, the declaring supertypes are the
+    candidates. Such an `Any` call takes no interface this way, and with
+    no candidate left it means `Any`.
+  - A supertype whose hierarchy can't be read in full is no abstract
+    candidate.
 - Message:
   `"Multiple supertypes define '{0}'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.{0}'."`
 - Emission: semantic analysis
@@ -159,7 +183,8 @@ Every descriptor in this theme has severity `Error` and carries
 
 - `K07001`, `K07002`, `K07004`: bind an error receiver and continue;
   sibling references keep resolving.
-- `K07003`: binds to the first matching supertype.
+- `K07003`: the ambiguous `super` has the error type, so nothing else is
+  reported on that access.
 - `K07005`: resolves through the declared signature without poisoning
   the expression type.
 - Under `SPC-1500`'s sound-subset policy, widening coverage to skipped

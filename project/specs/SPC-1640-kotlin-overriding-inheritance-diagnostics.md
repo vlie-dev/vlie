@@ -130,7 +130,7 @@ Every descriptor in theme `13` has severity `Error`.
 | `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 5        |
 | `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 6        |
 | `K13011` | `KDefaultValueInOverride`                   | Error    | `kotlinc["DEFAULT_VALUE_NOT_ALLOWED_IN_OVERRIDE"]`                                                                                                                                   | `vlie-parser` (`analysis/kotlin/function.rs`)                     | 2        |
-| `K13012` | `KSuperCallWithDefaultParameters`           | Error    | `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]`                                                                                                                                      | `vlie-analysis` (`semantic/kotlin/inheritance/super_calls.rs`)    | 5        |
+| `K13012` | `KSuperCallWithDefaultParameters`           | Error    | `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]`                                                                                                                                      | `vlie-analysis` (`semantic/kotlin/inheritance/super_calls.rs`)    | 7        |
 | `K13019` | `KPrimaryConstructorDelegationCallExpected` | Error    | `kotlinc["PRIMARY_CONSTRUCTOR_DELEGATION_CALL_EXPECTED"]`                                                                                                                            | `vlie-analysis` (`semantic/kotlin/inheritance/super_calls.rs`)    | 3        |
 
 ### K13001 CyclicInheritance
@@ -316,7 +316,10 @@ Every descriptor in theme `13` has severity `Error`.
   are the functions of that name in the override table of the type
   `super` names. The check needs one parameter count that takes the
   call's arguments by leaving defaults out, and no function that takes
-  exactly that many; an incomplete table or a `vararg` silences it.
+  exactly that many; an incomplete table or a `vararg` silences it. The
+  type `super` names in an unqualified call is the one candidate
+  supertype `K07003` selects (`SPC-1580`); with none or several, nothing
+  is reported here. Trailing lambdas fill the last parameters.
 - **Message template**:
   `"The 'super' call to '{0}' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly."`
 - **Counterpart**: `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]` in

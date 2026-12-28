@@ -10,19 +10,18 @@
 //!
 //! - **K07001 `KNoThis`** — a `this` with no dispatch/extension receiver in scope.
 //! - **K07002 `KSuperNotAvailable`** — a `super.member` with no enclosing class.
-//! - **K07003 `KAmbiguousSuper`** — `super.m()` where two+ direct supertypes
-//!   declare `m`.
+//! - **K07003 `KAmbiguousSuper`** — `super.m` that two+ direct supertypes can
+//!   mean.
 //!
 //! K07004 `KInaccessibleOuterClassReceiver` reads inference results, so it is
 //! a HIR check (`crate::hir`).
 
-use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{Name, TypeRef};
+use vlie_infer::SuperAccess;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
-use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -57,42 +56,6 @@ pub(super) fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
 fn has_receiver_type(node: &SyntaxNode) -> bool {
     node.children()
         .any(|c| c.kind() == SyntaxKind::KT_RECEIVER_TYPE)
-}
-
-/// True when `start` or a bounded slice of its supertype closure declares a
-/// member named `name`, as the file `cx` checks reads it.
-fn type_has_member<'db>(cx: &SemanticContext<'db>, start: TypeId<'db>, name: &Name) -> bool {
-    let db = cx.db();
-    let mut frontier = vec![start];
-    let mut visited: FxHashSet<TypeId<'_>> = FxHashSet::default();
-    visited.insert(start);
-    let mut depth = 0;
-    while !frontier.is_empty() && depth < 16 {
-        let mut next = Vec::new();
-        for &t in &frontier {
-            let decl = cx.type_decl(t);
-            if !decl.members_by_name(db, name).is_empty() {
-                return true;
-            }
-            // An interface's class file names `Object` for its superclass,
-            // whose members it doesn't have.
-            let supertypes = vlie_resolve::direct_supertypes_in(db, cx.view(), t);
-            if !decl.kind(db).is_interface_like()
-                && let Some(sc) = supertypes.superclass
-                && visited.insert(sc)
-            {
-                next.push(sc);
-            }
-            for iface in supertypes.interfaces.iter() {
-                if visited.insert(*iface) {
-                    next.push(*iface);
-                }
-            }
-        }
-        frontier = next;
-        depth += 1;
-    }
-    false
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -206,7 +169,7 @@ impl SemanticVisitor for KotlinSuperNotAvailableVisitor {
     }
 }
 
-/// K07003 — `super.m(...)` where two or more direct supertypes declare `m`.
+/// K07003 — `super.m` that two or more direct supertypes can mean.
 pub struct KotlinAmbiguousSuperCheck;
 
 impl SemanticCheck for KotlinAmbiguousSuperCheck {
@@ -255,50 +218,7 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
             return;
         };
 
-        // The direct supertypes that have `m`. Unresolved supertypes are
-        // skipped (under-report).
-        let mut having = Vec::new();
-        for super_type in direct_supertype_nodes(&class) {
-            let type_ref = vlie_def::kotlin_type_ref(&super_type);
-            let TypeRef::Named { name, .. } = &type_ref else {
-                continue;
-            };
-            if name.as_str().is_empty() {
-                continue;
-            }
-            let Some(tid) = cx.resolve_type_ref_at(&super_type, &type_ref) else {
-                continue;
-            };
-            if type_has_member(cx, tid, &member) {
-                having.push(tid);
-            }
-        }
-
-        // A supertype another listed one extends is no choice of its own:
-        // the other's member stands for it.
-        let extended: rustc_hash::FxHashSet<TypeId<'_>> = having
-            .iter()
-            .flat_map(|&tid| {
-                let ty = Type::new(
-                    cx.db(),
-                    TypeKind::Applied {
-                        base: tid,
-                        args: Box::default(),
-                        outer: None,
-                    },
-                    Nullability::NotNull,
-                );
-                let above = vlie_infer::parameterized_supertypes(cx.db(), cx.view(), ty);
-                above
-                    .iter()
-                    .filter_map(|sup| match sup.kind(cx.db()) {
-                        TypeKind::Applied { base, .. } if *base != tid => Some(*base),
-                        _ => None,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        if having.iter().filter(|tid| !extended.contains(tid)).count() >= 2 {
+        if super_candidates(cx, &class, &dot, &member).len() >= 2 {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KAmbiguousSuper,
                 member_tok.text_range(),
@@ -310,9 +230,74 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
     }
 }
 
+/// The direct supertypes of `class` that the unqualified `super.member` access
+/// `dot` can mean. Unresolved supertypes are skipped (under-report).
+pub(super) fn super_candidates<'db>(
+    cx: &SemanticContext<'db>,
+    class: &SyntaxNode,
+    dot: &SyntaxNode,
+    member: &Name,
+) -> Vec<TypeId<'db>> {
+    let direct: Vec<TypeId<'db>> = direct_supertype_nodes(class)
+        .iter()
+        .filter_map(|super_type| {
+            let type_ref = vlie_def::kotlin_type_ref(super_type);
+            let TypeRef::Named { name, .. } = &type_ref else {
+                return None;
+            };
+            if name.as_str().is_empty() {
+                return None;
+            }
+            cx.resolve_type_ref_at(super_type, &type_ref)
+        })
+        .collect();
+    let access = call_suffixes(dot).map_or(SuperAccess::Property, |call| SuperAccess::Call {
+        arguments: call.value_args.len() + call.lambdas,
+    });
+    vlie_infer::kotlin_super_candidates(cx.db(), cx.view(), &direct, member, access)
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared CST helpers
 // ─────────────────────────────────────────────────────────────────────────────
+
+/// What the call suffixes of a member access pass.
+pub(super) struct CallSuffixes {
+    /// The arguments in parentheses.
+    pub(super) value_args: Vec<SyntaxNode>,
+    /// The number of trailing lambdas.
+    pub(super) lambdas: usize,
+}
+
+/// The arguments of the call of `dot`, `None` when it isn't called. Type
+/// arguments and trailing lambdas each nest one more `KT_CALL_EXPR`.
+pub(super) fn call_suffixes(dot: &SyntaxNode) -> Option<CallSuffixes> {
+    let mut callee = dot.clone();
+    let mut suffixes = None;
+    while let Some(call) = callee.parent().filter(|call| {
+        call.kind() == SyntaxKind::KT_CALL_EXPR && call.children().next().as_ref() == Some(&callee)
+    }) {
+        let found = suffixes.get_or_insert_with(|| CallSuffixes {
+            value_args: Vec::new(),
+            lambdas: 0,
+        });
+        for child in call.children().skip(1) {
+            match child.kind() {
+                SyntaxKind::KT_VALUE_ARG_LIST => found.value_args.extend(
+                    child
+                        .children()
+                        .filter(|a| a.kind() == SyntaxKind::KT_VALUE_ARG),
+                ),
+                SyntaxKind::KT_LAMBDA_EXPR
+                | SyntaxKind::KT_ANNOTATED_EXPR
+                | SyntaxKind::KT_LABELED_EXPR => found.lambdas += 1,
+                _ => {}
+            }
+        }
+        callee = call;
+    }
+    suffixes
+}
 
 /// True when `super_expr` is the receiver (first child) of a dot-qualified
 /// access (`super.member`).
@@ -359,4 +344,44 @@ pub(super) fn direct_supertype_nodes(class: &SyntaxNode) -> Vec<SyntaxNode> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::{DiagnosticKind, Language};
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn super_call_ambiguity_follows_an_override_edited_into_another_file() {
+        const INHERITS: &str = "abstract class Base : Contract";
+        const OVERRIDES: &str =
+            "abstract class Base : Contract { override fun value(): String = \"base\" }";
+        let mut db = TestDb::new();
+        db.add_file_at(
+            "Contract.kt",
+            "interface Contract { fun value(): String }",
+            Language::Kotlin,
+        );
+        let (base, _) = db.add_file_at("Base.kt", INHERITS, Language::Kotlin);
+        let (derived, _) = db.add_file_at(
+            "Derived.kt",
+            "interface Default : Contract { override fun value(): String = \"value\" }
+             class Derived : Base(), Default {
+                 override fun value(): String = super.value()
+             }",
+            Language::Kotlin,
+        );
+        db.seal_workspace();
+        let ambiguous = |db: &TestDb| {
+            crate::all_diagnostics(db.db(), derived)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KAmbiguousSuper)
+                .count()
+        };
+        assert_eq!(ambiguous(&db), 0, "`Default` holds the one implementation");
+        db.set_file_text(base, OVERRIDES);
+        assert_eq!(ambiguous(&db), 1, "`Base` and `Default` both implement");
+        db.set_file_text(base, INHERITS);
+        assert_eq!(ambiguous(&db), 0, "`Base` inherits the abstract one again");
+    }
 }

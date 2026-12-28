@@ -20,7 +20,8 @@ struct SuperCallTarget {
     default_positions: Vec<bool>,
 }
 
-/// The target of `super.name(...)` with `arguments` arguments on `start`:
+/// The target of `super.name(...)` on `start`, with `arguments` value
+/// arguments and `lambdas` trailing lambdas, which fill the last parameters:
 /// the one signature arity that can take them by leaving defaults out.
 /// `None` when a member could be hidden, a signature takes exactly that
 /// many, or arity can't pick one.
@@ -29,6 +30,7 @@ fn super_call_target(
     start: TypeId<'_>,
     name: &str,
     arguments: usize,
+    lambdas: usize,
 ) -> Option<SuperCallTarget> {
     let table = vlie_infer::override_table(cx.db(), cx.view(), start);
     if !table.complete {
@@ -58,13 +60,15 @@ fn super_call_target(
     }
     if by_arity
         .iter()
-        .any(|t| t.default_positions.len() == arguments)
+        .any(|t| t.default_positions.len() == arguments + lambdas)
     {
         return None;
     }
     let mut applicable = by_arity.into_iter().filter(|t| {
         t.default_positions
-            .get(arguments..)
+            .len()
+            .checked_sub(lambdas)
+            .and_then(|end| t.default_positions.get(arguments..end))
             .is_some_and(|omitted| omitted.iter().all(|&default| default))
     });
     let target = applicable.next()?;
@@ -152,30 +156,19 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
         return;
     }
     let Some(dot) = node.parent() else { return };
-    let Some(call) = dot.parent() else { return };
     // Only an explicit call (`super.f(...)`) is in scope — property/field
     // access via `super` has no analogous default-argument or dispatch-bridge
     // hazard.
-    if call.kind() != SyntaxKind::KT_CALL_EXPR || call.children().next().as_ref() != Some(&dot) {
+    let Some(call) = receivers::call_suffixes(&dot) else {
         return;
-    }
+    };
     let Some(member_tok) = receivers::dot_selector_token(&dot) else {
         return;
     };
     let member = SmolStr::new(vlie_parser::identifier_name(member_tok.text()));
 
-    let Some(arg_list) = call
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
-    else {
-        return;
-    };
-    let args: Vec<SyntaxNode> = arg_list
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
-        .collect();
-    let arg_count = args.len();
-    let has_named_or_spread = args.iter().any(value_arg_is_named_or_spread);
+    let arg_count = call.value_args.len();
+    let has_named_or_spread = call.value_args.iter().any(value_arg_is_named_or_spread);
 
     let Some(class) = node.ancestors().find(|a| {
         matches!(
@@ -198,24 +191,17 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     let target_tid = match qualifier_tid {
         Some(tid) => Some(tid),
         None => {
-            // Exactly one direct supertype whose closure declares this name —
-            // two or more is `KAmbiguousSuper`'s responsibility, so this check
-            // stays silent on that shape rather than double-report.
-            let mut matches = Vec::new();
-            for super_type in receivers::direct_supertype_nodes(&class) {
-                let type_ref = vlie_def::kotlin_type_ref(&super_type);
-                let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
-                    continue;
-                };
-                let table = vlie_infer::override_table(cx.db(), cx.view(), tid);
-                if members_of(&table).any(|m| m.name.as_str() == member.as_str()) {
-                    matches.push(tid);
-                }
-            }
-            if matches.len() == 1 {
-                Some(matches[0])
-            } else {
-                None
+            // Two or more candidates are `KAmbiguousSuper`'s responsibility,
+            // so this check stays silent rather than double-report.
+            match receivers::super_candidates(
+                cx,
+                &class,
+                &dot,
+                &vlie_def::Name::new(member.as_str()),
+            )[..]
+            {
+                [only] => Some(only),
+                _ => None,
             }
         }
     };
@@ -226,7 +212,7 @@ fn check_super_call(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<D
     let Some(SuperCallTarget {
         any_concrete,
         default_positions,
-    }) = super_call_target(cx, target_tid, member.as_str(), arg_count)
+    }) = super_call_target(cx, target_tid, member.as_str(), arg_count, call.lambdas)
     else {
         return;
     };
