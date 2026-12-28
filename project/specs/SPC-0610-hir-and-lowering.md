@@ -1058,9 +1058,10 @@ ordinary operand, to `Expr::Missing`.
 - `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index
   bounds (`REQ-2601`) and that `Body::safe_selector` recognizes every
   `Expr::SafeCall`'s `call` (`REQ-2603`): an `Expr::Call` or
-  `Expr::FieldAccess` on the same receiver, or the `invoke` call that
-  `x?.(f)(a)` lowers to, whose receiver is the function `f` and whose
-  first argument is `NotNullAssert(x)`; `lower_kt_safe_access_expr`
+  `Expr::FieldAccess` on the same receiver, or the call named `invoke`
+  that `x?.(f)(a)` lowers to, whose receiver is the function `f` and
+  whose first argument is `NotNullAssert(x)`. A call with another name
+  or another first argument is a violation; `lower_kt_safe_access_expr`
   always builds a `FieldAccess` on the receiver, so `a?.` with no member
   name lowers to `SafeCall` over a `FieldAccess` named `MISSING_NAME`;
   corpus checking (`crates/vlie-corpus/src/corpus/check/hir.rs`)

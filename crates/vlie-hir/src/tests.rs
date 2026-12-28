@@ -346,6 +346,72 @@ fn validate_body_detects_safe_call_whose_selector_reads_another_receiver() {
     );
 }
 
+/// The violations of a body holding the safe call of `x?.(f)()`, whose
+/// selector is a call `name` on `f` with the first argument `argument` gives
+/// for `x` and `f`.
+fn value_invocation_violations(
+    name: &str,
+    argument: impl FnOnce(ExprId<'static>, ExprId<'static>) -> Expr<'static>,
+) -> Vec<String> {
+    let mut exprs: Arena<Expr<'static>> = Arena::default();
+    let receiver = exprs.alloc(Expr::Missing);
+    let function = exprs.alloc(Expr::Missing);
+    let passed = exprs.alloc(argument(receiver, function));
+    let call = exprs.alloc(Expr::Call {
+        receiver: Some(function),
+        method_name: name.into(),
+        args: Box::new([passed]),
+        arg_names: Box::new([None]),
+        type_args: Box::new([]),
+        outer: None,
+    });
+    let safe = exprs.alloc(Expr::SafeCall { receiver, call });
+    validate_body(&Body {
+        exprs,
+        body_expr: Some(safe),
+        ..Body::default()
+    })
+}
+
+#[test]
+fn validate_body_accepts_only_an_invoke_that_passes_the_safe_receiver() {
+    let valid = value_invocation_violations("invoke", |x, _| Expr::NotNullAssert(x));
+    assert!(valid.is_empty(), "{valid:?}");
+
+    for (case, violations) in [
+        (
+            "another name",
+            value_invocation_violations("other", |x, _| Expr::NotNullAssert(x)),
+        ),
+        (
+            "another value passed",
+            value_invocation_violations("invoke", |_, f| Expr::NotNullAssert(f)),
+        ),
+        (
+            "no assertion",
+            value_invocation_violations("invoke", |_, _| Expr::Missing),
+        ),
+    ] {
+        assert_eq!(violations.len(), 1, "{case}: {violations:?}");
+        assert!(
+            violations[0].contains("SafeCall target"),
+            "{case}: {violations:?}"
+        );
+    }
+}
+
+#[test]
+fn safe_selector_is_none_for_an_id_outside_the_arena() {
+    let mut exprs: Arena<Expr<'static>> = Arena::default();
+    let receiver = exprs.alloc(Expr::Missing);
+    let body = Body {
+        exprs,
+        ..Body::default()
+    };
+    let dangling: ExprId<'static> = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(99));
+    assert_eq!(body.safe_selector(receiver, dangling), None);
+}
+
 #[test]
 fn java_field_body_is_its_own_declarators_initializer() {
     use vlie_salsa::TestDb;

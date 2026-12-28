@@ -520,9 +520,9 @@ pub enum SafeSelector<'a, 'db> {
     Property,
     /// `x?.f(a)`: a call of a member of `x` with `args`.
     Method { args: &'a [ExprId<'db>] },
-    /// `x?.(f)(a)`: a call of the value `function`. Its first argument
-    /// `receiver` is an [`Expr::NotNullAssert`] of `x`, and `args` holds the
-    /// others.
+    /// `x?.(f)(a)`: a call named `invoke` on the value `function`. Its first
+    /// argument `receiver` is an [`Expr::NotNullAssert`] of `x`, and `args`
+    /// holds the others.
     Invoke {
         function: ExprId<'db>,
         receiver: ExprId<'db>,
@@ -532,13 +532,18 @@ pub enum SafeSelector<'a, 'db> {
 
 impl<'db> Body<'db> {
     /// The shape of `call`, the selector of a safe call on `receiver`. `None`
-    /// when `call` doesn't use the value of `receiver`.
+    /// when `call` has none of the shapes of [`SafeSelector`], or when an id
+    /// that decides the shape is outside [`Body::exprs`].
     pub fn safe_selector(
         &self,
         receiver: ExprId<'db>,
         call: ExprId<'db>,
     ) -> Option<SafeSelector<'_, 'db>> {
-        match &self.exprs[call] {
+        let expr = |id: ExprId<'db>| {
+            let in_range = (id.into_raw().into_u32() as usize) < self.exprs.len();
+            in_range.then(|| &self.exprs[id])
+        };
+        match expr(call)? {
             Expr::FieldAccess { receiver: read, .. } if *read == receiver => {
                 Some(SafeSelector::Property)
             }
@@ -546,19 +551,18 @@ impl<'db> Body<'db> {
                 receiver: Some(target),
                 args,
                 ..
-            } => {
-                if *target == receiver {
-                    return Some(SafeSelector::Method { args });
-                }
+            } if *target == receiver => Some(SafeSelector::Method { args }),
+            Expr::Call {
+                receiver: Some(function),
+                method_name,
+                args,
+                ..
+            } if method_name == "invoke" => {
                 let (&first, rest) = args.split_first()?;
-                // `validate_body` asks about bodies whose ids may dangle.
-                if first.into_raw().into_u32() as usize >= self.exprs.len() {
-                    return None;
-                }
-                match &self.exprs[first] {
+                match expr(first)? {
                     Expr::NotNullAssert(passed) if *passed == receiver => {
                         Some(SafeSelector::Invoke {
-                            function: *target,
+                            function: *function,
                             receiver: first,
                             args: rest,
                         })
@@ -1096,7 +1100,7 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                     && body.safe_selector(*receiver, *call).is_none()
                 {
                     violations.push(format!(
-                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess on its receiver {receiver:?}, or a call that passes it first"
+                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess on its receiver {receiver:?}, or an invoke call that passes it first"
                     ));
                 }
             }
