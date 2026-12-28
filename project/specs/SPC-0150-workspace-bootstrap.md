@@ -415,7 +415,10 @@ compiled root:
   incomplete view (such as a KMP target whose classpath failed to
   resolve, or a test compilation with a failed test-only generator) does
   not suppress diagnostics on a complete sibling view of the same source
-  file. The same per-root claims classify files admitted after the
+  file. A Maven compilation with a declared generator output missing
+  after an interrupted or skipped generation phase uses this same
+  incomplete view even when dependency-list recovery resolves its
+  classpath. The same per-root claims classify files admitted after the
   initial scan. Membership merges across workspace roots and is
   recomputed on re-index, so files claimed by a complete synced
   compilation, including a merged nested build (REQ-9762), regain full

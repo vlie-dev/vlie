@@ -27,6 +27,8 @@ pub(super) struct RecoveredClasspaths {
     pub(super) compile: Classpaths,
     pub(super) test: Classpaths,
     pub(super) unresolved: Vec<Vec<String>>,
+    /// Whether the original model run reached dependency reporting.
+    pub(super) lifecycle_reached: Vec<bool>,
 }
 
 /// Recover each reactor module's compile and test classpaths from the model
@@ -51,6 +53,11 @@ pub(super) fn reactor_classpaths(
             report.map_or((None, None), |r| (r.list, r.tree))
         })
         .unzip();
+    let lifecycle_reached = lists
+        .iter()
+        .zip(&trees)
+        .map(|(list, tree)| list.is_some() || tree.is_some())
+        .collect();
     let mut unresolved: Vec<Vec<String>> = vec![Vec::new(); reactor.len()];
 
     let missed_indices: Vec<usize> = lists
@@ -124,6 +131,7 @@ pub(super) fn reactor_classpaths(
         compile: scoped(&["compile", "provided", "system"]),
         test: scoped(&[]),
         unresolved,
+        lifecycle_reached,
     })
 }
 

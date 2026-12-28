@@ -617,22 +617,26 @@ Generated sources, such as `target/generated-sources/` and
 `build/generated/`, are indexed for completion, navigation, and
 resolution, and their compilation errors are always reported. Maven sync
 assigns GMavenPlus-generated Java stubs to the main or test compilation
-according to the stub-generation or root-registration goal. Lints and
-compiler warnings on them are off unless `.vlie.toml` sets
-`[lint] generated = true`. Configure diagnostic groups, categories, and
-rules in `.vlie.toml` under `[lint.groups]`, `[lint.categories]`, and
-`[lint.rules]`. `vlie check --list-groups` shows each group's and
-theme's codes, whether each is on under your `.vlie.toml`, and which
-setting decided it (`--format json` for the same data as JSON).
-`[lint.rules]` entries accept either a severity string or a table with
-an optional `level` key and typed per-rule parameters (booleans,
-integers, strings, or string lists); a built-in rule accepts only
-parameters declared on its descriptor (none are declared on built-in
-rules), while extension rules pass typed parameters through unchecked.
-In a multi-folder editor workspace, each file uses the diagnostic
-settings of the deepest workspace folder containing it, or the first
-folder for files outside the workspace. Changes to the folder's
-`.vlie.toml` take effect without restarting the server.
+according to the stub-generation or root-registration goal. After a
+failed or skipped Maven generation phase, sync records unavailable
+protobuf, kapt, and Groovy stub outputs on the affected compilations, so
+unresolved generated declarations do not produce diagnostics even when
+their classpaths are recovered. Lints and compiler warnings on generated
+sources are off unless `.vlie.toml` sets `[lint] generated = true`.
+Configure diagnostic groups, categories, and rules in `.vlie.toml` under
+`[lint.groups]`, `[lint.categories]`, and `[lint.rules]`.
+`vlie check --list-groups` shows each group's and theme's codes, whether
+each is on under your `.vlie.toml`, and which setting decided it
+(`--format json` for the same data as JSON). `[lint.rules]` entries
+accept either a severity string or a table with an optional `level` key
+and typed per-rule parameters (booleans, integers, strings, or string
+lists); a built-in rule accepts only parameters declared on its
+descriptor (none are declared on built-in rules), while extension rules
+pass typed parameters through unchecked. In a multi-folder editor
+workspace, each file uses the diagnostic settings of the deepest
+workspace folder containing it, or the first folder for files outside
+the workspace. Changes to the folder's `.vlie.toml` take effect without
+restarting the server.
 
 Configurable diagnostics can be suppressed inline in Java and Kotlin
 source with Java `@SuppressWarnings`, Kotlin `@Suppress` (including

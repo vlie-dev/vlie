@@ -47,7 +47,7 @@ use build::{built_since_last_change, compile_processors, previous_roots};
 #[cfg(test)]
 use compiler::JavaLevel;
 use compiler::{source_root_config, source_root_config_impl};
-use generated::{dir_has_source, generated_roots};
+use generated::{dir_has_source, generated_roots, missing_generated_sources};
 use pom::{
     ReactorProject, module_coordinates, module_id, parse_reactor, reactor_member, read_pom_modules,
 };
@@ -176,7 +176,15 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         options.check_cancelled()?;
         let mut source_roots = project_info.roots.clone();
         ant::recover_copies(root, &project_info.source_copies, &mut source_roots);
-        for (dir, kind) in &project_info.custom_generated_dirs {
+        let declared_generated_dirs = project_info
+            .custom_generated_dirs
+            .iter()
+            .map(|(path, kind)| (path, *kind))
+            .chain(
+                project_info.lifecycle_generated_dirs.iter()
+                    .map(|output| (&output.path, output.kind)),
+            );
+        for (dir, kind) in declared_generated_dirs.clone() {
             let path = dir.to_string_lossy().into_owned();
             if dir.is_dir() && !source_roots.iter().any(|r| r.path == path) && dir_has_source(dir) {
                 source_roots.push(source_root_config_impl(&path, kind, true));
@@ -187,12 +195,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         let known: Vec<&Path> = source_roots
             .iter()
             .map(|r| Path::new(&r.path))
-            .chain(
-                project_info
-                    .custom_generated_dirs
-                    .iter()
-                    .map(|(dir, _)| dir.as_path()),
-            )
+            .chain(declared_generated_dirs.map(|(dir, _)| dir.as_path()))
             .chain(
                 project_info
                     .extra_executions
@@ -402,8 +405,20 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             }
             cp
         });
+        // Dependency recovery cannot prove that the original lifecycle ran.
+        // If it did not reach reporting, consult each declared output after
+        // all generation and compilation attempts have finished.
+        let generation_unverified =
+            !generate || (root_failed && !recovered.lifecycle_reached[index]);
         for compilation in &mut compilations {
             let slot = usize::from(compilation.name == "test");
+            let kind = if slot == 1 { "test" } else { "source" };
+            compilation.generated_sources_incomplete = generation_unverified
+                && missing_generated_sources(
+                    &project_info.lifecycle_generated_dirs,
+                    &project_info.roots,
+                    kind,
+                );
             let kotlin = &project_info.kotlin_options;
             // The effective POM already includes inherited plugin settings.
             compilation.kotlin_compiler_args = kotlin.executions[slot].clone();

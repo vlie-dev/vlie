@@ -212,7 +212,11 @@ they mutate shared Git, Maven, and Gradle caches:
   writing `.vlie/project.json` and stamping `.vlie/corpus-sync.stamp`
   with an XXH3-128 `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time
   over `crates/vlie-project`, sync-related `vlie-common` modules, and
-  `tools/vlie-capture`. A model is re-synced automatically on
+  `tools/vlie-capture`. The model includes available Maven generated
+  roots and compilation-specific flags for unavailable generator
+  outputs. The corpus check consumes the same incomplete-compilation
+  diagnostic contract as workspace bootstrap (REQ-7028, SPC-0150).
+  A model is re-synced automatically on
   `--resync`, when it doesn't load, when its stamp differs from the
   current fingerprint, or when any external archive or class directory
   in `jar_pool` or `modules[*].dependencies` is absent from disk
