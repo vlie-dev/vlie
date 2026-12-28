@@ -248,3 +248,96 @@ fn gradle_sync_records_android_variant_and_fallback_class_output_dirs() {
         Some(af_root.join("build/fallback-test-d").as_path())
     );
 }
+
+/// A Scala-only producer has no Java or Kotlin source roots, but its class
+/// directory must still reach a Kotlin compilation that reads it (#3040).
+#[test]
+fn scala_only_output_reaches_kotlin_compilation() {
+    let Ok(gradle) = which::which("gradle") else {
+        lacks("gradle on PATH", false);
+        return;
+    };
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, text: &str| {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'scala-output'\ninclude 'scala', 'kotlin'\n",
+    );
+    // The sync test needs the declared output directory, so no Scala compiler
+    // download is needed. The Scala/Kotlin sources are the compiler-verified
+    // reduction recorded in #3040.
+    write(
+        "scala/build.gradle",
+        "plugins { id 'scala' }\n tasks.named('compileScala') { enabled = false }\n",
+    );
+    write(
+        "scala/src/main/scala/probe/partner/Helper.scala",
+        "package probe.partner\ncase class DemoCaseClass(number: Int)\n\
+         object Helper { def value(): Int = 7 }\n",
+    );
+    let scala_output = root.join("scala/build/classes/scala/main");
+    std::fs::create_dir_all(&scala_output).unwrap();
+    // Model the Kotlin plugin's source set and compiler libraries without
+    // downloading the plugin, as the KMP model tests do.
+    write(
+        "kotlin/build.gradle",
+        r#"
+        configurations.create('jvmApiElements') {
+            canBeConsumed = true
+            canBeResolved = false
+            attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API))
+            attributes.attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category, Category.LIBRARY))
+        }
+        extensions.add('kotlin', new Expando(targets: [], sourceSets: [
+            new Expando(name: 'main', dependsOn: [],
+                kotlin: new Expando(srcDirs: [file('src/main/kotlin')]))
+        ]))
+        tasks.register('compileKotlin') {
+            ext.libraries = files(project(':scala').layout.buildDirectory.dir('classes/scala/main'))
+        }
+        "#,
+    );
+    write(
+        "kotlin/src/main/kotlin/probe/reader/Use.kt",
+        "package probe.reader\nimport probe.partner.DemoCaseClass\n\
+         import probe.partner.Helper\nfun use() = DemoCaseClass(Helper.value())\n",
+    );
+
+    let script = bundled_gradle_init_script().unwrap();
+    let output = Command::new(gradle)
+        .current_dir(&root)
+        .args(script.model_args(None))
+        .args(["--offline", "--no-daemon"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let model: ProjectConfig =
+        serde_json::from_slice(&std::fs::read(root.join(SYNC_OUTPUT)).unwrap()).unwrap();
+    assert!(model.failed_builds.is_empty(), "{:?}", model.failed_builds);
+    let kotlin = model.modules.iter().find(|m| m.id == ":kotlin").unwrap();
+    let main = kotlin
+        .compilations
+        .iter()
+        .find(|c| c.name == "main")
+        .unwrap();
+    assert!(main.classpath.iter().any(|entry| matches!(
+        entry,
+        super::super::config::ClasspathItem::Compilation { module, compilation }
+            if module == ":scala" && compilation == "main"
+    )));
+    assert!(
+        kotlin
+            .unanalyzed_outputs(&model, main)
+            .contains(&scala_output),
+        "Kotlin main must read the Scala class directory through its project dependency"
+    );
+}
