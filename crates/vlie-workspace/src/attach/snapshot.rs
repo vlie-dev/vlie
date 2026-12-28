@@ -211,7 +211,7 @@ pub(super) fn extract_root_tables(
             m.roots
                 .iter()
                 .map(|r| r.path.clone())
-                .chain(m.source_path.iter().flatten().cloned())
+                .chain(m.source_path_entries().into_iter().cloned())
                 .map(move |path| (path, encoding.clone()))
         })
         .filter(|(path, _)| encoded.insert(path.clone()))
@@ -225,7 +225,7 @@ pub(super) fn extract_root_tables(
             resolved
                 .modules
                 .iter()
-                .flat_map(|m| m.source_path.iter().flatten().cloned()),
+                .flat_map(|m| m.source_path_entries().into_iter().cloned()),
         )
         .collect();
     (source_roots, encodings, trusted_roots)

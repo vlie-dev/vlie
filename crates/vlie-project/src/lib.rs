@@ -24,6 +24,7 @@
 //! | Unknown built-in rule parameters fail with `InvalidRuleParam` | configuration, project-model or command-line parsing | REQ-3302 | `config::rules::tests::rejects_unknown_parameter_on_builtin_rule` |
 //! | Mistyped built-in rule parameters fail with `InvalidRuleParam` | configuration, project-model or command-line parsing | REQ-3302 | `config::rules::tests::rejects_wrong_parameter_type_on_builtin_rule` |
 //! | Extension-rule parameters pass through unchecked | configuration, project-model or command-line parsing | REQ-3303 | `config::rules::tests::passes_extension_rule_parameters_through_unchecked` |
+//! | A dependency tree after the effective POM is left out, and valid markup after its root is not | configuration, project-model or command-line parsing | REQ-9518 | `sync::maven::pom_tests::a_dependency_tree_appended_to_the_effective_pom_is_not_read` |
 
 mod cache_identity;
 pub mod config;

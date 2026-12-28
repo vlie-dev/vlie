@@ -383,7 +383,7 @@ pub(super) fn apply_fast_attach<D: Db>(
             incomplete,
             unbuilt,
             placements,
-            source_path_roots: BTreeMap::new(),
+            source_path_roots: Default::default(),
             on_source_path,
             captured: None,
         },

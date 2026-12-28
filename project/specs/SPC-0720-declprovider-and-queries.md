@@ -302,7 +302,8 @@ Key query invariants and contracts:
   `compilation_of_file` uses the file's explicit compilation. Without
   one, it falls back to the assigned module's `main` compilation when
   the workspace records no compilations or the recorded table holds that
-  `main`, and otherwise gives no compilation. `ClassViewKey::of_file`
+  `main`, and otherwise gives no compilation. A source path file reads
+  as a compilation whose source path holds it. `ClassViewKey::of_file`
   and `visible_types` both read it, so a file's lookups and its class
   view agree. A pooled read has no compilation and keeps source
   identities.

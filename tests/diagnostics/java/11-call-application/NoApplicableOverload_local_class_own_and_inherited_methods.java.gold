@@ -23,4 +23,4 @@ class LocalSelection {
 
 ## Diagnostics
   (count: 1)
-J11002    NoApplicableOverload                 No suitable method 'f' found for 'f(Arg)'. Adjust the argument types, or add a matching overload.  17:9..17:33   "new Local().f(new Arg())"
+J11002    NoApplicableOverload                 No suitable method 'f' found for 'f(Arg)'. Adjust the argument types, or add a matching overload.  17:20..17:33  ".f(new Arg())"

@@ -28,6 +28,8 @@
 //! | A transaction writes its durable manifest with a new file's permissions, never its directory's, which Windows refuses on a file | an error path that no source file can reach | REQ-0648 | `write::tests::the_manifest_has_the_permissions_of_a_new_file` |
 //! | A lint listing names the setting that decides each code's state | configuration, project-model or command-line parsing | REQ-6227 | `lint_listing::tests::a_listing_names_the_deciding_setting` |
 //! | Parsed `[lint.rules]` parameters flow into `DiagnosticsConfig` and are readable through `vlie_salsa` | configuration, project-model or command-line parsing | REQ-1285 | `config::tests::diagnostics_config_copies_rule_params` |
+//! | A compilation reads source path classes through its own source path alone, in entry order | configuration, project-model or command-line parsing | REQ-9509 | `tests/source_paths.rs::a_compilation_reads_the_classes_of_its_own_source_path_in_entry_order` |
+//! | A descriptor counts only for the compilation whose source path holds it | configuration, project-model or command-line parsing | REQ-6836 | `tests/source_paths.rs::a_descriptor_puts_only_the_compilation_whose_source_path_holds_it_in_its_module` |
 
 mod attach;
 mod baseline;

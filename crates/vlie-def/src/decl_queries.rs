@@ -365,14 +365,17 @@ fn visible_declarations<'db>(
     else {
         return candidates.iter().copied().collect();
     };
-    filter_module_visible(db, &module, candidates)
+    let reader = crate::canonical::compilation_of_file(db, from);
+    filter_module_visible(db, &module, reader.as_ref(), candidates)
 }
 
 /// Filter and rank `candidates` by the workspace module visibility of `module`
-/// (ADR-0387).
+/// (ADR-0387). A file of any module on the source path of `reader`, a
+/// compilation of `module`, ranks as the module's own.
 fn filter_module_visible<'db>(
     db: &'db dyn Db,
     module: &SmolStr,
+    reader: Option<&vlie_salsa::CompilationId>,
     candidates: &[TypeId<'db>],
 ) -> SmallVec<[TypeId<'db>; 1]> {
     let unrestricted = || candidates.iter().copied().collect();
@@ -389,12 +392,15 @@ fn filter_module_visible<'db>(
     let mut ranked: SmallVec<[(u32, TypeId<'db>); 1]> = candidates
         .iter()
         .filter_map(|&tid| {
-            let declaring_module = match tid.origin(db) {
-                DeclOrigin::Source(file) => assignments.module_of(db, file),
-                _ => None,
-            };
-            let rank = match declaring_module {
-                Some(m) if visibility.ranks.contains_key(&m) => *visible.get(&m)?,
+            let rank = match tid.origin(db) {
+                DeclOrigin::Source(file) => match assignments.module_of(db, file) {
+                    Some(m) if visibility.ranks.contains_key(&m) => {
+                        visible.get(&m).copied().or_else(|| {
+                            crate::source_path::own_distance(db, reader?, file).map(|_| 0)
+                        })?
+                    }
+                    _ => u32::MAX,
+                },
                 _ => u32::MAX,
             };
             Some((rank, tid))
@@ -453,36 +459,44 @@ pub(crate) fn compilation_distance(
 /// `Some(0)` within the same compilation, `Some(depth)` along `depends_on`
 /// edges in BFS order within the same module, `Some(u32::MAX)` across modules
 /// (where [`filter_module_visible`] ranks), and `None` when `from` doesn't
-/// see it. Across modules, see [`sees_other_module`]. A file no compilation
-/// owns ranks `Some(u32::MAX - 1)`: after every compilation of the module
-/// that sees it and before another module's declaration, because nothing
-/// says which compilation it is in.
+/// see it. Across modules, see [`sees_other_module`]. A file on `from`'s own
+/// source path that none of those reach ranks after every one of them, in the
+/// order of the source path's entries, and a source path file is seen only
+/// through a source path ([`crate::source_path`]). Any other file no
+/// compilation owns ranks `Some(u32::MAX - 1)`: after every compilation of
+/// the module that sees it and before another module's declaration, because
+/// nothing says which compilation it is in.
 fn compilation_id_distance(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
     from: &vlie_salsa::CompilationId,
-    declaring: FileId,
+    file: FileId,
 ) -> Option<u32> {
-    let Some(declaring) = compilations.compilation_of(db, declaring) else {
-        return Some(u32::MAX - 1);
+    let Some(declaring) = compilations.compilation_of(db, file) else {
+        return if vlie_salsa::is_source_path_file(db, file) {
+            crate::source_path::distance(db, compilations, from, file)
+        } else {
+            Some(u32::MAX - 1)
+        };
     };
     if *from == declaring {
         return Some(0);
     }
-    let table = compilations.compilations(db);
-    if from.module != declaring.module {
-        return sees_other_module(db, compilations, from, &declaring).then_some(u32::MAX);
-    }
-    own_module_closure(table, from)
-        .into_iter()
-        .find(|(id, _)| **id == declaring)
-        .map(|(_, depth)| depth)
+    let compiled = if from.module == declaring.module {
+        own_module_closure(compilations.compilations(db), from)
+            .into_iter()
+            .find(|(id, _)| **id == declaring)
+            .map(|(_, depth)| depth)
+    } else {
+        sees_other_module(db, compilations, from, &declaring).then_some(u32::MAX)
+    };
+    compiled.or_else(|| crate::source_path::own_distance(db, from, file))
 }
 
 /// The compilations of `from`'s own module that `from` reads, itself at
 /// depth 0 and each other at its BFS depth along `depends_on`, as javac
 /// reads `main` from `test` directly and never through another module.
-fn own_module_closure<'t>(
+pub(crate) fn own_module_closure<'t>(
     table: &'t std::collections::BTreeMap<vlie_salsa::CompilationId, vlie_salsa::Compilation>,
     from: &'t vlie_salsa::CompilationId,
 ) -> Vec<(&'t vlie_salsa::CompilationId, u32)> {
@@ -529,7 +543,7 @@ fn own_module_closure<'t>(
 /// module is, sees and is seen by every module, as [`filter_module_visible`]
 /// ranks it. Only direct edges count, as that ranking reads only a module's
 /// own dependencies.
-fn sees_other_module(
+pub(crate) fn sees_other_module(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
     from: &vlie_salsa::CompilationId,
@@ -754,7 +768,7 @@ pub fn resolve_type_id_in_view<'db>(
             }
             None => candidates,
         };
-        if let Some(&tid) = filter_module_visible(db, &comp.module, filtered).first() {
+        if let Some(&tid) = filter_module_visible(db, &comp.module, Some(comp), filtered).first() {
             return Some(crate::canonical_in_view(db, view, tid));
         }
     }

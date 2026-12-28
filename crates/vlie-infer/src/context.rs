@@ -1521,8 +1521,9 @@ impl<'db> InferenceContext<'db> {
 
     /// The selection of the member a Java call or field access `expr` names:
     /// the `.` before the member's name through the name, where javac reports
-    /// a diagnostic about the selected member (ADR-0531). A name with no `.`
-    /// before it, as in `obj.<T>m()` or an unqualified call, is its own range.
+    /// a diagnostic about the selected member (ADR-0531), with any explicit
+    /// type arguments between them. A name with no `.` before it, as in an
+    /// unqualified call, is its own range.
     pub(crate) fn member_selection_range(&self, expr: ExprId<'db>) -> Option<rowan::TextRange> {
         let name = *self.bwsm.source_map.member_names.get(&expr)?;
         Some(

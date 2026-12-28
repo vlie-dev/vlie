@@ -28,6 +28,7 @@
 //! | `KotlinCompletionMode::UntilFirstLambda` commits fork points, fixes input variables, and holds non-function upper-bounded postponed outputs open. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_until_first_lambda_mode_resolves_forks_fixes_inputs_and_holds_non_function_outputs` |
 //! | `KotlinCompletionMode::PclaPostponedCall` commits fork points, fixes constrained variables, and leaves unconstrained or declared-bound-only variables open. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_pcla_postponed_call_mode_resolves_forks_fixes_constrained_and_leaves_unconstrained_open` |
 //! | K2's completion-mode calculator selects `Full` versus `Partial` by return-type variance and integer-literal bounds. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::completion_mode_calculator_follows_k2_variance_and_ilt_rules` |
+//! | A diamond gives a thrown class parameter the `throws` bound for a class read from a class file and not for one read from source or the source path. | configuration, project-model or command-line parsing | REQ-5888 | `tests/java_diamonds.rs::a_source_path_class_is_source_only_to_the_compilation_that_reads_it_there` |
 
 mod abstract_members;
 mod castability;

@@ -373,10 +373,21 @@ compiled root:
   declarations take precedence), assigned to its module, and assigned to
   no compilation.
 - The `SourcePaths` Salsa input records both the set of source-path
-  files and each module's logical source-path roots (REQ-9509).
-- Source-path files resolve as types for the module's compiled files —
-  including types declared under a package or name mismatched to their
-  file path (for example, `q.A` in `p/A.java`).
+  files and each module's logical source-path roots (REQ-9509). A
+  compilation whose own `java_compiler_args` give it another source path
+  than its module's, or none, has its own entry
+  (`SourcePaths::by_compilation`). `SourcePaths::entries_of_compilation`
+  reads that entry first, then the module's. `SourcePaths::default` is
+  the source path of a file or compilation no build module owns, so a
+  build module given no source path has none. Guava's `compile-java9`
+  execution passes `-sourcepath src` for the module descriptor beside a
+  default compilation that passes `-sourcepath doesnotexist`, so the
+  descriptor lies on its source path and `J25047` stays silent.
+- Source-path files resolve as types for the compiled files whose
+  compilation has them on its source path, in the order of its entries,
+  or depends on a compilation that has (`SPC-0600`) — including types
+  declared under a package or name mismatched to their file path (for
+  example, `q.A` in `p/A.java`).
 - Source-path files emit no diagnostics in `all_diagnostics` (including
   cases where `javac` under default `-implicit:class` attributes them),
   are excluded from `J05001` and `J05003` duplicate checks, and

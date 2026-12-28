@@ -725,6 +725,44 @@ fn the_kotlin_properties_give_the_language_and_api_version() {
 }
 
 #[test]
+fn a_dependency_tree_appended_to_the_effective_pom_is_not_read() {
+    let project = |name: &str| {
+        format!(
+            "<project><groupId>g</groupId><artifactId>{name}</artifactId><version>1</version>\
+             <build><directory>/r/{name}/target</directory></build></project>"
+        )
+    };
+    let tree = "g:a:jar:1\n+- org.slf4j:slf4j-api:jar:1.7.30:compile\n\\- x:y:jar:2:test\n";
+    let names = |xml: &str| -> Vec<String> {
+        parse_reactor(xml)
+            .into_iter()
+            .map(|p| p.coordinates.1)
+            .collect()
+    };
+    assert_eq!(names(&format!("{}\n{tree}", project("a"))), ["a"]);
+    let reactor = format!(
+        "<projects>{}{}</projects>\n{tree}{tree}",
+        project("a"),
+        project("b")
+    );
+    assert_eq!(names(&reactor), ["a", "b"]);
+
+    // Markup a valid document may hold after its root stays part of it.
+    let comment = "\n<!-- ends </project> and </projects> -->\n";
+    assert_eq!(names(&format!("{}{comment}", project("a"))), ["a"]);
+    assert_eq!(names(&format!("{}{comment}{tree}", project("a"))), ["a"]);
+    // The root's end is found whatever prefix the root has, and wherever its
+    // line starts in bytes.
+    let prefixed = format!(
+        "<!-- \u{e9}\u{4e16} -->\n<m:projects xmlns:m=\"urn:m\">{}<!-- \u{e9} --></m:projects>",
+        project("a")
+    );
+    assert_eq!(names(&prefixed), ["a"]);
+    assert_eq!(names(&format!("{prefixed}{tree}")), ["a"]);
+    assert!(names(&format!("<projects>{}{tree}", project("a"))).is_empty());
+}
+
+#[test]
 fn parse_reactor_records_default_and_custom_class_output_directories() {
     let default_xml = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
         <groupId>com.example</groupId>

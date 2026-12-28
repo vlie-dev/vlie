@@ -58,7 +58,9 @@
 //!   it, and the javac options its compilation takes besides `options:`, in
 //!   `options:`'s grammar, so a fixture whose files each name a build module
 //!   holds one compilation per module, each with its own options; the
-//!   verdict compiles each module apart, with its options.
+//!   verdict compiles each module apart, with its options. It also takes
+//!   `-sourcepath`, a directory such as `sourcepath/app` that the module
+//!   reads in place of `sourcepath/`.
 //! - `test-modules:` names the build modules, as `// MODULE:` lines name
 //!   them and separated by commas or spaces, whose compilation compiles
 //!   tests, as a project model marks a `test` source set: the harness gives
@@ -122,6 +124,11 @@ pub const VALUE_OPTIONS: &[&str] = &[
     "-cp",
     "--class-path",
 ];
+
+/// The options `module-options:` alone takes: a build module's own source
+/// path, a directory below the fixture's `sourcepath/`, in place of
+/// `sourcepath/` itself.
+const MODULE_VALUE_OPTIONS: &[&str] = &["-sourcepath", "--source-path"];
 
 /// The prefixes of the javac options an `options:` header takes with their
 /// value in their own word.
@@ -487,7 +494,8 @@ fn parse_options(
             out.push(word.to_string());
             continue;
         }
-        if !VALUE_OPTIONS.contains(&name) {
+        let own_source_path = key == "module-options" && MODULE_VALUE_OPTIONS.contains(&name);
+        if !own_source_path && !VALUE_OPTIONS.contains(&name) {
             return Err(format!(
                 "`{key}:` takes {}, `-Werror`, `-nowarn` and options starting {}, found {word:?}",
                 VALUE_OPTIONS.join(", "),

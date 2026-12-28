@@ -174,9 +174,14 @@ fixed.
   (`declared_signature`) avoids drift across parallel bytecode rules
   (varargs flags, generic detection, capture-before-substitution, target
   typing, and `J10002`/`J10003`/`J11003` reporting) and prevents origin
-  quirks from leaking through a trait, guaranteeing identical verdicts
-  across all origins (`REQ-5843`). Any class-file signature shape or
-  origin discrepancy (such as bridge or vararg flags) is resolved in
+  quirks from leaking through a trait, so a call gets the same verdict
+  whatever the origin of its method (`REQ-5843`). One difference is
+  javac's own and stays: a diamond gives the `throws` bound to a class
+  type parameter that a member throws only when the compilation reads
+  the class from a class file (`class_file_thrown_params`, `SPC-0570`,
+  `REQ-5888`), because javac's class reader marks that variable and its
+  source reader doesn't. Any other class-file signature shape or origin
+  discrepancy (such as bridge or vararg flags) is resolved in
   `Candidate` construction and `DeclProvider` rather than in separate
   selection, inference, or checking paths. Class-file signatures are
   memoized per `ClassViewKey` in the declaration queries, so `Candidate`
@@ -349,25 +354,25 @@ fixed.
   type's parameters as proper types, so `second_search_runs`
   (`proper_may_be_subclass_of`) decides a type variable rigid in the
   body through each of its declared bounds as written
-  (`declared_bounds_as_written`), a capture through its upper bound and
-  an intersection through any of its components (JLS 4.10.2,
-  `REQ-5887`). A bound that resolves to nothing, such as a local class's
-  bound naming a local class (itself included) or the enclosing method's
-  type variable, or a class no import provides, rules nothing out, and
-  neither does a type variable whose declaration can't be read:
-  `Objects::equals` waiting in `fn2(Objects::equals)` for
-  `<A, B, C> Fn2<A, B, C> fn2(Fn2<A, B, C>)`, with `A` resolved to an
-  unbounded `S` or to a capture of `?`, finds only the static
-  `equals(Object, Object)`, because `S` is no `Objects`, and its
-  `boolean` result bounds `C`. A first parameter that names a variable
-  inference still decides is not ruled out (`may_be_subclass_of`), and
-  overload applicability of an exact reference
-  (`exact_method_ref_meets`) reads `may_be_subclass_of` alone, because a
-  candidate's uninstantiated type parameters share their owner with the
-  body's own in a recursive call. Returning two maximally specific
-  methods in either search (`search_is_ambiguous`) or matching both
-  searches without a unique static-only or instance-only winner (for
-  example, `Function<Integer, String> = Integer::toString`) yields
+  (`declared_bounds_as_written`), or through `Object` when it declares
+  none (JLS 4.4), a capture through its upper bound and an intersection
+  through any of its components (JLS 4.10.2, `REQ-5887`). A bound that
+  resolves to nothing, such as a local class's bound naming a local
+  class (itself included) or the enclosing method's type variable, or a
+  class no import provides, rules nothing out, and neither does a type
+  variable whose declaration can't be read: `Objects::equals` waiting in
+  `fn2(Objects::equals)` for `<A, B, C> Fn2<A, B, C> fn2(Fn2<A, B, C>)`,
+  with `A` resolved to an unbounded `S` or to a capture of `?`, finds
+  only the static `equals(Object, Object)`, because `S` is no `Objects`,
+  and its `boolean` result bounds `C`. A first parameter that names a
+  variable inference still decides is not ruled out
+  (`may_be_subclass_of`), and overload applicability of an exact
+  reference (`exact_method_ref_meets`) reads `may_be_subclass_of` alone,
+  because a candidate's uninstantiated type parameters share their owner
+  with the body's own in a recursive call. Returning two maximally
+  specific methods in either search (`search_is_ambiguous`) or matching
+  both searches without a unique static-only or instance-only winner
+  (for example, `Function<Integer, String> = Integer::toString`) yields
   `Declaration::Ambiguous` and reports `J08045`
   (`MethodReferenceAmbiguous`).
 - A type variable or intersection contributes one candidate set across
@@ -385,6 +390,13 @@ fixed.
   (`substitute_type_params`) replaces only type parameters owned by the
   declaring class `owner`, leaving captured enclosing method and class
   type parameters untouched.
+- **Members of an inner class**: A class file's member resolves a type
+  variable that is neither its own nor its class's as one of a class
+  around it (`class_type_variable`), also when its class declares no
+  type parameter. `Candidate::of` then reads the parameter types, the
+  type parameters' bounds and the thrown types through the receiver's
+  enclosing type and, for an inherited member, through the enclosing
+  type its supertype has (`substitute_enclosing`, `REQ-5889`).
 - **Implicit-self calls (JLS §15.12.1)**:
   `implicit_self_type_args_for_owner` walks `parameterized_supertypes`
   from the enclosing class's identity instantiation and supplies
@@ -453,11 +465,12 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   projection for Java `var` declarations. `project_captures` applies the
   same projection to selected capture sites, tracking each projected
   F-bounded capture's `CAPTURE_SELF` placeholder so direct type-argument
-  self-references project to `?` (`TypeArg::Star`) and non-argument
-  self-references (such as an array element `B[]`) project to
-  `java.lang.Object` (yielding e.g. `? extends Object[]`), while
-  unprojected nested captures retain their own self-placeholders. A
-  lower bound mentioning a projected capture yields an unbounded
+  self-references project to `?` (`TypeArg::Star`), so the capture of
+  `?` for `T extends Builder<T>` projects to `Builder<?>` (`REQ-5890`),
+  and non-argument self-references (such as an array element `B[]`)
+  project to `java.lang.Object` (yielding e.g. `? extends Object[]`),
+  while unprojected nested captures retain their own self-placeholders.
+  A lower bound mentioning a projected capture yields an unbounded
   wildcard. Java lambda results and joined method reference returns
   retain captures throughout joint constraint solving, including
   dependent bounds and containment. `type_method_ref` and
@@ -487,6 +500,10 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   bounded only from below widen to the enclosing call (`REQ-2450`),
   nested declared bounds constrain the joint solve (`REQ-5731`), and
   conflicting pinned variables report incompatible bounds (`REQ-2452`).
+- `result_leaves` (`walk/overload.rs`) splits a conditional into its
+  operands only where it is no numeric conditional: one whose operands
+  are both numeric, a literal still at its default type included, is one
+  result of their promoted type (JLS 15.25.2, `REQ-4501`).
 - **Nested-call exclusion rules**: A nested Java generic invocation does
   not retain a `NestedCall` problem or join the enclosing call's bound
   set when: (a) its own arguments are already contradictory (it reports

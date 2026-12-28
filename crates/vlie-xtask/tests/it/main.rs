@@ -14,6 +14,7 @@ mod release_archives;
 mod release_pgo;
 mod release_smoke;
 mod release_workflow;
+mod stub_checks;
 mod support;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner

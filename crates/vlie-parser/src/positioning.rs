@@ -301,7 +301,8 @@ pub fn clause_keyword(list: &SyntaxNode) -> Option<SyntaxToken> {
 
 /// Widens the range of a selected member's name to take in the `.` that
 /// selects it, which a member selection error covers because javac reports it
-/// at the `.` (ADR-0531).
+/// at the `.` (ADR-0531). Explicit type arguments written between the two, as
+/// in `obj.<T>m()`, are taken in as well.
 ///
 /// A name no `.` precedes, such as a simple name, keeps its range.
 pub fn member_selection(root: &SyntaxNode, name: TextRange) -> TextRange {
@@ -311,7 +312,18 @@ pub fn member_selection(root: &SyntaxNode, name: TextRange) -> TextRange {
     let Some(first) = first_significant(root, name) else {
         return name;
     };
-    match significant_token_before(root, first.text_range().start()) {
+    let before = significant_token_before(root, first.text_range().start());
+    let type_arguments = before.as_ref().and_then(|last| {
+        last.parent_ancestors()
+            .take_while(|n| n.text_range().end() == last.text_range().end())
+            .filter(|n| n.kind() == SyntaxKind::TYPE_ARG_LIST)
+            .last()
+    });
+    let selector = match type_arguments {
+        Some(list) => significant_token_before(root, list.text_range().start()),
+        None => before,
+    };
+    match selector {
         Some(dot) if dot.kind() == SyntaxKind::DOT => {
             TextRange::new(dot.text_range().start(), name.end())
         }
@@ -582,6 +594,22 @@ mod tests {
         let root = root(source);
         let range = member_selection(&root, range_of(source, "stop"));
         assert_eq!(&source[range], ". stop");
+    }
+
+    #[test]
+    fn a_selected_name_takes_in_its_type_arguments() {
+        let source = "class A { void f(A a) { a . <List<List<B>>> m(); } }\n";
+        let root = root(source);
+        let range = member_selection(&root, range_of(source, "m()"));
+        assert_eq!(&source[range], ". <List<List<B>>> m()");
+    }
+
+    #[test]
+    fn a_name_after_a_parameterized_type_keeps_its_range() {
+        let source = "class A { java.util.List<List<B>> field; }\n";
+        let root = root(source);
+        let range = member_selection(&root, range_of(source, "field"));
+        assert_eq!(&source[range], "field");
     }
 
     #[test]

@@ -13,11 +13,9 @@ use std::sync::Arc;
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{FileId, Language};
-use vlie_def::{FileAstId, Item, Modifiers, TypeParam, TypeRef, Visibility};
+use vlie_def::{CompilationScope, FileAstId, Item, Modifiers, TypeParam, TypeRef, Visibility};
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, SourceFile};
-
-use crate::compilation_scope::CompilationScope;
 
 /// One Kotlin package within one compilation scope (a module's compilation).
 #[salsa::interned]

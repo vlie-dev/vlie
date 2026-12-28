@@ -17,4 +17,4 @@ class Counts {
 
 ## Diagnostics
   (count: 1)
-J11002    NoApplicableOverload                 No suitable method 'm' found for 'm(String)'. Adjust the argument types, or add a matching overload.  12:9..12:37   "this.<String, Integer>m("x")"
+J11002    NoApplicableOverload                 No suitable method 'm' found for 'm(String)'. Adjust the argument types, or add a matching overload.  12:13..12:37  ".<String, Integer>m("x")"

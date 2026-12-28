@@ -251,6 +251,29 @@ fn joined_path(dir: &str, relative: &str) -> Option<smol_str::SmolStr> {
     Some(parts.join("/").into())
 }
 
+/// The source path `module-options:` gives the compilation of a build module
+/// in place of the fixture's `sourcepath/`, as logical paths.
+fn own_source_paths(
+    header: &FixtureHeader,
+) -> BTreeMap<vlie_salsa::CompilationId, Option<Vec<smol_str::SmolStr>>> {
+    header
+        .module_options
+        .iter()
+        .filter_map(|(module, words)| {
+            let entries = vlie_salsa::JavacOptions::parse(words).source_path?;
+            let entries = entries
+                .iter()
+                .map(|entry| smol_str::SmolStr::new(entry.to_string_lossy()))
+                .collect();
+            let id = vlie_salsa::CompilationId {
+                module: module.into(),
+                name: "main".into(),
+            };
+            Some((id, Some(entries)))
+        })
+        .collect()
+}
+
 fn descriptor_dirs(files: &[FixtureFile]) -> Vec<&str> {
     files
         .iter()
@@ -455,6 +478,7 @@ impl GoldWriter {
             !source_files.is_empty(),
             "fixture must contain at least one file"
         );
+        let own_source_paths = own_source_paths(&header);
         // The source path files follow every compiled file, so a compiled
         // declaration wins a name both declare, and belong to the fixture's
         // compilation's source path.
@@ -473,8 +497,9 @@ impl GoldWriter {
                 .filter_map(|f| f.module_id.as_deref())
                 .map(|id| (smol_str::SmolStr::new(id), entries.clone()))
                 .collect();
-            let paths =
-                vlie_salsa::SourcePaths::new(db.db(), by_module, Some(entries), on_source_path);
+            let paths = vlie_salsa::SourcePaths::builder(by_module, Some(entries), on_source_path)
+                .by_compilation(own_source_paths.clone())
+                .new(db.db());
             vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
         }
         // A `source:` fixture compiles with `-source` and no `--release`, so
@@ -694,6 +719,7 @@ impl GoldWriter {
             .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript));
         let per_module_compilations = !header.test_modules.is_empty()
             || !header.no_stdlib_modules.is_empty()
+            || !own_source_paths.is_empty()
             || !module_assignments.is_empty() && (has_kotlin || has_any_output_dir);
         if per_module_compilations {
             let id = |module: &str| vlie_salsa::CompilationId {

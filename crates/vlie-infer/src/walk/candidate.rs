@@ -464,20 +464,14 @@ impl<'db> Candidate<'db> {
             ),
             None => t,
         };
-        // A parameter typed by an enclosing class's type parameter takes its
-        // argument from the receiver's enclosing type, so `setFirst(1)` on an
-        // `Outer<String>.Inner` meets `String`, or, for a member the receiver
-        // inherits from an inner supertype, from the enclosing type that
-        // supertype has.
-        let outers = [
-            receiver.and_then(|r| match r.ty.kind(ctx.db) {
-                TypeKind::Applied { outer, .. } => *outer,
-                _ => None,
-            }),
-            owner
-                .zip(receiver)
-                .and_then(|(owner, r)| super::resolve::inherited_enclosing_type(ctx, owner, r.ty)),
-        ];
+        // A parameter, a type parameter's bound or a thrown type that names an
+        // enclosing class's type parameter takes its argument from the
+        // receiver's enclosing type.
+        let enclosing = owner
+            .zip(receiver)
+            .map(|(owner, r)| super::resolve::EnclosingTypes::of(ctx, owner, r.ty))
+            .unwrap_or_default();
+        let read = |t: Type<'db>| enclosing.substitute(ctx.db, substitute(t));
         // A Java call meets Java parameter types, which have no nullness
         // (JLS 4.1), whatever the reading of an enclosing class's type
         // variable left on one: a `@Nullable E` argument fits an `E`
@@ -486,9 +480,7 @@ impl<'db> Candidate<'db> {
             .params
             .into_iter()
             .map(|p| {
-                let p = outers.iter().fold(substitute(p), |p, outer| {
-                    crate::context::substitute_enclosing(ctx.db, *outer, p)
-                });
+                let p = read(p);
                 if java
                     && matches!(
                         p.kind(ctx.db),
@@ -508,7 +500,7 @@ impl<'db> Candidate<'db> {
             bounds: own
                 .bounds
                 .into_iter()
-                .map(|bounds| bounds.into_iter().map(substitute).collect())
+                .map(|bounds| bounds.into_iter().map(read).collect())
                 .collect(),
             ..own
         });
@@ -528,7 +520,7 @@ impl<'db> Candidate<'db> {
             varargs: declared.varargs,
             polymorphic_signature: java && declared.polymorphic_signature,
             throws: declared.throws,
-            thrown: declared.thrown.into_iter().map(substitute).collect(),
+            thrown: declared.thrown.into_iter().map(read).collect(),
             accessible,
             is_abstract,
             cls_subst,
@@ -1212,11 +1204,10 @@ pub(super) fn expression_body_result<'db>(
     Some(CandidateResult::inferred(ctx, sf, callee))
 }
 
-/// The indices of the type parameters of `signature` its `throws` clause
-/// names (JLS 18.1.3), a source file writing the bare name and a class file
-/// a type variable.
-fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
-    let named: Vec<&str> = signature
+/// The bare names in the `throws` clause of `signature`, among them each type
+/// variable it throws.
+fn thrown_names(signature: &DeclaredSignature) -> impl Iterator<Item = &str> {
+    signature
         .throws
         .iter()
         .filter_map(|t| match t.unannotated() {
@@ -1229,7 +1220,65 @@ fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
             TypeRef::TypeVariable { name, .. } => Some(name.as_str()),
             _ => None,
         })
-        .collect();
+}
+
+/// The indices of `class_params`, the type parameters of `class`, that a
+/// member's `throws` clause names, when `class` reaches this compilation as a
+/// class file; none for a class the compilation reads from source, its own or
+/// one on its source path, and none in Kotlin, which has no `throws` bound.
+///
+/// JLS 18.1.3 gives the `throws` bound only to a type parameter of the
+/// invoked method, so a diamond's class parameter never takes it. javac
+/// follows that for a source declaration (`MemberEnter` marks a variable the
+/// method itself declares), but its class reader marks every variable a
+/// member's signature throws, the class's included. A diamond of a class
+/// from a jar or another module then infers `RuntimeException` where the
+/// same source in one compilation infers `Exception`.
+pub(super) fn class_file_thrown_params<'db>(
+    ctx: &InferenceContext<'db>,
+    class: TypeId<'db>,
+    class_params: &[vlie_def::TypeParamDecl],
+) -> Vec<u16> {
+    // A thrown type variable is a subtype of `Throwable` (JLS 8.4.6), so it
+    // has a bound, which most class parameters don't.
+    if !super::flow::is_java(ctx) || class_params.iter().all(|p| p.bounds.is_empty()) {
+        return Vec::new();
+    }
+    let class_file = match class.origin(ctx.db) {
+        DeclOrigin::Bytecode => true,
+        DeclOrigin::Source(file) => !vlie_def::reads_from_source(ctx.db, ctx.file, file),
+        _ => false,
+    };
+    if !class_file {
+        return Vec::new();
+    }
+    let mut thrown = vec![false; class_params.len()];
+    for member in ctx.type_decl(class).members(ctx.db).iter() {
+        let Some(signature) = declared_signature(ctx.db, ctx.view, class, member.member_index)
+        else {
+            continue;
+        };
+        for name in thrown_names(&signature) {
+            // A type parameter of the member shadows the class's (JLS 6.4.1).
+            if signature.type_params.iter().any(|(own, _)| own == name) {
+                continue;
+            }
+            if let Some(index) = class_params.iter().position(|p| p.name.as_str() == name) {
+                thrown[index] = true;
+            }
+        }
+    }
+    (0u16..)
+        .zip(thrown)
+        .filter_map(|(index, thrown)| thrown.then_some(index))
+        .collect()
+}
+
+/// The indices of the type parameters of `signature` its `throws` clause
+/// names (JLS 18.1.3), a source file writing the bare name and a class file
+/// a type variable.
+fn throws_type_params(signature: &DeclaredSignature) -> Vec<u16> {
+    let named: Vec<&str> = thrown_names(signature).collect();
     signature
         .type_params
         .iter()

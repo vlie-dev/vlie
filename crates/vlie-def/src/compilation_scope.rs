@@ -9,7 +9,7 @@ use vlie_salsa::{CompilationId, Db, FileId};
 
 /// The files javac compiles in one run, as the project model groups them.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) enum CompilationScope {
+pub enum CompilationScope {
     /// A compilation the model records.
     Compilation(CompilationId),
     /// A build module the model gives no compilations.
@@ -21,7 +21,7 @@ pub(crate) enum CompilationScope {
 impl CompilationScope {
     /// The compilation scope `file` belongs to: its recorded compilation, else
     /// its build module, else the workspace.
-    pub(crate) fn of(db: &dyn Db, file: FileId) -> Self {
+    pub fn of(db: &dyn Db, file: FileId) -> Self {
         if let Some(id) = db
             .file_compilations()
             .and_then(|fc| fc.compilation_of(db, file))
@@ -36,7 +36,7 @@ impl CompilationScope {
 }
 
 /// Whether `file` and `other` compile in one javac run.
-pub(crate) fn same_compilation(db: &dyn Db, file: FileId, other: FileId) -> bool {
+pub fn same_compilation(db: &dyn Db, file: FileId, other: FileId) -> bool {
     CompilationScope::of(db, file) == CompilationScope::of(db, other)
 }
 

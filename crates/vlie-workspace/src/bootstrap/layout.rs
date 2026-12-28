@@ -154,11 +154,11 @@ impl SourceLayout {
         for (idx, module) in modules.iter().enumerate() {
             if idx == catch_all_index {
                 for module in modules {
-                    let (Some(id), Some(entries)) = (&module.id, &module.source_path) else {
+                    let Some(id) = &module.id else {
                         continue;
                     };
                     let versions = source_path_target_versions(module, scan.default_versions);
-                    for entry in entries {
+                    for entry in module.source_path_entries() {
                         claims.push(RootClaim {
                             root: Vfs::canonical_path(entry),
                             filter: SourceFilter::default(),

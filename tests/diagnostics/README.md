@@ -112,7 +112,9 @@ The fixture can also open with `//!` header lines:
   `// MODULE: :app -> …` line names javac options of its own, after the
   fixture's `options:`, so a fixture whose files each name their build
   module and its dependencies holds one compilation per module; the
-  verdict compiles each module apart with its options.
+  verdict compiles each module apart with its options. Its
+  `-sourcepath sourcepath/app` gives the module that directory as its
+  source path in place of `sourcepath/`.
 - `//! test-modules: :a-test` names the build modules, as `// MODULE:`
   lines name them and separated by commas or spaces, whose compilation
   compiles tests, as a project model marks a `test` source set. The

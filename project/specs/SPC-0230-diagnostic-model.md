@@ -362,7 +362,7 @@ erroneous construct and contain `javac`'s reported position:
   `permits` through the end of the clause list.
 - `catch_clause_header`: from `catch` through `)`.
 - `member_selection`: widens a selected member name to include its
-  preceding `.`.
+  preceding `.` and any explicit type arguments between the two.
 - `javac_expression_position`: computes `javac`'s tree position (such as
   the binary operator in `a + 1;` for `J01073`).
 

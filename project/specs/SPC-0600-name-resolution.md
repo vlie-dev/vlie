@@ -636,6 +636,16 @@ backbone:
   once, so every compilation that refines it resolves one declaration
   (`REQ-2547`). Where a compilation sees an `expect` class and its
   `actual`, the `actual` alone is a candidate.
+- A source path file belongs to no compilation, and a compilation sees
+  it only through a source path (`vlie-def`'s `source_path`, REQ-9509).
+  On the compilation's own source path, its own or else its module's, it
+  ranks after every declaration of a compilation the reader depends on,
+  in the order of the entries. On the source path of a compilation the
+  reader depends on, it comes from that compilation's output and ranks
+  last. A compilation given no source path, or an empty one, sees
+  neither its siblings' source path files nor its module's. A source
+  path file itself reads as a compilation whose source path holds it,
+  the module's `main` first.
 - Across modules, a compilation edge to a Kotlin multiplatform source
   set reads that set and the sets it refines, and no sibling target's.
   An edge to a shared source set stands for the module's metadata and

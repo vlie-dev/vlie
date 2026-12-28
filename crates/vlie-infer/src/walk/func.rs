@@ -1220,10 +1220,12 @@ pub(super) fn may_be_subclass_of<'db>(
 /// the body under inference and a capture are proper types there. Their
 /// bounds decide them (JLS 4.10.2): a capture through its upper bound, an
 /// intersection through any of its components, and a rigid type variable
-/// through each of its declared bounds as written. An unbounded `S` is no
-/// `Objects`, so `Objects::equals` against `(S, Object) -> C` finds the
-/// static `equals(Object, Object)` alone, without also finding
-/// `Object.equals(Object)` on an `S` receiver.
+/// through each of its declared bounds as written. A variable that declares
+/// none has the bound `Object` (JLS 4.4), so `Object::toString` over a
+/// `Stream<T>` finds `Object.toString()` on a `T` receiver, while an
+/// unbounded `S` is no `Objects`, so `Objects::equals` against
+/// `(S, Object) -> C` finds the static `equals(Object, Object)` alone,
+/// without also finding `Object.equals(Object)` on an `S` receiver.
 ///
 /// [`may_be_subclass_of`] decides any other part, so a bound that didn't
 /// resolve, such as a local class's bound naming a local class or the
@@ -1258,6 +1260,10 @@ fn proper_may_be_subclass_of<'db>(
                 match crate::declared_bounds::declared_bounds_as_written(
                     db, ctx.view, *owner, *index,
                 ) {
+                    Some(bounds) if bounds.is_empty() => {
+                        vlie_def::resolve_type_id_from(db, ctx.file, "java.lang", "Object")
+                            == Some(class)
+                    }
                     Some(bounds) => {
                         pending.extend(bounds);
                         false

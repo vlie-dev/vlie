@@ -53,6 +53,6 @@ class User {
 ## Diagnostics
   (count: 4)
 J04001    InaccessibleMember                   'm' has private access in 'Owner' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  39:9..39:23   "p.Owner.m("x")"
-J11002    NoApplicableOverload                 No suitable method 'n' found for 'n(String)'. Adjust the argument types, or add a matching overload.  41:9..41:23   "p.Owner.n("x")"
-J11002    NoApplicableOverload                 No suitable method 'two' found for 'two(String)'. Adjust the argument types, or add a matching overload.  43:9..43:25   "p.Owner.two("x")"
+J11002    NoApplicableOverload                 No suitable method 'n' found for 'n(String)'. Adjust the argument types, or add a matching overload.  41:16..41:23  ".n("x")"
+J11002    NoApplicableOverload                 No suitable method 'two' found for 'two(String)'. Adjust the argument types, or add a matching overload.  43:16..43:25  ".two("x")"
 J11003    ArgumentTypeMismatch                 Argument 1 of 'lone' requires 'String' but 'int' was passed. Convert the argument, or pick a matching overload.  45:22..45:23  "1"

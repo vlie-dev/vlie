@@ -15,8 +15,10 @@
 //! | Deletion clears the old input before recreation registers a fresh one. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
 //! | A cancelled task stops every clone its workers made of its handle. | concurrency or cancellation | REQ-0788 | `cancellation::tests::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
+//! | A compilation reads its own source path, then its build module's, and the default only when no build module owns it. | pure data structure or algorithm | REQ-9509 | `inputs::tests::a_compilation_of_no_build_module_reads_the_default_source_path` |
 //! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
 //! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `rule_params::tests::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
+//! | A rebuilt database keeps every input, a compilation's explicitly absent source path included. | incremental recomputation | REQ-9509 | `db::rebuild::tests::a_rebuild_copies_every_singleton_handle` |
 
 use std::path::Path;
 

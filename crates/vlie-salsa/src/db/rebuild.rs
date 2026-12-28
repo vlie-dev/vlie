@@ -122,12 +122,13 @@ impl VlieDatabase {
             self.module_placements()
                 .map(|old| ModulePlacements::new(db, old.by_file(self).clone())),
             self.source_paths().map(|old| {
-                SourcePaths::new(
-                    db,
+                SourcePaths::builder(
                     old.by_module(self).clone(),
                     old.default(self).clone(),
                     old.files(self).clone(),
                 )
+                .by_compilation(old.by_compilation(self).clone())
+                .new(db)
             }),
             self.compiler_options().map(|old| {
                 CompilerOptions::builder(
@@ -375,12 +376,25 @@ mod tests {
         db.set_classpath_completeness(ClasspathCompleteness::new(&db, BTreeSet::from([file])));
         db.set_default_build(DefaultBuild::new(&db, BTreeSet::from([file])));
         db.set_module_placements(ModulePlacements::new(&db, BTreeMap::new()));
-        db.set_source_paths(SourcePaths::new(
-            &db,
-            BTreeMap::new(),
-            Some(vec![module.clone()]),
-            BTreeSet::from([file]),
-        ));
+        let own_source_paths = BTreeMap::from([
+            (
+                crate::CompilationId {
+                    module: module.clone(),
+                    name: "main".into(),
+                },
+                Some(vec!["own".into()]),
+            ),
+            (test.clone(), None),
+        ]);
+        db.set_source_paths(
+            SourcePaths::builder(
+                BTreeMap::from([(module.clone(), vec!["shared".into()])]),
+                Some(vec![module.clone()]),
+                BTreeSet::from([file]),
+            )
+            .by_compilation(own_source_paths.clone())
+            .new(&db),
+        );
         db.set_compiler_options(
             CompilerOptions::builder(
                 BTreeMap::new(),
@@ -455,6 +469,10 @@ mod tests {
             n.source_paths().unwrap().default(n).as_deref(),
             Some(&[module.clone()][..])
         );
+        let paths = n.source_paths().unwrap();
+        assert_eq!(paths.by_compilation(n), &own_source_paths);
+        // An explicit absence isn't the module's source path.
+        assert_eq!(paths.entries_of_compilation(n, &test), None);
         let options = n.compiler_options().unwrap();
         assert!(options.unpinned_compilations(n).contains(&test));
         assert!(options.unpinned_modules(n).contains(&test.module));

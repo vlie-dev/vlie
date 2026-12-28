@@ -1814,13 +1814,14 @@ parameterization, so `G::add` written inside `G<T>`, as in pmd's
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
   tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_second_search_needs_a_bound_reaching_the_qualifier.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
-  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unresolved_bound.java]
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unresolved_bound.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_object_member_reference_on_an_unbounded_variable_negative.java]
 
 When the compile-time declaration search of a type-qualified Java method
 reference reads a function type whose first parameter is a type variable
@@ -1831,11 +1832,78 @@ the qualifier's class, so palatable-lambda's
 returned as a `boolean` reports no J08001, because javac 25 runs the
 second search only for a first parameter that is a subtype of the
 qualifier's type (JLS 15.13.1), and a type variable or capture is one
-only through its bounds (JLS 4.10.2). `Objects::equals` there finds the
+only through its bounds (JLS 4.10.2). A type variable that declares no
+bound has the bound `Object` (JLS 4.4), so `Object::toString` over a
+`Stream<T>` finds its declaration. `Objects::equals` there finds the
 static `equals(Object, Object)` alone, not also the `equals(Object)`
 that `Objects` inherits. A declared bound Vlie can't resolve MUST NOT
 rule the search out, because the bound may reach the qualifier's class,
 and javac reports a bound naming no type only where the name is written.
+
+## REQ-5888
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+- tests:
+  [tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_class_file_thrown_parameter_negative.java,
+  tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_thrown_parameter.java,
+  tests/diagnostics/java/23-exceptions/UnreportedCheckedException_diamond_of_a_source_path_thrown_parameter.java,
+  crates/vlie-infer/tests/java_diamonds.rs]
+
+When a Java diamond creates a class that reaches the compilation as a
+class file, from an archive, the JDK or another compilation of the
+workspace, Vlie MUST give the `throws` bound (JLS 18.1.3) to each class
+type parameter that a member of the class names in its `throws` clause,
+so `call(new ScopedValue.CallableOp<>() { .. })` infers
+`RuntimeException` for the thrown variable and reports no J23001. A
+diamond of a class the compilation reads from source, one it compiles or
+one on its own source path, MUST NOT give it, because javac 25's
+`ClassReader` marks every type variable a member throws where
+`MemberEnter` marks only those the method itself declares.
+
+## REQ-5889
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+- tests:
+  [tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_inner_class_file_override_negative.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_inner_class_file_member.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_inner_class_with_type_parameters.java,
+  tests/diagnostics/java/23-exceptions/UnreportedCheckedException_inner_class_file_thrown_outer_variable.java,
+  tests/diagnostics/kotlin/11-call-application/JavaInnerClassMemberTypeArguments.kt,
+  tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_enclosing_class_variable.java]
+
+A Java call of a member of an inner class MUST read each type variable
+of an enclosing class that the member's parameter types, its type
+parameters' bounds or its thrown types name as the argument the
+receiver's enclosing type gives it (JLS 4.5.2), whether the inner class
+is source or a class file and whether or not it declares type parameters
+of its own. So `table.keys().each(action)` on a `Table<String>` checks
+`<T extends Action<? super K>> T each(T)` against
+`Action<? super String>`, and that method overrides the one an
+`Items<String>` declares (JLS 8.4.2). A call of a member that throws the
+enclosing class's `X`, on a `Task<IOException>.Step`, reports J23001 for
+`IOException`.
+
+## REQ-5890
+
+- class: functional
+- status: approved
+- revised: 2026-12-27
+- verification: behavioural
+- tests:
+  [tests/diagnostics/java/06-resolution/UnresolvedMethod_var_of_a_recursive_capture.java]
+
+The upward projection of a captured type variable that its own upper
+bound names MUST replace that inner occurrence with `?`, as javac 25's
+`Types.TypeProjection` projects a cycle to `Object` (JLS 4.10.5), so
+`var builder = builder().self()` on a `Builder<?>` with
+`Builder<T extends Builder<T>>` declares a `Builder<?>` whose
+`builder.self()` has the members of `Builder`.
 
 ## REQ-5840
 
@@ -1906,17 +1974,18 @@ inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
 
 - class: functional
 - status: approved
-- revised: 2026-12-06
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A Java invocation of a method Vlie reads from a class file or from a
-Kotlin declaration MUST get the same diagnostics, on the same lines with
-the same codes, and the same type as the same invocation of the method
-declared in Java source, so `Collections.max(List.of(new Object()))`
-reports the error that the source declaration's call reports, and
-`ex.submit(() -> "x")` assigned to `Future<Integer>` is checked against
-its target.
+Except where REQ-5888 follows javac in reading a class file's thrown
+type variables otherwise than source, a Java invocation of a method Vlie
+reads from a class file or from a Kotlin declaration MUST get the same
+diagnostics, on the same lines with the same codes, and the same type as
+the same invocation of the method declared in Java source, so
+`Collections.max(List.of(new Object()))` reports the error that the
+source declaration's call reports, and `ex.submit(() -> "x")` assigned
+to `Future<Integer>` is checked against its target.
 
 ## REQ-5844
 

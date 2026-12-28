@@ -1419,12 +1419,16 @@ instead):
   executions up to `process-test-sources`, then
   `dependency:tree -Dscope=test -DoutputType=text` and
   `dependency:list`, both writing each module's `.vlie/dependencies.txt`
-  (`-DappendOutput=true`, the tree first). The tree resolves no archive,
-  so a module whose list fails on an unbuilt reactor SNAPSHOT sibling
-  still has its tree; no tree run or resolution goal
-  (`dependency:build-classpath`, `dependency:go-offline`) is ever
-  started on its own. A report splits into its tree and its list;
-  recovery then runs in tiers:
+  (`-DappendOutput=true`, the tree first). `maven-dependency-plugin` 2.x
+  reads the `output` property of `help:effective-pom` as its tree's file
+  and appends the tree to the effective POM. `parse_reactor` reads a
+  document that is valid XML whole, and otherwise the text up to where
+  the parser finds text after the document's end; such a module has no
+  tree. The tree resolves no archive, so a module whose list fails on an
+  unbuilt reactor SNAPSHOT sibling still has its tree; no tree run or
+  resolution goal (`dependency:build-classpath`,
+  `dependency:go-offline`) is ever started on its own. A report splits
+  into its tree and its list; recovery then runs in tiers:
 
 1. A module whose list was written and whose POM sets no plugin-level
    `maven-dependency-plugin` filters (`classpath_report_filtered`) takes

@@ -1899,7 +1899,7 @@ pub(super) fn diagnose_call_application<'db>(
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
             vlie_common::DiagnosticKind::NoApplicableOverload,
-            ctx.expr_diagnostic_range(expr_id),
+            ctx.invocation_range(expr_id),
             [
                 smol_str::SmolStr::new(method_name),
                 smol_str::SmolStr::new(&arg_list),
@@ -2799,14 +2799,14 @@ pub(super) fn result_leaves<'db>(
                 ..
             } => {
                 // JLS 15.25.2: a numeric conditional expression (both operands
-                // primitive numeric or unboxable numeric wrappers) is a
-                // standalone expression whose type is binary numeric promotion
-                // of its branches, never a poly conditional split per branch.
-                // A Kotlin `if` promotes nothing, so each branch stays a result.
-                let numeric_branch = |b: ExprId<'db>| match ctx.expr_ty(b) {
-                    InferTy::Resolved(t) => super::flow::unboxed_primitive(ctx.db, t)
-                        .is_some_and(|p| p != vlie_types::PrimitiveType::Boolean),
-                    _ => false,
+                // primitive numeric, a literal still at its default type
+                // included, or unboxable numeric wrappers) is a standalone
+                // expression whose type is binary numeric promotion of its
+                // branches, never a poly conditional split per branch. A
+                // Kotlin `if` promotes nothing, so each branch stays a result.
+                let numeric_branch = |b: ExprId<'db>| {
+                    super::flow::unboxed_primitive_infer(ctx.db, &ctx.expr_ty(b))
+                        .is_some_and(|p| p != vlie_types::PrimitiveType::Boolean)
                 };
                 if super::flow::is_java(ctx)
                     && numeric_branch(*then_branch)
@@ -3743,7 +3743,7 @@ fn no_applicable_overload<'db>(
 ) -> vlie_common::Diagnostic {
     vlie_common::Diagnostic::with_args(
         vlie_common::DiagnosticKind::NoApplicableOverload,
-        ctx.expr_diagnostic_range(expr_id),
+        ctx.invocation_range(expr_id),
         [
             smol_str::SmolStr::new(method_name),
             smol_str::SmolStr::new(shown_arguments(ctx, args, arg_types)),

@@ -13,9 +13,10 @@ use crate::{ClassViewKey, actuals, class_copy_named, workspace_type_index};
 /// The compilation `file`'s reads go through: its own, else its module's
 /// `main`. A workspace that records no compilations compiles each module's
 /// files together, as `main`. A file a recorded workspace leaves out of every
-/// compilation, as a source-path file is, reads as its module's `main` when
-/// the module has one and else as the pool, because a compilation the table
-/// doesn't hold sees nothing of its module.
+/// compilation reads as its module's `main` when the module has one and else
+/// as the pool, because a compilation the table doesn't hold sees nothing of
+/// its module. A source path file reads as a compilation whose source path
+/// holds it.
 pub(crate) fn compilation_of_file(db: &dyn Db, file: FileId) -> Option<CompilationId> {
     let compilations = db.file_compilations();
     if let Some(own) = compilations.and_then(|files| files.compilation_of(db, file)) {
@@ -25,6 +26,11 @@ pub(crate) fn compilation_of_file(db: &dyn Db, file: FileId) -> Option<Compilati
         module: db.module_assignments()?.module_of(db, file)?,
         name: SmolStr::new_static("main"),
     };
+    if let Some(reading) = compilations
+        .and_then(|files| crate::source_path::reading_compilation(db, files, &main, file))
+    {
+        return Some(reading);
+    }
     match compilations {
         Some(files) if !files.compilations(db).contains_key(&main) => None,
         _ => Some(main),

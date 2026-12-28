@@ -84,6 +84,62 @@ pub(crate) struct ModuleRoots {
     /// with each entry resolved against the module's directory, `None` when
     /// the arguments give none (ADR-0570).
     pub(crate) source_path: Option<Vec<PathBuf>>,
+    /// The source path of each compilation whose own javac arguments give it
+    /// another than `source_path`, `None` when they give it none.
+    pub(crate) compilation_source_paths: BTreeMap<smol_str::SmolStr, Option<Vec<PathBuf>>>,
+}
+
+impl ModuleRoots {
+    /// Each directory javac reads a source of this module from on demand:
+    /// the module's source path, then its compilations' own, each once.
+    pub(crate) fn source_path_entries(&self) -> Vec<&PathBuf> {
+        let mut entries: Vec<&PathBuf> = Vec::new();
+        for entry in self
+            .source_path
+            .iter()
+            .chain(self.compilation_source_paths.values().flatten())
+            .flatten()
+        {
+            if !entries.contains(&entry) {
+                entries.push(entry);
+            }
+        }
+        entries
+    }
+}
+
+/// The source paths of a scanned workspace as logical paths (ADR-0570).
+#[derive(Default)]
+pub(crate) struct SourcePathRoots {
+    /// Each module's, where its javac arguments give one.
+    pub(crate) by_module: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    /// That of each compilation given another than its module's.
+    pub(crate) by_compilation: BTreeMap<vlie_salsa::CompilationId, Option<Vec<smol_str::SmolStr>>>,
+}
+
+impl SourcePathRoots {
+    /// Whether no module and no compilation has a source path of its own.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.by_module.is_empty() && self.by_compilation.is_empty()
+    }
+
+    /// Renames each module `remap` holds to the ID it's installed under.
+    fn qualify(&mut self, remap: &FxHashMap<smol_str::SmolStr, smol_str::SmolStr>) {
+        for (raw, qualified) in remap {
+            if let Some(entries) = self.by_module.remove(raw) {
+                self.by_module.insert(qualified.clone(), entries);
+            }
+        }
+        self.by_compilation = std::mem::take(&mut self.by_compilation)
+            .into_iter()
+            .map(|(mut compilation, entries)| {
+                if let Some(qualified) = remap.get(&compilation.module) {
+                    compilation.module = qualified.clone();
+                }
+                (compilation, entries)
+            })
+            .collect();
+    }
 }
 
 /// The placement of a file under `root`, a source root of a module the
@@ -307,7 +363,7 @@ pub struct WorkspaceScan {
     /// which its Java files decode with (ADR-0546).
     pub(crate) encodings: Vec<(PathBuf, vlie_vfs::SourceEncoding)>,
     /// Each module's source path entries, as logical paths (ADR-0570).
-    pub(crate) source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub(crate) source_path_roots: SourcePathRoots,
     /// The files on a source path that no compiled root holds.
     pub(crate) source_path_files: FxHashSet<PathBuf>,
     /// What the build's javac reported in the last sync that compiled
@@ -598,7 +654,7 @@ fn discover_modules(
             m.roots
                 .iter()
                 .map(|r| r.path.clone())
-                .chain(m.source_path.iter().flatten().cloned())
+                .chain(m.source_path_entries().into_iter().cloned())
                 .map(move |path| (path, encoding.clone()))
         })
         .filter(|(path, _)| encoded.insert(path.clone()))
@@ -734,8 +790,7 @@ fn discover_modules(
     };
     // ADR-0570: each module's source path, as logical paths, and the files
     // on it that no compiled root holds.
-    let mut source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> =
-        BTreeMap::new();
+    let mut source_path_roots = SourcePathRoots::default();
     let mut source_path_files: FxHashSet<PathBuf> = FxHashSet::default();
     let mut order = crate::layout::SourceOrder::default();
     for (idx, module) in modules.iter().enumerate() {
@@ -746,17 +801,38 @@ fn discover_modules(
         // what it finds.
         if idx == catch_all_index {
             for module in modules {
-                let (Some(id), Some(entries)) = (&module.id, &module.source_path) else {
+                let Some(id) = &module.id else {
                     continue;
                 };
-                let mut logical = Vec::new();
-                for entry in entries {
-                    let canonical = if overlay.is_some() {
+                let canonical_of = |entry: &PathBuf| {
+                    if overlay.is_some() {
                         Vfs::canonical_path(entry)
                     } else {
                         std::fs::canonicalize(entry).unwrap_or_else(|_| entry.clone())
-                    };
-                    logical.push(vlie_common::logical_path(&canonical));
+                    }
+                };
+                let logical = |entries: &Vec<PathBuf>| -> Vec<smol_str::SmolStr> {
+                    entries
+                        .iter()
+                        .map(|entry| vlie_common::logical_path(&canonical_of(entry)))
+                        .collect()
+                };
+                if let Some(entries) = &module.source_path {
+                    source_path_roots
+                        .by_module
+                        .insert(id.clone(), logical(entries));
+                }
+                for (name, entries) in &module.compilation_source_paths {
+                    source_path_roots.by_compilation.insert(
+                        vlie_salsa::CompilationId {
+                            module: id.clone(),
+                            name: name.clone(),
+                        },
+                        entries.as_ref().map(logical),
+                    );
+                }
+                for entry in module.source_path_entries() {
+                    let canonical = canonical_of(entry);
                     order.push_root(
                         entry.clone(),
                         canonical.clone(),
@@ -784,7 +860,6 @@ fn discover_modules(
                         discovered.push((path, language));
                     }
                 }
-                source_path_roots.insert(id.clone(), logical);
             }
         }
         for root in &module.roots {
@@ -991,7 +1066,7 @@ fn discover_modules(
             resolved
                 .modules
                 .iter()
-                .flat_map(|m| m.source_path.iter().flatten().cloned()),
+                .flat_map(|m| m.source_path_entries().into_iter().cloned()),
         )
         .collect();
     let mut reader = reader.clone();
@@ -1520,7 +1595,7 @@ pub(crate) struct WorkspaceInputs<'a> {
     pub(crate) incomplete: BTreeSet<FileId>,
     pub(crate) unbuilt: BTreeSet<FileId>,
     pub(crate) placements: BTreeMap<FileId, vlie_salsa::ModulePlacement>,
-    pub(crate) source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub(crate) source_path_roots: SourcePathRoots,
     pub(crate) on_source_path: BTreeSet<FileId>,
     pub(crate) captured: Option<vlie_project::sync::capture::CapturedModel>,
 }
@@ -1540,7 +1615,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         incomplete,
         unbuilt,
         placements,
-        source_path_roots,
+        mut source_path_roots,
         on_source_path,
         captured,
     } = inputs;
@@ -1602,15 +1677,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
                 .map(|(k, deps)| (map_id(&k), deps.iter().map(&map_id).collect()))
                 .collect()
         };
-    let source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> = if remap.is_empty()
-    {
-        source_path_roots
-    } else {
-        source_path_roots
-            .into_iter()
-            .map(|(k, roots)| (map_id(&k), roots))
-            .collect()
-    };
+    source_path_roots.qualify(&remap);
 
     let existing = db
         .workspace()
@@ -1809,12 +1876,26 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     let module_placements = vlie_salsa::ModulePlacements::new(db, placements);
     db.set_module_placements(module_placements);
 
-    let (mut by_module, default_entries) = db
+    let (mut by_module, default_entries, mut by_compilation) = db
         .source_paths()
-        .map(|p| (p.by_module(db).clone(), p.default(db).clone()))
+        .map(|p| {
+            (
+                p.by_module(db).clone(),
+                p.default(db).clone(),
+                p.by_compilation(db).clone(),
+            )
+        })
         .unwrap_or_default();
-    by_module.extend(source_path_roots);
-    let source_paths = vlie_salsa::SourcePaths::new(db, by_module, default_entries, on_source_path);
+    by_compilation.retain(|c: &vlie_salsa::CompilationId, _| {
+        modules
+            .iter()
+            .all(|m| m.id.as_ref().map(&map_id).as_ref() != Some(&c.module))
+    });
+    by_module.extend(source_path_roots.by_module);
+    by_compilation.extend(source_path_roots.by_compilation);
+    let source_paths = vlie_salsa::SourcePaths::builder(by_module, default_entries, on_source_path)
+        .by_compilation(by_compilation)
+        .new(db);
     db.set_source_paths(source_paths);
 
     db.set_availability(vlie_salsa::AvailabilityLevel::FullyParsed);
@@ -2970,44 +3051,49 @@ fn synced_modules(
             // options name the manifest class path entries javac doesn't
             // find; either needs options of the compilation's own.
             let gradle = config.build_system.as_deref() == Some("gradle");
-            let compilation_javac = derived
-                .iter()
-                .filter_map(|c| {
-                    let own = c.java_compiler_args.as_ref();
-                    let args = own.map_or(module_args, Vec::as_slice);
-                    let mut javac = parse_javac(args, &module_dir);
-                    let class_path = m.compilation_archives(config, c);
-                    let mut own_options = own.is_some();
-                    let modular = gradle
-                        && c.source_roots.iter().any(|r| {
-                            overlay_file_exists(
-                                &vlie_common::join_path(workspace_root, Path::new(r))
-                                    .join("module-info.java"),
-                                overlay,
+            let compilation_javac: BTreeMap<smol_str::SmolStr, Arc<vlie_salsa::JavacOptions>> =
+                derived
+                    .iter()
+                    .filter_map(|c| {
+                        let own = c.java_compiler_args.as_ref();
+                        let args = own.map_or(module_args, Vec::as_slice);
+                        let mut javac = parse_javac(args, &module_dir);
+                        let class_path = m.compilation_archives(config, c);
+                        let mut own_options = own.is_some();
+                        let modular = gradle
+                            && c.source_roots.iter().any(|r| {
+                                overlay_file_exists(
+                                    &vlie_common::join_path(workspace_root, Path::new(r))
+                                        .join("module-info.java"),
+                                    overlay,
+                                )
+                            });
+                        if modular && javac.module_path.is_empty() {
+                            javac.module_path = gradle_module_path(&class_path);
+                            own_options |= !javac.module_path.is_empty();
+                        }
+                        let class_path: Vec<PathBuf> = class_path
+                            .into_iter()
+                            .filter(|entry| !javac.module_path.contains(entry))
+                            .collect();
+                        let missing = missing_manifest_class_path(&class_path);
+                        own_options |= !missing.is_empty();
+                        javac.missing_path_elements.extend(missing);
+                        if !own_options {
+                            return None;
+                        }
+                        let javac = if takes_system(c) {
+                            toolchain_system(
+                                javac,
+                                [platform_of(&c.name)],
+                                workspace_platform.as_ref(),
                             )
-                        });
-                    if modular && javac.module_path.is_empty() {
-                        javac.module_path = gradle_module_path(&class_path);
-                        own_options |= !javac.module_path.is_empty();
-                    }
-                    let class_path: Vec<PathBuf> = class_path
-                        .into_iter()
-                        .filter(|entry| !javac.module_path.contains(entry))
-                        .collect();
-                    let missing = missing_manifest_class_path(&class_path);
-                    own_options |= !missing.is_empty();
-                    javac.missing_path_elements.extend(missing);
-                    if !own_options {
-                        return None;
-                    }
-                    let javac = if takes_system(c) {
-                        toolchain_system(javac, [platform_of(&c.name)], workspace_platform.as_ref())
-                    } else {
-                        javac
-                    };
-                    Some((smol_str::SmolStr::new(&c.name), Arc::new(javac)))
-                })
-                .collect();
+                        } else {
+                            javac
+                        };
+                        Some((smol_str::SmolStr::new(&c.name), Arc::new(javac)))
+                    })
+                    .collect();
             // kotlinc's `-language-version` decides the language rules. The
             // compiler release stands in when the build gives none.
             let detected_kotlin = m.compiler.as_ref().and_then(|c| {
@@ -3047,11 +3133,16 @@ fn synced_modules(
                     ..vlie_common::TargetVersions::default()
                 })
                 .unwrap_or_default();
-            let source_path = javac.as_ref().and_then(|j| {
-                j.source_path
-                    .as_ref()
-                    .map(|entries| entries.iter().map(|e| module_dir.join(e)).collect())
-            });
+            let source_path_of = |javac: &vlie_salsa::JavacOptions| -> Option<Vec<PathBuf>> {
+                let entries = javac.source_path.as_ref()?;
+                Some(entries.iter().map(|e| module_dir.join(e)).collect())
+            };
+            let source_path = javac.as_deref().and_then(source_path_of);
+            let compilation_source_paths = compilation_javac
+                .iter()
+                .map(|(name, javac)| (name.clone(), source_path_of(javac)))
+                .filter(|(_, own)| *own != source_path)
+                .collect();
             let compilation_deps: BTreeMap<smol_str::SmolStr, Vec<vlie_salsa::CompilationId>> =
                 derived
                     .iter()
@@ -3118,6 +3209,7 @@ fn synced_modules(
                 classpath_incomplete: module_incomplete,
                 id: Some(smol_str::SmolStr::new(&m.id)),
                 source_path,
+                compilation_source_paths,
                 roots,
                 versions,
                 version_detected: module_level.is_some() || detected_kotlin.is_some(),
@@ -3386,6 +3478,7 @@ fn resolve_convention_modules(
                     unpinned: BTreeSet::new(),
                     unpinned_module: false,
                     source_path: None,
+                    compilation_source_paths: BTreeMap::new(),
                 })
             })
             .collect(),
@@ -3510,6 +3603,7 @@ fn resolve_modules_with_overlay(
         unpinned: BTreeSet::new(),
         unpinned_module: false,
         source_path: None,
+        compilation_source_paths: BTreeMap::new(),
     });
     ResolvedModules {
         model_fingerprint,
@@ -6057,6 +6151,78 @@ mod tests {
         let files = db.workspace().unwrap().files(&db).to_vec();
         let position = |id| files.iter().position(|&f| f == id).unwrap();
         assert!(position(main) < position(a));
+    }
+
+    /// A compilation whose own javac arguments name another source path than
+    /// its module's looks its classes up on it, as a Maven execution that
+    /// compiles the module descriptor alone does beside a default compilation
+    /// whose `-sourcepath` names no directory.
+    #[test]
+    fn a_file_reads_its_compilations_own_source_path() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let sources = tmp.path().join("app/src");
+        std::fs::create_dir_all(sources.join("p")).unwrap();
+        std::fs::write(sources.join("p/Main.java"), "package p; class Main {}").unwrap();
+        std::fs::write(sources.join("module-info.java"), "module m {}").unwrap();
+        let args = |entry: &str| vec!["-sourcepath".to_string(), entry.to_string()];
+        let mut module = java_module("app", None, None);
+        module.source_roots[0].path = "app/src".into();
+        if let Some(compiler) = module.compiler.as_mut() {
+            compiler.java_compiler_args = args("none");
+        }
+        let compilation = |name: &str, own: Option<Vec<String>>, filter: (&[&str], &[&str])| {
+            let patterns = |list: &[&str]| list.iter().map(|p| p.to_string()).collect();
+            vlie_project::CompilationConfig {
+                name: name.into(),
+                source_roots: vec!["app/src".into()],
+                scopes: vec!["main".into()],
+                depends_on: Vec::new(),
+                target_platform: Default::default(),
+                kmp_depends_on: Vec::new(),
+                kmp_variants: None,
+                kmp_default_source_set: false,
+                friend_compilations: Vec::new(),
+                kotlin_compiler_args: None,
+                java_release: None,
+                java_source: None,
+                java_compiler_args: own,
+                java_compiler_command_line: false,
+                java_home: None,
+                java_output: None,
+                other_outputs: Vec::new(),
+                classpath: Vec::new(),
+                source_filter: Some(vlie_project::sync::SourceFilter {
+                    includes: patterns(filter.0),
+                    excludes: patterns(filter.1),
+                }),
+                classpath_incomplete: false,
+                generated_sources_incomplete: false,
+            }
+        };
+        module.compilations = vec![
+            compilation("main", None, (&[], &["module-info.java"])),
+            compilation("java9", Some(args("src")), (&["module-info.java"], &[])),
+        ];
+        vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
+
+        let mut db = VlieDatabase::new();
+        let mut vfs = Vfs::new();
+        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let entries_of = |name: &str| {
+            let file = report
+                .files_indexed
+                .iter()
+                .copied()
+                .find(|&id| vfs.file_path(id).ends_with(name))
+                .unwrap();
+            db.source_paths().unwrap().entries_of(&db, file).unwrap()
+        };
+        let ends = |entries: Vec<smol_str::SmolStr>, end: &str| {
+            assert_eq!(entries.len(), 1);
+            assert!(entries[0].ends_with(end), "{entries:?}");
+        };
+        ends(entries_of("Main.java"), "app/none");
+        ends(entries_of("module-info.java"), "app/src");
     }
 
     /// ADR-0615: a file compiles with its compilation's own javac options

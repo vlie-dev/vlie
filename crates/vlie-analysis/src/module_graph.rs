@@ -1849,7 +1849,7 @@ fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -
         .iter()
         .flat_map(|m| m.descriptors.iter())
         .any(|d| {
-            crate::same_compilation(db, own, d.file)
+            vlie_def::same_compilation(db, own, d.file)
                 && db
                     .lookup_file(d.file)
                     .is_some_and(|descriptor| placement(db, descriptor).is_none())

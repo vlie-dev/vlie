@@ -31,18 +31,22 @@ MUST report J08001 TypeMismatch once.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/08-type-compatibility/ConditionalSameBoxedCast.java,
-  tests/diagnostics/java/08-type-compatibility/SwitchSameBoxedCast.java]
+  tests/diagnostics/java/08-type-compatibility/SwitchSameBoxedCast.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_numeric_conditional_lambda_result.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_numeric_conditional_lambda_result_negative.java]
 
 The inference MUST type a conditional expression by JLS 15.25 from its
 operand types alone: that wrapper type, without unboxing, when both
 operands are of one wrapper class (whatever their nullability),
 `boolean` when both operands convert to `boolean`, the binary numeric
 promotion after unboxing when both convert to numeric types, and the
-least upper bound only otherwise.
+least upper bound only otherwise. A lambda body that is a numeric
+conditional, a literal operand included, MUST constrain the invocation
+as one result of that promoted type.
 
 ## REQ-4502
 

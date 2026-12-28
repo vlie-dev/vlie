@@ -350,6 +350,12 @@ fn declared_method_throws<'db>(
         .filter(|(o, _)| *o == tp_owner)
         .map(|(_, args)| args.as_slice());
     let class_args = call.and_then(|c| invocation_class_args(ctx, c, owner));
+    // Read only for a variable that needs it, which few calls throw.
+    let enclosing = || {
+        call.and_then(|c| invocation_receiver(ctx, c, owner))
+            .map(|receiver| super::resolve::EnclosingTypes::of(ctx, owner, receiver))
+            .unwrap_or_default()
+    };
     resolve_all(throws.iter().map(|tr| {
         let ty = crate::context::resolve_type_ref_with_type_params(
             db,
@@ -360,6 +366,14 @@ fn declared_method_throws<'db>(
             Some((class_names.as_slice(), owner)),
         );
         let ty = crate::context::canonicalize_type_in_view(db, ctx.view, ty);
+        // A variable of neither the method nor its class is an enclosing
+        // class's, which the receiver's enclosing type binds (JLS 4.5.2).
+        if let TypeKind::TypeParam { owner: of, .. } = ty.kind(db)
+            && *of != tp_owner
+            && *of != owner
+        {
+            return base_tid(db, enclosing().substitute(db, ty));
+        }
         let ty = match solved {
             Some(args) => super::call::substitute_type_params(ctx, tp_owner, ty, args),
             None => ty,
@@ -407,6 +421,30 @@ fn invocation_class_args<'db>(
         _ => return None,
     };
     (!args.is_empty()).then_some(args)
+}
+
+/// The type the invocation `call` reads a member of `owner` through: its
+/// receiver's, the innermost enclosing class's that has the member for an
+/// unqualified call, or the created type for a class instance creation.
+fn invocation_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    owner: TypeId<'db>,
+) -> Option<Type<'db>> {
+    let typed = match &ctx.bwsm.body.exprs[call] {
+        Expr::Call {
+            receiver: Some(r), ..
+        } => *r,
+        Expr::Call { receiver: None, .. } => {
+            return Some(super::resolve::implicit_receiver_for_owner(ctx, owner));
+        }
+        Expr::New { .. } => call,
+        _ => return None,
+    };
+    match ctx.in_progress.expr_tys.get(typed) {
+        Some(InferTy::Resolved(t)) => Some(*t),
+        _ => None,
+    }
 }
 
 /// The checked exceptions a lambda or method-reference argument can throw

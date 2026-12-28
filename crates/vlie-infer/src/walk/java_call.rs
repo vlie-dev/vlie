@@ -1971,26 +1971,28 @@ fn type_member_through<'db>(
     let reached = |class: TypeId<'db>| {
         class == owner || vlie_def::source_facade_parts(db, class).contains(&owner)
     };
-    let applied = |args: Box<[vlie_types::TypeArg<'db>]>| {
+    // The enclosing type goes with it: inference reads a bound that names an
+    // enclosing class's type variable through it.
+    let applied = |args: Box<[vlie_types::TypeArg<'db>]>, outer: Option<Type<'db>>| {
         Type::new(
             db,
             TypeKind::Applied {
                 base: owner,
                 args,
-                outer: None,
+                outer,
             },
             Nullability::NotNull,
         )
     };
     let (owner_type, owner_outer) = if reached(lookup.tid) {
-        (applied(lookup.receiver_args.clone()), None)
+        (applied(lookup.receiver_args.clone(), lookup.outer), None)
     } else {
         lookup
             .supers
             .iter()
             .find_map(|s| match s.kind(db) {
                 TypeKind::Applied { base, args, outer } if reached(*base) => {
-                    Some((applied(args.clone()), *outer))
+                    Some((applied(args.clone(), *outer), *outer))
                 }
                 _ => None,
             })
