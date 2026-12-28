@@ -148,8 +148,9 @@ carry `Counterpart::Kotlinc` in
 
 - Trigger: a written `KT_USER_TYPE` whose base resolves to a declaration
   supplies a type-argument count different from `type_params(db).len`,
-  each segment of a qualified type by itself; an unresolved head is
-  skipped. (REQ-6002)
+  each segment of a qualified type by itself; a non-generic classifier
+  or typealias takes none. An unresolved head is skipped, and a
+  type-parameter head is `K09003`'s. (REQ-6002)
 - Message:
   `"{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments."`
 - Emission: semantic analysis
@@ -160,11 +161,10 @@ carry `Counterpart::Kotlinc` in
 
 ### K09003 TypeArgumentsNotAllowed
 
-- Trigger: type arguments appear on a base that resolves to a classifier
-  with empty `type_params`; type-parameter heads are not reported. A
-  qualified type is checked segment by segment, including extension
-  receiver types, whose bare identifier tokens and type-argument lists
-  identify the same segments as ordinary type name-reference nodes.
+- Trigger: type arguments appear on a type-parameter head. A qualified
+  type is checked segment by segment, including extension receiver
+  types, whose bare identifier tokens and type-argument lists identify
+  the same segments as ordinary type name-reference nodes.
   `Outer<Int>.Nested` with a `Nested` that isn't `inner` reports the
   arguments of `Outer`. (REQ-6003)
 - Message:

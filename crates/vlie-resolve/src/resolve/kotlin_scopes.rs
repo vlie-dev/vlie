@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The scopes of a Kotlin file outside its classes and below its named
-//! imports: the file's package, the star imports it writes and the default
-//! imports. Every declaration of a name in one scope is a candidate of the
+//! imports: the file's package, the default named imports, the star imports it
+//! writes and the default star imports. Every declaration of a name in one scope is a candidate of the
 //! same rank, whichever file or library declares it, and a scope hides the
 //! ones after it.
 
@@ -29,7 +29,7 @@ pub(super) struct KotlinScopes<'a, 'db> {
     pub(super) from_package: &'a str,
     pub(super) ns: Namespace,
     pub(super) enforce_visibility: bool,
-    /// Whether the default imports are a scope, after the file's own.
+    /// Whether the default imports are scopes of the lookup.
     pub(super) default_imports: bool,
 }
 
@@ -54,7 +54,9 @@ impl<'db> KotlinScopes<'_, 'db> {
         let implicit = if self.default_imports { implicit } else { &[] };
         let own = || self.package(name);
         let stars = |stars: &[StarImport<'db>]| self.stars(stars, name);
-        let levels: [&dyn Fn() -> Level<'db>; 3] = [&own, &|| stars(written), &|| stars(implicit)];
+        let named = || self.default_named(name);
+        let levels: [&dyn Fn() -> Level<'db>; 4] =
+            [&own, &named, &|| stars(written), &|| stars(implicit)];
         levels
             .into_iter()
             .map(|level| keep(self.candidates(level())))
@@ -91,6 +93,31 @@ impl<'db> KotlinScopes<'_, 'db> {
         }
         self.add_package(self.from_package, name, &mut level);
         level
+    }
+
+    /// The scope of the default named imports. Its classifiers are modeled
+    /// where nothing declares them.
+    fn default_named(&self, name: &str) -> Level<'db> {
+        let mut level = Level::default();
+        if self.default_imports
+            && let Some(package) = vlie_common::kotlin_default_named_import(name)
+        {
+            self.add_package(package, name, &mut level);
+            if self.ns != Namespace::Value && level.class.is_none() {
+                level.class = vlie_def::kotlin_builtin_type_id_from(self.db, self.from_file, name)
+                    .map(ResolvedName::Type)
+                    .filter(|class| self.is_visible(class));
+            }
+        }
+        level
+    }
+
+    /// The class the default named import of `name` brings in.
+    pub(super) fn default_named_class(&self, name: &str) -> Option<TypeId<'db>> {
+        match self.default_named(name).class {
+            Some(ResolvedName::Type(class)) => Some(class),
+            _ => None,
+        }
     }
 
     /// The scope a run of star imports makes.

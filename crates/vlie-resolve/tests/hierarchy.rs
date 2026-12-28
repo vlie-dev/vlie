@@ -605,20 +605,25 @@ fn kotlin_typealiases_are_read_through_the_resolved_hierarchy() {
 }
 
 #[test]
-fn a_kotlin_star_import_outranks_the_default_imports_but_not_for_a_mapped_class() {
+fn a_kotlin_star_import_outranks_the_default_star_imports_but_not_the_named_ones() {
     let mut db = TestDb::new();
-    db.add_kotlin("package q\ninterface List\nopen class Any");
+    db.add_kotlin("package q\ninterface List\ninterface Sequence");
     db.add_java("package java.util; public interface List {}");
-    db.add_kotlin("package a\nimport q.*\nclass Own : List");
+    db.add_kotlin("package a\nimport q.*\nclass Own : Sequence");
     db.add_kotlin("package b\nimport java.util.*\nabstract class Mapped : List<String>");
+    db.add_kotlin("package c\nimport q.*\nabstract class Named : List<String>");
     db.seal_workspace();
     let db = db.db();
     assert_eq!(
         resolved_interfaces(db, ty(db, "a", "Own")).as_ref(),
-        [ty(db, "q", "List")]
+        [ty(db, "q", "Sequence")]
     );
-    assert_eq!(
-        resolved_interfaces(db, ty(db, "b", "Mapped")).as_ref(),
-        [vlie_def::kotlin_builtin_type_id(db, "List").unwrap()]
-    );
+    let list = vlie_def::kotlin_builtin_type_id(db, "List").unwrap();
+    for (package, class) in [("b", "Mapped"), ("c", "Named")] {
+        assert_eq!(
+            resolved_interfaces(db, ty(db, package, class)).as_ref(),
+            [list],
+            "{class}"
+        );
+    }
 }

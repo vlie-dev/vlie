@@ -540,14 +540,22 @@ fn collect_import_candidates<'db>(
         offer(&type_name, CompletionCandidateKind::Type(type_id));
     }
 
-    // Kotlin's builtins outrank every default import, as in type-reference
-    // resolution, so `String` is `kotlin.String` and never `java.lang`'s.
-    // They need not be class files a package listing would find.
+    // The default named imports, which rank above every star import, by the
+    // scope name resolution reads them in.
     if kotlin && ns != Namespace::Value {
-        for builtin in vlie_def::kotlin_builtin_names() {
-            if let Some(type_id) = vlie_def::kotlin_builtin_type_id(db, builtin) {
+        let scopes = super::kotlin_scopes::KotlinScopes {
+            db,
+            map,
+            from_file: map.file,
+            from_package: &package,
+            ns: Namespace::Type,
+            enforce_visibility: true,
+            default_imports: true,
+        };
+        for &(name, _) in vlie_common::KOTLIN_DEFAULT_NAMED_IMPORTS {
+            if let Some(type_id) = scopes.default_named_class(name) {
                 offer(
-                    &SmolStr::new_static(builtin),
+                    &SmolStr::new_static(name),
                     CompletionCandidateKind::Type(type_id),
                 );
             }
@@ -587,6 +595,19 @@ fn collect_import_candidates<'db>(
                         offer(&SmolStr::new(m.name.as_str()), kind);
                     }
                 }
+            }
+        }
+    }
+
+    // The other builtins, as `UInt`, come in with the default star imports,
+    // and are modeled where nothing declares them.
+    if kotlin && ns != Namespace::Value {
+        for builtin in vlie_def::kotlin_builtin_names() {
+            if let Some(type_id) = vlie_def::kotlin_builtin_type_id(db, builtin) {
+                offer(
+                    &SmolStr::new_static(builtin),
+                    CompletionCandidateKind::Type(type_id),
+                );
             }
         }
     }

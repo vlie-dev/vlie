@@ -1016,8 +1016,13 @@ compiled declarations.
   warning enhancement for an explicit nullable Java argument.
 - `bare_call::callees` searches lexical declarations (local functions of
   a lexical block, callable values and local classifiers) and implicit
-  receiver levels, then named imports, the same package, written star
-  imports and default imports. The scope resolver groups captured
+  receiver levels, then named imports, the same package, the default
+  named imports, written star imports and default star imports. A
+  default named import (`SPC-0600`) brings in the package's functions of
+  the name and the classifier's constructors, and like every level it
+  leaves the call to the next one when none of them applies, so a
+  star-imported `IntRange(String)` answers a call the built-in's
+  constructor can't take. The scope resolver groups captured
   declarations, including local extensions, by the enclosing body's
   lexical block as well. A callable value of extension-function type
   offers an implicit-receiver shape where a receiver fits and a shape

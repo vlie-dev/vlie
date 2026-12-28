@@ -101,8 +101,8 @@ pub use java_nullability::{
 pub use javac_args::javac_option_takes_value;
 pub use jvm_string::JvmString;
 pub use kmp::{
-    Compilation, KmpMetadataVisibility, SourceSet, SourceSetKind, TargetPlatform,
-    classify_source_set, is_common_source,
+    Compilation, KOTLIN_DEFAULT_NAMED_IMPORTS, KmpMetadataVisibility, SourceSet, SourceSetKind,
+    TargetPlatform, classify_source_set, is_common_source, kotlin_default_named_import,
 };
 pub use kotlin_features::{
     KOTLIN_FEATURES, KotlinFeature, KotlinFeatureKind, KotlinFeatures, kotlin_feature,
