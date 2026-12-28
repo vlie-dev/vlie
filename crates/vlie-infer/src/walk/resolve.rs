@@ -24,6 +24,32 @@ pub(super) fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>)
         .unwrap_or(ctx.bwsm.scopes.root)
 }
 
+/// What a Kotlin name read that no variable or classifier answers reports.
+/// A name a function answers is wrong here but not unresolved, unless every
+/// such function is an extension no implicit receiver fits.
+fn unresolved_read<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+) -> Option<vlie_common::DiagnosticKind> {
+    let functions = crate::resolve_name_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope,
+        name,
+        Namespace::Value,
+        &ctx.resolution_facts(),
+    );
+    let mut kind = vlie_common::DiagnosticKind::KUnresolvedReference;
+    for function in &functions {
+        kind = super::call::unfit_extension(ctx, expr_id, function)?;
+    }
+    Some(kind)
+}
+
 /// What a name read with no call finds at `scope`. In Kotlin no function is
 /// among them.
 pub(super) fn path_candidates<'db>(
@@ -369,24 +395,12 @@ pub(super) fn infer_path<'db>(
                     && enclosing_supertypes_fully_resolved(ctx)
                     // Resolve-then-flag: see the matching Java guard above.
                     && !report_bare_name_inaccessible(ctx, scope, name, expr_id)
-                    // A name only a function answers is wrong here, but not
-                    // unresolved.
-                    && crate::resolve_name_in_body(
-                        ctx.db,
-                        ctx.fim(),
-                        ctx.func,
-                        &ctx.bwsm,
-                        scope,
-                        name,
-                        Namespace::Value,
-                        &ctx.resolution_facts(),
-                    )
-                    .is_empty()
+                    && let Some(kind) = unresolved_read(ctx, expr_id, scope, name)
                 {
                     ctx.in_progress
                         .diagnostics
                         .push(vlie_common::Diagnostic::with_args(
-                            vlie_common::DiagnosticKind::KUnresolvedReference,
+                            kind,
                             ctx.expr_diagnostic_range(expr_id),
                             [name.clone()],
                         ));
@@ -5790,8 +5804,8 @@ fn classify_extension_receiver<'db>(
 /// file's own top-level functions and properties, but not a top-level
 /// extension property, which a bare name reaches through an implicit
 /// receiver, nor a script's declarations, so the unresolved-reference report
-/// treats any same-file top-level value as a resolved binding and leaves it
-/// alone.
+/// treats those as resolved bindings and leaves them alone. An extension
+/// function supplies no value, so [`unresolved_read`] decides it.
 fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
     use vlie_def::Item;
     let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
@@ -5799,7 +5813,7 @@ fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &
     };
     ctx.declarations(sf).items.iter().any(|it| match it {
         Item::Property(p) => p.name.as_str() == name,
-        Item::Function(f) => f.name.as_str() == name,
+        Item::Function(f) => f.receiver_type.is_none() && f.name.as_str() == name,
         _ => false,
     })
 }

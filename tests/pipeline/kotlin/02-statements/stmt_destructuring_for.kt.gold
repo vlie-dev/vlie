@@ -5,7 +5,7 @@ fun f() {
 
 ## Diagnostics
   (count: 1)
-K06004    KUnresolvedReference                 Unresolved reference 'iterator'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:30..2:33    "map"
+K06004    KUnresolvedReference                 Unresolved reference 'map'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:30..2:33    "map"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"
@@ -181,14 +181,14 @@ Scopes {
 }
 
 ## Inference: f
-  38..42      " map"                Path                Result<T0>
-  <no range>  <?>                   Call                <error>
-  <no range>  <?>                   LocalRef            <error>
-  <no range>  <?>                   Call                <error>
+  38..42      " map"                Path                <error>
+  <no range>  <?>                   Call                Iterator<<error>>
+  <no range>  <?>                   LocalRef            Iterator<<error>>
+  <no range>  <?>                   Call                Boolean
   <no range>  <?>                   Break               Nothing
   <no range>  <?>                   UnaryOp             Boolean
   <no range>  <?>                   If                  Unit
-  <no range>  <?>                   LocalRef            <error>
+  <no range>  <?>                   LocalRef            Iterator<<error>>
   <no range>  <?>                   Call                <error>
   <no range>  <?>                   LocalRef            <error>
   <no range>  <?>                   Call                <error>

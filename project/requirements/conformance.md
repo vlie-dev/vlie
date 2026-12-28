@@ -478,6 +478,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/MemberFunctionDoesNotHidePropertyIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/MemberFunctionDoesNotHidePropertyType.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionsTakeNoPartInNameReadsIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ReadOfUnfitExtensionFunctionIsUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionNamesHideNoPackageIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LocalFunctionDoesNotHideVariableIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeParameterBesideFunctionOfItsNameIsNoValue.kt,
