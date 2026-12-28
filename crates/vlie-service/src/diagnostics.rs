@@ -14,7 +14,7 @@
 //! full-CST queries by accident.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -245,20 +245,30 @@ pub struct CompilationReport {
 
 /// Resolve compilation findings. Callers with completed class-file analysis
 /// supply it and the source findings for `-Werror`; open-file delivery supplies
-/// neither. A text check can restrict findings to its own module. An explicit
-/// configuration overrides the compilation's database configuration; `None`
-/// selects that configuration, or unconfigured levels if absent.
+/// neither. A text check can restrict findings to its own module.
+/// `include_module` filters module-owned findings (compiler options, class-file
+/// findings, and `-Werror`) by the active working set before descriptor
+/// grouping, while workspace-level configuration advisories
+/// (`MissingPlatformLibrary`, `IncompleteClasspath`) are always kept. An
+/// explicit configuration overrides the compilation's database configuration;
+/// `None` selects that configuration, or unconfigured levels if absent.
 pub fn report_compilations(
     db: &dyn Db,
     config: Option<DiagnosticsConfig>,
     reported: impl IntoIterator<Item = (FileId, DiagnosticKind, Severity)>,
     class_file_diags: Option<Vec<CompilationDiagnostic>>,
     text: Option<FileId>,
+    include_module: impl Fn(Option<&str>, Option<&Path>) -> bool,
 ) -> Vec<CompilationReport> {
     let Some(options) = db.compiler_options() else {
         return Vec::new();
     };
     let by_module = options.by_module(db);
+    let descriptors = options.descriptors(db);
+    let module_included = |module: Option<&SmolStr>| {
+        let descriptor = module.and_then(|m| descriptors.get(m).map(PathBuf::as_path));
+        include_module(module.map(SmolStr::as_str), descriptor)
+    };
     // A file whose module states no options compiles with the default ones.
     let module_of = |file: FileId| {
         db.module_assignments()
@@ -269,6 +279,12 @@ pub fn report_compilations(
     if let Some(class_file_diags) = class_file_diags {
         found.extend(class_file_diags);
     }
+    found.retain(|c| {
+        matches!(
+            c.diagnostic.kind,
+            DiagnosticKind::MissingPlatformLibrary | DiagnosticKind::IncompleteClasspath
+        ) || module_included(c.module.as_ref())
+    });
     // javac counts `-Werror`'s warnings per run, so each compilation of a
     // module, such as its `main` and its `test`, is judged on its own files
     // with its own options; a file of no known compilation is judged with
@@ -279,6 +295,10 @@ pub fn report_compilations(
     };
     let mut findings: BTreeMap<_, (Arc<JavacOptions>, Vec<_>)> = BTreeMap::new();
     for (file, kind, severity) in reported {
+        let assigned = db.module_assignments().and_then(|a| a.module_of(db, file));
+        if !module_included(assigned.as_ref()) {
+            continue;
+        }
         let module = module_of(file);
         let compilation = compilation_of(file);
         findings
@@ -310,7 +330,6 @@ pub fn report_compilations(
                 )
         });
     }
-    let descriptors = options.descriptors(db);
     found
         .into_iter()
         .filter_map(|c| {

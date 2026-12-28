@@ -24,7 +24,7 @@ use vlie_parser::LineIndex;
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 
 use crate::position::{Encoding, PositionCodec};
-use crate::server::UriMapper;
+use crate::server::{ModuleWorkingSets, UriMapper};
 
 /// How the client wants diagnostics rendered.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -207,6 +207,16 @@ pub fn compilation_reports(
     db: &VlieDatabase,
     rendering: Rendering,
 ) -> Vec<(std::path::PathBuf, FileReport)> {
+    compilation_reports_in(db, rendering, &ModuleWorkingSets::default())
+}
+
+/// Like [`compilation_reports`], scoped to the modules admitted by
+/// `working_sets` (`REQ-9907`).
+pub(crate) fn compilation_reports_in(
+    db: &VlieDatabase,
+    rendering: Rendering,
+    working_sets: &ModuleWorkingSets,
+) -> Vec<(std::path::PathBuf, FileReport)> {
     if db.availability() < AvailabilityLevel::FullSemantic {
         return Vec::new();
     }
@@ -215,10 +225,20 @@ pub fn compilation_reports(
     };
     let descriptors = options.descriptors(db);
     let mut by_descriptor: BTreeMap<_, Vec<_>> = descriptors
-        .values()
-        .map(|path| (path.clone(), Vec::new()))
+        .iter()
+        .filter(|(module, path)| {
+            working_sets.contains_module(Some(module.as_str()), Some(path.as_path()))
+        })
+        .map(|(_, path)| (path.clone(), Vec::new()))
         .collect();
-    for found in vlie_service::diagnostics::report_compilations(db, None, [], None, None) {
+    for found in vlie_service::diagnostics::report_compilations(
+        db,
+        None,
+        [],
+        None,
+        None,
+        |module, descriptor| working_sets.contains_module(module, descriptor),
+    ) {
         if let Some(path) = found.descriptor {
             by_descriptor
                 .entry(path)
@@ -261,8 +281,22 @@ pub fn descriptor_reports(
     rendering: Rendering,
     stale: &BTreeSet<PathBuf>,
 ) -> Descriptors {
+    descriptor_reports_in(db, rendering, stale, &ModuleWorkingSets::default())
+}
+
+/// Like [`descriptor_reports`], scoped to the modules admitted by
+/// `working_sets` (`REQ-9907`).
+#[must_use]
+pub(crate) fn descriptor_reports_in(
+    db: &VlieDatabase,
+    rendering: Rendering,
+    stale: &BTreeSet<PathBuf>,
+    working_sets: &ModuleWorkingSets,
+) -> Descriptors {
     let mut reports: BTreeMap<PathBuf, FileReport> =
-        compilation_reports(db, rendering).into_iter().collect();
+        compilation_reports_in(db, rendering, working_sets)
+            .into_iter()
+            .collect();
     let lines = LineIndex::new("");
     let codec = PositionCodec::new(rendering.encoding, "", &lines);
     let diagnostic = Diagnostic::of_compilation(DiagnosticKind::ProjectModelStale, []);

@@ -254,6 +254,7 @@ impl WorkspaceSession {
             db,
             vfs,
             project_root,
+            working_set,
             files_indexed,
             delta_attached,
             config,
@@ -387,6 +388,7 @@ impl WorkspaceSession {
                     diet_trees,
                     ceiling: RebuildCeiling::CHECK,
                     text: None,
+                    working_set,
                 };
                 let collected = collect_with_timings_sweeping(
                     db,

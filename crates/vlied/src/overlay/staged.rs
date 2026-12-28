@@ -548,6 +548,7 @@ pub(crate) fn check_staged_overlays(
             completed.record_report(&db, report);
             reporter.append(report, &mut found);
         }
+        let working_set = crate::working_set_of(project_root);
         let compilation = compilation_reports_with_class_files(
             &db,
             project_root,
@@ -555,6 +556,7 @@ pub(crate) fn check_staged_overlays(
             config,
             completed.into_diagnostics(&db),
             None,
+            &working_set,
         );
         let mut found = render_merged_files(&db, &vfs, found);
         found.extend(compilation);

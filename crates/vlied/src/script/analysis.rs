@@ -265,6 +265,7 @@ impl Analysis for CheckAnalysis {
             completed.record_report(db, report);
             reporter.append(report, &mut found);
         }
+        let working_set = crate::working_set_of(project_root);
         let compilation = compilation_reports_with_class_files(
             db,
             project_root,
@@ -272,6 +273,7 @@ impl Analysis for CheckAnalysis {
             self.config,
             completed.into_diagnostics(db),
             None,
+            &working_set,
         );
         let mut found = render_merged_files(db, &self.vfs, found);
         found.extend(compilation);

@@ -98,6 +98,7 @@ impl WorkspaceSession {
         let checks_before = crate::check_snapshot();
         let stats = crate::source_stats(&db, &analyzed);
         let decode_before = vlie_stubs::stub_decode_elapsed();
+        let working_set = crate::working_set_of(&project_dir);
         let waves = crate::Waves {
             fixes: format == vlie::cli::OutputFormat::Json,
             size: crate::Waves::CHECK_SIZE,
@@ -114,6 +115,7 @@ impl WorkspaceSession {
             diet_trees: config.analysis.diet_trees,
             ceiling: crate::RebuildCeiling::CHECK,
             text: None,
+            working_set: &working_set,
         };
         let answer: Result<_, crate::CheckError> = stop.scoped(|| {
             if private.is_some() {

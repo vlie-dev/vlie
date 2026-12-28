@@ -2,7 +2,7 @@
 id: SPC-0262
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-9827,
@@ -14,6 +14,7 @@ states:
     REQ-9858,
     REQ-9877,
     REQ-9887,
+    REQ-9907,
     REQ-9942,
     REQ-9944,
     REQ-9997,
@@ -251,21 +252,28 @@ flowchart LR
   schedules a publish of the open documents, which replaces that report
   with the merged one.
 - **Compilation-level diagnostics
-  (`diagnostics.rs::compilation_reports`, `REQ-9997`)**: Position-less
-  module diagnostics from
+  (`diagnostics.rs::compilation_reports`, `REQ-9997`, `REQ-9907`)**:
+  Position-less module diagnostics from
   `vlie_service::diagnostics::report_compilations` are delivered on each
   module's build descriptor (`pom.xml`, Gradle build file, or
   `.vlie/project.json`) with an empty range at `0:0` and the diagnostic
-  configuration of that descriptor's folder. Push publishes descriptors
-  without a document version, emitting an empty report only to clear a
-  prior non-empty one. A pending descriptor publication can arrive
-  between source publications, including a close and the ensuing
-  closed-file recheck. `workspace/diagnostic` and
-  `textDocument/diagnostic` include descriptor reports. Configuration
-  advisories `J33061` and `J33062` with no build descriptor are shown
-  through `window/showMessage` once per active fault in both delivery
-  modes. `-Werror` (`J33002`) is intentionally omitted because delivery
-  does not evaluate compilation-wide warning totals.
+  configuration of that descriptor's folder. When a workspace folder has
+  an active working set (`REQ-9907`), descriptor initialization and
+  module-owned compilation findings are filtered by the folder's
+  installed working-set selection before grouping by descriptor path
+  (including shared descriptor paths) across push, workspace pull, and
+  document pull; workspace-level configuration advisories (`J33061` and
+  `J33062`) remain active. Push publishes descriptors without a document
+  version, emitting an empty report only to clear a prior non-empty one
+  (including when a reload removes a module from the working set). A
+  pending descriptor publication can arrive between source publications,
+  including a close and the ensuing closed-file recheck.
+  `workspace/diagnostic` and `textDocument/diagnostic` include
+  descriptor reports. Configuration advisories `J33061` and `J33062`
+  with no build descriptor are shown through `window/showMessage` once
+  per active fault in both delivery modes. `-Werror` (`J33002`) is
+  intentionally omitted because delivery does not evaluate
+  compilation-wide warning totals.
 - **Stale-model diagnostic (`staleness.rs`,
   `diagnostics.rs::descriptor_reports`, `REQ-1132`)**: A
   `"model freshness"` disk job computes each workspace folder's

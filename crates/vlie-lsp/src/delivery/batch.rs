@@ -21,11 +21,11 @@ use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::diagnostics::Demand;
 
 use crate::diagnostics::{
-    Descriptors, FileReport, Rendering, descriptor_reports, file_diagnostics_from_reports,
+    Descriptors, FileReport, Rendering, descriptor_reports_in, file_diagnostics_from_reports,
 };
 use crate::executor::Snapshots;
 use crate::priority::{Budget, Workers};
-use crate::server::{ServerState, UriMapper};
+use crate::server::{ModuleWorkingSets, ServerState, UriMapper};
 
 /// One file a batch reports on, with the views it analyzes.
 pub(super) struct Target {
@@ -48,6 +48,7 @@ pub(super) struct Batch {
     pub(super) rendering: Rendering,
     uris: UriMapper,
     stale: Arc<BTreeSet<PathBuf>>,
+    working_sets: ModuleWorkingSets,
 }
 
 /// Each target owns one contiguous range of units, in physical-view order.
@@ -92,6 +93,7 @@ impl Batch {
             rendering: state.delivery.rendering,
             uris: state.uri_mapper(),
             stale: state.delivery.stale.clone(),
+            working_sets: state.workspace.working_sets.module_selection(),
         }
     }
 
@@ -168,7 +170,7 @@ impl Batch {
 
     /// What goes on build files, on `db` (REQ-9997, REQ-1132).
     pub(super) fn descriptors(&self, db: &VlieDatabase) -> Descriptors {
-        descriptor_reports(db, self.rendering, &self.stale)
+        descriptor_reports_in(db, self.rendering, &self.stale, &self.working_sets)
     }
 
     pub(super) fn render(&self, db: &VlieDatabase, reports: &[UnitReport]) -> FileReport {

@@ -182,3 +182,196 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
         assert_eq!(item["kind"], "unchanged");
     }
 }
+
+/// REQ-9907: in pull mode, workspace pulls and descriptor pulls report
+/// compilation diagnostics only for working-set modules, including when
+/// modules share a descriptor path.
+#[tokio::test]
+async fn descriptor_diagnostics_respect_working_set_in_pull_mode() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::create_dir_all(root.join("core/src")).unwrap();
+    std::fs::create_dir_all(root.join("web/src")).unwrap();
+    std::fs::write(root.join("core/pom.xml"), "<project/>").unwrap();
+    std::fs::write(root.join("web/pom.xml"), "<project/>").unwrap();
+    std::fs::write(root.join("core/src/Core.java"), "class Core {}\n").unwrap();
+    std::fs::write(root.join("web/src/Web.java"), "class Web {}\n").unwrap();
+    let model = json!({
+        "version": 2,
+        "build_system": "maven",
+        "working_set": [":core"],
+        "modules": [
+            {
+                "id": ":core",
+                "path": "core",
+                "source_roots": [{"path": "core/src", "kind": "source", "language": "java"}],
+                "dependencies": [],
+                "compiler": {"java_compiler_args": ["-encoding", "BAD_CORE"]}
+            },
+            {
+                "id": ":web",
+                "path": "web",
+                "source_roots": [{"path": "web/src", "kind": "source", "language": "java"}],
+                "dependencies": [],
+                "compiler": {"java_compiler_args": ["-encoding", "BAD_WEB"]}
+            }
+        ]
+    });
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": {"textDocument": {"diagnostic": {}}}
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+
+    let core_pom = vlie_lsp::uri::from_path(&root.join("core/pom.xml")).0;
+    let web_pom = vlie_lsp::uri::from_path(&root.join("web/pom.xml")).0;
+
+    // Workspace pull reports only `:core`'s descriptor error.
+    let pulled = client
+        .request(2, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
+    let items = pulled["result"]["items"].as_array().unwrap();
+    let j33001: Vec<_> = items
+        .iter()
+        .filter(|report| {
+            report["items"]
+                .as_array()
+                .is_some_and(|ds| ds.iter().any(|d| d["code"] == "J33001"))
+        })
+        .collect();
+    assert_eq!(j33001.len(), 1, "{pulled}");
+    assert_eq!(j33001[0]["uri"], core_pom, "{pulled}");
+
+    // Document pull on the included descriptor reports J33001; on the excluded
+    // descriptor it reports empty.
+    let core_doc = client
+        .request(
+            3,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": core_pom}}),
+        )
+        .await;
+    assert!(
+        core_doc["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "J33001"),
+        "{core_doc}"
+    );
+    let web_doc = client
+        .request(
+            4,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": web_pom}}),
+        )
+        .await;
+    assert_eq!(web_doc["result"]["items"], json!([]), "{web_doc}");
+}
+
+/// REQ-9907: in push mode, descriptor diagnostics are published only for
+/// working-set modules, and reloading after removing a module from the working
+/// set clears its retired descriptor publication.
+#[tokio::test]
+async fn push_mode_clears_retired_descriptor_diagnostics_on_working_set_reload() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::create_dir_all(root.join("core/src")).unwrap();
+    std::fs::create_dir_all(root.join("web/src")).unwrap();
+    std::fs::write(root.join("core/pom.xml"), "<project/>").unwrap();
+    std::fs::write(root.join("web/pom.xml"), "<project/>").unwrap();
+    std::fs::write(root.join("core/src/Core.java"), "class Core {}\n").unwrap();
+    std::fs::write(root.join("web/src/Web.java"), "class Web {}\n").unwrap();
+
+    let write_model = |working_set: &[&str]| {
+        let model = json!({
+            "version": 2,
+            "build_system": "maven",
+            "working_set": working_set,
+            "modules": [
+                {
+                    "id": ":core",
+                    "path": "core",
+                    "source_roots": [{"path": "core/src", "kind": "source", "language": "java"}],
+                    "dependencies": [],
+                    "compiler": {"java_compiler_args": ["-encoding", "BAD_CORE"]}
+                },
+                {
+                    "id": ":web",
+                    "path": "web",
+                    "source_roots": [{"path": "web/src", "kind": "source", "language": "java"}],
+                    "dependencies": [],
+                    "compiler": {"java_compiler_args": ["-encoding", "BAD_WEB"]}
+                }
+            ]
+        });
+        std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    };
+
+    write_model(&[":core", ":web"]);
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": {}
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+
+    let core_pom = vlie_lsp::uri::from_path(&root.join("core/pom.xml")).0;
+    let web_pom = vlie_lsp::uri::from_path(&root.join("web/pom.xml")).0;
+
+    // Wait until both descriptors have published their J33001 error.
+    let until = deadline();
+    let mut saw_core = false;
+    let mut saw_web = false;
+    while !saw_core || !saw_web {
+        let note = client.notification_by(PUBLISH, until).await;
+        let uri = note["params"]["uri"].as_str().unwrap_or("");
+        let has_err = note["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|ds| ds.iter().any(|d| d["code"] == "J33001"));
+        if uri == core_pom && has_err {
+            saw_core = true;
+        } else if uri == web_pom && has_err {
+            saw_web = true;
+        }
+    }
+
+    // Remove `:web` from the working set and reload.
+    write_model(&[":core"]);
+    client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({"command": "vlie.restart"}),
+        )
+        .await;
+
+    // Push mode must clear the retired `:web` descriptor publication.
+    let until = deadline();
+    loop {
+        let note = client.notification_by(PUBLISH, until).await;
+        if note["params"]["uri"] == web_pom {
+            assert_eq!(note["params"]["diagnostics"], json!([]), "{note}");
+            break;
+        }
+    }
+}
