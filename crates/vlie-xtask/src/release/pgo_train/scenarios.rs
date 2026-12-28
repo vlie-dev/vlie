@@ -10,9 +10,9 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
 
-use super::server::{Framing, JsonRpcServer};
 use super::sources::{Source, file_uri, first_per_language};
 use super::{Scenario, TIMEOUT, TrainError, Trainer};
+use crate::release::server::{Framing, JsonRpcServer};
 
 fn mcp_meta() -> Value {
     json!({

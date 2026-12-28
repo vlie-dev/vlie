@@ -37,7 +37,7 @@ pub(super) struct JsonRpcServer {
     timeout: Duration,
     child: Child,
     stdin: Option<ChildStdin>,
-    messages: Receiver<Result<Value, String>>,
+    messages: Receiver<Result<(Instant, Value), String>>,
     log: File,
     last_id: u64,
 }
@@ -55,20 +55,29 @@ impl JsonRpcServer {
         I: IntoIterator<Item = S>,
         S: AsRef<OsStr>,
     {
-        let log = tempfile::tempfile().context("creating temporary stderr log file")?;
-        let stderr_log = log.try_clone().context("cloning stderr log file handle")?;
-
         let mut command = Command::new(binary);
         command
             .args(args)
-            .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())))
+            .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())));
+        Self::spawn_command(&mut command, framing, timeout)
+    }
+
+    /// Spawn a server using the caller's working directory and environment.
+    pub(super) fn spawn_command(
+        command: &mut Command,
+        framing: Framing,
+        timeout: Duration,
+    ) -> Result<Self> {
+        let log = tempfile::tempfile().context("creating temporary stderr log file")?;
+        let stderr_log = log.try_clone().context("cloning stderr log file handle")?;
+        command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(stderr_log));
-
+        let program = command.get_program().to_string_lossy().into_owned();
         let mut child = command
             .spawn()
-            .with_context(|| format!("spawning {}", binary.to_string_lossy()))?;
+            .with_context(|| format!("spawning {program}"))?;
         let stdin = child.stdin.take().context("missing server stdin pipe")?;
         let stdout = child.stdout.take().context("missing server stdout pipe")?;
 
@@ -121,7 +130,7 @@ impl JsonRpcServer {
     /// Receive the next JSON-RPC message, replying to server-to-client requests.
     pub(super) fn receive(&mut self, awaited: &str) -> Result<Value> {
         let received = match self.messages.recv_timeout(self.timeout) {
-            Ok(Ok(value)) => Ok(value),
+            Ok(Ok((_, value))) => Ok(value),
             Ok(Err(error)) => Err(error),
             Err(RecvTimeoutError::Timeout) => Err("None".to_owned()),
             Err(RecvTimeoutError::Disconnected) => Err("None".to_owned()),
@@ -162,6 +171,46 @@ impl JsonRpcServer {
         }
 
         Ok(message)
+    }
+
+    /// Receive the next frame with its arrival timestamp, leaving replies to the caller.
+    #[cfg(target_os = "linux")]
+    pub(super) fn receive_until(&mut self, deadline: Instant) -> Result<(Instant, Value)> {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .context("first-use LSP session timed out")?;
+        let error = match self.messages.recv_timeout(remaining) {
+            Ok(Ok((stamp, message))) if message.is_object() => return Ok((stamp, message)),
+            Ok(Ok((_, message))) => format!("invalid LSP frame: {message}"),
+            Ok(Err(error)) => format!("invalid LSP frame: {error}"),
+            Err(RecvTimeoutError::Disconnected) => {
+                "LSP closed before the diagnostic arrived".to_owned()
+            }
+            Err(RecvTimeoutError::Timeout) => "first-use LSP session timed out".to_owned(),
+        };
+        let log = read_log_tail(&mut self.log);
+        bail!("{error}\n{log}")
+    }
+
+    /// End the isolated process group of a first-use session.
+    #[cfg(target_os = "linux")]
+    pub(super) fn stop_group(&mut self) {
+        use rustix::process::Signal;
+
+        crate::release::signal_group(&self.child, Signal::TERM);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => break,
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(20)),
+                _ => {
+                    crate::release::signal_group(&self.child, Signal::KILL);
+                    let _ = self.child.wait();
+                    break;
+                }
+            }
+        }
+        drop(self.stdin.take());
     }
 
     /// Send a request and retry while the server responds with a retryable error.
@@ -236,7 +285,11 @@ impl Drop for JsonRpcServer {
     }
 }
 
-fn read_loop<R: Read>(stream: R, framing: Framing, tx: &mpsc::Sender<Result<Value, String>>) {
+fn read_loop<R: Read>(
+    stream: R,
+    framing: Framing,
+    tx: &mpsc::Sender<Result<(Instant, Value), String>>,
+) {
     let mut reader = BufReader::new(stream);
     loop {
         let mut line = Vec::new();
@@ -302,7 +355,7 @@ fn read_loop<R: Read>(stream: R, framing: Framing, tx: &mpsc::Sender<Result<Valu
 
         match serde_json::from_slice::<Value>(&payload) {
             Ok(value) => {
-                if tx.send(Ok(value)).is_err() {
+                if tx.send(Ok((Instant::now(), value))).is_err() {
                     return;
                 }
             }

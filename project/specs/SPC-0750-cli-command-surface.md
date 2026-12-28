@@ -2178,7 +2178,9 @@ the source-install check (`verify-cargo-install`) on Linux, macOS, and
 Windows to pass. The acceptance job installs the assembled pair into an
 empty home, checks trusted Maven and Gradle projects, exercises the
 packaged editor clients and queries cross-language callers through MCP
-(`SPC-0884`, `REQ-9960`, `REQ-0966`).
+(`SPC-0884`, `REQ-9960`, `REQ-0966`). It also measures first-use
+diagnostic latency for Maven, Gradle and mixed Android projects with
+cold and cached build-tool dependencies (`REQ-2043`).
 
 | Platform            | Rust target                  | Runner             | Archive format | Runtime requirements                        |
 | ------------------- | ---------------------------- | ------------------ | -------------- | ------------------------------------------- |

@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-28
 states:
   [
+    REQ-2043,
     REQ-0902,
     REQ-6000,
     REQ-6018,
@@ -202,6 +203,12 @@ shared editor harness. The MCP tool list and a read-only `vlie_eval`
 caller query must identify the Java caller of the Kotlin function in
 each project.
 
+The acceptance job also runs the first-use timing benchmark for Maven,
+Gradle and mixed Android projects with cold and cached build-tool
+dependencies, using the assembled installer assets. It uploads the phase
+timings and enforces the 60-second cached diagnostic budget and the
+syntax-before-sync invariant (`REQ-2043`).
+
 For a tag, the job requires a unique GitHub milestone whose title equals
 the tag and whose open-issue count is zero. Manual builds exercise the
 artifact scenario. The `draft` job requires successful acceptance, the
@@ -284,7 +291,7 @@ which also provides `codesign` and `notarytool`.
 | `linux-packages`                                                                    | `ubuntu-24.04`                                                                                     | None: repackages the glibc archives of both architectures with `tools/package-linux.sh`                                                               |
 | `verify-linux-packages`                                                             | `ubuntu-24.04`, `ubuntu-24.04-arm`                                                                 | Installs each architecture's packages in containers that run natively (`REQ-0967`)                                                                    |
 | `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `draft`, `release` | `ubuntu-24.04`                                                                                     | None                                                                                                                                                  |
-| `acceptance`                                                                        | `ubuntu-24.04`                                                                                     | Installs the Linux x64 glibc archive and runs the Linux x64 VSIX, Neovim, CLI, and MCP scenario                                                       |
+| `acceptance`                                                                        | `ubuntu-24.04`                                                                                     | Installs the Linux x64 glibc archive and runs the Linux x64 VSIX, Neovim, CLI, MCP, and first-use timing scenarios                                    |
 | `verify-macos`                                                                      | `macos-15-intel`, `macos-15`                                                                       | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                  |
 | `verify-installers`                                                                 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises installation from the draft on each native architecture, including Alpine on Linux                                                          |
 | `verify-windows`                                                                    | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed |

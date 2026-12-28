@@ -21,3 +21,11 @@ release bundle. Each step must pass before publication.
    the Java method `example.App#caller`.
 5. For a tag, require exactly one GitHub milestone with the tag's name
    and zero open issues. Manual runs exercise the artifact scenario.
+
+The job also runs
+`cargo xtask release-first-use dist VERSION report.json` against the
+assembled candidate. It measures installation, trust, sync, first syntax
+diagnostics and first correct semantic diagnostics for Maven, Gradle and
+Android, each with cold and cached build-tool dependencies. The cached
+runs have a 60-second budget, and syntax must arrive before sync ends in
+all runs. The JSON report is uploaded even on failure.

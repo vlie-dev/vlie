@@ -4,10 +4,13 @@
 //! Release preparation, artifact inventory, and verification commands.
 
 pub(crate) mod acceptance;
+#[cfg(target_os = "linux")]
+pub(crate) mod first_use;
 pub(crate) mod installer_smoke;
 pub(crate) mod notes;
 pub(crate) mod pgo_train;
 pub(crate) mod sbom;
+mod server;
 pub(crate) mod smoke;
 pub(crate) mod version;
 pub(crate) mod zip_archive;
@@ -75,4 +78,13 @@ pub(crate) fn copy_dir_all(src: &Path, dst: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Signal an isolated Linux process group before reaping its leader.
+#[cfg(target_os = "linux")]
+pub(crate) fn signal_group(child: &Child, signal: rustix::process::Signal) {
+    use rustix::process::{Pid, kill_process_group};
+    if let Some(pid) = i32::try_from(child.id()).ok().and_then(Pid::from_raw) {
+        let _ = kill_process_group(pid, signal);
+    }
 }

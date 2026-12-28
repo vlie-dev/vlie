@@ -30,6 +30,7 @@ fn run() -> Result<ExitCode> {
     let mode = env::var("VLIE_TEST_STUB_MODE").context("missing VLIE_TEST_STUB_MODE")?;
     match mode.as_str() {
         "smoke" => run_smoke(),
+        "first-use" => run_first_use(),
         "pgo-engine" => run_pgo_engine(),
         "pgo-trace" => run_pgo_trace(),
         "server-lsp-retries" => run_server_lsp_retries(),
@@ -584,4 +585,157 @@ fn run_server_mcp_cancel() -> Result<ExitCode> {
         )?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn run_first_use() -> Result<ExitCode> {
+    let args: Vec<_> = env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("version") => writeln!(io::stdout(), "vlie 0.0.4-pre-alpha")?,
+        Some("trust") => {
+            for key in ["VLIE_DAEMON_DIR", "TMPDIR"] {
+                ensure!(Path::new(&env::var(key)?).is_dir(), "missing {key}");
+            }
+            ensure!(env::var_os("GRADLE_RO_DEP_CACHE").is_none());
+            ensure!(env::var_os("VLIE_DAEMON_ADDRESS").is_none());
+            let home = PathBuf::from(env::var_os("HOME").context("isolated home")?);
+            ensure!(
+                PathBuf::from(env::var_os("XDG_CACHE_HOME").context("isolated cache")?)
+                    == home.join(".cache")
+            );
+            let project = env::current_dir()?;
+            let cached = project
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|name| name == "cached");
+            if project.file_name().is_some_and(|name| name == "maven") {
+                ensure!(env::var("MAVEN_ARGS")?.ends_with(" -o") == cached);
+            } else {
+                let gradle =
+                    PathBuf::from(env::var_os("GRADLE_USER_HOME").context("isolated Gradle home")?);
+                let offline = gradle.join("init.d/first-use-offline.gradle");
+                ensure!(offline.is_file() == cached);
+                if cached {
+                    ensure!(
+                        fs::read_to_string(offline)?
+                            .contains("gradle.startParameter.offline = true")
+                    );
+                }
+            }
+        }
+        Some("daemon") if args.get(1).is_some_and(|arg| arg == "status") => {
+            writeln!(io::stdout(), "{{\"running\":false}}")?;
+        }
+        Some("daemon") => {}
+        Some("lsp") => first_use_lsp()?,
+        _ => bail!("unexpected first-use command {args:?}"),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn first_use_lsp() -> Result<()> {
+    let scenario = env::var("FIRST_USE_TEST_SCENARIO").unwrap_or_else(|_| "normal".to_owned());
+    let project = env::current_dir()?;
+    let root = Url::from_file_path(&project)
+        .map_err(|()| anyhow::anyhow!("workspace URI"))?
+        .to_string();
+    let mut input = BufReader::new(io::stdin().lock());
+    let mut output = io::stdout().lock();
+    let init = read_content_length(&mut input)?.context("initialize")?;
+    ensure!(init["method"] == "initialize" && init["params"]["rootUri"] == root);
+    write_jsonrpc_cl(
+        &mut output,
+        json!({"id": init["id"], "result":{"capabilities":{}}}),
+    )?;
+    ensure!(read_content_length(&mut input)?.context("initialized")?["method"] == "initialized");
+    let app =
+        read_content_length(&mut input)?.context("app open")?["params"]["textDocument"]["uri"]
+            .clone();
+    let probe =
+        read_content_length(&mut input)?.context("probe open")?["params"]["textDocument"]["uri"]
+            .clone();
+    if scenario == "closed" {
+        return Ok(());
+    }
+    write_jsonrpc_cl(
+        &mut output,
+        json!({"id":2,"method":"workspace/configuration","params":{"items":[{}]}}),
+    )?;
+    ensure!(
+        read_content_length(&mut input)?.context("configuration reply")?["result"]
+            == json!([{"sync":"ask","captureBuildDiagnostics":false}])
+    );
+    write_jsonrpc_cl(
+        &mut output,
+        json!({"id":3,"method":"window/showMessageRequest","params":{
+            "actions":[{"title":"Cancel"},{"title":"Sync"}]
+        }}),
+    )?;
+    ensure!(
+        read_content_length(&mut input)?.context("sync reply")?["result"]
+            == json!({"title":"Sync"})
+    );
+    write_jsonrpc_cl(
+        &mut output,
+        json!({"method":"$/progress","params":{"value":{
+            "kind":"begin","title":format!("Syncing {}",project.display())
+        }}}),
+    )?;
+    let publish = |out: &mut io::StdoutLock<'_>,
+                   uri: &Value,
+                   code: &str,
+                   line: u64,
+                   message: &str|
+     -> Result<()> {
+        write_jsonrpc_cl(
+            out,
+            json!({"method":"textDocument/publishDiagnostics","params":{
+                "uri":uri,"diagnostics":[{"code":code,"severity":1,"message":message,
+                    "range":{"start":{"line":line,"character":0},"end":{"line":line,"character":1}}}]
+            }}),
+        )
+    };
+    let syntax =
+        |out: &mut io::StdoutLock<'_>, reader: &mut BufReader<io::StdinLock<'_>>| -> Result<()> {
+            publish(out, &probe, "J01022", 1, "error")?;
+            let closed = read_content_length(reader)?.context("probe close")?;
+            ensure!(
+                closed["method"] == "textDocument/didClose"
+                    && closed["params"]["textDocument"]["uri"] == probe
+            );
+            Ok(())
+        };
+    if scenario != "late" {
+        syntax(&mut output, &mut input)?;
+    }
+    if matches!(scenario.as_str(), "normal" | "pre_sync_only") {
+        publish(&mut output, &app, "J08001", 9, "error")?;
+    }
+    if matches!(scenario.as_str(), "failed" | "incomplete") {
+        write_jsonrpc_cl(
+            &mut output,
+            json!({"method":"vlie/syncStatus","params":{"folderUri":root,"status":scenario}}),
+        )?;
+        return Ok(());
+    }
+    if scenario != "missing_model" {
+        fs::create_dir(project.join(".vlie"))?;
+        fs::write(project.join(".vlie/project.json"), "{}")?;
+    }
+    write_jsonrpc_cl(
+        &mut output,
+        json!({"method":"vlie/syncStatus","params":{"folderUri":root,"status":"succeeded"}}),
+    )?;
+    if matches!(scenario.as_str(), "missing_model" | "pre_sync_only") {
+        return Ok(());
+    }
+    if scenario == "late" {
+        syntax(&mut output, &mut input)?;
+    }
+    if matches!(scenario.as_str(), "normal" | "partial_only") {
+        publish(&mut output, &app, "J08001", 9, "error [partial analysis]")?;
+    }
+    if scenario != "partial_only" {
+        publish(&mut output, &app, "J08001", 9, "error")?;
+    }
+    Ok(())
 }

@@ -1,0 +1,66 @@
+name: First-use benchmark
+
+on:
+  workflow_call:
+    inputs:
+      standalone:
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      standalone:
+        description: Build release binaries first
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  binaries:
+    if: inputs.standalone
+    uses: ./.github/workflows/binaries.yml
+    with:
+      release: Linux
+
+  acceptance:
+    needs: [binaries]
+    if: ${{ !cancelled() && (needs.binaries.result == 'success' || needs.binaries.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-binaries-Linux
+          path: ${{ runner.temp }}/binaries
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install java maven gradle
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Assemble candidate installer assets
+        run: |
+          mkdir -p dist
+          chmod +x "$RUNNER_TEMP/binaries/"{vlie,vlied}
+          version=$("$RUNNER_TEMP/binaries/vlie" version | awk '{print $2}')
+          cp install.sh dist/
+          tar -czf "dist/vlie-$version-linux-x64-glibc.tar.gz" -C "$RUNNER_TEMP/binaries" vlie vlied
+          (cd dist && sha256sum ./*.tar.gz | sed 's|\./||' > SHA256SUMS)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: rustup toolchain install
+      - name: Build acceptance tooling
+        run: cargo build --locked -p vlie-xtask
+      - name: Measure first use
+        run: mise exec java maven gradle -- target/debug/xtask release-first-use dist "$VERSION" "$RUNNER_TEMP/first-use.json"
+      - name: Upload phase timings
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: first-use-timings
+          path: ${{ runner.temp }}/first-use.json
+          if-no-files-found: error

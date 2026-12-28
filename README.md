@@ -1000,6 +1000,16 @@ a fresh Java and Kotlin fixture workspace. Build the engine with
 tests and script-host ranking tests when skill files change. See the
 [Agent Skills contract][agent-skills].
 
+The nightly and release acceptance jobs also measure a fresh
+installation through trust, build sync, and the first correct semantic
+diagnostic for Maven, Gradle, and mixed Android projects. Their
+first-use timing artifact reports cold and cached build-tool runs
+separately. Cached runs must reach the correct diagnostic within 60
+seconds, and all runs must deliver syntax diagnostics before sync ends.
+On Linux with the assembled release assets, Maven, Gradle and the
+Android SDK available, run
+`cargo xtask release-first-use dist VERSION report.json`.
+
 The nightly CI run checks server RSS and batch peak RSS on a generated
 50,000-file Java and Kotlin workspace. The check runs locally on Linux
 with the project JDK, Kotlin standard library, and GNU `time` available.

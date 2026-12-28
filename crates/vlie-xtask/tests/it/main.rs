@@ -11,6 +11,8 @@ mod license_headers;
 mod linux_packages;
 mod release;
 mod release_archives;
+#[cfg(target_os = "linux")]
+mod release_first_use;
 mod release_pgo;
 mod release_smoke;
 mod release_workflow;
