@@ -925,8 +925,13 @@ with the fixture suite as rules and diagnostics evolve.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  crates/vlie-parser/tests/it/parser_properties.rs,
+  crates/vlie-stubs/tests/it/class_reader_properties.rs]
 
 The lexers, the parsers and the class-file reader MUST each have
 property tests on CI over generated input, for these invariants: the

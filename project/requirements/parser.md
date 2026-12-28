@@ -435,7 +435,9 @@ open file appear in it.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-parser/src/queries.rs,
-  crates/vlie-testsuite/tests/counts.rs]
+  crates/vlie-testsuite/tests/counts.rs,
+  crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 The Java and Kotlin parsing pipelines MUST wire the incremental token
 cache into reparse paths without re-lexing unchanged ranges, avoid
@@ -469,8 +471,10 @@ the failure silently.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 Incremental relexing of a language other than Java or Kotlin MUST return
 empty or `ERROR` output instead of aborting the process.

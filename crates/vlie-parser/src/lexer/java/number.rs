@@ -4,7 +4,7 @@
 use super::super::java_cursor::JavaCursor;
 use vlie_common::{DiagnosticKind, SyntaxKind};
 
-pub(super) fn lex_number(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+pub(super) fn lex_number(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
     let first = cursor.first();
     let mut diag = None;
 
@@ -85,7 +85,7 @@ pub(super) fn lex_number(cursor: &mut JavaCursor) -> (SyntaxKind, Option<Diagnos
     (kind, diag.or(us_diag))
 }
 
-pub(super) fn lex_float_exponent(cursor: &mut JavaCursor) -> Option<DiagnosticKind> {
+pub(super) fn lex_float_exponent(cursor: &mut JavaCursor<'_>) -> Option<DiagnosticKind> {
     if cursor.first() == 'e' || cursor.first() == 'E' {
         cursor.advance();
         if cursor.first() == '+' || cursor.first() == '-' {
@@ -101,7 +101,7 @@ pub(super) fn lex_float_exponent(cursor: &mut JavaCursor) -> Option<DiagnosticKi
     None
 }
 
-pub(super) fn lex_float_suffix(cursor: &mut JavaCursor) -> SyntaxKind {
+pub(super) fn lex_float_suffix(cursor: &mut JavaCursor<'_>) -> SyntaxKind {
     match cursor.first() {
         'f' | 'F' => {
             cursor.advance();
@@ -115,7 +115,7 @@ pub(super) fn lex_float_suffix(cursor: &mut JavaCursor) -> SyntaxKind {
     }
 }
 
-fn lex_int_suffix(cursor: &mut JavaCursor) -> SyntaxKind {
+fn lex_int_suffix(cursor: &mut JavaCursor<'_>) -> SyntaxKind {
     match cursor.first() {
         'l' | 'L' => {
             cursor.advance();
@@ -140,7 +140,7 @@ fn has_non_ascii_digit(s: &str) -> bool {
 }
 
 /// Helper: check if the current token has an illegal underscore and return the diagnostic.
-fn underscore_diag_if_present(cursor: &JavaCursor) -> Option<DiagnosticKind> {
+fn underscore_diag_if_present(cursor: &JavaCursor<'_>) -> Option<DiagnosticKind> {
     if has_illegal_underscore(cursor) {
         Some(DiagnosticKind::JNumericUnderscoreSequence)
     } else {
@@ -160,7 +160,7 @@ fn underscore_diag_if_present(cursor: &JavaCursor) -> Option<DiagnosticKind> {
 /// characters, so accepting any hex digit unconditionally would silently
 /// stop flagging a genuinely illegal `1_f` (underscore directly before the
 /// float suffix).
-fn has_illegal_underscore(cursor: &JavaCursor) -> bool {
+fn has_illegal_underscore(cursor: &JavaCursor<'_>) -> bool {
     let text = cursor.token_decoded_text();
     if !text.contains('_') {
         return false;
@@ -195,7 +195,7 @@ fn has_illegal_underscore(cursor: &JavaCursor) -> bool {
     false
 }
 
-fn lex_hex_number(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+fn lex_hex_number(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
     let (kind, diag, digits) = lex_hex_number_parts(cursor);
     // JLS 3.10.2: a hexadecimal significand has a digit before or after its
     // point, so `0x.p1` is no literal, as javac's `invalid.hex.number` says.
@@ -207,7 +207,7 @@ fn lex_hex_number(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind
 
 /// The hex literal's kind and diagnostic, and whether its significand holds
 /// any hex digit at all; a plain `0x` with none reports its own diagnostic.
-fn lex_hex_number_parts(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>, bool) {
+fn lex_hex_number_parts(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>, bool) {
     cursor.advance(); // consume 'x'/'X'
     let start = cursor.pos_within_token();
     cursor.eat_while(|c| c.is_ascii_hexdigit() || c == '_');
@@ -324,7 +324,7 @@ fn lex_hex_number_parts(cursor: &mut JavaCursor) -> (SyntaxKind, Option<Diagnost
     (kind, us_diag, true)
 }
 
-fn lex_bin_number(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+fn lex_bin_number(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
     cursor.advance(); // consume 'b'/'B'
     let start = cursor.pos_within_token();
     let mut diag = None;

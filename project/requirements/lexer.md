@@ -253,9 +253,10 @@ Kotlin), so a keyword of one language never matches in the other.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs]
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 When the incremental re-lex path of `TokenCache` fails, `TokenCache`
 MUST fall back to a full re-lex, so an edit never leaves a wrong token
@@ -265,8 +266,10 @@ stream.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 When an edit touches a string, text-block, or template token,
 `TokenCache::edit` MUST return `FallbackFullLex`.
@@ -275,8 +278,10 @@ When an edit touches a string, text-block, or template token,
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 When an edit touches more than half of the cached tokens,
 `TokenCache::edit` MUST return `FallbackFullLex`.
@@ -285,9 +290,10 @@ When an edit touches more than half of the cached tokens,
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-parser/src/token_cache/tests.rs]
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 `TokenCache::edit` MUST return `Trivial` only when a re-lex of the
 edited span of the new source leaves the non-trivia tokens unchanged,
@@ -439,8 +445,10 @@ source and `corpus check` reports no round-trip failure.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 When an edit to an open file changes only trivia (whitespace or
 comments), the lexer MUST NOT re-lex the whole file.
@@ -449,21 +457,26 @@ comments), the lexer MUST NOT re-lex the whole file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
-When an edit shifts a token boundary outside the edited range, the lexer
-MUST fall back to a full re-lex.
+When an edit shifts token boundaries outside the edited range and
+incremental re-lexing cannot resynchronize on matching mapped bytes,
+token boundaries, and lexer state within its resync budget, the token
+cache MUST fall back to a full re-lex.
 
 ## REQ-8019
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session/changes.rs,
   crates/vlie-lsp/src/document/tests.rs,
-  crates/vlie-parser/src/token_cache/tests.rs]
+  crates/vlie-parser/src/token_cache/tests.rs,
+  crates/vlie-parser/tests/it/token_cache.rs]
 
 When several edits arrive for one file together, the lexer MUST coalesce
 them before re-lexing.

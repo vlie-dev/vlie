@@ -542,6 +542,13 @@ The edit sequence covers:
 - Exhaustive single-character edit incremental-reparse equivalence tests
   on fixed Java and Kotlin files in `Full` and `Diet` modes
   (`crates/vlie-parser/src/parser/reparse.rs`).
+- Standalone `TokenCache` arbitrary Unicode character-boundary edit
+  equivalence property tests
+  (`prop_arbitrary_unicode_edits_match_fresh_lex` and
+  `prop_checkpoint_spanning_unicode_edits_match_fresh_lex` in
+  `crates/vlie-parser/src/token_cache/tests.rs`) comparing tokens,
+  offsets, and lexer diagnostics against a fresh lex for Java and
+  Kotlin.
 - **Local fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace
   crate `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`,
   `kotlin_parser`, `class_reader`, and `full_pipeline` (`REQ-9892`).

@@ -160,18 +160,21 @@ descriptors in `crates/vlie-common/src/diagnostics/kind.rs`
 
 ### Escapes
 
-| Code     | Name                  | Fires when                                                                                                                         | Scanner                                     | javac ref                                                         | Req      |
-| -------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------- | -------- |
-| `J00006` | InvalidEscape         | the character after `\` is outside `b t n f r " ' \ s`, `0`–`7`, `x`, `u`, or a lone `\` is at EOF                                 | `lex_escape` (`string.rs`)                  | `compiler.err.illegal.esc.char`                                   | REQ-4055 |
-| `J00007` | InvalidUnicodeEscape  | the single `\uXXXX` decoding pass finds an eligible `\u` with no hex digit after its `u`s, anywhere in the file, comments included | `decode_unicode_escapes` (`java_cursor.rs`) | `compiler.err.illegal.unicode.esc`                                | REQ-4056 |
-| `J00024` | UnsupportedHexEscape  | the character after `\` is `x` or `X`                                                                                              | `lex_escape` (`string.rs`)                  | `compiler.err.illegal.esc.char`                                   | REQ-4058 |
-| `J00027` | LexerInvalidHexDigits | the single `\uXXXX` decoding pass finds an eligible `\u` followed by one to three hex digits, anywhere in the file                 | `decode_unicode_escapes` (`java_cursor.rs`) | `compiler.err.illegal.unicode.esc`, `compiler.err.empty.char.lit` | REQ-4061 |
+| Code     | Name                  | Fires when                                                                                                              | Scanner                                     | javac ref                                                         | Req      |
+| -------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------------------- | -------- |
+| `J00006` | InvalidEscape         | the character after `\` is outside `b t n f r " ' \ s`, `0`–`7`, `x`, `u`, or a lone `\` is at EOF                      | `lex_escape` (`string.rs`)                  | `compiler.err.illegal.esc.char`                                   | REQ-4055 |
+| `J00007` | InvalidUnicodeEscape  | lazy `\uXXXX` decoding finds an eligible `\u` with no hex digit after its `u`s, anywhere in the file, comments included | `JavaCursor::decode_one` (`java_cursor.rs`) | `compiler.err.illegal.unicode.esc`                                | REQ-4056 |
+| `J00024` | UnsupportedHexEscape  | the character after `\` is `x` or `X`                                                                                   | `lex_escape` (`string.rs`)                  | `compiler.err.illegal.esc.char`                                   | REQ-4058 |
+| `J00027` | LexerInvalidHexDigits | lazy `\uXXXX` decoding finds an eligible `\u` followed by one to three hex digits, anywhere in the file                 | `JavaCursor::decode_one` (`java_cursor.rs`) | `compiler.err.illegal.unicode.esc`, `compiler.err.empty.char.lit` | REQ-4061 |
 
 `J00006` and `J00024` come from `lex_escape` and attach to the enclosing
-literal's token range; `J00007` and `J00027` come from `JavaCursor`'s
-pre-tokenization Unicode-escape pass
-(`crates/vlie-parser/src/lexer/java_cursor.rs`) and attach to the
-malformed escape's byte range anywhere in the file.
+literal's token range; `J00007` and `J00027` are recorded during lazy
+JLS §3.3 decoding in `JavaCursor::decode_one`
+(`crates/vlie-parser/src/lexer/java_cursor.rs`) and finalized into
+sorted diagnostics in `crates/vlie-parser/src/lexer/java/mod.rs`
+(`JavaIncrementalLexer::into_diagnostics_before`), attaching to the
+first character following the malformed escape's hex digits anywhere in
+the file.
 
 ### Numeric range, from the CST validator
 

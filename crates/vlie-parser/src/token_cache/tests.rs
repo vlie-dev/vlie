@@ -1,489 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::*;
-use vlie_common::SyntaxKind;
+use std::sync::Arc;
 
-fn make_tokens(kind: SyntaxKind, lens: &[u32]) -> (Vec<Token>, Vec<u32>) {
-    let mut tokens = Vec::new();
-    let mut offsets = Vec::new();
-    let mut offset = 0u32;
-    for len in lens {
-        tokens.push(Token::new(kind, *len));
-        offsets.push(offset);
-        offset += *len;
-    }
-    (tokens, offsets)
-}
+use proptest::prelude::*;
+use vlie_common::Language;
 
-#[test]
-fn checkpoint_interval() {
-    assert_eq!(CHECKPOINT_INTERVAL, 128);
-}
+use crate::lexer::java_cursor::JavaLexerState;
+use crate::lexer::kotlin::KotlinLexerState;
 
-#[test]
-fn token_cache_new() {
-    let tokens = vec![
-        Token::new(SyntaxKind::PACKAGE_KW, 7),
-        Token::new(SyntaxKind::WHITESPACE, 1),
-        Token::new(SyntaxKind::IDENT, 10),
-    ];
-    let offsets = vec![0, 7, 8];
-    let cache = TokenCache::new(Language::Java, Arc::from("package foo;"), tokens, offsets);
-    assert_eq!(cache.tokens().len(), 3);
-    assert_eq!(cache.language(), Language::Java);
-}
-
-#[test]
-fn combine_edits_empty() {
-    let combined = combine_edits(&[]);
-    assert!(combined.is_empty());
-}
-
-#[test]
-fn combine_edits_single() {
-    let edits = [Edit {
-        old_start: 10,
-        old_end: 15,
-        new_start: 10,
-        new_len: 5,
-    }];
-    let combined = combine_edits(&edits);
-    assert_eq!(combined.len(), 1);
-}
-
-#[test]
-fn combine_edits_merge_overlapping() {
-    let edits = [
-        Edit {
-            old_start: 10,
-            old_end: 20,
-            new_start: 10,
-            new_len: 15,
-        },
-        Edit {
-            old_start: 15,
-            old_end: 25,
-            new_start: 15,
-            new_len: 20,
-        },
-    ];
-    let combined = combine_edits(&edits);
-    assert_eq!(combined.len(), 1);
-    assert_eq!(combined[0].old_start, 10);
-    assert_eq!(combined[0].new_start, 10);
-}
-
-#[test]
-fn combine_edits_multiple_non_overlapping() {
-    let edits = [
-        Edit {
-            old_start: 0,
-            old_end: 5,
-            new_start: 0,
-            new_len: 5,
-        },
-        Edit {
-            old_start: 100,
-            old_end: 110,
-            new_start: 100,
-            new_len: 10,
-        },
-    ];
-    let combined = combine_edits(&edits);
-    assert_eq!(combined.len(), 2);
-}
-
-#[test]
-fn compute_dirty_range_empty() {
-    let range = compute_dirty_range(&[], 100);
-    assert_eq!(range, 0..0);
-}
-
-#[test]
-fn compute_dirty_range_single_edit() {
-    let edits = [Edit {
-        old_start: 5,
-        old_end: 10,
-        new_start: 5,
-        new_len: 8,
-    }];
-    let range = compute_dirty_range(&edits, 100);
-    assert_eq!(range, 5..10);
-}
-
-#[test]
-fn compute_dirty_range_multiple_edits() {
-    let edits = [
-        Edit {
-            old_start: 5,
-            old_end: 10,
-            new_start: 5,
-            new_len: 8,
-        },
-        Edit {
-            old_start: 20,
-            old_end: 30,
-            new_start: 25,
-            new_len: 5,
-        },
-    ];
-    let range = compute_dirty_range(&edits, 100);
-    assert_eq!(range, 5..30);
-}
-
-#[test]
-fn edit_result_clone() {
-    use EditResult::*;
-    let result = Replaced {
-        old_range: 0..10,
-        new_range: 0..8,
-    };
-    let cloned = result.clone();
-    assert_eq!(result, cloned);
-}
-
-#[test]
-fn edit_clone() {
-    let edit = Edit {
-        old_start: 10,
-        old_end: 20,
-        new_start: 10,
-        new_len: 15,
-    };
-    let cloned = edit.clone();
-    assert_eq!(edit.old_start, cloned.old_start);
-    assert_eq!(edit.old_end, cloned.old_end);
-}
-
-#[test]
-fn byte_range_empty() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::EOF, &[]);
-    let cache = TokenCache::new(Language::Java, Arc::from(""), tokens, offsets);
-    assert_eq!(cache.byte_range(), 0..0);
-}
-
-#[test]
-fn byte_range_single_token() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[10]);
-    let cache = TokenCache::new(Language::Java, Arc::from("0123456789"), tokens, offsets);
-    assert_eq!(cache.byte_range(), 0..10);
-}
-
-#[test]
-fn byte_range_multiple_tokens() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[5, 3, 7]);
-    let cache = TokenCache::new(Language::Java, Arc::from("1234567890123"), tokens, offsets);
-    assert_eq!(cache.byte_range(), 0..15);
-}
-
-#[test]
-fn token_at_offset_exact() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[5, 3, 7]);
-    let cache = TokenCache::new(Language::Java, Arc::from("1234567890123"), tokens, offsets);
-    let result = cache.token_at_offset(5);
-    assert!(result.is_some());
-    let (idx, tok) = result.unwrap();
-    assert_eq!(idx, 1);
-    assert_eq!(tok.kind, SyntaxKind::IDENT);
-}
-
-#[test]
-fn token_at_offset_middle() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[5, 3, 7]);
-    let cache = TokenCache::new(Language::Java, Arc::from("1234567890123"), tokens, offsets);
-    let result = cache.token_at_offset(6);
-    assert!(result.is_some());
-    let (idx, _) = result.unwrap();
-    assert_eq!(idx, 1);
-}
-
-#[test]
-fn token_at_offset_end() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[5, 3, 7]);
-    let cache = TokenCache::new(Language::Java, Arc::from("1234567890123"), tokens, offsets);
-    let result = cache.token_at_offset(14);
-    assert!(result.is_some());
-    let (idx, _) = result.unwrap();
-    assert_eq!(idx, 2);
-}
-
-#[test]
-fn token_at_offset_before_start() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[5, 3, 7]);
-    let cache = TokenCache::new(Language::Java, Arc::from("1234567890123"), tokens, offsets);
-    let result = cache.token_at_offset(0);
-    assert!(result.is_some());
-    let (idx, _) = result.unwrap();
-    assert_eq!(idx, 0);
-}
-
-#[test]
-fn token_at_offset_after_end() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[5, 3, 7]);
-    let cache = TokenCache::new(Language::Java, Arc::from("1234567890123"), tokens, offsets);
-    let result = cache.token_at_offset(15);
-    assert!(result.is_none());
-}
-
-#[test]
-fn token_offset_valid() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[5, 3, 7]);
-    let cache = TokenCache::new(Language::Java, Arc::from("1234567890123"), tokens, offsets);
-    assert_eq!(cache.token_offset(0), 0);
-    assert_eq!(cache.token_offset(1), 5);
-    assert_eq!(cache.token_offset(2), 8);
-}
-
-#[test]
-fn edit_empty_result() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[10]);
-    let mut cache = TokenCache::new(Language::Java, Arc::from("0123456789"), tokens, offsets);
-    let result = cache.edit(Arc::from("0123456789"), &[]);
-    assert_eq!(result, EditResult::Unchanged);
-}
-
-#[test]
-fn edit_trivial_whitespace() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::WHITESPACE, &[5]);
-    let mut cache = TokenCache::new(Language::Java, Arc::from("     "), tokens, offsets);
-    let result = cache.edit(Arc::from("      "), &[edit(0, 5, 0, 6)]);
-    assert_eq!(result, EditResult::Trivial);
-}
-
-#[test]
-fn edit_fallback_over_half_tokens() {
-    let lens: Vec<u32> = (0..10).map(|i| i + 1).collect();
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &lens);
-    let source: String = (0..55).map(|i| (b'a' + i as u8) as char).collect();
-    let mut cache = TokenCache::new(Language::Java, Arc::from(source), tokens, offsets);
-
-    let result = cache.edit(Arc::from("abcdefghij"), &[edit(0, 27, 0, 10)]);
-    assert_eq!(result, EditResult::FallbackFullLex);
-}
-
-#[test]
-fn edit_without_a_lexer_falls_back_to_full_lex() {
-    let (tokens, offsets) = make_tokens(SyntaxKind::IDENT, &[3, 3, 3, 3]);
-    let mut cache = TokenCache::new(Language::Groovy, Arc::from("abcdefghijkl"), tokens, offsets);
-    let result = cache.edit(Arc::from("abcxefghijkl"), &[edit(3, 4, 3, 1)]);
-    assert_eq!(result, EditResult::FallbackFullLex);
-    assert!(token_stream_in_range(Language::Groovy, "abc", 0..3).is_none());
-}
-
-const LANGUAGES: [Language; 2] = [Language::Java, Language::Kotlin];
-
-fn fresh_cache(language: Language, source: &str) -> TokenCache {
-    let lexed = token_stream_in_range(language, source, 0..source.len()).unwrap();
-    let mut offsets = Vec::new();
-    let mut offset = 0u32;
-    for token in &lexed.tokens {
-        offsets.push(offset);
-        offset += token.len;
-    }
-    TokenCache::new(language, Arc::from(source), lexed.tokens, offsets)
-}
-
-/// Apply `edits` and assert the cache matches a fresh lex of `new` unless the
-/// result is `FallbackFullLex`; returns the result.
-fn apply_edits(language: Language, old: &str, new: &str, edits: &[Edit]) -> EditResult {
-    let mut cache = fresh_cache(language, old);
-    let result = cache.edit(Arc::from(new), edits);
-    if result != EditResult::FallbackFullLex {
-        let expected = fresh_cache(language, new);
-        assert_eq!(cache.source(), new, "{language:?} {old:?} -> {new:?}");
-        assert_eq!(
-            cache.tokens(),
-            expected.tokens(),
-            "{language:?} {old:?} -> {new:?}"
-        );
-        assert_eq!(
-            cache.offsets(),
-            expected.offsets(),
-            "{language:?} {old:?} -> {new:?}"
-        );
-    }
-    result
-}
-
-fn apply_and_compare(old: &str, new: &str, edit: Edit) -> EditResult {
-    apply_edits(Language::Java, old, new, &[edit])
-}
-
-/// Replace `old[range]` with `text` and check both languages.
-fn splice_check(old: &str, range: Range<usize>, text: &str) -> Vec<EditResult> {
-    let mut new = String::from(&old[..range.start]);
-    new.push_str(text);
-    new.push_str(&old[range.end..]);
-    let e = edit(
-        range.start as u32,
-        range.end as u32,
-        range.start as u32,
-        text.len() as u32,
-    );
-    LANGUAGES
-        .iter()
-        .map(|&language| apply_edits(language, old, &new, std::slice::from_ref(&e)))
-        .collect()
-}
-
-#[test]
-fn line_comment_insertion_relexes_rest_of_line() {
-    let old = "class A { int a; int b; }";
-    splice_check(old, 17..17, "//");
-    splice_check("val x = 4 / 2", 10..10, "/");
-}
-
-#[test]
-fn unterminated_and_nested_block_comments_never_stay_trivial() {
-    let old = "class A { /* a */ int x; /* b */ }";
-    for result in splice_check(old, 15..16, "") {
-        assert_ne!(result, EditResult::Trivial);
-    }
-    splice_check(old, 13..13, "/*");
-    splice_check("val c = 'q'", 10..10, ".");
-}
-
-#[test]
-fn lookahead_change_past_window_is_not_stale() {
-    splice_check("x = b.c(a); y = 1;", 4..5, "0");
-}
-
-#[test]
-fn edit_at_checkpoint_boundary_merges_left_neighbor() {
-    let mut source = String::new();
-    for _ in 0..70 {
-        source.push_str("a;");
-    }
-    let tokens = fresh_cache(Language::Java, &source).tokens().len();
-    assert!(tokens > CHECKPOINT_INTERVAL);
-    // The identifier at token index CHECKPOINT_INTERVAL starts at byte 128.
-    let at = fresh_cache(Language::Java, &source).offsets()[CHECKPOINT_INTERVAL] as usize;
-    for result in splice_check(&source, at + 1..at + 1, "b") {
-        assert!(matches!(result, EditResult::Replaced { .. }));
-    }
-    splice_check(&source, at..at, "b");
-}
-
-#[test]
-fn insertion_into_empty_file_falls_back() {
-    for language in LANGUAGES {
-        let mut cache = fresh_cache(language, "");
-        let result = cache.edit(Arc::from("x"), &[edit(0, 0, 0, 1)]);
-        assert_eq!(result, EditResult::FallbackFullLex);
-    }
-}
-
-#[test]
-fn edit_batches_match_a_fresh_lex() {
-    let old = "class A { int a; int b; }";
-    let new = "class A { int xx yy int b; }";
-    for language in LANGUAGES {
-        apply_edits(
-            language,
-            old,
-            new,
-            &[edit(14, 15, 14, 2), edit(15, 16, 16, 2)],
-        );
-    }
-    apply_edits(
-        Language::Java,
-        old,
-        "class A { int a1; int b1; }",
-        &[edit(15, 15, 15, 1), edit(22, 22, 23, 1)],
-    );
-}
-
-#[test]
-fn kotlin_template_entry_is_not_resynchronized_in_isolation() {
-    let mut source = String::from("val s = \"${");
-    for _ in 0..140 {
-        source.push_str("a ");
-    }
-    source.push_str("}\"");
-    let at = source.len() - 2;
-    splice_check(&source, at..at, "}");
-}
-
-#[test]
-fn randomized_edits_match_a_fresh_lex() {
-    const PIECES: [&str; 14] = [
-        "a", "b1", "int ", " ", "  ", "\n", "//", "/*", "*/", "/", ";", "{ ", "} ", "'",
-    ];
-    let mut state = 0x2545_f491_4f6c_dd1du64;
-    let mut next = move |bound: usize| {
-        state ^= state << 13;
-        state ^= state >> 7;
-        state ^= state << 17;
-        (state % bound as u64) as usize
-    };
-    let mut incremental = 0;
-    for _ in 0..600 {
-        let mut old = String::new();
-        for _ in 0..next(60) {
-            old.push_str(PIECES[next(PIECES.len())]);
-        }
-        let start = next(old.len() + 1);
-        let end = (start + next(4)).min(old.len());
-        let text = PIECES[next(PIECES.len())];
-        let text = if next(3) == 0 { "" } else { text };
-        incremental += splice_check(&old, start..end, text)
-            .iter()
-            .filter(|r| **r != EditResult::FallbackFullLex)
-            .count();
-    }
-    assert!(incremental > 100, "only {incremental} incremental results");
-}
-
-#[test]
-fn insertion_into_whitespace_keeps_new_source() {
-    let result = apply_and_compare(
-        "class A { int  a; }",
-        "class A { int x a; }",
-        edit(14, 14, 14, 1),
-    );
-    assert_ne!(result, EditResult::Trivial);
-}
-
-#[test]
-fn insertion_appending_to_identifier_keeps_new_source() {
-    let result = apply_and_compare(
-        "class A { int a; }",
-        "class A { int ab; }",
-        edit(15, 15, 15, 1),
-    );
-    assert_ne!(result, EditResult::Trivial);
-}
-
-#[test]
-fn replacing_whitespace_with_operator_keeps_new_source() {
-    let result = apply_and_compare(
-        "class A { int a = 1 ; }",
-        "class A { int a = 1+; }",
-        edit(19, 20, 19, 1),
-    );
-    assert_ne!(result, EditResult::Trivial);
-}
-
-#[test]
-fn growing_whitespace_updates_tokens_offsets_and_source() {
-    let result = apply_and_compare(
-        "class A { int  a; }",
-        "class A { int   a; }",
-        edit(14, 14, 14, 1),
-    );
-    assert_eq!(result, EditResult::Trivial);
-}
-
-#[test]
-fn deleting_whitespace_between_tokens_merges_them() {
-    let result = apply_and_compare(
-        "class A { int a; }",
-        "class A { inta; }",
-        edit(13, 14, 13, 0),
-    );
-    assert_ne!(result, EditResult::Trivial);
-}
+use super::edit::{NormalizedEdit, normalize_edits};
+use super::{CHECKPOINT_INTERVAL, Edit, EditResult, LexerState, TokenCache, token_stream_in_range};
 
 fn edit(old_start: u32, old_end: u32, new_start: u32, new_len: u32) -> Edit {
     Edit {
@@ -491,5 +18,541 @@ fn edit(old_start: u32, old_end: u32, new_start: u32, new_len: u32) -> Edit {
         old_end,
         new_start,
         new_len,
+    }
+}
+
+/// Assert `cache` matches a fresh full lex of `expected_source` in source,
+/// tokens, offsets, and lexer diagnostics, plus internal checkpoint invariants.
+fn assert_matches_fresh_lex(cache: &TokenCache, expected_source: &str) {
+    let language = cache.language();
+    assert_eq!(cache.source(), expected_source, "{language:?}");
+    let Some(lexed) = token_stream_in_range(language, expected_source, 0..expected_source.len())
+    else {
+        assert!(cache.tokens().is_empty());
+        assert!(cache.offsets().is_empty());
+        assert!(cache.diagnostics().is_empty());
+        return;
+    };
+
+    let mut expected_offsets = Vec::with_capacity(lexed.tokens.len());
+    let mut offset = 0u32;
+    for tok in &lexed.tokens {
+        expected_offsets.push(offset);
+        offset += tok.len;
+    }
+
+    assert_eq!(
+        cache.tokens(),
+        lexed.tokens.as_slice(),
+        "{language:?} {expected_source:?}"
+    );
+    assert_eq!(
+        cache.offsets(),
+        expected_offsets.as_slice(),
+        "{language:?} {expected_source:?}"
+    );
+    assert_eq!(
+        cache.diagnostics(),
+        lexed.diagnostics.as_slice(),
+        "{language:?} {expected_source:?}"
+    );
+
+    let cps = cache.snapshot().checkpoints();
+    if cache.tokens().is_empty() {
+        assert!(cps.is_empty(), "empty snapshot must hold no checkpoints");
+    } else {
+        assert_eq!(cps[0].token_index, 0);
+        assert_eq!(cps[0].byte_offset, 0);
+        for pair in cps.windows(2) {
+            assert!(pair[0].token_index < pair[1].token_index);
+            assert!(pair[0].byte_offset < pair[1].byte_offset);
+        }
+        for cp in cps {
+            assert!(cp.token_index < cache.tokens().len());
+            assert_eq!(cache.offsets()[cp.token_index], cp.byte_offset);
+        }
+    }
+}
+
+fn apply_edits(language: Language, old: &str, new: &str, edits: &[Edit]) -> EditResult {
+    let mut cache = TokenCache::new(language, Arc::from(old));
+    let before = Arc::clone(cache.snapshot());
+    let result = cache.edit(Arc::from(new), edits);
+    assert_matches_fresh_lex(&cache, new);
+    assert_eq!(before.source(), old);
+    result
+}
+
+fn apply_java(old: &str, new: &str, e: Edit) -> EditResult {
+    apply_edits(Language::Java, old, new, &[e])
+}
+
+#[test]
+fn snapshot_accessors_and_immutability() {
+    assert_eq!(CHECKPOINT_INTERVAL, 128);
+    for language in [Language::Java, Language::Kotlin] {
+        let empty = TokenCache::new(language, Arc::from(""));
+        assert_eq!(empty.byte_range(), 0..0);
+        assert!(empty.tokens().is_empty());
+        assert!(empty.token_at_offset(0).is_none());
+    }
+
+    let mut cache = TokenCache::new(Language::Java, Arc::from("package foo;"));
+    assert_matches_fresh_lex(&cache, "package foo;");
+    assert_eq!(cache.language(), Language::Java);
+    assert_eq!(cache.byte_range(), 0..12);
+    assert_eq!(cache.token_offset(2), 8);
+    assert_eq!(cache.token_at_offset(8).unwrap().0, 2);
+    assert!(cache.token_at_offset(12).is_none());
+
+    let snap = Arc::clone(cache.snapshot());
+    let res = cache.edit(Arc::from("package bar;"), &[edit(8, 11, 8, 3)]);
+    assert_eq!(
+        res,
+        EditResult::Replaced {
+            old_range: 8..11,
+            new_range: 8..11,
+        }
+    );
+    assert_eq!(snap.source(), "package foo;");
+    assert_matches_fresh_lex(&cache, "package bar;");
+}
+
+#[test]
+fn normalize_edits_validates_coalesces_and_rejects_stale_gaps() {
+    assert!(normalize_edits("abc", "abc", &[]).is_none());
+    assert_eq!(
+        normalize_edits("abc def", "abXXef", &[edit(2, 5, 2, 2)]),
+        Some(NormalizedEdit {
+            old_start: 2,
+            old_end: 5,
+            new_start: 2,
+            new_end: 4,
+            delta: -1,
+        })
+    );
+
+    let old = "class A { int a; int b; }";
+    let new = "class A { int a1; int b1; }";
+    assert_eq!(
+        normalize_edits(old, new, &[edit(22, 22, 23, 1), edit(15, 15, 15, 1)]),
+        Some(NormalizedEdit {
+            old_start: 15,
+            old_end: 22,
+            new_start: 15,
+            new_end: 24,
+            delta: 2,
+        })
+    );
+
+    assert!(
+        normalize_edits(
+            "01234567890123456789",
+            "01234567890123456789",
+            &[edit(2, 8, 2, 6), edit(5, 10, 5, 5)]
+        )
+        .is_none()
+    );
+    assert!(normalize_edits(old, new, &[edit(15, 15, 15, 1), edit(22, 22, 22, 1)]).is_none());
+    assert!(normalize_edits("int α;", "int β;", &[edit(5, 6, 5, 1)]).is_none());
+    assert!(
+        normalize_edits(
+            "class A { int x = 1; }",
+            "class B { int x = 2; }",
+            &[edit(18, 19, 18, 1)]
+        )
+        .is_none()
+    );
+    assert!(
+        normalize_edits(
+            "a b c; d e f g h;",
+            "x Z y; d e f g h;",
+            &[edit(0, 1, 0, 1), edit(4, 5, 4, 1)],
+        )
+        .is_none()
+    );
+}
+
+#[test]
+fn kotlin_forced_non_initial_checkpoint_restart_and_rebased_reuse() {
+    // `"a + "` is 4 tokens: 35 reps = 140 tokens (> 128, < 256), so edit1 restarts
+    // at non-initial checkpoint 1 and edit2 restarts at rebased checkpoint 2.
+    let mut src = String::from("val s = \"${ \"${ ");
+    for _ in 0..35 {
+        src.push_str("a + ");
+    }
+    let edit1_pos = src.len();
+    src.push_str("foo + bar + ");
+    for _ in 0..35 {
+        src.push_str("c + ");
+    }
+    let edit2_pos = src.len();
+    src.push_str("qux + zap }\" }\" ; val tail = 1");
+
+    let mut cache = TokenCache::new(Language::Kotlin, Arc::from(src.as_str()));
+    assert!(cache.snapshot().checkpoint_count() >= 3);
+    let cp1 = &cache.snapshot().checkpoints()[1];
+    assert!(cp1.byte_offset > 0);
+    assert_ne!(cp1.state, LexerState::Kotlin(KotlinLexerState::initial()));
+    let cp1_byte = cp1.byte_offset;
+
+    // Multi-token edit (`foo + bar` -> `baz1 - qux2`) bypasses the single-token
+    // fast path, forcing a restart at non-initial checkpoint 1 with suffix reuse.
+    let mut next1 = src.clone();
+    next1.replace_range(edit1_pos..edit1_pos + 9, "baz1 - qux2");
+    let res1 = cache.edit(
+        Arc::from(next1.as_str()),
+        &[edit(
+            edit1_pos as u32,
+            (edit1_pos + 9) as u32,
+            edit1_pos as u32,
+            11,
+        )],
+    );
+    assert_matches_fresh_lex(&cache, &next1);
+    let EditResult::Replaced {
+        old_range,
+        new_range,
+    } = res1
+    else {
+        panic!("expected checkpoint-restarted Replaced, got {res1:?}");
+    };
+    assert_eq!(old_range.start, cp1_byte);
+    assert!(old_range.end < src.len() as u32, "suffix must be reused");
+    assert_eq!(new_range.start, cp1_byte);
+
+    // Second multi-token edit after rebased checkpoint 2 exercises rebased state.
+    let rebased_cp2_byte = cache.snapshot().checkpoints()[2].byte_offset;
+    assert!(rebased_cp2_byte > cp1_byte);
+    let edit2_shifted = edit2_pos + 2;
+    let mut next2 = next1.clone();
+    next2.replace_range(edit2_shifted..edit2_shifted + 9, "m1 * n2");
+    let res2 = cache.edit(
+        Arc::from(next2.as_str()),
+        &[edit(
+            edit2_shifted as u32,
+            (edit2_shifted + 9) as u32,
+            edit2_shifted as u32,
+            7,
+        )],
+    );
+    assert_matches_fresh_lex(&cache, &next2);
+    let EditResult::Replaced { old_range: r2, .. } = res2 else {
+        panic!("expected rebased-checkpoint Replaced, got {res2:?}");
+    };
+    assert_eq!(r2.start, rebased_cp2_byte);
+    assert!(r2.end < next1.len() as u32);
+
+    // Multi-dollar interpolation forced checkpoint restart (`foo + bar` -> `x1 - y2`).
+    let mut md = String::from("val s = $$\"$${ ");
+    for _ in 0..35 {
+        md.push_str("a + ");
+    }
+    let md_pos = md.len();
+    md.push_str("foo + bar }\" ; val tail = 1");
+    let md_cache = TokenCache::new(Language::Kotlin, Arc::from(md.as_str()));
+    let md_cp1_byte = md_cache.snapshot().checkpoints()[1].byte_offset;
+    let mut md_next = md.clone();
+    md_next.replace_range(md_pos..md_pos + 9, "x1 - y2");
+    let md_res = apply_edits(
+        Language::Kotlin,
+        &md,
+        &md_next,
+        &[edit(md_pos as u32, (md_pos + 9) as u32, md_pos as u32, 7)],
+    );
+    let EditResult::Replaced {
+        old_range: md_r, ..
+    } = md_res
+    else {
+        panic!("expected multi-dollar checkpoint Replaced, got {md_res:?}");
+    };
+    assert_eq!(md_r.start, md_cp1_byte);
+    assert!(md_r.end < md.len() as u32);
+
+    // Stack-changing edit past checkpoint 1: inserting `}` closes the inner
+    // interpolation early and resynchronizes at the closing quote, reusing the
+    // trailing suffix.
+    let mut closed = src.clone();
+    closed.insert(edit1_pos, '}');
+    let closed_res = apply_edits(
+        Language::Kotlin,
+        &src,
+        &closed,
+        &[edit(
+            edit1_pos as u32,
+            edit1_pos as u32,
+            edit1_pos as u32,
+            1,
+        )],
+    );
+    let EditResult::Replaced {
+        old_range: closed_r,
+        ..
+    } = closed_res
+    else {
+        panic!("expected stack-changing checkpoint Replaced, got {closed_res:?}");
+    };
+    assert_eq!(closed_r.start, cp1_byte);
+    assert!(
+        closed_r.end < src.len() as u32,
+        "trailing suffix must be reused"
+    );
+}
+
+#[test]
+fn java_forced_non_initial_checkpoint_restart_and_escapes() {
+    // Tokens 0..126 are `a;` * 63, token 126 is `;`, token 127 is `\`, token 128 is `\`,
+    // token 129 is `u0041`. Losing `was_backslash` on restart at token 128 would decode
+    // `\u0041` as `A` instead of paired `\` + `u0041` and fail fresh-lex equivalence.
+    let mut src = "a;".repeat(63);
+    src.push_str(";\\\\u0041; int foo = 1; int tail = 2;");
+    let cache = TokenCache::new(Language::Java, Arc::from(src.as_str()));
+    let cp1 = &cache.snapshot().checkpoints()[1];
+    assert_eq!(cp1.token_index, CHECKPOINT_INTERVAL);
+    assert_eq!(
+        cp1.state,
+        LexerState::Java(JavaLexerState {
+            was_backslash: true,
+            was_unicode_escape: false,
+            in_escape_tail: false,
+        })
+    );
+    let cp1_byte = cp1.byte_offset;
+
+    let edit_pos = src.find("int foo").unwrap();
+    let mut next = src.clone();
+    next.replace_range(edit_pos..edit_pos + 7, "long bar");
+    let res = apply_java(
+        &src,
+        &next,
+        edit(edit_pos as u32, (edit_pos + 7) as u32, edit_pos as u32, 8),
+    );
+    let EditResult::Replaced { old_range, .. } = res else {
+        panic!("expected non-initial Java checkpoint Replaced, got {res:?}");
+    };
+    assert_eq!(old_range.start, cp1_byte);
+    assert!(old_range.end < src.len() as u32);
+
+    // Checkpoint 1 at token 128 (`u12`) has `in_escape_tail == true`. Editing `int x`
+    // at token 131 makes checkpoint 1 the nearest candidate (`128 <= 131 - 2`), proving
+    // `find_restartable_checkpoint` skips it and restarts at checkpoint 0 with suffix reuse.
+    let mut tail_src = "a;".repeat(63);
+    tail_src.push_str(";\\u12; int x = 1; int tail = 2;");
+    let tail_cache = TokenCache::new(Language::Java, Arc::from(tail_src.as_str()));
+    assert!(
+        !tail_cache.snapshot().checkpoints()[1]
+            .state
+            .is_restartable()
+    );
+    let edit_x = tail_src.find("int x").unwrap();
+    let mut tail_next = tail_src.clone();
+    tail_next.replace_range(edit_x..edit_x + 5, "long y");
+    let tail_res = apply_java(
+        &tail_src,
+        &tail_next,
+        edit(edit_x as u32, (edit_x + 5) as u32, edit_x as u32, 6),
+    );
+    let EditResult::Replaced {
+        old_range: tail_r, ..
+    } = tail_res
+    else {
+        panic!("expected skipped-checkpoint Replaced, got {tail_res:?}");
+    };
+    assert_eq!(tail_r.start, 0);
+    assert!(tail_r.end < tail_src.len() as u32);
+
+    let p = "a;".repeat(70);
+    let at = p.len();
+    apply_java(
+        &format!("{p}\\\\u0041; int x;"),
+        &format!("{p}\\u0041; int x;"),
+        edit(at as u32, (at + 1) as u32, at as u32, 0),
+    );
+    apply_java(
+        &format!("{p}\\u005c\\u0041; int x;"),
+        &format!("{p}\\u005c\\\\u0041; int x;"),
+        edit((at + 6) as u32, (at + 6) as u32, (at + 6) as u32, 1),
+    );
+    apply_java(
+        &format!("{p}\\u12; int x;"),
+        &format!("{p}\\u12é int x;"),
+        edit(
+            (at + 4) as u32,
+            (at + 5) as u32,
+            (at + 4) as u32,
+            "é".len() as u32,
+        ),
+    );
+    apply_java(
+        &format!("{p}\\uD83D; int x;"),
+        &format!("{p}\\uD83D\\uDC00; int x;"),
+        edit((at + 6) as u32, (at + 6) as u32, (at + 6) as u32, 6),
+    );
+}
+
+#[test]
+fn sequential_edits_preserve_exact_equivalence_and_checkpoints() {
+    let mut src = String::from("class A {\n");
+    for i in 0..90 {
+        src.push_str(&format!("    int v{i} = {i};\n"));
+    }
+    src.push_str("}\n");
+
+    let mut cache = TokenCache::new(Language::Java, Arc::from(src.as_str()));
+    assert!(cache.snapshot().checkpoint_count() >= 4);
+    for &(start, end, text) in &[
+        (20, 20, "  "),
+        (35, 37, "999"),
+        (10, 10, "/* comment */ "),
+        (15, 22, "updated"),
+        (200, 205, ""),
+        (200, 200, "int extra = 42; "),
+        (500, 503, "foo"),
+        (500, 503, "bar"),
+    ] {
+        let mut next = src.clone();
+        next.replace_range(start..end, text);
+        let _ = cache.edit(
+            Arc::from(next.as_str()),
+            &[edit(
+                start as u32,
+                end as u32,
+                start as u32,
+                text.len() as u32,
+            )],
+        );
+        assert_matches_fresh_lex(&cache, &next);
+        src = next;
+    }
+}
+
+fn arb_unicode_source() -> impl Strategy<Value = String> {
+    let pieces = prop_oneof![
+        Just("a".to_string()),
+        Just("u12".to_string()),
+        Just("int ".to_string()),
+        Just("val ".to_string()),
+        Just("as".to_string()),
+        Just(" ".to_string()),
+        Just("\t".to_string()),
+        Just("\n".to_string()),
+        Just("\r\n".to_string()),
+        Just("\u{000B}".to_string()),
+        Just("\u{000C}".to_string()),
+        Just("\u{0085}".to_string()),
+        Just("\u{2028}".to_string()),
+        Just("\u{FEFF}".to_string()),
+        Just("//".to_string()),
+        Just("/*".to_string()),
+        Just("/**".to_string()),
+        Just("*/".to_string()),
+        Just("\"".to_string()),
+        Just("\"\"\"".to_string()),
+        Just("'".to_string()),
+        Just("`".to_string()),
+        Just("$".to_string()),
+        Just("$$".to_string()),
+        Just("${".to_string()),
+        Just("{".to_string()),
+        Just("}".to_string()),
+        Just(".".to_string()),
+        Just("..".to_string()),
+        Just("?:".to_string()),
+        Just("?".to_string()),
+        Just(";".to_string()),
+        Just("#!".to_string()),
+        Just("\\".to_string()),
+        Just("\\u0041".to_string()),
+        Just("\\u005c".to_string()),
+        Just("\\uD83D".to_string()),
+        Just("\\uDC00".to_string()),
+        Just("\\u12".to_string()),
+        Just("\u{001A}".to_string()),
+        Just("é".to_string()),
+        Just("中".to_string()),
+        Just("🦀".to_string()),
+        Just("٤".to_string()),
+        Just("Ⅰ".to_string()),
+        any::<char>().prop_map(|c| c.to_string()),
+    ];
+    prop::collection::vec(pieces, 0..80).prop_map(|v| v.concat())
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(128))]
+
+    #[test]
+    fn prop_arbitrary_unicode_edits_match_fresh_lex(
+        is_kotlin in any::<bool>(),
+        initial in arb_unicode_source(),
+        edits in prop::collection::vec((any::<usize>(), 0usize..12, arb_unicode_source()), 1..=4),
+    ) {
+        let language = if is_kotlin { Language::Kotlin } else { Language::Java };
+        let mut current = initial;
+        let mut cache = TokenCache::new(language, Arc::from(current.as_str()));
+        assert_matches_fresh_lex(&cache, &current);
+
+        for (start_seed, del_chars, inserted) in edits {
+            let boundaries: Vec<usize> = current
+                .char_indices()
+                .map(|(i, _)| i)
+                .chain(std::iter::once(current.len()))
+                .collect();
+            let start_idx = start_seed % boundaries.len();
+            let end_idx = (start_idx + del_chars).min(boundaries.len() - 1);
+            let old_start = boundaries[start_idx];
+            let old_end = boundaries[end_idx];
+
+            let mut next = String::with_capacity(
+                current.len() - (old_end - old_start) + inserted.len(),
+            );
+            next.push_str(&current[..old_start]);
+            next.push_str(&inserted);
+            next.push_str(&current[old_end..]);
+
+            let e = edit(old_start as u32, old_end as u32, old_start as u32, inserted.len() as u32);
+            let _ = cache.edit(Arc::from(next.as_str()), &[e]);
+            assert_matches_fresh_lex(&cache, &next);
+            current = next;
+        }
+    }
+
+    #[test]
+    fn prop_checkpoint_spanning_unicode_edits_match_fresh_lex(
+        is_kotlin in any::<bool>(),
+        prefix_reps in 65usize..75,
+        mid in arb_unicode_source(),
+        del_chars in 0usize..10,
+        start_seed in any::<usize>(),
+        inserted in arb_unicode_source(),
+    ) {
+        let language = if is_kotlin { Language::Kotlin } else { Language::Java };
+        let mut current = "a;".repeat(prefix_reps);
+        let mid_start = current.len();
+        current.push_str(&mid);
+        let mid_end = current.len();
+        current.push_str(&"b;".repeat(prefix_reps));
+
+        let boundaries: Vec<usize> = current[mid_start..mid_end]
+            .char_indices()
+            .map(|(i, _)| mid_start + i)
+            .chain(std::iter::once(mid_end))
+            .collect();
+        let start_idx = start_seed % boundaries.len();
+        let end_idx = (start_idx + del_chars).min(boundaries.len() - 1);
+        let old_start = boundaries[start_idx];
+        let old_end = boundaries[end_idx];
+
+        let mut next = String::with_capacity(
+            current.len() - (old_end - old_start) + inserted.len(),
+        );
+        next.push_str(&current[..old_start]);
+        next.push_str(&inserted);
+        next.push_str(&current[old_end..]);
+
+        let e = edit(old_start as u32, old_end as u32, old_start as u32, inserted.len() as u32);
+        let mut cache = TokenCache::new(language, Arc::from(current.as_str()));
+        let _ = cache.edit(Arc::from(next.as_str()), &[e]);
+        assert_matches_fresh_lex(&cache, &next);
     }
 }
