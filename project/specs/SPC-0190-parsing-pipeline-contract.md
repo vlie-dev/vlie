@@ -138,15 +138,21 @@ flowchart LR
 The first four stages run synchronously inside `parse_java`,
 `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink`
 constructs a second `TokenSource` over the same tokens to re-attach
-trivia in source order. The database queries run the lexer once, in
-`queries::lexed` (`SPC-0470`), and hand its result to the parser. Diet
-parse is a `ParseMode`, not a separate stage. For one edit inside an
-open document's body (the language server coalesces the ranged changes
-of a notification into one, `SPC-0260`) (`BLOCK`/`KT_BLOCK` in full
-mode, `BLOCK_STUB` or inline `KT_BLOCK` in diet mode),
-`queries::edit_open_document` and `parser/reparse.rs` re-lex and reparse
-only that body and splice it into the previous `GreenNode`, falling back
-to a full parse whenever the boundary check declines.
+trivia in source order. In the database queries, a cold or replaced file
+is lexed once in `queries::lexed` (`SPC-0470`) and its tokens are shared
+with `lexer_diagnostics` and the parser. On a single ranged
+open-document edit (the language server coalesces the ranged changes of
+a notification into one, `SPC-0260`), `queries::edit_open_document`
+updates the token snapshot over only the affected range via
+`TokenCache::edit` (`SPC-0420`) and stores it on
+`SourceFile::reparse_base`, so `queries::lexed` returns that snapshot
+without re-lexing when the base matches (and falls back to a full lex
+otherwise). Diet parse is a `ParseMode`, not a separate stage. When the
+edit also lies strictly inside an open document's body
+(`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline `KT_BLOCK` in
+diet mode), `parser/reparse.rs` re-lexes and reparses only that body and
+splices it into the previous `GreenNode`, falling back to a full parse
+over `queries::lexed` whenever the boundary check declines.
 
 Stage separation holds across the pipeline: lexers classify bytes
 without consulting grammar; the parser emits flat events without

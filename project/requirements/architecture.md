@@ -482,11 +482,11 @@ and Kotlin classes.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: static
 - tests:
   [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
   crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
-  crates/vlie-parser/src/lexer/mod.rs]
+  crates/vlie-common/src/token.rs]
 
 A lexer token MUST occupy 8 bytes: a 16-bit kind and a 32-bit length.

@@ -56,7 +56,7 @@ pub use inputs::{
     GeneratedClassFile, JarEntry, LanguageVersions, MavenCoordinates, ModuleAssignments,
     ModulePlacement, ModulePlacements, PatchArchive, Persisted, PersistedReader, PlatformArchive,
     Producer, ProjectConfig, ProjectModel, ReparseBase, SharedArtifacts, SharedContent, SourceFile,
-    SourcePaths, SourceRoot, UsageCounts, Workspace,
+    SourcePaths, SourceRoot, TokenCacheSnapshot, UsageCounts, Workspace,
 };
 pub use inputs::{compact_profile_of, is_source_path_file, javac_options_of};
 pub use interned::{InternedPath, JarId, MemberId, Name, ScopeId, TypeId};

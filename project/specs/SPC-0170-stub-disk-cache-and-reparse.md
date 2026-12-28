@@ -69,11 +69,11 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 
 ### Incremental reparse API (`vlie-parser::parser::reparse` and `vlie-parser::queries`)
 
-| Surface                 | Role                                                                                                                                                                                  |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `edit_open_document`    | Records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, and inserted text) on `SourceFile` before updating `content` and `content_hash`.        |
-| `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157). |
-| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from`; fall back to a full lex/parse on decline or mismatch.                                                                             |
+| Surface                 | Role                                                                                                                                                                                                                                                            |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
+| `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157).                                                                           |
+| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from`; fall back to a full parse over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                                                                     |
 
 ## Behaviour
 
@@ -164,7 +164,7 @@ flowchart LR
  E["edit_open_document (stores ReparseBase)"] --> Q["full_cst / diet_cst"]
  Q --> R{"reparse_from -> incremental_reparse"}
  R -->|"inside valid body & balanced"| S["Splice GreenNode + shift diagnostics"]
- R -->|"declined (None)"| F["Full lex + parse fallback"]
+ R -->|"declined (None)"| F["Full parse over lexed fallback"]
 ```
 
 Every spliced tree and diagnostic list must be byte-for-byte and
@@ -174,10 +174,12 @@ than a full reparse.
 
 1. **Base capture**: When an editor applies a single edit to an open
    document, `edit_open_document` snapshots the current `full_cst` and
-   `diet_cst` trees and diagnostics into `SourceFile::reparse_base`
+   `diet_cst` trees and diagnostics, updates the `lexed` token snapshot
+   via `TokenCache::edit` (`SPC-0420`), and stores the trees, edit span,
+   and `tokens` (`TokenCacheSnapshot`) into `SourceFile::reparse_base`
    (with `Durability::LOW`) before updating `content`. Disk reloads and
-   multi-edit batches clear `reparse_base` so the next parse starts
-   fresh.
+   multi-edit batches clear `reparse_base` so the next lex and parse
+   start fresh.
 2. **Boundary selection (`find_reparse_boundary`)**: Walks upward from
    the token at `edit.range.start` to find the innermost reparse
    boundary whose `brace_interior` (strictly between its matched outer

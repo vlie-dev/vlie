@@ -97,11 +97,16 @@ pub fn token_stream(input: &str) -> LexOutput {
     use vlie_common::counters::AnalysisPhase;
     vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
         let output = lex(input);
-        crate::counters::FILES_LEXED.incr();
-        crate::counters::TOKENS_LEXED.add(output.tokens.len() as u64);
-        vlie_common::counters::record_stage(CODES, output.tokens.len() as u64);
+        record_lexed_run(output.tokens.len() as u64);
         output
     })
+}
+
+/// Record one Java lexer run that produced `tokens` tokens.
+pub(crate) fn record_lexed_run(tokens: u64) {
+    crate::counters::FILES_LEXED.incr();
+    crate::counters::TOKENS_LEXED.add(tokens);
+    vlie_common::counters::record_stage(CODES, tokens);
 }
 
 /// The diagnostics the Java lexer reports. Each one's check inspects every

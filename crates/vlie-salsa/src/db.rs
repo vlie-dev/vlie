@@ -802,6 +802,8 @@ const _: fn() = || {
     assert_parallel_handle::<VlieDatabase>();
     // Input handles are interned ids and do cross threads freely.
     assert_send_sync::<crate::SourceFile>();
+    assert_send_sync::<crate::ReparseBase>();
+    assert_send_sync::<crate::TokenCacheSnapshot>();
     assert_send_sync::<crate::ClasspathInput>();
     assert_send_sync::<crate::Workspace>();
     assert_send_sync::<crate::DiagnosticsConfig>();

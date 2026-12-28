@@ -20,11 +20,11 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                      |
-| -------------- | -------------------------------------------------------------------------------------------------- |
-| Implementation | Standalone module with unit and property tests; unused by Salsa parse queries and full-file parses |
-| Owning crate   | `vlie-parser` (`crates/vlie-parser/src/token_cache/`)                                              |
-| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0170` (subtree reparse)                    |
+| Aspect         | Current state                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — wired into `edit_open_document` and the shared `lexed` Salsa query via `ReparseBase::tokens`, with unit, integration, and property tests                   |
+| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/token_cache/`, `src/queries.rs`), `vlie-salsa` (`crates/vlie-salsa/src/inputs.rs`), `vlie-common` (`crates/vlie-common/src/token.rs`) |
+| Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0470` (parse queries)                                           |
 
 ## Scope
 
@@ -33,14 +33,20 @@ source regions using stateful lexer checkpoints and suffix splicing. It
 is a pure performance optimization: whenever incremental reuse cannot be
 proved, `TokenCache::edit` lexes the new source once from scratch and
 installs the resulting snapshot (`REQ-1650`). Full-file lexical rules
-belong to `SPC-0410`, the parse pipeline and Salsa queries belong to
-`SPC-0400`, and CST subtree reparsing belongs to `SPC-0170`.
+belong to `SPC-0410`, the parse pipeline belongs to `SPC-0400`, Salsa
+parse and lex queries belong to `SPC-0470`, and CST subtree reparsing
+belongs to `SPC-0170`.
 
-In the current parse pipeline, open-document incremental edits use
-body-level CST subtree reparsing
-(`crates/vlie-parser/src/parser/reparse.rs`) rather than `TokenCache`;
-no crate or module outside `vlie_parser::token_cache` constructs or
-updates a `TokenCache`.
+In the parse pipeline, single ranged open-document edits
+(`edit_open_document` in `crates/vlie-parser/src/queries.rs`) update the
+previous revision's `TokenSnapshot` via `TokenCache::edit` and store the
+resulting snapshot as owned, parser-independent data
+(`vlie_salsa::TokenCacheSnapshot`) on `SourceFile::reparse_base`
+(`REQ-6215`). The shared `lexed` query (`SPC-0470`) reuses that snapshot
+when its base matches the previous revision's content hash and current
+inputs, and falls back to a full lex otherwise. Body-level CST subtree
+reparsing (`crates/vlie-parser/src/parser/reparse.rs`) runs alongside it
+for edits strictly inside a method or function body.
 
 ### Design boundary and validity conditions
 
@@ -118,6 +124,19 @@ Additional read accessors on both `TokenSnapshot` and `TokenCache`:
   cached token stream
 - `TokenSnapshot::source_arc(&self) -> &Arc<str>` and
   `TokenSnapshot::checkpoint_count(&self) -> usize`
+
+`vlie_common::Token` is shared across `vlie-common`, `vlie-salsa`, and
+`vlie-parser`, so `TokenSnapshot` converts to and from
+`vlie_salsa::TokenCacheSnapshot` without copying `source`, `tokens`,
+`offsets`, or `diagnostics`; stateful checkpoints are encoded as a
+versioned, bounds-checked byte slice so `vlie-salsa` stays independent
+of Java and Kotlin lexer internals. Any structural or checkpoint
+validation failure during decoding returns `None` and triggers a full
+lex in `lexed` (`SPC-0470`).
+
+Both `TokenSnapshot::lex` and incremental checkpoint re-lex passes
+record `AnalysisPhase::Lexing`, `FILES_LEXED`, `TOKENS_LEXED`, and the
+language lexer check counters (`crates/vlie-parser/src/counters.rs`).
 
 ## Behaviour
 

@@ -435,6 +435,8 @@ open file appear in it.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-parser/src/queries.rs,
+  crates/vlie-parser/src/queries/token_cache_tests.rs,
+  crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-testsuite/tests/counts.rs,
   crates/vlie-parser/src/token_cache/tests.rs,
   crates/vlie-parser/tests/it/token_cache.rs]

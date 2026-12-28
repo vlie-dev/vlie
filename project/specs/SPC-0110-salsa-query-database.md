@@ -125,8 +125,17 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   defaulted `reparse_base: Option<Arc<ReparseBase>>`,
   `persisted: Option<Persisted>`,
   `undecodable: Option<Arc<Undecodable>>`, and
-  `shared: Option<SharedContent>`). `VlieDatabase::rebuild_into`
-  preserves `shared` alongside the other per-file fields.
+  `shared: Option<SharedContent>`). `ReparseBase` holds the previous
+  full and diet green trees and diagnostics, the edit description
+  (`old_text`, `edit_range`, `inserted`), and
+  `tokens: Option<Arc<TokenCacheSnapshot>>`, which stores the updated
+  token snapshot as owned, parser-independent data (`base_content_hash`,
+  `content_hash`, `language`, `source`,
+  `tokens: Arc<[vlie_common::Token]>`, `offsets`, `diagnostics`, and
+  opaque encoded `checkpoints: Arc<[u8]>`) with derived structural
+  `PartialEq`/`Eq` so `vlie-salsa` keeps no dependency on `vlie-parser`
+  (`REQ-9101`, `REQ-6215`). `VlieDatabase::rebuild_into` preserves
+  `reparse_base` and `shared` alongside the other per-file fields.
 - **Singleton inputs tracked via `Handles`**: `Workspace`
   (`files: Arc<[FileId]>` in deterministic discovery order, and
   `copy_keepers: BTreeSet<FileId>`, the members a copy that decodes to
@@ -199,9 +208,9 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   multiplatform source in the origin it interns (`SPC-0700`), and
   `clippy.toml` bans the generated `TypeId::new_raw`.
 - **Thread-safe handles**: Input handles (`SourceFile`,
-  `ClasspathInput`, `Workspace`, `DiagnosticsConfig`) and `FileId` are
-  interned IDs that are `Send + Sync`, verified by compile-time
-  assertions in `crates/vlie-salsa/src/db.rs` (`REQ-1044`).
+  `ClasspathInput`, `Workspace`, `DiagnosticsConfig`), `ReparseBase`,
+  `TokenCacheSnapshot`, and `FileId` are `Send + Sync`, verified by
+  compile-time assertions in `crates/vlie-salsa/src/db.rs` (`REQ-1044`).
 
 ## Behaviour
 

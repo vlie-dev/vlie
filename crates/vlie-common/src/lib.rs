@@ -68,6 +68,7 @@ mod spelling;
 pub mod stage_spans;
 mod syntax_kind;
 pub mod testing;
+mod token;
 mod undecodable;
 mod verdict;
 mod version;
@@ -114,6 +115,7 @@ pub use path::{
 };
 pub use spelling::closest_name;
 pub use syntax_kind::SyntaxKind;
+pub use token::Token;
 pub use undecodable::{Undecodable, UndecodableSequence};
 pub use verdict::{
     Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option,

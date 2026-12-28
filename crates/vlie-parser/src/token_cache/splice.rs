@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use vlie_common::counters::AnalysisPhase;
 use vlie_common::{Diagnostic, Language, SyntaxKind};
 
 use crate::lexer::Token;
@@ -131,84 +132,92 @@ fn relex_java(
     initial_old_cursor: usize,
     edit: NormalizedEdit,
 ) -> Option<RelexOutput> {
-    let old_tokens = snapshot.tokens();
-    let old_offsets = snapshot.offsets();
-    let mut lexer = JavaIncrementalLexer::new(tail, restart_byte, start_state);
-    let mut tokens = Vec::new();
-    let mut offsets = Vec::new();
-    let mut checkpoints = Vec::new();
-    let mut old_cursor = initial_old_cursor;
-    let mut next_cp_idx = snapshot
-        .checkpoints()
-        .partition_point(|cp| cp.token_index < old_cursor);
-    let mut tokens_past_edit = 0usize;
-    let mut synced_old_idx = None;
+    vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
+        let mut lexed_tokens = 0u64;
+        let output = (|| {
+            let old_tokens = snapshot.tokens();
+            let old_offsets = snapshot.offsets();
+            let mut lexer = JavaIncrementalLexer::new(tail, restart_byte, start_state);
+            let mut tokens = Vec::new();
+            let mut offsets = Vec::new();
+            let mut checkpoints = Vec::new();
+            let mut old_cursor = initial_old_cursor;
+            let mut next_cp_idx = snapshot
+                .checkpoints()
+                .partition_point(|cp| cp.token_index < old_cursor);
+            let mut tokens_past_edit = 0usize;
+            let mut synced_old_idx = None;
 
-    while !lexer.is_eof() {
-        let cur_offset = lexer.current_offset();
-        let cur_state = lexer.state();
+            while !lexer.is_eof() {
+                let cur_offset = lexer.current_offset();
+                let cur_state = lexer.state();
 
-        if !tokens.is_empty() && tokens.len() % CHECKPOINT_INTERVAL == 0 {
-            checkpoints.push(Checkpoint {
-                token_index: restart_token_idx + tokens.len(),
-                byte_offset: cur_offset,
-                state: LexerState::Java(cur_state),
-            });
-        }
+                if !tokens.is_empty() && tokens.len() % CHECKPOINT_INTERVAL == 0 {
+                    checkpoints.push(Checkpoint {
+                        token_index: restart_token_idx + tokens.len(),
+                        byte_offset: cur_offset,
+                        state: LexerState::Java(cur_state),
+                    });
+                }
 
-        if cur_offset >= edit.new_end {
-            let mapped_old = shift_u32(cur_offset, -edit.delta)?;
-            while old_cursor < old_tokens.len() && old_offsets[old_cursor] < mapped_old {
-                old_cursor += 1;
+                if cur_offset >= edit.new_end {
+                    let mapped_old = shift_u32(cur_offset, -edit.delta)?;
+                    while old_cursor < old_tokens.len() && old_offsets[old_cursor] < mapped_old {
+                        old_cursor += 1;
+                    }
+                    if old_cursor.saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS {
+                        return None;
+                    }
+                    while next_cp_idx < snapshot.checkpoints().len()
+                        && snapshot.checkpoints()[next_cp_idx].token_index < old_cursor
+                    {
+                        next_cp_idx += 1;
+                    }
+                    if old_cursor < old_tokens.len()
+                        && old_offsets[old_cursor] == mapped_old
+                        && java_state_matches(snapshot, old_cursor, next_cp_idx, cur_state)
+                    {
+                        synced_old_idx = Some(old_cursor);
+                        break;
+                    }
+                    tokens_past_edit += 1;
+                    if tokens_past_edit > MAX_RESYNC_TOKENS {
+                        return None;
+                    }
+                }
+
+                let Some((token, offset)) = lexer.next_token() else {
+                    break;
+                };
+                lexed_tokens += 1;
+                tokens.push(token);
+                offsets.push(offset);
             }
-            if old_cursor.saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS {
+
+            if synced_old_idx.is_none()
+                && (tokens_past_edit > MAX_RESYNC_TOKENS
+                    || old_tokens.len().saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS)
+            {
                 return None;
             }
-            while next_cp_idx < snapshot.checkpoints().len()
-                && snapshot.checkpoints()[next_cp_idx].token_index < old_cursor
-            {
-                next_cp_idx += 1;
-            }
-            if old_cursor < old_tokens.len()
-                && old_offsets[old_cursor] == mapped_old
-                && java_state_matches(snapshot, old_cursor, next_cp_idx, cur_state)
-            {
-                synced_old_idx = Some(old_cursor);
-                break;
-            }
-            tokens_past_edit += 1;
-            if tokens_past_edit > MAX_RESYNC_TOKENS {
-                return None;
-            }
-        }
 
-        let Some((token, offset)) = lexer.next_token() else {
-            break;
-        };
-        tokens.push(token);
-        offsets.push(offset);
-    }
+            let diagnostics = if let Some(sync_idx) = synced_old_idx {
+                let sync_new_offset = shift_u32(old_offsets[sync_idx], edit.delta)?;
+                lexer.into_diagnostics_before(sync_new_offset)
+            } else {
+                lexer.finish()
+            };
 
-    if synced_old_idx.is_none()
-        && (tokens_past_edit > MAX_RESYNC_TOKENS
-            || old_tokens.len().saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS)
-    {
-        return None;
-    }
-
-    let diagnostics = if let Some(sync_idx) = synced_old_idx {
-        let sync_new_offset = shift_u32(old_offsets[sync_idx], edit.delta)?;
-        lexer.into_diagnostics_before(sync_new_offset)
-    } else {
-        lexer.finish()
-    };
-
-    Some(RelexOutput {
-        tokens,
-        offsets,
-        checkpoints,
-        diagnostics,
-        synced_old_idx,
+            Some(RelexOutput {
+                tokens,
+                offsets,
+                checkpoints,
+                diagnostics,
+                synced_old_idx,
+            })
+        })();
+        crate::lexer::java::record_lexed_run(lexed_tokens);
+        output
     })
 }
 
@@ -221,89 +230,97 @@ fn relex_kotlin(
     initial_old_cursor: usize,
     edit: NormalizedEdit,
 ) -> Option<RelexOutput> {
-    let old_tokens = snapshot.tokens();
-    let old_offsets = snapshot.offsets();
-    let mut lexer = KotlinIncrementalLexer::new(tail, restart_byte, start_state);
-    let mut tokens = Vec::new();
-    let mut offsets = Vec::new();
-    let mut checkpoints = Vec::new();
-    let mut old_cursor = initial_old_cursor;
+    vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
+        let mut lexed_tokens = 0u64;
+        let output = (|| {
+            let old_tokens = snapshot.tokens();
+            let old_offsets = snapshot.offsets();
+            let mut lexer = KotlinIncrementalLexer::new(tail, restart_byte, start_state);
+            let mut tokens = Vec::new();
+            let mut offsets = Vec::new();
+            let mut checkpoints = Vec::new();
+            let mut old_cursor = initial_old_cursor;
 
-    let tracker_cp_idx = snapshot
-        .checkpoints()
-        .partition_point(|cp| cp.token_index <= old_cursor)
-        .saturating_sub(1);
-    let tracker_cp = &snapshot.checkpoints()[tracker_cp_idx];
-    let LexerState::Kotlin(ref tracker_state) = tracker_cp.state else {
-        return None;
-    };
-    let mut tracker = KotlinStateTracker::from_state(tracker_state);
-    let mut tracker_idx = tracker_cp.token_index;
-    let mut tokens_past_edit = 0usize;
-    let mut synced_old_idx = None;
-
-    while !lexer.is_eof() {
-        let cur_offset = lexer.current_offset();
-
-        if !tokens.is_empty() && tokens.len() % CHECKPOINT_INTERVAL == 0 {
-            checkpoints.push(Checkpoint {
-                token_index: restart_token_idx + tokens.len(),
-                byte_offset: cur_offset,
-                state: LexerState::Kotlin(lexer.state()),
-            });
-        }
-
-        if cur_offset >= edit.new_end {
-            let mapped_old = shift_u32(cur_offset, -edit.delta)?;
-            while old_cursor < old_tokens.len() && old_offsets[old_cursor] < mapped_old {
-                old_cursor += 1;
-            }
-            if old_cursor.saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS {
+            let tracker_cp_idx = snapshot
+                .checkpoints()
+                .partition_point(|cp| cp.token_index <= old_cursor)
+                .saturating_sub(1);
+            let tracker_cp = &snapshot.checkpoints()[tracker_cp_idx];
+            let LexerState::Kotlin(ref tracker_state) = tracker_cp.state else {
                 return None;
+            };
+            let mut tracker = KotlinStateTracker::from_state(tracker_state);
+            let mut tracker_idx = tracker_cp.token_index;
+            let mut tokens_past_edit = 0usize;
+            let mut synced_old_idx = None;
+
+            while !lexer.is_eof() {
+                let cur_offset = lexer.current_offset();
+
+                if !tokens.is_empty() && tokens.len() % CHECKPOINT_INTERVAL == 0 {
+                    checkpoints.push(Checkpoint {
+                        token_index: restart_token_idx + tokens.len(),
+                        byte_offset: cur_offset,
+                        state: LexerState::Kotlin(lexer.state()),
+                    });
+                }
+
+                if cur_offset >= edit.new_end {
+                    let mapped_old = shift_u32(cur_offset, -edit.delta)?;
+                    while old_cursor < old_tokens.len() && old_offsets[old_cursor] < mapped_old {
+                        old_cursor += 1;
+                    }
+                    if old_cursor.saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS {
+                        return None;
+                    }
+                    while tracker_idx < old_cursor && tracker_idx < old_tokens.len() {
+                        tracker.advance(old_tokens[tracker_idx]);
+                        tracker_idx += 1;
+                    }
+                    if old_cursor < old_tokens.len()
+                        && old_offsets[old_cursor] == mapped_old
+                        && lexer.matches_tracker(&tracker)
+                    {
+                        synced_old_idx = Some(old_cursor);
+                        break;
+                    }
+                    tokens_past_edit += 1;
+                    if tokens_past_edit > MAX_RESYNC_TOKENS {
+                        return None;
+                    }
+                }
+
+                let Some((token, offset)) = lexer.next_token() else {
+                    break;
+                };
+                lexed_tokens += 1;
+                tokens.push(token);
+                offsets.push(offset);
             }
-            while tracker_idx < old_cursor && tracker_idx < old_tokens.len() {
-                tracker.advance(old_tokens[tracker_idx]);
-                tracker_idx += 1;
-            }
-            if old_cursor < old_tokens.len()
-                && old_offsets[old_cursor] == mapped_old
-                && lexer.matches_tracker(&tracker)
+
+            if synced_old_idx.is_none()
+                && (tokens_past_edit > MAX_RESYNC_TOKENS
+                    || old_tokens.len().saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS)
             {
-                synced_old_idx = Some(old_cursor);
-                break;
-            }
-            tokens_past_edit += 1;
-            if tokens_past_edit > MAX_RESYNC_TOKENS {
                 return None;
             }
-        }
 
-        let Some((token, offset)) = lexer.next_token() else {
-            break;
-        };
-        tokens.push(token);
-        offsets.push(offset);
-    }
+            let diagnostics = if synced_old_idx.is_some() {
+                lexer.into_diagnostics_before_eof()
+            } else {
+                lexer.finish()
+            };
 
-    if synced_old_idx.is_none()
-        && (tokens_past_edit > MAX_RESYNC_TOKENS
-            || old_tokens.len().saturating_sub(initial_old_cursor) > MAX_RESYNC_TOKENS)
-    {
-        return None;
-    }
-
-    let diagnostics = if synced_old_idx.is_some() {
-        lexer.into_diagnostics_before_eof()
-    } else {
-        lexer.finish()
-    };
-
-    Some(RelexOutput {
-        tokens,
-        offsets,
-        checkpoints,
-        diagnostics,
-        synced_old_idx,
+            Some(RelexOutput {
+                tokens,
+                offsets,
+                checkpoints,
+                diagnostics,
+                synced_old_idx,
+            })
+        })();
+        crate::lexer::kotlin::record_lexed_run(lexed_tokens);
+        output
     })
 }
 

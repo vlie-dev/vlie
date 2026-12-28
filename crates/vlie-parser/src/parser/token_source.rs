@@ -155,13 +155,16 @@ impl<'t> TokenSource<'t> {
         &self.source[start..end]
     }
 
-    /// Byte offset of a raw token at the given raw index.
+    /// Byte offset of a raw token at the given raw index, or the end of the
+    /// token stream when `raw_idx >= self.raw.len()`.
     #[inline]
     pub fn raw_offset(&self, raw_idx: usize) -> u32 {
-        if raw_idx >= self.offsets.len() {
-            *self.offsets.last().unwrap_or(&0)
+        if let Some(&offset) = self.offsets.get(raw_idx) {
+            offset
         } else {
-            self.offsets[raw_idx]
+            self.raw.last().map_or(0, |last| {
+                self.offsets[self.raw.len() - 1].saturating_add(last.len)
+            })
         }
     }
 }

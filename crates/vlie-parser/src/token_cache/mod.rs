@@ -17,18 +17,28 @@ mod tests;
 use std::ops::Range;
 use std::sync::Arc;
 
-use vlie_common::{Diagnostic, Language};
+use vlie_common::counters::AnalysisPhase;
+use vlie_common::{ContentHash, Diagnostic, Language};
 
 use crate::lexer::java::JavaIncrementalLexer;
 use crate::lexer::java_cursor::JavaLexerState;
 use crate::lexer::kotlin::{KotlinIncrementalLexer, KotlinLexerState};
-use crate::lexer::{LexOutput, Token};
+use crate::lexer::{LexOutput, Token, read_u32};
 
 /// Number of tokens between consecutive stateful lexer checkpoints.
 ///
 /// Spacing checkpoints every 128 tokens bounds the backward scan before an
 /// edit while keeping checkpoint storage under 1% of the token stream.
 pub const CHECKPOINT_INTERVAL: usize = 128;
+
+/// Format version tag for checkpoints encoded in [`vlie_salsa::TokenCacheSnapshot`].
+const CHECKPOINTS_FORMAT_VERSION: u8 = 1;
+
+/// Tag identifying a serialized Java checkpoint state.
+const CHECKPOINT_TAG_JAVA: u8 = 0;
+
+/// Tag identifying a serialized Kotlin checkpoint state.
+const CHECKPOINT_TAG_KOTLIN: u8 = 1;
 
 /// Complete language-specific lexer restart state captured at a token boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,7 +87,7 @@ impl TokenSnapshot {
         let mut checkpoints = Vec::new();
 
         let diagnostics = match language {
-            Language::Java => {
+            Language::Java => vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
                 let mut lexer = JavaIncrementalLexer::new_full(&source);
                 while !lexer.is_eof() {
                     if tokens.len() % CHECKPOINT_INTERVAL == 0 {
@@ -93,25 +103,31 @@ impl TokenSnapshot {
                     tokens.push(token);
                     offsets.push(offset);
                 }
-                lexer.finish()
-            }
+                let diagnostics = lexer.finish();
+                crate::lexer::java::record_lexed_run(tokens.len() as u64);
+                diagnostics
+            }),
             Language::Kotlin | Language::KotlinScript => {
-                let mut lexer = KotlinIncrementalLexer::new_full(&source);
-                while !lexer.is_eof() {
-                    if tokens.len() % CHECKPOINT_INTERVAL == 0 {
-                        checkpoints.push(Checkpoint {
-                            token_index: tokens.len(),
-                            byte_offset: lexer.current_offset(),
-                            state: LexerState::Kotlin(lexer.state()),
-                        });
+                vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
+                    let mut lexer = KotlinIncrementalLexer::new_full(&source);
+                    while !lexer.is_eof() {
+                        if tokens.len() % CHECKPOINT_INTERVAL == 0 {
+                            checkpoints.push(Checkpoint {
+                                token_index: tokens.len(),
+                                byte_offset: lexer.current_offset(),
+                                state: LexerState::Kotlin(lexer.state()),
+                            });
+                        }
+                        let Some((token, offset)) = lexer.next_token() else {
+                            break;
+                        };
+                        tokens.push(token);
+                        offsets.push(offset);
                     }
-                    let Some((token, offset)) = lexer.next_token() else {
-                        break;
-                    };
-                    tokens.push(token);
-                    offsets.push(offset);
-                }
-                lexer.finish()
+                    let diagnostics = lexer.finish();
+                    crate::lexer::kotlin::record_lexed_run(tokens.len() as u64);
+                    diagnostics
+                })
             }
             Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => {
                 Vec::new()
@@ -228,6 +244,90 @@ impl TokenSnapshot {
             .unwrap_or(0)
             .saturating_add(self.tokens.last().map_or(0, |t| t.len));
         0..end
+    }
+
+    /// Returns the shared token slice handle.
+    pub(crate) fn tokens_arc(&self) -> &Arc<[Token]> {
+        &self.tokens
+    }
+
+    /// Returns the shared cumulative byte start offset slice handle.
+    pub(crate) fn offsets_arc(&self) -> &Arc<[u32]> {
+        &self.offsets
+    }
+
+    /// Returns the shared lexer diagnostics slice handle.
+    pub(crate) fn diagnostics_arc(&self) -> &Arc<[Diagnostic]> {
+        &self.diagnostics
+    }
+
+    /// Convert this snapshot into owned, parser-independent Salsa input data
+    /// without copying `source`, `tokens`, `offsets`, or `diagnostics`.
+    pub(crate) fn to_salsa_snapshot(
+        &self,
+        base_content_hash: ContentHash,
+        content_hash: ContentHash,
+    ) -> Option<vlie_salsa::TokenCacheSnapshot> {
+        let checkpoints = encode_checkpoints(&self.checkpoints)?;
+        Some(vlie_salsa::TokenCacheSnapshot {
+            base_content_hash,
+            content_hash,
+            language: self.language,
+            source: Arc::clone(&self.source),
+            tokens: Arc::clone(&self.tokens),
+            offsets: Arc::clone(&self.offsets),
+            diagnostics: Arc::clone(&self.diagnostics),
+            checkpoints,
+        })
+    }
+
+    /// Reconstruct a validated [`TokenSnapshot`] from owned Salsa input data,
+    /// returning `None` if structural or checkpoint invariants do not hold.
+    pub(crate) fn from_salsa_snapshot(
+        cached: &vlie_salsa::TokenCacheSnapshot,
+    ) -> Option<Arc<Self>> {
+        if cached.tokens.len() != cached.offsets.len() {
+            return None;
+        }
+        let supported = matches!(
+            cached.language,
+            Language::Java | Language::Kotlin | Language::KotlinScript
+        );
+        if supported {
+            let expected_len = u32::try_from(cached.source.len()).ok()?;
+            if cached.tokens.is_empty() {
+                if expected_len != 0 {
+                    return None;
+                }
+            } else {
+                if cached.offsets[0] != 0 {
+                    return None;
+                }
+                let last_idx = cached.tokens.len() - 1;
+                let total_len =
+                    cached.offsets[last_idx].checked_add(cached.tokens[last_idx].len)?;
+                if total_len != expected_len {
+                    return None;
+                }
+            }
+        } else if !cached.tokens.is_empty() || !cached.diagnostics.is_empty() {
+            return None;
+        }
+
+        let checkpoints = decode_checkpoints(
+            cached.language,
+            &cached.checkpoints,
+            &cached.tokens,
+            &cached.offsets,
+        )?;
+        Some(Arc::new(Self {
+            language: cached.language,
+            source: Arc::clone(&cached.source),
+            tokens: Arc::clone(&cached.tokens),
+            offsets: Arc::clone(&cached.offsets),
+            diagnostics: Arc::clone(&cached.diagnostics),
+            checkpoints: checkpoints.into(),
+        }))
     }
 
     pub(super) fn checkpoints(&self) -> &[Checkpoint] {
@@ -380,4 +480,89 @@ pub fn token_stream_in_range(
         }
         Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => None,
     }
+}
+
+fn encode_checkpoints(checkpoints: &[Checkpoint]) -> Option<Arc<[u8]>> {
+    let mut out = Vec::with_capacity(5 + checkpoints.len() * 16);
+    out.push(CHECKPOINTS_FORMAT_VERSION);
+    out.extend_from_slice(&u32::try_from(checkpoints.len()).ok()?.to_le_bytes());
+    for cp in checkpoints {
+        out.extend_from_slice(&u32::try_from(cp.token_index).ok()?.to_le_bytes());
+        out.extend_from_slice(&cp.byte_offset.to_le_bytes());
+        match &cp.state {
+            LexerState::Java(state) => {
+                out.push(CHECKPOINT_TAG_JAVA);
+                state.encode(&mut out);
+            }
+            LexerState::Kotlin(state) => {
+                out.push(CHECKPOINT_TAG_KOTLIN);
+                state.encode(&mut out)?;
+            }
+        }
+    }
+    Some(out.into())
+}
+
+fn decode_checkpoints(
+    language: Language,
+    mut bytes: &[u8],
+    tokens: &[Token],
+    offsets: &[u32],
+) -> Option<Vec<Checkpoint>> {
+    let (&version, rest) = bytes.split_first()?;
+    if version != CHECKPOINTS_FORMAT_VERSION {
+        return None;
+    }
+    bytes = rest;
+    let count = read_u32(&mut bytes)? as usize;
+    // Each checkpoint takes at least 10 bytes (token_index + byte_offset + tag + state).
+    if count > bytes.len() / 10 {
+        return None;
+    }
+    if tokens.is_empty() {
+        return (count == 0 && bytes.is_empty()).then(Vec::new);
+    }
+    if count == 0 {
+        return None;
+    }
+
+    let mut checkpoints = Vec::with_capacity(count);
+    for i in 0..count {
+        let token_index = read_u32(&mut bytes)? as usize;
+        let byte_offset = read_u32(&mut bytes)?;
+        let (&tag, rest) = bytes.split_first()?;
+        bytes = rest;
+        let state = match (language, tag) {
+            (Language::Java, CHECKPOINT_TAG_JAVA) => {
+                LexerState::Java(JavaLexerState::decode(&mut bytes)?)
+            }
+            (Language::Kotlin | Language::KotlinScript, CHECKPOINT_TAG_KOTLIN) => {
+                LexerState::Kotlin(KotlinLexerState::decode(&mut bytes)?)
+            }
+            _ => return None,
+        };
+        if token_index >= tokens.len() || offsets[token_index] != byte_offset {
+            return None;
+        }
+        if i == 0 {
+            if token_index != 0 || byte_offset != 0 {
+                return None;
+            }
+        } else {
+            let prev: &Checkpoint = &checkpoints[i - 1];
+            if token_index <= prev.token_index || byte_offset <= prev.byte_offset {
+                return None;
+            }
+        }
+        checkpoints.push(Checkpoint {
+            token_index,
+            byte_offset,
+            state,
+        });
+    }
+
+    if !bytes.is_empty() {
+        return None;
+    }
+    Some(checkpoints)
 }

@@ -652,3 +652,197 @@ fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
     );
     assert_eq!(applied, ContentUpdate::Replace("ycd".to_owned()));
 }
+
+fn tokens_lexed() -> u64 {
+    vlie_parser::counters::snapshot()
+        .iter()
+        .filter(|c| c.name == "tokens_lexed")
+        .map(|c| c.value)
+        .sum()
+}
+
+/// REQ-6215: an LSP single-character ranged `didChange` updates the cached
+/// token snapshot instead of re-lexing the whole file and matches a fresh lex
+/// and parse, while a whole-document `didChange` clears the base and falls
+/// back to a full lex.
+#[tokio::test]
+async fn did_change_single_character_edit_lexes_only_affected_range_and_matches_fresh() {
+    use std::fmt::Write as _;
+
+    let cases = [
+        (
+            "/w/Big.java",
+            gen_lsp_types::LanguageKind::Java,
+            Language::Java,
+            {
+                let mut text = String::from("class Big {\n");
+                for i in 0..220 {
+                    let _ = writeln!(text, "    int field{i} = {i};");
+                }
+                text.push_str("    int targetField = 42;\n}\n");
+                text
+            },
+            221u32,
+            18u32,
+            "x",
+        ),
+        (
+            "/w/Big.kt",
+            gen_lsp_types::LanguageKind::from("kotlin"),
+            Language::Kotlin,
+            {
+                let mut text = String::from("class Big {\n");
+                for i in 0..220 {
+                    let _ = writeln!(text, "    val field{i}: Int = {i}");
+                }
+                text.push_str("    val targetField: Int = 42\n}\n");
+                text
+            },
+            221u32,
+            18u32,
+            "x",
+        ),
+    ];
+
+    for (path_str, language_id, language, initial_text, edit_line, edit_col, replacement) in cases {
+        let mut state = ServerState::for_test();
+        let path = Path::new(path_str);
+        let doc_uri = uri::from_path(path);
+        state.did_open(DidOpenTextDocumentParams {
+            text_document: gen_lsp_types::TextDocumentItem {
+                uri: doc_uri.clone(),
+                language_id,
+                version: 1,
+                text: initial_text.clone(),
+            },
+        });
+        let file = state.open[path].file;
+        let source = state.workspace.db.lookup_file(file).unwrap();
+        let _ = (
+            vlie_parser::queries::lexer_diagnostics(&state.workspace.db, source),
+            vlie_parser::queries::diet_cst(&state.workspace.db, source),
+            vlie_parser::queries::full_cst(&state.workspace.db, source),
+        );
+        let full_tokens = vlie_parser::token_cache::TokenSnapshot::lex(
+            language,
+            Arc::from(initial_text.as_str()),
+        )
+        .tokens()
+        .len() as u64;
+        assert!(full_tokens > 1_500, "{path_str}: {full_tokens}");
+
+        // Single-character ranged change on `targetField` -> `targetFielx`.
+        let range = gen_lsp_types::Range {
+            start: gen_lsp_types::Position {
+                line: edit_line,
+                character: edit_col,
+            },
+            end: gen_lsp_types::Position {
+                line: edit_line,
+                character: edit_col + 1,
+            },
+        };
+        let ranged = TextDocumentContentChangeEvent::TextDocumentContentChangePartial(
+            gen_lsp_types::TextDocumentContentChangePartial::new(
+                range,
+                None,
+                replacement.to_owned(),
+            ),
+        );
+        let before = tokens_lexed();
+        state.did_change(DidChangeTextDocumentParams {
+            text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+                text_document_identifier: TextDocumentIdentifier {
+                    uri: doc_uri.clone(),
+                },
+                version: 2,
+            },
+            content_changes: vec![ranged],
+        });
+        let lexer_diags = vlie_parser::queries::lexer_diagnostics(&state.workspace.db, source);
+        let diet = vlie_parser::queries::diet_cst(&state.workspace.db, source);
+        let full = vlie_parser::queries::full_cst(&state.workspace.db, source);
+        let delta = tokens_lexed() - before;
+
+        let base = source
+            .reparse_base(&state.workspace.db)
+            .expect("ranged didChange must keep ReparseBase");
+        let base_tokens = base
+            .tokens
+            .as_ref()
+            .expect("ranged didChange must populate ReparseBase::tokens");
+        let updated_text = source.content(&state.workspace.db).clone();
+        assert_eq!(
+            base_tokens.content_hash,
+            source.content_hash(&state.workspace.db)
+        );
+        assert!(
+            delta < full_tokens / 10,
+            "{path_str}: single-char LSP didChange lexed {delta} tokens out of {full_tokens}"
+        );
+
+        let fresh_snap =
+            vlie_parser::token_cache::TokenSnapshot::lex(language, updated_text.clone());
+        assert_eq!(
+            base_tokens.tokens.as_ref(),
+            fresh_snap.tokens(),
+            "{path_str}"
+        );
+        assert_eq!(
+            base_tokens.offsets.as_ref(),
+            fresh_snap.offsets(),
+            "{path_str}"
+        );
+        assert_eq!(lexer_diags.as_ref(), fresh_snap.diagnostics(), "{path_str}");
+        assert_eq!(
+            diet,
+            vlie_parser::parse_text(
+                source.path(&state.workspace.db),
+                &updated_text,
+                language,
+                vlie_parser::ParseMode::Diet,
+            ),
+            "{path_str} diet"
+        );
+        assert_eq!(
+            full,
+            vlie_parser::parse_text(
+                source.path(&state.workspace.db),
+                &updated_text,
+                language,
+                vlie_parser::ParseMode::Full,
+            ),
+            "{path_str} full"
+        );
+
+        // Whole-document replacement clears ReparseBase and falls back to a full lex.
+        let replaced = updated_text.replace("field0", "fieldZ");
+        let whole = TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+            gen_lsp_types::TextDocumentContentChangeWholeDocument {
+                text: replaced.clone(),
+            },
+        );
+        let before = tokens_lexed();
+        state.did_change(DidChangeTextDocumentParams {
+            text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+                text_document_identifier: TextDocumentIdentifier { uri: doc_uri },
+                version: 3,
+            },
+            content_changes: vec![whole],
+        });
+        assert!(source.reparse_base(&state.workspace.db).is_none());
+        let lexer_diags = vlie_parser::queries::lexer_diagnostics(&state.workspace.db, source);
+        let delta = tokens_lexed() - before;
+        assert!(
+            delta >= full_tokens,
+            "{path_str}: whole-document didChange must fall back to full lex (>= {full_tokens}), got {delta}"
+        );
+        let fresh_replaced =
+            vlie_parser::token_cache::TokenSnapshot::lex(language, Arc::from(replaced));
+        assert_eq!(
+            lexer_diags.as_ref(),
+            fresh_replaced.diagnostics(),
+            "{path_str}"
+        );
+    }
+}
