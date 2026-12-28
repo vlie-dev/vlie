@@ -449,12 +449,13 @@ fn internal_error_lines(uri: &Uri, report: &FileReport) -> impl Iterator<Item = 
 /// reads them from the database; the result itself is dropped.
 fn warm(state: &mut ServerState, file: FileId) {
     let rendering = state.delivery.rendering;
+    let uris = state.uri_mapper();
     let views = state.workspace.vfs.ids_of(file);
     // The pull that follows an edit computes the file itself.
     let reruns = crate::executor::Reruns::AFTER_INTERNAL;
     crate::executor::spawn_job(state, "warm", reruns, move |snapshot| {
         if let Some(sources) = sources(snapshot, &views) {
-            file_diagnostics(snapshot, &sources, rendering);
+            file_diagnostics(snapshot, &sources, rendering, &uris);
         }
         Warmed
     });
@@ -560,6 +561,7 @@ pub fn register(router: &mut Router<ServerState>) {
         .request::<DocumentDiagnosticRequest, _>(|state, params| {
             let pull = document_report(state, params);
             let rendering = state.delivery.rendering;
+            let uris = state.uri_mapper();
             let stale = state.delivery.stale.clone();
             let client = state.client.clone();
             let views = pull.views;
@@ -571,7 +573,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     // (REQ-9997).
                     return descriptors.take(path.as_ref()?);
                 };
-                let mut report = file_diagnostics(db, &sources, rendering);
+                let mut report = file_diagnostics(db, &sources, rendering, &uris);
                 if let Some(path) = &path {
                     descriptors.merge_into(path, &mut report);
                 }
@@ -847,6 +849,7 @@ mod tests {
                 db.db(),
                 &[view],
                 Rendering::default(),
+                &crate::server::UriMapper::default(),
             )
         };
         let complete = render(view.clone());
@@ -1199,9 +1202,14 @@ mod tests {
                     .is_slow(id, views[0].content_hash(&state.workspace.db))
             );
             assert!(
-                file_diagnostics(&state.workspace.db, &views, state.delivery.rendering)
-                    .items
-                    .is_empty(),
+                file_diagnostics(
+                    &state.workspace.db,
+                    &views,
+                    state.delivery.rendering,
+                    &state.uri_mapper(),
+                )
+                .items
+                .is_empty(),
                 "{path}"
             );
         }

@@ -2814,7 +2814,12 @@ mod tests {
                 let ids = loaded.vfs.ids_of(loaded.vfs.file_of(id));
                 assert_eq!(ids.len(), count);
                 let views: Vec<_> = ids.iter().map(|&id| db.lookup_file(id).unwrap()).collect();
-                let lsp = vlie_lsp::diagnostics::file_diagnostics(db, &views, Default::default());
+                let lsp = vlie_lsp::diagnostics::file_diagnostics(
+                    db,
+                    &views,
+                    Default::default(),
+                    &vlie_lsp::server::UriMapper::default(),
+                );
                 let mut cli: Vec<_> = cli
                     .iter()
                     .filter(|d| d.path.ends_with(path))

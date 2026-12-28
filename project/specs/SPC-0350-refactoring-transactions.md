@@ -418,9 +418,13 @@ validation and performs these checks in order:
    combined with deletion of that file are refused. `InvalidTarget`
    covers invalid paths, duplicate move sources, moving a deleted file,
    and destinations occupied by any workspace file or another operation.
-   A move keeps the directory and extension. A create requires a Java,
-   Kotlin or Kotlin script path without traversal and initial text with
-   no parse errors.
+   Target reservation unifies Windows verbatim (`\\?\C:\...`,
+   `\\?\C:/...`, `\\?\UNC\...`), ordinary (`C:\...`, `c:/...`,
+   `\\server\share\...`), and slash/case spellings into one collision
+   identity while keeping relative and Unix paths distinct. A move keeps
+   the directory and extension. A create requires a Java, Kotlin or
+   Kotlin script path without traversal and initial text with no parse
+   errors.
 
 The evaluation mode `verify = none` omits the parse error comparison for
 changed and created source, while retaining structural and freshness
@@ -499,10 +503,12 @@ each file's URI and line index across a batch.
   client declares `documentChanges`, and falls back to
   `changes: HashMap<Uri, Vec<TextEdit>>` otherwise.
 - **Operation ordering**: emits `CreateFile` + initial
-  `TextDocumentEdit`, then each non-empty `FileEdit` converted through
-  `Converter`, then `RenameFile` for `moves` (only when the client
-  declares `"rename"`, omitted otherwise so text edits still apply under
-  `SPC-0360`), and finally `DeleteFile` for `deletes`.
+  `TextDocumentEdit` (mapping each created path through
+  `UriMapper::path_uri` after `vlie_common::path_from_logical`), then
+  each non-empty `FileEdit` converted through `Converter`, then
+  `RenameFile` for `moves` (only when the client declares `"rename"`,
+  omitted otherwise so text edits still apply under `SPC-0360`), and
+  finally `DeleteFile` for `deletes`.
 
 A placeholder of an option the server answered with its default becomes
 a `SnippetTextEdit` for a client that takes one (`SPC-0370`); every
@@ -702,10 +708,11 @@ Kotlin edits, verifying each edited file's `ContentHash` against `db`
 expected hashes on every replacement, move, and delete, and propagating
 per-file `SourceEncoding` from `DiskReader`. The conversion restores
 native paths from logical transaction paths using
-`vlie_common::path_from_logical`, including the backslash separators
-required by Windows verbatim paths. The preview and the
-range-refactoring preview use the same native path conversion to compute
-relative labels and render slash-separated logical paths.
+`vlie_common::path_from_logical` (matching `vlie-script`'s staged
+preview and rename paths), including the backslash separators required
+by Windows verbatim paths. The preview and the range-refactoring preview
+use the same native path conversion to compute relative labels and
+render slash-separated logical paths.
 
 `vlied::transaction::render_unified_diff(db, tx, base_dir)` renders a
 unified-diff preview without writing to disk (`REQ-8755`), reusing

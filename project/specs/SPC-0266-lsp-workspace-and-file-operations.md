@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-6951,
@@ -71,13 +71,19 @@ configuration across a daemon restart (SPC-0755).
   persisted LMDB store, re-requests editor configuration, and
   re-registers file watchers without restarting.
 - Outgoing URIs are mapped back under the client's workspace folder
-  paths via `UriMapper` (`server.rs`), while VFS comparisons and
-  workspace-folder ownership lookups (`folder_holding`) compare all
-  candidate folders canonically via the longest existing ancestor
+  paths via `UriMapper` (`server.rs`), which converts stored
+  `/`-separated logical paths back into native OS paths
+  (`vlie_common::path_from_logical`) before stripping the deepest
+  matching canonical workspace root (`Vfs::canonical_path`, keeping this
+  connection's spelling on ties) for existing files, diagnostic
+  `relatedInformation` locations, and newly created paths
+  (`UriMapper::path_uri`). VFS comparisons and workspace-folder
+  ownership lookups (`folder_holding`) similarly compare all candidate
+  folders canonically via the longest existing ancestor
   (`Vfs::canonical_path`) and select the deepest match, so symlinks
-  (such as `/var` vs. `/private/var`) and Windows verbatim or 8.3
-  short-path aliases match cleanly even when roots overlap or target
-  files do not yet exist.
+  (such as `/var` vs. `/private/var`), Windows verbatim or 8.3
+  short-path aliases, and differing drive-letter cases match cleanly
+  even when roots overlap or target files do not yet exist.
 
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 
@@ -325,12 +331,17 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   declaration, plus `public class <Stem> {\n}\n` for `.java` files whose
   stem is a valid Java identifier) through a `workspace/applyEdit`
   request carrying only plain `TextDocumentEdit`s (never a `CreateFile`
-  resource operation). Package resolution falls back to the file's
-  canonical path for symlinked workspace folders. A per-connection
-  in-flight guard prevents duplicate `workspace/didCreateFiles`
-  notifications from double-inserting starting text, and clears on edit
-  completion or `workspace/didDeleteFiles`. Rejection or transport
-  failure of `workspace/applyEdit` is logged at `warn`.
+  resource operation). Package resolution (`package_of`) canonicalizes
+  both the candidate source roots and the target path via
+  `Vfs::canonical_path` and selects the deepest matching root (falling
+  back to raw prefix matching when no canonical root matches), so
+  symlinked workspace folders, Windows 8.3 short paths, verbatim
+  prefixes, and differing drive-letter cases resolve cleanly. A
+  per-connection in-flight guard prevents duplicate
+  `workspace/didCreateFiles` notifications from double-inserting
+  starting text, and clears on edit completion or
+  `workspace/didDeleteFiles`. Rejection or transport failure of
+  `workspace/applyEdit` is logged at `warn`.
 - **`workspace/willCreateFiles` (`REQ-9867`)**: Returns `None` for
   clients declaring `workspace.applyEdit`. For clients that do not
   declare `workspace.applyEdit` and declare the `create` resource

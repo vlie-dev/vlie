@@ -2598,7 +2598,7 @@ fn synced_modules(
             }
             let mut roots: Vec<ModuleRoot> = Vec::new();
             for r in m.source_roots.iter().filter(|r| r.language.is_some()) {
-                let path = workspace_root.join(&r.path);
+                let path = vlie_common::join_path(workspace_root, Path::new(&r.path));
                 let mut listing = derived
                     .iter()
                     .filter(|c| c.source_roots.contains(&r.path))
@@ -2655,7 +2655,8 @@ fn synced_modules(
                     })
                     .collect::<BTreeMap<_, _>>(),
             );
-            let module_dir = workspace_root.join(m.path.as_deref().unwrap_or(""));
+            let module_dir =
+                vlie_common::join_path(workspace_root, Path::new(m.path.as_deref().unwrap_or("")));
             let compilations: BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation> = derived
                 .iter()
                 .map(|c| {
@@ -2829,7 +2830,8 @@ fn synced_modules(
                     let modular = gradle
                         && c.source_roots.iter().any(|r| {
                             overlay_file_exists(
-                                &workspace_root.join(r).join("module-info.java"),
+                                &vlie_common::join_path(workspace_root, Path::new(r))
+                                    .join("module-info.java"),
                                 overlay,
                             )
                         });
@@ -3184,7 +3186,7 @@ fn resolve_convention_modules(
                         .collect();
                     let module_canon = Vfs::canonical_path(&m.path);
                     for &(dir, compilation) in CONVENTION_SOURCE_DIRS {
-                        let candidate_canon = module_canon.join(dir);
+                        let candidate_canon = vlie_common::join_path(&module_canon, Path::new(dir));
                         if !existing.contains(&candidate_canon)
                             && overlay
                                 .files
@@ -3192,7 +3194,10 @@ fn resolve_convention_modules(
                                 .any(|path| path.starts_with(&candidate_canon))
                         {
                             existing.insert(candidate_canon);
-                            roots.push(ModuleRoot::new(m.path.join(dir), Some(compilation)));
+                            roots.push(ModuleRoot::new(
+                                vlie_common::join_path(&m.path, Path::new(dir)),
+                                Some(compilation),
+                            ));
                         }
                     }
                 }
@@ -3307,7 +3312,12 @@ fn resolve_modules_with_overlay(
                 workspace_root,
                 config.build_system.as_deref(),
             )
-            .or_else(|| Some(workspace_root.join(".vlie/project.json")))
+            .or_else(|| {
+                Some(vlie_common::join_path(
+                    workspace_root,
+                    Path::new(".vlie/project.json"),
+                ))
+            })
         },
     );
     let conventions = vlie_project::detect_project(workspace_root);

@@ -318,7 +318,7 @@ pub(super) fn scan_target_generated(
     let mut added = Vec::new();
     let mut unread = Vec::new();
     for rel_dir in generated_roots_rel {
-        let dir = target_root.join(rel_dir);
+        let dir = vlie_common::join_path(target_root, rel_dir);
         if !dir.is_dir() {
             continue;
         }

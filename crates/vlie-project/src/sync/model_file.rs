@@ -83,7 +83,7 @@ fn working_set_on_disk(root: &Path, config: &ProjectConfig) -> Option<Vec<String
 /// success leaves a model that loads.
 fn write_model(root: &Path, config: &ProjectConfig) -> Result<(), SyncError> {
     validate_for_write(root, config)?;
-    let path = root.join(PROJECT_CONFIG_PATH);
+    let path = vlie_common::join_path(root, Path::new(PROJECT_CONFIG_PATH));
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -153,7 +153,7 @@ pub(super) fn discard_project_config(root: &Path) -> Result<Vec<String>, SyncErr
             Vec::new()
         }
     };
-    match std::fs::remove_file(root.join(PROJECT_CONFIG_PATH)) {
+    match std::fs::remove_file(vlie_common::join_path(root, Path::new(PROJECT_CONFIG_PATH))) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
         _ => Ok(working_set),
     }
@@ -212,7 +212,7 @@ pub(super) fn load_project_config_with<T>(
     root: &Path,
     parse: impl FnOnce(&[u8]) -> Result<T, ModelError>,
 ) -> Result<Option<T>, ProjectConfigError> {
-    let path = root.join(PROJECT_CONFIG_PATH);
+    let path = vlie_common::join_path(root, Path::new(PROJECT_CONFIG_PATH));
     let session = SessionPaths::in_worker().map_err(|reason| ProjectConfigError::Unreadable {
         path: path.clone(),
         reason,

@@ -83,23 +83,52 @@ impl UriMapper {
         self.library.uri(document)
     }
 
+    /// The client's URI for a filesystem path under the workspace, mapping it
+    /// back under the deepest matching client workspace folder (preserving this
+    /// connection's spelling on ties).
+    pub fn path_uri(&self, canonical: &std::path::Path) -> gen_lsp_types::Uri {
+        let map = |candidate: &std::path::Path| {
+            self.roots
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (canonical_root, root))| {
+                    let relative = candidate.strip_prefix(canonical_root).ok()?;
+                    Some((
+                        canonical_root.components().count(),
+                        std::cmp::Reverse(index),
+                        root,
+                        relative,
+                    ))
+                })
+                .max_by_key(|&(depth, order, _, _)| (depth, order))
+                .map(|(_, _, root, relative)| {
+                    uri::from_path(&vlie_common::join_path(root, relative))
+                })
+        };
+        if let Some(mapped) = map(canonical) {
+            return mapped;
+        }
+        let resolved = Vfs::canonical_path(canonical);
+        if resolved != canonical
+            && let Some(mapped) = map(&resolved)
+        {
+            return mapped;
+        }
+        uri::from_path(canonical)
+    }
+
     /// The client's URI for `file`, whose canonical path is `canonical`.
     pub fn uri(&self, file: FileId, canonical: &std::path::Path) -> gen_lsp_types::Uri {
         if let Some((_, path)) = self.open.iter().find(|(f, _)| *f == file) {
             return uri::from_path(path);
         }
-        for (canonical_root, root) in &self.roots {
-            if let Ok(relative) = canonical.strip_prefix(canonical_root) {
-                return uri::from_path(&root.join(relative));
-            }
-        }
-        uri::from_path(canonical)
+        self.path_uri(canonical)
     }
 
     /// The client's URI for `file`, from the path the database records.
     pub fn uri_in(&self, db: &VlieDatabase, file: FileId) -> Option<gen_lsp_types::Uri> {
         let source = db.lookup_file(file)?;
-        let path = PathBuf::from(source.path(db).as_str());
+        let path = vlie_common::path_from_logical(source.path(db).as_str());
         Some(self.uri(file, &path))
     }
 }
@@ -525,7 +554,7 @@ impl ServerState {
                 .iter()
                 .flatten()
                 .chain(&self.roots)
-                .filter_map(|root| root.canonicalize().ok().map(|c| (c, root.clone())))
+                .map(|root| (Vfs::canonical_path(root), root.clone()))
                 .collect(),
             library: crate::library::LibraryUris::new(
                 crate::library::declares_content(self),

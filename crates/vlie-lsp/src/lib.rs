@@ -43,6 +43,9 @@
 //! | A config event updates only folders whose nearest configuration changes. | configuration, project-model or command-line parsing | REQ-9950 | `workspace::tests::only_folders_reached_by_a_changed_config_are_updated` |
 //! | A warm document check emits no memoized analysis query spans. | incremental recomputation | REQ-8875 | `tests/it/invalidation.rs::a_warm_document_check_does_not_execute_memoized_analysis_stages` |
 //! | Logging preserves the incremental recomputation of Java and Kotlin requests. | incremental recomputation | REQ-8875 | `tests/it/invalidation.rs::an_edit_recomputes_nothing_for_another_document` |
+//! | `UriMapper` maps database logical paths and absent create targets under the deepest client workspace root. | a pure data structure or algorithm | REQ-9862 | `server::tests::uri_mapper_maps_database_logical_paths_under_client_roots` |
+//! | Diagnostic `relatedInformation` locations map through the connection's `UriMapper`. | a pure data structure or algorithm | REQ-9862 | `diagnostics::tests::related_information_maps_locations_through_uri_mapper` |
+//! | Package resolution canonicalizes both candidate source roots and target paths to pick the deepest root. | a pure data structure or algorithm | REQ-9867 | `workspace::file_ops::tests::a_new_file_starts_with_its_package_and_class` |
 
 pub mod actions;
 pub mod assist;

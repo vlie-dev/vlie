@@ -24,6 +24,7 @@
 //! | A completed stage records elapsed nanoseconds as an unsigned 64-bit number. | a pure data structure or algorithm | REQ-8877 | `stage_spans::tests::completion_records_numeric_elapsed_nanoseconds` |
 //! | Existing and missing canonical filesystem targets round-trip through logical paths. | a pure data structure or algorithm | REQ-6221 | `path::tests::logical_path_round_trips_to_a_canonical_filesystem_target` |
 //! | Windows verbatim drive and UNC logical paths recover native separators. | a pure data structure or algorithm | REQ-6221 | `path::tests::windows_verbatim_logical_paths_restore_native_separators` |
+//! | Relative path joins preserve native symlink parent traversal outside Windows verbatim roots. | a pure data structure or algorithm | — | `path::tests::join_path_preserves_native_join_for_ordinary_paths` |
 
 pub mod alloc_stats;
 pub mod cancellation;
@@ -95,8 +96,8 @@ pub use kotlin_testdata::{
 };
 pub use language::Language;
 pub use path::{
-    configured_user_cache_dir, logical_path, path_from_bytes, path_from_logical, replace_root,
-    repo_group_cache_dir, user_cache_dir, user_config_dir,
+    configured_user_cache_dir, join_path, logical_path, path_from_bytes, path_from_logical,
+    replace_root, repo_group_cache_dir, user_cache_dir, user_config_dir,
 };
 pub use syntax_kind::SyntaxKind;
 pub use undecodable::{Undecodable, UndecodableSequence};

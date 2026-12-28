@@ -204,7 +204,7 @@ fn workspace_edit(
         (!cx.document_changes).then(std::collections::hash_map::HashMap::new);
     let mut documents: Vec<DocumentChange> = Vec::new();
     for (path, text) in &transaction.creates {
-        let uri = uri::from_path(std::path::Path::new(path));
+        let uri = cx.uris.path_uri(&vlie_common::path_from_logical(path));
         documents.push(DocumentChange::CreateFile(CreateFile {
             uri: uri.clone(),
             options: None,

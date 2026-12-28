@@ -24,6 +24,7 @@ use vlie_parser::LineIndex;
 use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 
 use crate::position::{Encoding, PositionCodec};
+use crate::server::UriMapper;
 
 /// How the client wants diagnostics rendered.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -78,6 +79,7 @@ impl FileReport {
 pub(crate) struct Shown {
     views: Vec<vlie_common::FileId>,
     rendering: Rendering,
+    uris: UriMapper,
 }
 
 impl Shown {
@@ -90,6 +92,7 @@ impl Shown {
         Shown {
             views,
             rendering: state.delivery.rendering,
+            uris: state.uri_mapper(),
         }
     }
 
@@ -100,7 +103,7 @@ impl Shown {
             .iter()
             .filter_map(|&id| db.lookup_file(id))
             .collect();
-        file_diagnostics(db, &sources, self.rendering)
+        file_diagnostics(db, &sources, self.rendering, &self.uris)
     }
 }
 
@@ -110,6 +113,7 @@ pub fn file_diagnostics(
     db: &VlieDatabase,
     views: &[SourceFile],
     rendering: Rendering,
+    uris: &UriMapper,
 ) -> FileReport {
     let reports = vlie_analysis::diagnostics_for_streaming_at(
         db,
@@ -120,7 +124,7 @@ pub fn file_diagnostics(
         |_, _| {},
     )
     .unwrap_or_else(|_| resume_cancellation(db));
-    file_diagnostics_from_reports(db, &reports, rendering)
+    file_diagnostics_from_reports(db, &reports, rendering, uris)
 }
 
 /// Re-enter the executor's cancellation boundary, preserving a pending write
@@ -136,6 +140,7 @@ pub fn file_diagnostics_from_reports(
     db: &VlieDatabase,
     views: &[UnitReport],
     rendering: Rendering,
+    uris: &UriMapper,
 ) -> FileReport {
     let Some(first) = views.first() else {
         return FileReport::empty();
@@ -166,7 +171,8 @@ pub fn file_diagnostics_from_reports(
             let (diagnostic, severity) = merged.finding;
             let compilations = merged.compilations;
             let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
-            item.related_information = related_information(db, &diagnostic, rendering.encoding);
+            item.related_information =
+                related_information(db, &diagnostic, rendering.encoding, uris);
             let message = match &mut item.message {
                 Message::String(text) => text,
                 Message::MarkupContent(markup) => &mut markup.value,
@@ -364,6 +370,7 @@ fn related_information(
     db: &VlieDatabase,
     diagnostic: &Diagnostic,
     encoding: Encoding,
+    uris: &UriMapper,
 ) -> Option<Vec<DiagnosticRelatedInformation>> {
     let related: Vec<DiagnosticRelatedInformation> = diagnostic
         .related()
@@ -377,12 +384,9 @@ fn related_information(
                 u32::from(location.range.start()),
                 u32::from(location.range.end()),
             );
-            let path = std::path::Path::new(source.path(db).as_str());
+            let uri = uris.uri_in(db, location.file)?;
             Some(DiagnosticRelatedInformation {
-                location: Location {
-                    uri: crate::uri::from_path(path),
-                    range,
-                },
+                location: Location { uri, range },
                 message: location.message.to_string(),
             })
         })
@@ -496,6 +500,7 @@ mod tests {
                 elapsed: std::time::Duration::ZERO,
             }],
             Rendering::default(),
+            &UriMapper::default(),
         );
         assert_eq!(report.sources.len(), 1);
         assert_eq!(report.sources[0].kind, DiagnosticKind::JInternalError);
@@ -529,7 +534,12 @@ mod tests {
             },
         ];
         for reports in [views.clone(), [views[1].clone(), views[0].clone()]] {
-            let report = file_diagnostics_from_reports(db.db(), &reports, Rendering::default());
+            let report = file_diagnostics_from_reports(
+                db.db(),
+                &reports,
+                Rendering::default(),
+                &UriMapper::default(),
+            );
             assert!(report.partial);
             assert_eq!(report.items.len(), 2);
             for item in report.items {
@@ -639,11 +649,16 @@ mod tests {
                 db.db_mut().set_diagnostics_config(config);
             }
             let kinds = |file| -> Vec<DiagnosticKind> {
-                file_diagnostics(db.db(), &[file], Rendering::default())
-                    .sources
-                    .iter()
-                    .map(|d| d.kind)
-                    .collect()
+                file_diagnostics(
+                    db.db(),
+                    &[file],
+                    Rendering::default(),
+                    &UriMapper::default(),
+                )
+                .sources
+                .iter()
+                .map(|d| d.kind)
+                .collect()
             };
             (kinds(written), kinds(generated))
         };
@@ -726,7 +741,12 @@ mod tests {
         // Without disabling K01066: plain reports Warning, strict reports
         // Error; the merged diagnostic carries the most severe level (Error)
         // and no `[only in ...]` suffix because both views report it.
-        let report = file_diagnostics(db.db(), &[plain_sf, strict_sf], Rendering::default());
+        let report = file_diagnostics(
+            db.db(),
+            &[plain_sf, strict_sf],
+            Rendering::default(),
+            &UriMapper::default(),
+        );
         let wrapped: Vec<&LspDiagnostic> = report
             .items
             .iter()
@@ -754,7 +774,12 @@ mod tests {
             None,
         );
         db.db_mut().set_diagnostics_config(config);
-        let report = file_diagnostics(db.db(), &[plain_sf, strict_sf], Rendering::default());
+        let report = file_diagnostics(
+            db.db(),
+            &[plain_sf, strict_sf],
+            Rendering::default(),
+            &UriMapper::default(),
+        );
         let wrapped: Vec<&LspDiagnostic> = report
             .items
             .iter()
@@ -770,5 +795,95 @@ mod tests {
                 assert!(m.value.ends_with(" [only in strict]"), "{}", m.value);
             }
         }
+    }
+
+    #[test]
+    fn related_information_maps_locations_through_uri_mapper() {
+        use std::sync::Arc;
+        use vlie_common::Language;
+
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let target_file = real.join("Base.java");
+        let primary_file = real.join("Sub.java");
+        std::fs::write(&target_file, "class Base {}\n").unwrap();
+        std::fs::write(&primary_file, "class Sub {}\n").unwrap();
+
+        #[cfg(unix)]
+        let client_root = {
+            let link = dir.path().join("alias");
+            std::os::unix::fs::symlink(&real, &link).unwrap();
+            link
+        };
+        #[cfg(windows)]
+        let client_root = {
+            let canonical = real.canonicalize().unwrap();
+            let text = canonical.to_string_lossy();
+            let stripped = text.strip_prefix(r"\\?\").unwrap_or(&text);
+            let mut chars = stripped.chars();
+            let drive = chars.next().unwrap().to_ascii_lowercase();
+            PathBuf::from(format!("{drive}{}", chars.as_str()))
+        };
+
+        let mut state = crate::server::ServerState::for_test();
+        state.connection_roots = Some(vec![client_root.clone()]);
+        state.roots = vec![real];
+        let base_id = state
+            .workspace
+            .vfs
+            .intern_file(&target_file, vlie_vfs::FileLanguage::Java);
+        let sub_id = state
+            .workspace
+            .vfs
+            .intern_file(&primary_file, vlie_vfs::FileLanguage::Java);
+        vlie_salsa::apply_vfs_changes(
+            &mut state.workspace.db,
+            &[
+                vlie_salsa::VfsChange::create(
+                    base_id,
+                    Arc::from("class Base {}\n"),
+                    Language::Java,
+                    vlie_common::logical_path(state.workspace.vfs.file_path(base_id)),
+                    salsa::Durability::MEDIUM,
+                ),
+                vlie_salsa::VfsChange::create(
+                    sub_id,
+                    Arc::from("class Sub {}\n"),
+                    Language::Java,
+                    vlie_common::logical_path(state.workspace.vfs.file_path(sub_id)),
+                    salsa::Durability::MEDIUM,
+                ),
+            ],
+        );
+
+        let sub = state.workspace.db.lookup_file(sub_id).unwrap();
+        let range = rowan::TextRange::up_to(5.into());
+        let diag = Diagnostic::new(DiagnosticKind::JInternalError, range).with_related(
+            base_id,
+            range,
+            "declared here",
+        );
+        let report = file_diagnostics_from_reports(
+            &state.workspace.db,
+            &[UnitReport {
+                unit: sub,
+                diagnostics: Arc::from([diag]),
+                partial: false,
+                capped: false,
+                elapsed: std::time::Duration::ZERO,
+            }],
+            Rendering::default(),
+            &state.uri_mapper(),
+        );
+        let related = report.items[0]
+            .related_information
+            .as_ref()
+            .expect("related information");
+        assert_eq!(related.len(), 1);
+        assert_eq!(
+            related[0].location.uri,
+            crate::uri::from_path(&client_root.join("Base.java"))
+        );
     }
 }
