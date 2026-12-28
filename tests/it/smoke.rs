@@ -1161,7 +1161,7 @@ fn configuration_discovery_explicit_check_and_standalone_fixes() {
             "add-import:p.Single",
             "--apply",
             "--allow-dirty",
-            "--project",
+            "--project-dir",
             root.to_str().unwrap(),
             "--config",
             config,
