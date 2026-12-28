@@ -178,7 +178,7 @@ fn lookup_return_expectation<'db>(ctx: &InferenceContext<'db>) -> ReturnExpectat
                         owner.map(|o| (cls_tp_names.as_slice(), o)),
                     )
                 };
-                if crate::kotlin_view::is_unit(ctx.db, ty) {
+                if crate::kotlin_view::is_unit(ctx.db, ctx.view, ty) {
                     ReturnExpectation::Void
                 } else {
                     ReturnExpectation::Value(ty)
@@ -564,7 +564,7 @@ fn kotlin_result_target<'db>(
             super::resolve::resolve_type_ref_in_body_scope(ctx, &written, None)
         }
     };
-    (!crate::kotlin_view::is_unit(ctx.db, declared) && !declared.has_error(ctx.db))
+    (!crate::kotlin_view::is_unit(ctx.db, ctx.view, declared) && !declared.has_error(ctx.db))
         .then_some(declared)
 }
 

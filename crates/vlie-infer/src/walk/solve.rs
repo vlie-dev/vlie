@@ -872,7 +872,7 @@ fn solve_with<'db>(
             && !ret.has_error(ctx.db)
             && let Some(result) = super::func::function_type(declared, ctx).map(|f| f.ret)
         {
-            if !crate::kotlin_view::is_unit(db, result) {
+            if !crate::kotlin_view::is_unit(db, ctx.view, result) {
                 sess.add_constraint(
                     db,
                     policy,
@@ -941,7 +941,7 @@ fn solve_with<'db>(
     // `void`, JLS 15.27.3).
     let void_target = super::flow::is_java(ctx)
         && p.return_target
-            .is_some_and(|(_, t)| crate::kotlin_view::is_unit(db, t));
+            .is_some_and(|(_, t)| crate::kotlin_view::is_unit(db, ctx.view, t));
     let mut target_irreducible = false;
     if let Some((ret, target)) = p.return_target.filter(|_| !void_target) {
         let ret = to_vars(ret);
@@ -1420,7 +1420,7 @@ fn join_argument<'db>(
                     });
                 }
             }
-            if !crate::kotlin_view::is_unit(db, ret) {
+            if !crate::kotlin_view::is_unit(db, ctx.view, ret) {
                 for result in &lambda.results {
                     let lhs = match result {
                         // A generic call among the results whose return
@@ -1511,7 +1511,7 @@ fn join_argument<'db>(
                 .collect();
             let sam_ret = to_vars(sam_ret);
             let mut outputs = sess.vars_in(db, sam_ret);
-            if !crate::kotlin_view::is_unit(db, sam_ret) {
+            if !crate::kotlin_view::is_unit(db, ctx.view, sam_ret) {
                 let site = argument_capture_site(source);
                 let ret = super::resolve::capture_java_type(ctx, ret, site);
                 outputs.extend(sess.vars_in(db, ret));

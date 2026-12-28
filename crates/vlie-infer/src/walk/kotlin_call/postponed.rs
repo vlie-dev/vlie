@@ -275,7 +275,7 @@ fn refresh_lambda_result<'db>(ctx: &mut InferenceContext<'db>, lambda: ExprId<'d
             params,
             ret,
             suspend,
-        } if !crate::kotlin_view::is_unit(ctx.db, *ret) => Type::new(
+        } if !crate::kotlin_view::is_unit(ctx.db, ctx.view, *ret) => Type::new(
             ctx.db,
             TypeKind::Function {
                 receiver: *receiver,

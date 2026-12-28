@@ -596,7 +596,7 @@ pub(super) fn value_lacks_operators<'db>(
             && !candidate.varargs
             && {
                 let result = candidate.result.probe();
-                result.has_error(ctx.db) || crate::kotlin_view::is_unit(ctx.db, result)
+                result.has_error(ctx.db) || crate::kotlin_view::is_unit(ctx.db, ctx.view, result)
             }
             && KotlinSelection::among(ctx, vec![candidate], types, args)
                 .applicable_candidate()
@@ -981,7 +981,7 @@ pub(super) fn value_not_invokable<'db>(
         // their own, whether or not their class is on the classpath.
         TypeKind::Applied { .. } => {
             let value = crate::kotlin_view::primitive_of(ctx.db, callee_t).is_some()
-                || crate::kotlin_view::is_unit(ctx.db, callee_t);
+                || crate::kotlin_view::is_unit(ctx.db, ctx.view, callee_t);
             (value || !type_closure_declares_convention(ctx, callee_t, ConventionName::Invoke))
                 && !scope_has_convention_candidate(
                     ctx,

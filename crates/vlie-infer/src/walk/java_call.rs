@@ -1486,7 +1486,7 @@ fn finish_lambda<'db>(
     if generic {
         ctx.lambda_inference_sites.insert(lambda, call);
     }
-    if crate::kotlin_view::is_unit(ctx.db, ret)
+    if crate::kotlin_view::is_unit(ctx.db, ctx.view, ret)
         || ret.has_error(ctx.db)
         || super::call::type_contains_any_postponed(ctx, ret)
     {

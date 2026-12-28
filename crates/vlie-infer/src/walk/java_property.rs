@@ -88,7 +88,7 @@ pub(super) fn find<'db>(
             for getter in getter_names(ctx, receiver, name)
                 .into_iter()
                 .flat_map(|getter| accessors(ctx, expr, receiver, &getter, 0))
-                .filter(|getter| !crate::kotlin_view::is_unit(ctx.db, getter.result(ctx)))
+                .filter(|getter| !crate::kotlin_view::is_unit(ctx.db, ctx.view, getter.result(ctx)))
             {
                 let (owner, index) = getter.member;
                 if !super::resolve::kotlin_member_denied(ctx, owner, index) {

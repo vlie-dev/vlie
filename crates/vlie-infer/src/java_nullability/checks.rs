@@ -391,7 +391,7 @@ pub(crate) fn check_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) 
     for (lambda, target) in targets {
         if target.has_error(db)
             || target.has_infer_var(db)
-            || crate::kotlin_view::is_unit(db, target)
+            || crate::kotlin_view::is_unit(db, ctx.view, target)
         {
             continue;
         }
