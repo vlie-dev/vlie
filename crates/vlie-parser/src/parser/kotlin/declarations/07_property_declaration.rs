@@ -51,12 +51,8 @@ pub(crate) fn parse_property_decl(
         parse_property_delegate(p);
     }
 
-    // Optional accessors (get/set/field) — only valid for class-level properties.
-    // Skip the accessor loop whenever we are inside a function/lambda/try block AND there
-    // is no class body (anonymous object, etc.) opened since we entered that function block.
-    // class_body_inside_function_depth == 0 means every class-body context was opened
-    // before any function body, so we are in a top-level or pure-class scope.
-    if p.function_body_depth > 0 && p.class_body_inside_function_depth == 0 {
+    // Only top-level and member properties can have accessors.
+    if p.in_local_body {
         m.complete(p, SyntaxKind::KT_PROPERTY_DECL);
         return;
     }

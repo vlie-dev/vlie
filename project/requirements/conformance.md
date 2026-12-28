@@ -493,7 +493,9 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt]
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt,
+  tests/diagnostics/kotlin/01-syntax/GetAfterLocalProperty.kt,
+  tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and

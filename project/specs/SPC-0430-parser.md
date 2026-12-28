@@ -196,8 +196,8 @@ Raw tokens remain accessible for trivia attachment by `TreeSink`.
   `no_trailing_lambda` (Kotlin delegation, where a `{` after `by expr`
   starts the class body; off inside the expression's brackets, so
   `by (Sizer { 1 }) { }` keeps its lambda), `class_body_depth`,
-  `function_body_depth`, `class_body_inside_function_depth`,
-  `method_body_required`, `implicit_no_body_depth`
+  `in_local_body` (the innermost declaration context is a local
+  statement body), `method_body_required`, `implicit_no_body_depth`
 - Diagnostic state: `error_count` (capped at
   `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`,
   `context_error_code` (Kotlin), `last_error_offset`,
@@ -511,13 +511,18 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   soft-keyword modifier and use-site annotation set (`REQ-8110`),
   primary constructor `val`/`var` properties (`REQ-8111`), contextual
   soft keywords (`REQ-8117`), and contextual `get`/`set` property
-  accessors (`REQ-8118`). For named receiver types, both functions and
-  properties attach a trailing `?` to `KT_NULLABLE_TYPE` inside
-  `KT_RECEIVER_TYPE`. A parenthesized receiver (`fun (T & Any).f()`)
-  sits in `KT_RECEIVER_TYPE` as well. In a block or script, a
-  parenthesized type followed by the receiver separator and a name
-  starts a named function declaration. The parser splits a fused `?.` so
-  the dot separates the receiver from the member name. Only an
+  accessors (`REQ-8118`). Function blocks and lambda bodies establish a
+  local statement context, where a property declaration ends before a
+  following `get` or `set` call. Class and object bodies establish a
+  member declaration context, where properties can take accessors. Each
+  body restores its enclosing context on exit, including when a class
+  contains a function or lambda inside a local class. For named receiver
+  types, both functions and properties attach a trailing `?` to
+  `KT_NULLABLE_TYPE` inside `KT_RECEIVER_TYPE`. A parenthesized receiver
+  (`fun (T & Any).f()`) sits in `KT_RECEIVER_TYPE` as well. In a block
+  or script, a parenthesized type followed by the receiver separator and
+  a name starts a named function declaration. The parser splits a fused
+  `?.` so the dot separates the receiver from the member name. Only an
   `enum class` body holds enum entries. A `context(...)` list takes
   `name: Type` parameters or bare types, each of them any type including
   a generic or qualified one. A function or accessor takes a

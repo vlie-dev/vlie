@@ -63,13 +63,8 @@ pub(crate) struct Parser<'t> {
     pub(crate) no_trailing_lambda: bool,
     /// Depth of class/object/interface body nesting. > 0 means inside a class body.
     pub(crate) class_body_depth: u32,
-    /// Depth of function/lambda body nesting. > 0 means inside a function block.
-    pub(crate) function_body_depth: u32,
-    /// Class-body scopes opened while already inside a function body.
-    /// Tracks "nested class inside function" depth so we can distinguish local
-    /// properties (accessor loop should be skipped) from class members inside an
-    /// anonymous object (accessor loop should run).
-    pub(crate) class_body_inside_function_depth: u32,
+    /// Whether the innermost declaration context is a local statement body.
+    pub(crate) in_local_body: bool,
     /// Parse mode: Full or Diet.
     pub(crate) mode: ParseMode,
     /// Nesting depth of bodies kept in full inside a diet parse (see `with_full_bodies`).
@@ -188,8 +183,7 @@ impl<'t> Parser<'t> {
             no_inferred_lambda: false,
             no_trailing_lambda: false,
             class_body_depth: 0,
-            function_body_depth: 0,
-            class_body_inside_function_depth: 0,
+            in_local_body: false,
             mode,
             full_body_depth: 0,
             context_error_code: None,
@@ -1303,26 +1297,23 @@ impl<'t> Parser<'t> {
         self.class_body_depth > 0
     }
 
-    /// Execute `f` with function body depth incremented.
-    pub(crate) fn with_function_body<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        self.function_body_depth += 1;
+    /// Execute `f` in a local statement body, restoring the enclosing context.
+    pub(crate) fn with_local_body<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let saved = self.in_local_body;
+        self.in_local_body = true;
         let result = f(self);
-        self.function_body_depth -= 1;
+        self.in_local_body = saved;
         result
     }
 
     /// Execute `f` while recording that we are inside a class body.
     pub(crate) fn with_class_body<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
-        let inside_function = self.function_body_depth > 0;
+        let saved = self.in_local_body;
+        self.in_local_body = false;
         self.class_body_depth += 1;
-        if inside_function {
-            self.class_body_inside_function_depth += 1;
-        }
         let result = f(self);
         self.class_body_depth -= 1;
-        if inside_function {
-            self.class_body_inside_function_depth -= 1;
-        }
+        self.in_local_body = saved;
         result
     }
 
