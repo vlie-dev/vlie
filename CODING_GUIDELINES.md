@@ -676,7 +676,7 @@ Prepare a release in this order:
    test verb on it. A failing check blocks the release commit.
 5. Commit `chore: release v<version>`.
 6. Sign a tag named `v<version>` with its full SemVer version
-   (`REQ-9969`). The one tag releases the server and every plugin, and
+   (`REQ-9960`). The one tag releases the server and every plugin, and
    each plugin reads the grammars in `grammars/` at its own commit, so
    nothing else is tagged first.
 7. Push the tag. `.github/workflows/release.yml` builds, signs and

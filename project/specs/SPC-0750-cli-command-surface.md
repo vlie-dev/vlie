@@ -2181,12 +2181,15 @@ pre-releases. A retry can complete a draft before it is published.
 derived from the UTC commit date. The release also publishes
 `vlie-<version>-linux-<x64|arm64>.deb` and `.rpm`, which install `vlie`
 and `vlied` from the glibc archive in `/usr/bin` and share `SHA256SUMS`
-(`REQ-9969`; see `SPC-0884`). Each archive has a CycloneDX SBOM
+(`REQ-0967`; see `SPC-0884`). Each archive has a CycloneDX SBOM
 `vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`,
 and signed build-provenance and SBOM attestations bind every archive and
-VSIX to the workflow run. A manual run attests and verifies without
-publishing, and the `draft` job verifies the draft with
-`tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
+VSIX to the workflow run. A `.deb` or `.rpm` has no inventory of its
+own: it shares the SBOM of its architecture's glibc archive, and its
+build-provenance and SBOM attestations bind it to the same run. A manual
+run attests and verifies without publishing, and the `draft` job
+verifies the draft with `tools/verify-release.sh` (`REQ-0964`; see
+`SPC-0884`).
 
 #### Installer scripts
 

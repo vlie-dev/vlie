@@ -14,10 +14,6 @@
 
 set -euo pipefail
 
-# The oldest glibc the packages install on: the one of the `ubuntu-22.04`
-# runners that build the glibc archives (guide/src/supported-platforms.md).
-glibc_min=2.35
-
 if [ "$#" -ne 4 ]; then
   echo "usage: $0 <x64|arm64> <version> <archive-dir> <out-dir>" >&2
   exit 2
@@ -39,6 +35,8 @@ case "$arch" in
 esac
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tools/linux-package.env
+. "$root/tools/linux-package.env"
 archive="vlie-$version-linux-$arch-glibc.tar.gz"
 [ -f "$archives/$archive" ] || fail "$archives/$archive is missing"
 (cd "$archives" && sha256sum --check "$archive.sha256") ||

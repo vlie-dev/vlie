@@ -524,6 +524,7 @@ fn linux_packages_are_built_checksummed_attested_and_verified_before_publication
     assert!(verify.contains("runner: ubuntu-24.04-arm"));
     assert!(verify.contains("name: linux-packages-previous"));
     assert!(verify.contains("tools/verify-linux-packages.sh"));
+    assert!(verify.contains("name: xtask-linux-${{ matrix.arch }}-glibc"));
     Ok(())
 }
 
@@ -691,6 +692,46 @@ fn release_verify_rejects_tampered_missing_mismatched_and_wrong_count_assets() -
         let res = f.run("v0.0.2", &[("GH_SBOM_MISMATCH", "1")])?;
         assert!(!res.status.success());
         assert!(String::from_utf8_lossy(&res.stderr).contains("differs from the SBOM attested"));
+    }
+    // An asset that SHA256SUMS leaves out, though its attestation holds
+    for omitted in ["vlie-0.0.2-linux-arm64.rpm", "vlie-0.0.2-darwin-x64.tar.gz"] {
+        let f = VerifyReleaseFixture::new()?;
+        let sums = fs::read_to_string(f.assets.join("SHA256SUMS"))?;
+        let kept: Vec<&str> = sums.lines().filter(|l| !l.ends_with(omitted)).collect();
+        fs::write(
+            f.assets.join("SHA256SUMS"),
+            format!("{}\n", kept.join("\n")),
+        )?;
+        let res = f.run("v0.0.2", &[])?;
+        assert!(!res.status.success(), "{omitted}");
+        assert!(
+            String::from_utf8_lossy(&res.stderr)
+                .contains(&format!("has no checksum for {omitted}"))
+        );
+    }
+    // A package replaced by another, so the count still holds
+    {
+        let f = VerifyReleaseFixture::new()?;
+        let substitute = "vlie-0.0.2-linux-s390x.rpm";
+        fs::rename(
+            f.assets.join("vlie-0.0.2-linux-arm64.rpm"),
+            f.assets.join(substitute),
+        )?;
+        let sums = fs::read_to_string(f.assets.join("SHA256SUMS"))?
+            .replace("vlie-0.0.2-linux-arm64.rpm", substitute);
+        fs::write(f.assets.join("SHA256SUMS"), sums)?;
+        let res = f.run("v0.0.2", &[])?;
+        assert!(!res.status.success());
+        assert!(
+            String::from_utf8_lossy(&res.stderr)
+                .contains("package vlie-0.0.2-linux-arm64.rpm is missing")
+        );
+    }
+    // A missing package
+    {
+        let f = VerifyReleaseFixture::new()?;
+        fs::remove_file(f.assets.join("vlie-0.0.2-linux-x64.deb"))?;
+        assert!(!f.run("v0.0.2", &[])?.status.success());
     }
     // Wrong asset count
     {

@@ -45,6 +45,25 @@ if [ "${#assets[@]}" -ne 20 ]; then
   exit 1
 fi
 
+# Each architecture's packages are named after its glibc archive.
+for arch in x64 arm64; do
+  glibc=(vlie-*-linux-"$arch"-glibc.tar.gz)
+  if [ "${#glibc[@]}" -ne 1 ]; then
+    echo "::error::expected one linux-$arch glibc archive, found ${#glibc[@]}" >&2
+    exit 1
+  fi
+  for format in deb rpm; do
+    package="${glibc[0]%-glibc.tar.gz}.$format"
+    test -f "$package" || { echo "::error::the Linux package $package is missing" >&2; exit 1; }
+  done
+done
+
+# `sha256sum --check` reads only the lines it is given, so every asset needs one.
+for asset in "${assets[@]}"; do
+  awk -v name="$asset" '$2 == name || $2 == "*" name { found = 1 } END { exit !found }' SHA256SUMS ||
+    { echo "::error::SHA256SUMS has no checksum for $asset" >&2; exit 1; }
+done
+
 for asset in "${assets[@]}"; do
   # Each asset is vouched for by this repository's release workflow, run for this tag.
   gh attestation verify "$asset" --repo "$repo" \

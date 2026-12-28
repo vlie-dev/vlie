@@ -411,7 +411,7 @@ and fork builds functional before signing certificates are configured,
 while the explicit per-platform warning prevents an unsigned release
 from shipping unnoticed.
 
-## REQ-9969
+## REQ-0967
 
 - class: functional
 - status: approved

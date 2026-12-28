@@ -9,7 +9,8 @@
 #   tools/verify-linux-packages.sh <x64|arm64> <version> <package-dir> <previous-dir>
 #
 # `<previous-dir>` holds the same packages at version 0.0.0, which the upgrade
-# starts from. Needs Docker and network access to the images.
+# starts from. Needs Docker, network access to the images, and `VLIE_XTASK`, an
+# `xtask` binary (for the version a package records).
 
 set -euo pipefail
 
@@ -22,6 +23,9 @@ version=$2
 packages=$(cd "$3" && pwd)
 previous=$(cd "$4" && pwd)
 tools=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=tools/linux-package.env
+. "$tools/linux-package.env"
+package_version=$("${VLIE_XTASK:?set VLIE_XTASK to an xtask binary}" release-version "$version" package)
 
 # The current releases, which their floating tags name, then the newest
 # releases with a glibc older than the packages require.
@@ -38,7 +42,7 @@ check() {
     --volume "$packages/vlie-$version-linux-$arch.$format:/packages/vlie.$format:ro" \
     --volume "$previous/vlie-0.0.0-linux-$arch.$format:/packages/previous.$format:ro" \
     --volume "$tools/check-linux-package.sh:/check-linux-package.sh:ro" \
-    "$image" sh /check-linux-package.sh "$mode" "$format" "$version"
+    "$image" sh /check-linux-package.sh "$mode" "$format" "$version" "$package_version" "$glibc_min"
   echo "::endgroup::"
 }
 

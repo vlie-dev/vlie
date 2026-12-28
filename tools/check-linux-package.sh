@@ -4,16 +4,21 @@
 
 # Runs inside a container for `tools/verify-linux-packages.sh`:
 #
-#   check-linux-package.sh <lifecycle|refused> <deb|rpm> <version>
+#   check-linux-package.sh <lifecycle|refused> <deb|rpm> <version> <package-version> <glibc-floor>
 #
 # `/packages` holds `vlie.<format>`, the release's package, and
-# `previous.<format>`, the same at version 0.0.0.
+# `previous.<format>`, the same at version 0.0.0. `<package-version>` is the
+# version the release's package records, and `<glibc-floor>` the oldest glibc it
+# declares. `PACKAGE_ROOT` moves the checked paths, for the tests.
 
 set -eu
 
 mode=$1
 format=$2
 version=$3
+package_version=$4
+floor=$5
+root=${PACKAGE_ROOT:-}
 
 fail() {
     echo "::error::$*" >&2
@@ -25,43 +30,81 @@ case "$format" in
         export DEBIAN_FRONTEND=noninteractive
         install_package() { apt-get install --yes "$1"; }
         remove_package() { apt-get remove --yes vlie; }
-        installed_version() { dpkg-query --show --showformat='${Version}' vlie 2>/dev/null; }
-        license=/usr/share/doc/vlie/copyright
+        installed() {
+            [ "$(dpkg-query --show --showformat='${db:Status-Status}' vlie 2>/dev/null)" = installed ]
+        }
+        installed_version() { dpkg-query --show --showformat='${Version}' vlie; }
+        owner() {
+            found=$(dpkg-query --search "$1") || return 1
+            printf '%s\n' "${found%%:*}"
+        }
+        license=$root/usr/share/doc/vlie/copyright
+        names_floor() { grep -Fq "libc6 (>= $floor)"; }
         ;;
     rpm)
         install_package() { dnf install --assumeyes "$1"; }
         remove_package() { dnf remove --assumeyes vlie; }
+        installed() { rpm --query vlie >/dev/null 2>&1; }
         installed_version() { rpm --query --queryformat '%{VERSION}' vlie; }
-        license=/usr/share/licenses/vlie/LICENSE
+        owner() { rpm --query --queryformat '%{NAME}' --file "$1"; }
+        license=$root/usr/share/licenses/vlie/LICENSE
+        names_floor() {
+            grep -Eq "nothing provides glibc >= $(printf '%s' "$floor" | sed 's/\./\\./g')([^0-9.]|\$)"
+        }
         ;;
     *) fail "unknown package format: $format" ;;
 esac
 
+# Fails unless neither an executable, nor the license, nor a package record is
+# left.
+absent() {
+    for path in "$root/usr/bin/vlie" "$root/usr/bin/vlied" "$license"; do
+        [ ! -e "$path" ] || fail "$1 left $path"
+    done
+    ! installed || fail "$1 left the package installed"
+}
+
+expect_version() {
+    actual=$(installed_version) || fail "cannot query the installed package"
+    [ "$actual" = "$1" ] || fail "the installed package is '$actual', expected '$1'"
+}
+
 if [ "$mode" = refused ]; then
+    glibc=$(getconf GNU_LIBC_VERSION) || fail "cannot read the glibc version"
+    glibc=${glibc#glibc }
+    if [ "$glibc" = "$floor" ] ||
+        [ "$(printf '%s\n' "$glibc" "$floor" | sort -V | head -n 1)" != "$glibc" ]; then
+        fail "glibc $glibc is not older than $floor"
+    fi
     if output=$(install_package "/packages/vlie.$format" 2>&1); then
-        fail "a system with an older glibc installed the package"
+        fail "a system with glibc $glibc installed the package"
     fi
     printf '%s\n' "$output"
-    # The package manager names the glibc version it could not satisfy.
-    printf '%s\n' "$output" | grep -Eq '(libc6|glibc) \(?>= 2\.[0-9]+' ||
-        fail "the refusal does not name the required glibc version"
-    [ ! -e /usr/bin/vlie ] || fail "the refused package left /usr/bin/vlie"
+    printf '%s\n' "$output" | names_floor ||
+        fail "the refusal does not name the required glibc $floor"
+    absent "the refused package"
     exit 0
 fi
 [ "$mode" = lifecycle ] || fail "unknown mode: $mode"
 
 install_package "/packages/previous.$format"
-[ "$(installed_version)" = 0.0.0 ] || fail "the previous package is not installed"
+expect_version 0.0.0
 
 install_package "/packages/vlie.$format"
-[ "$(installed_version)" != 0.0.0 ] || fail "the package did not upgrade"
-actual=$(vlie version)
+expect_version "$package_version"
+for binary in vlie vlied; do
+    path=$root/usr/bin/$binary
+    [ -x "$path" ] || fail "$path is not installed"
+    [ "$(owner "$path")" = vlie ] || fail "$path does not belong to the package"
+done
+# By file, not by name: where `/usr/sbin` links to `bin`, as on Fedora, PATH
+# can name the same file through it.
+found=$(command -v vlie) || fail "vlie is not on PATH"
+[ "$found" -ef "$root/usr/bin/vlie" ] || fail "vlie on PATH is $found, not $root/usr/bin/vlie"
+actual=$(vlie version) || fail "vlie version failed"
 [ "$actual" = "vlie $version" ] || fail "vlie version printed '$actual', expected 'vlie $version'"
-[ "$(command -v vlie)" = /usr/bin/vlie ] || fail "vlie is not /usr/bin/vlie"
 vlied --build-id >/dev/null || fail "vlied does not start"
 [ -f "$license" ] || fail "$license is missing"
 
 remove_package
-for path in /usr/bin/vlie /usr/bin/vlied "$license"; do
-    [ ! -e "$path" ] || fail "removing the package left $path"
-done
+absent "removing the package"
