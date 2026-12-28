@@ -65,7 +65,7 @@ states:
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `.github/workflows/{ci,release}.yml` |
+| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-xtask/src/release/pgo_train.rs`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `.github/workflows/{ci,release}.yml` |
 
 ## Scope
 
@@ -1092,7 +1092,7 @@ present, and publishes SHA-256 checksums.
 Every release build leg builds the thin client with plain `dist` and
 runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
 
-1. **Training projects.** `tools/pgo-train.py list` names ten Java, ten
+1. **Training projects.** `cargo xtask pgo-train list` names ten Java, ten
    Kotlin, and ten mixed projects of the check corpus, from small
    libraries to `pmd` with its 78,148-line file, chosen for different
    loads: deep generics, annotation processors, multiplatform builds,
@@ -1106,7 +1106,7 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    and the `vlied` feature `pgo-train` into its own target directory. On
    Windows the feature ends the run through the C runtime, which writes
    the profile; `std::process::exit` skips it.
-3. **Profile collection.** `pgo.sh train` runs `tools/pgo-train.py`,
+3. **Profile collection.** `pgo.sh train` runs `cargo xtask pgo-train`,
    which uses each project in three scenarios with the instrumented
    binary:
 

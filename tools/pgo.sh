@@ -10,7 +10,7 @@
 #   tools/pgo.sh bolt    <binary>                      lay out an ELF binary with BOLT
 #   tools/pgo.sh compare <baseline> <optimized> [runs] time both on the workload
 #
-# `tools/pgo-train.py` is the training workload: ten Java, ten Kotlin and ten
+# `cargo xtask pgo-train` is the training workload: ten Java, ten Kotlin and ten
 # mixed projects, each used from the command line, through an editor session
 # and through an agent's Starlark scripts, with an empty cache and a filled one.
 # The projects stand prepared under `$VLIE_PGO_CORPUS` (default
@@ -32,12 +32,13 @@ fail() {
   exit 1
 }
 
-# Runs the training workload with a binary. A Windows installation of Python
-# has no `python3`, and Windows can have a stub of that name.
+# Runs the training workload with a binary.
 run_workload() {
-  local python=python3
-  [ "${OS:-}" != Windows_NT ] || python=python
-  "$python" "$root/tools/pgo-train.py" run "$@"
+  if [ -n "${VLIE_XTASK:-}" ]; then
+    "$VLIE_XTASK" pgo-train run "$@"
+  else
+    cargo --manifest-path "$root/Cargo.toml" --locked run --quiet -p vlie-xtask -- pgo-train run "$@"
+  fi
 }
 
 # The first existing executable among the candidates, or empty.

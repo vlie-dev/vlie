@@ -6,6 +6,7 @@
 pub(crate) mod acceptance;
 pub(crate) mod installer_smoke;
 pub(crate) mod notes;
+pub(crate) mod pgo_train;
 pub(crate) mod sbom;
 pub(crate) mod smoke;
 pub(crate) mod version;

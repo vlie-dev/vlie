@@ -7,6 +7,7 @@ mod installers;
 mod license_headers;
 mod release;
 mod release_archives;
+mod release_pgo;
 mod release_smoke;
 mod release_workflow;
 mod support;
