@@ -2,7 +2,7 @@
 id: SPC-1000
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-28
 states:
   [
     REQ-5353,
@@ -194,7 +194,9 @@ descriptors.
 
 ### Compiler parity
 
-The reference compiler is `javac` 25 at the project's language level:
+The default reference compiler is `javac` 25 at the project's language
+level. Explicit Java 26 and 27 diagnostic fixtures use the corresponding
+release pins in `tests/oracle/reference.toml` (SPC-0790).
 
 - **Clean-room reference rule**: `javac` serves only as an observable
   reference for program verdicts; Vlie implements its own semantic model
@@ -220,9 +222,9 @@ The reference compiler is `javac` 25 at the project's language level:
   A theme's error rows are complete when every code they map to fires on
   `javac`'s examples, every code has a requirement in force, condition
   fixtures, and a compiler counterpart in its descriptor, every
-  hand-written case in its theme specification agrees with `javac` 25,
-  and its codes report zero false positives on corpus projects; each
-  theme specification records its status.
+  hand-written case in its theme specification agrees with its pinned
+  reference javac, and its codes report zero false positives on corpus
+  projects; each theme specification records its status.
 - The catalog carries no code for an error that `javac` never emits for
   Java 8 and later sources, such as `type.var.more.than.once`
   (`REQ-7909`). A retired pre-Java-8 `javac` diagnostic such as

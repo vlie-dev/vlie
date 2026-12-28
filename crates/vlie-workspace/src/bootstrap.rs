@@ -43,6 +43,8 @@ pub(crate) struct ModuleRoots {
     /// Whether this module lacks a build-resolved classpath.
     pub(crate) classpath_incomplete: bool,
     pub(crate) versions: TargetVersions,
+    /// Whether a build declared a language version, even if it equals the default.
+    pub(crate) version_detected: bool,
     /// The modules this one is compiled against, when the project model
     /// states every edge (ADR-0387); `None` leaves the module seeing every
     /// module's types.
@@ -533,6 +535,7 @@ pub fn bootstrap_without_sources<D: Db>(
         &FxHashMap::default(),
         None,
         None,
+        detected_compiler(),
     );
     let scan = discovered.read(&vfs.disk_reader(), || {});
     apply_workspace_scan(db, vfs, scan)
@@ -552,6 +555,7 @@ fn discover_workspace_with_fingerprints(
         known_snapshot,
         seeds,
         overlay,
+        detected_compiler(),
     )
 }
 
@@ -563,6 +567,7 @@ fn discover_modules(
     known_snapshot: &FxHashMap<PathBuf, crate::layout::SourceFingerprint>,
     seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
     overlay: Option<&VirtualRefOverlay<'_>>,
+    detected: vlie_common::JavaVersion,
 ) -> DiscoveredWorkspace {
     let span = tracing::debug_span!(
         "discover_workspace",
@@ -643,7 +648,6 @@ fn discover_modules(
     let mut path_versions: BTreeMap<PathBuf, TargetVersions> = BTreeMap::new();
     // A file no toolchain claims compiles with the detected JDK's javac,
     // which decides the class-file versions it reads (REQ-9472).
-    let detected = detected_compiler();
     let default_versions = TargetVersions {
         java_compiler: detected,
         ..TargetVersions::default()
@@ -766,11 +770,9 @@ fn discover_modules(
                         if language != FileLanguage::Java || !seen.insert(path.clone()) {
                             continue;
                         }
-                        let versions = TargetVersions {
-                            java_compiler: detected,
-                            ..module.versions
-                        };
-                        if versions != default_versions {
+                        if let Some(versions) =
+                            source_path_target_versions(module, default_versions)
+                        {
                             path_versions.insert(path.clone(), versions);
                         }
                         path_modules.insert(path.clone(), id.clone());
@@ -838,7 +840,7 @@ fn discover_modules(
                                     .iter()
                                     .any(|v| v.path == path && v.compilation == compilation);
                             if new {
-                                let versions = root_target_versions(module, root, detected);
+                                let versions = root_target_versions(module, root, default_versions);
                                 let placement = root_module_placement(
                                     module,
                                     root,
@@ -849,7 +851,7 @@ fn discover_modules(
                                 views.push(FileView {
                                     path: path.clone(),
                                     compilation,
-                                    versions: (versions != default_versions).then_some(versions),
+                                    versions,
                                     placement,
                                     classpath_incomplete: module.classpath_incomplete
                                         || root.classpath_incomplete,
@@ -916,8 +918,7 @@ fn discover_modules(
                 // override to the default, so recording one unconditionally
                 // for every file made the `.vlie.toml` `[project]` default
                 // `apply_language_versions` sets afterward unreachable.
-                let versions = root_target_versions(module, root, detected);
-                if versions != default_versions {
+                if let Some(versions) = root_target_versions(module, root, default_versions) {
                     path_versions.insert(path.clone(), versions);
                 }
                 if let Some(id) = &module.id {
@@ -961,7 +962,6 @@ fn discover_modules(
         &resolved.modules,
         &layout::ScanContext {
             workspace_root,
-            detected,
             default_versions,
             synced_root_count: resolved.synced_root_count,
         },
@@ -1560,7 +1560,14 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     let workspace = Workspace::builder(all_files).copy_keepers(keepers).new(db);
     db.set_workspace(workspace);
 
-    let language_versions = LanguageVersions::new(db, overrides, default_versions);
+    let detected = default_versions.java_compiler;
+    let default_versions = TargetVersions {
+        java_compiler: detected.max(default_versions.java),
+        ..default_versions
+    };
+    let language_versions = LanguageVersions::builder(overrides, default_versions)
+        .detected_compiler(Some(detected))
+        .new(db);
     db.set_language_versions(language_versions);
 
     let mut declared_modules: BTreeMap<smol_str::SmolStr, smol_str::SmolStr> = db
@@ -2186,7 +2193,7 @@ fn detected_feature() -> Option<u32> {
 }
 
 /// The JDK whose javac compiles a file no toolchain claims: the detected
-/// one, or the reference javac's release where none is found (REQ-9472).
+/// one, or the latest supported release where none is found (REQ-9472).
 pub(crate) fn detected_compiler() -> vlie_common::JavaVersion {
     detected_feature()
         .and_then(|feature| u8::try_from(feature).ok())
@@ -2337,8 +2344,8 @@ pub(crate) fn intern_into_db_with_shared<D: Db>(
 fn root_target_versions(
     module: &ModuleRoots,
     root: &ModuleRoot,
-    detected: vlie_common::JavaVersion,
-) -> TargetVersions {
+    default: TargetVersions,
+) -> Option<TargetVersions> {
     let mut versions = match root.java {
         Some((java, java_release)) => TargetVersions {
             java,
@@ -2350,12 +2357,36 @@ fn root_target_versions(
     if let Some(preview) = root.java_preview {
         versions.java_preview = preview;
     }
-    let mut compiler = root.java_compiler.unwrap_or(detected);
-    if root.java_compiler.is_none() && versions.java.0 > compiler.0 {
-        compiler = versions.java;
+    versions.java_compiler = root.java_compiler.unwrap_or(default.java_compiler);
+    // Decide whether the build supplied an override before raising an unpinned
+    // compiler to its target. Otherwise an undetected root looks explicit.
+    if versions == default
+        && !module.version_detected
+        && root.java.is_none()
+        && root.java_compiler.is_none()
+    {
+        return None;
     }
-    versions.java_compiler = compiler;
-    versions
+    if root.java_compiler.is_none() {
+        versions.java_compiler = versions.java_compiler.max(versions.java);
+    }
+    Some(versions)
+}
+
+/// The unpinned compiler and target of a module's source-path files.
+fn source_path_target_versions(
+    module: &ModuleRoots,
+    default: TargetVersions,
+) -> Option<TargetVersions> {
+    let mut versions = TargetVersions {
+        java_compiler: default.java_compiler,
+        ..module.versions
+    };
+    if versions == default && !module.version_detected {
+        return None;
+    }
+    versions.java_compiler = versions.java_compiler.max(versions.java);
+    Some(versions)
 }
 
 /// Module placement (`SourcePath` or `--patch-module`) for `path` under `root`.
@@ -2889,32 +2920,29 @@ fn synced_modules(
                     Some((smol_str::SmolStr::new(&c.name), Arc::new(javac)))
                 })
                 .collect();
+            // kotlinc's `-language-version` decides the language rules. The
+            // compiler release stands in when the build gives none.
+            let detected_kotlin = m.compiler.as_ref().and_then(|c| {
+                c.kotlin_language_version
+                    .as_deref()
+                    .and_then(vlie_common::KotlinVersion::of_release)
+                    .or_else(|| {
+                        vlie_common::KotlinVersion::from_compiler_args(&c.kotlin_compiler_args)
+                    })
+                    .or_else(|| {
+                        c.kotlin_version
+                            .as_deref()
+                            .and_then(vlie_common::KotlinVersion::of_release)
+                    })
+            });
             let versions = m
                 .compiler
                 .as_ref()
                 .map(|c| vlie_common::TargetVersions {
-                    java: c
-                        .java_release
-                        .or(c.java_source)
+                    java: module_level
                         .map(vlie_common::JavaVersion)
                         .unwrap_or_default(),
-                    // kotlinc's `-language-version` decides the language
-                    // rules, and the Kotlin release the build uses stands in
-                    // where it gives none; either may name a patch release,
-                    // such as `1.9.20`.
-                    kotlin: c
-                        .kotlin_language_version
-                        .as_deref()
-                        .and_then(vlie_common::KotlinVersion::of_release)
-                        .or_else(|| {
-                            vlie_common::KotlinVersion::from_compiler_args(&c.kotlin_compiler_args)
-                        })
-                        .or_else(|| {
-                            c.kotlin_version
-                                .as_deref()
-                                .and_then(vlie_common::KotlinVersion::of_release)
-                        })
-                        .unwrap_or_default(),
+                    kotlin: detected_kotlin.unwrap_or_default(),
                     // REQ-3418: the features the module's kotlinc arguments
                     // turn on or off decide a feature-gated level.
                     kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(
@@ -3004,6 +3032,7 @@ fn synced_modules(
                 source_path,
                 roots,
                 versions,
+                version_detected: module_level.is_some() || detected_kotlin.is_some(),
                 deps: config.module_deps_complete().then(|| {
                     let mut deps: Vec<smol_str::SmolStr> = m
                         .module_deps
@@ -3246,6 +3275,7 @@ fn resolve_convention_modules(
                     tests: BTreeSet::from([smol_str::SmolStr::new_static("test")]),
                     id: Some(id),
                     roots,
+                    version_detected: m.java_version.is_some() || m.kotlin_version.is_some(),
                     versions: TargetVersions {
                         java: m.java_version.unwrap_or_default(),
                         kotlin: m.kotlin_version.unwrap_or_default(),
@@ -3378,6 +3408,7 @@ fn resolve_modules_with_overlay(
         id: None,
         roots: vec![ModuleRoot::new(workspace_root.to_path_buf(), None)],
         versions: TargetVersions::default(),
+        version_detected: false,
         deps: None,
         compilation_deps: BTreeMap::new(),
         compilations: BTreeMap::new(),
@@ -3564,6 +3595,75 @@ mod model_tests;
 mod tests {
     use super::*;
     use vlie_salsa::VlieDatabase;
+
+    #[test]
+    fn undetected_root_inherits_configured_target_on_an_older_jdk() {
+        use vlie_common::JavaVersion;
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("A.java"), "class A {}").unwrap();
+        std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
+        std::fs::write(tmp.path().join("settings.gradle"), "").unwrap();
+        let root_src = tmp.path().join("src/main/java");
+        std::fs::create_dir_all(&root_src).unwrap();
+        std::fs::write(root_src.join("Root.java"), "class Root {}").unwrap();
+        let submodule = tmp.path().join("pinned");
+        let sub_src = submodule.join("src/main/java");
+        std::fs::create_dir_all(&sub_src).unwrap();
+        std::fs::write(
+            submodule.join("build.gradle"),
+            "sourceCompatibility = \"27\"\n",
+        )
+        .unwrap();
+        std::fs::write(sub_src.join("Pinned.java"), "class Pinned {}").unwrap();
+        for detected in [JavaVersion::V21, JavaVersion::V25, JavaVersion::V27] {
+            let mut vfs = Vfs::new();
+            let reader = vfs.disk_reader();
+            let mut db = VlieDatabase::new();
+            let discovered = discover_modules(
+                tmp.path(),
+                &reader,
+                resolve_modules(tmp.path()),
+                &FxHashMap::default(),
+                None,
+                None,
+                detected,
+            );
+            let report = apply_workspace_scan(&mut db, &mut vfs, discovered.read(&reader, || {}));
+            let java_files: Vec<_> = report
+                .files_indexed
+                .into_iter()
+                .filter(|&file| {
+                    vfs.file_path(file)
+                        .extension()
+                        .is_some_and(|ext| ext == "java")
+                })
+                .collect();
+            assert_eq!(java_files.len(), 3);
+            let mut config = vlie_project::Config::default();
+            for target in [None, Some(JavaVersion(11)), Some(JavaVersion::V26), None] {
+                config.project.java_version = target;
+                crate::apply_language_versions(&mut db, &config);
+                for &file in &java_files {
+                    let pinned = vfs.file_path(file).file_name().unwrap() == "Pinned.java";
+                    let expected = if pinned {
+                        JavaVersion::V27
+                    } else {
+                        target.unwrap_or(JavaVersion::LATEST)
+                    };
+                    let versions = vlie_salsa::resolve_target_versions(&db, file);
+                    assert_eq!(versions.java, expected, "{:?}", vfs.file_path(file));
+                    assert_eq!(versions.java_compiler, detected.max(expected));
+                    assert_eq!(
+                        db.language_versions()
+                            .unwrap()
+                            .overrides(&db)
+                            .contains_key(&file),
+                        pinned
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn applying_a_replaced_archive_evicts_its_old_classpath_entries() {

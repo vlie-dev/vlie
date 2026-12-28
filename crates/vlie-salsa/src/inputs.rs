@@ -424,6 +424,11 @@ pub struct LanguageVersions {
     pub overrides: BTreeMap<FileId, TargetVersions>,
     #[returns(clone)]
     pub default: TargetVersions,
+    /// Detected compiler before raising an unpinned default to its target level.
+    /// Retained across configuration reloads so lowering the target can restore it.
+    #[default]
+    #[returns(clone)]
+    pub detected_compiler: Option<vlie_common::JavaVersion>,
 }
 
 impl LanguageVersions {

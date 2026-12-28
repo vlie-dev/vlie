@@ -12,7 +12,7 @@
 ## Default language targets. A version a build tool reports for a module
 ## keeps precedence.
 # [project]
-# java_version = 25
+# java_version = 27
 # kotlin_version = "2.5"
 
 ## Build arguments shared by explicit and automatic syncs.

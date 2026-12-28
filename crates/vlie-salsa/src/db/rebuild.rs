@@ -93,7 +93,9 @@ impl VlieDatabase {
                     .new(db)
             }),
             self.language_versions().map(|old| {
-                LanguageVersions::new(db, old.overrides(self).clone(), old.default(self))
+                LanguageVersions::builder(old.overrides(self).clone(), old.default(self))
+                    .detected_compiler(old.detected_compiler(self))
+                    .new(db)
             }),
             self.module_assignments().map(|old| {
                 ModuleAssignments::builder(
@@ -343,11 +345,11 @@ mod tests {
                 ..Default::default()
             },
         ));
-        db.set_language_versions(LanguageVersions::new(
-            &db,
-            BTreeMap::new(),
-            vlie_common::TargetVersions::default(),
-        ));
+        db.set_language_versions(
+            LanguageVersions::builder(BTreeMap::new(), vlie_common::TargetVersions::default())
+                .detected_compiler(Some(vlie_common::JavaVersion::V25))
+                .new(&db),
+        );
         db.set_module_assignments(
             ModuleAssignments::builder(BTreeMap::from([(file, module.clone())]), BTreeMap::new())
                 .declared_modules(BTreeMap::from([(module.clone(), module.clone())]))
@@ -427,7 +429,10 @@ mod tests {
         assert!(n.classpath().is_some());
         assert_eq!(n.project_config().unwrap().config(n).name, "p");
         assert!(n.workspace_handle().is_some());
-        assert!(n.language_versions().is_some());
+        assert_eq!(
+            n.language_versions().unwrap().detected_compiler(n),
+            Some(vlie_common::JavaVersion::V25),
+        );
         assert_eq!(n.rename_options(), rename_options);
         assert_eq!(n.extract_local_options(), extract_options);
         let assignments = n.module_assignments().unwrap();

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: testing
-revised: 2026-12-25
+revised: 2026-12-28
 ---
 
 # Testing requirements
@@ -682,15 +682,16 @@ kotlinc install to CI.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/verdict.rs,
   crates/vlie-oracle/src/verdict.rs,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
 When a fixture's recorded verdict was captured from a different source
-or from a compiler version other than the reference version, CI MUST
-fail that fixture and name the command that re-verifies it.
+or from a compiler version other than the reference version for its
+target, CI MUST fail that fixture and name the command that re-verifies
+it.
 
 A verdict is only as current as its last local capture, so this check
 keeps an edited fixture, or a fixture after a compiler upgrade, from

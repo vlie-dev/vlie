@@ -23,21 +23,31 @@ use vlie_salsa::{Db, DiagnosticsConfig, LanguageVersions};
 /// the built-in default for that language, not the one in force, so applying
 /// a changed configuration drops a version the old one set (REQ-9950).
 pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
-    let (overrides, default) = match db.language_versions() {
-        Some(lv) => (lv.overrides(db).clone(), lv.default(db)),
-        None => (BTreeMap::new(), TargetVersions::default()),
+    let (overrides, default, detected) = match db.language_versions() {
+        Some(lv) => (
+            lv.overrides(db).clone(),
+            lv.default(db),
+            lv.detected_compiler(db),
+        ),
+        None => (BTreeMap::new(), TargetVersions::default(), None),
     };
     let built_in = TargetVersions::default();
+    let java = config.project.java_version.unwrap_or(built_in.java);
+    let detected = detected.unwrap_or(default.java_compiler);
     let default = TargetVersions {
-        java: config.project.java_version.unwrap_or(built_in.java),
+        java,
         kotlin: config.project.kotlin_version.unwrap_or(built_in.kotlin),
         java_preview: default.java_preview,
         java_force_preview: default.java_force_preview,
         java_release: default.java_release,
-        java_compiler: default.java_compiler,
+        java_compiler: detected.max(java),
         kotlin_features: default.kotlin_features,
     };
-    db.set_language_versions(LanguageVersions::new(db, overrides, default));
+    db.set_language_versions(
+        LanguageVersions::builder(overrides, default)
+            .detected_compiler(Some(detected))
+            .new(db),
+    );
 }
 
 /// Apply workspace-wide refactoring options.

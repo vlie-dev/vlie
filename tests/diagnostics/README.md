@@ -189,10 +189,13 @@ target, so the filter still selects its fixtures.
 To add a test, drop a `<Name>.<lang>` file with its annotations in the
 right theme folder, record its verdict when it is a Java fixture, and
 regenerate. The verdict command needs the JDK version
-`tests/oracle/reference.toml` pins and refuses another. The runner is a
-custom `libtest_mimic` harness that names each test by the fixture's
-path, so one broken fixture never hides another, and a substring filter
-scopes a run to one theme.
+`tests/oracle/reference.toml` pins for the fixture’s target and refuses
+another. Pass `--java` with the matching JDK launcher for explicit Java
+26 and 27 targets. Fixtures without an explicit newer target continue to
+use the default reference compiler. The runner is a custom
+`libtest_mimic` harness that names each test by the fixture's path, so
+one broken fixture never hides another, and a substring filter scopes a
+run to one theme.
 
 ## Coverage
 

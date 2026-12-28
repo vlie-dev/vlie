@@ -27,8 +27,12 @@ impl JavaVersion {
     pub const V21: JavaVersion = JavaVersion(21);
     /// Java 25 — introduces `import module M;` as a final feature (JEP 511).
     pub const V25: JavaVersion = JavaVersion(25);
-    /// Latest LTS release (25, September 2025) — the default target.
-    pub const LATEST: JavaVersion = JavaVersion(25);
+    /// Java 26.
+    pub const V26: JavaVersion = JavaVersion(26);
+    /// Java 27.
+    pub const V27: JavaVersion = JavaVersion(27);
+    /// Latest supported release (27) — the default target.
+    pub const LATEST: JavaVersion = JavaVersion(27);
 
     /// Whether this release restricts `text` as a type identifier (JLS 3.9),
     /// so that it names no type. Below the release that restricted it, the
@@ -75,7 +79,7 @@ pub enum JavaFeature {
     ModuleImports,
     CompactSourceFiles,
     /// Primitive types in patterns, `instanceof` and `switch` (JEP 507), a
-    /// preview through Java 25.
+    /// preview through Java 27 (JEP 530 and its successor).
     PrimitivePatterns,
     /// Private methods in an interface (JEP 213).
     PrivateInterfaceMethods,
@@ -232,7 +236,7 @@ pub const JAVA_FEATURES: &[JavaFeatureRow] = &[
         feature: JavaFeature::PrimitivePatterns,
         // Not final in any release Vlie supports.
         release: JavaVersion(u8::MAX),
-        preview: &[23, 24, 25],
+        preview: &[23, 24, 25, 26, 27],
         code: crate::DiagnosticKind::JPrimitivePatternsUnsupported,
         name: "a primitive type in a pattern",
         every_use: false,
@@ -535,8 +539,8 @@ pub struct TargetVersions {
     pub java_release: bool,
     /// The feature version of the Java Development Kit whose javac compiles
     /// the code: the build's toolchain JDK, or else the detected one. It
-    /// decides only which class-file versions the code reads (REQ-9472,
-    /// ADR-0793); every language rule follows `java`.
+    /// decides which class-file versions the code reads (REQ-9472) and
+    /// whether the target is the compiler's own preview release.
     pub java_compiler: JavaVersion,
     /// The Kotlin language features the module's compiler arguments turn on
     /// or off by name, which decide the level of a diagnostic whose level
@@ -585,7 +589,10 @@ mod tests {
 
     #[test]
     fn java_version_default_is_latest() {
-        assert_eq!(JavaVersion::default(), JavaVersion::LATEST);
+        assert_eq!(JavaVersion::V26, JavaVersion(26));
+        assert_eq!(JavaVersion::V27, JavaVersion(27));
+        assert_eq!(JavaVersion::LATEST, JavaVersion::V27);
+        assert_eq!(JavaVersion::default(), JavaVersion::V27);
     }
 
     /// ADR-0392 outcome 4: the six gates that existed before the table keep
@@ -637,6 +644,16 @@ mod tests {
     }
 
     #[test]
+    fn primitive_patterns_preview_window() {
+        let feature = JavaFeature::PrimitivePatterns;
+        assert_eq!(feature.status(JavaVersion(22)), FeatureStatus::Absent);
+        for release in 23..=27 {
+            assert_eq!(feature.status(JavaVersion(release)), FeatureStatus::Preview);
+        }
+        assert_eq!(feature.status(JavaVersion(28)), FeatureStatus::Absent);
+    }
+
+    #[test]
     fn kotlin_version_ordering() {
         assert!(KotlinVersion::MIN < KotlinVersion::V1_3);
         assert!(KotlinVersion::V1_3 < KotlinVersion::V2_4);
@@ -668,7 +685,9 @@ mod tests {
     #[test]
     fn target_versions_default() {
         let versions = TargetVersions::default();
-        assert_eq!(versions.java, JavaVersion::LATEST);
+        assert_eq!(versions.java, JavaVersion::V27);
+        assert_eq!(versions.java_compiler, JavaVersion::V27);
+        assert_eq!(versions.max_class_major(), 71);
         assert_eq!(versions.kotlin, KotlinVersion::LATEST);
         assert!(!versions.kotlin_feature_enabled("ForbidParenthesizedLhsInAssignments"));
     }

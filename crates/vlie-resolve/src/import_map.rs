@@ -1967,6 +1967,16 @@ mod tests {
         let (_tmp, jar) = jar_with_class("com/example/Gate.class", &bytes);
         let mut db = TestDb::new();
         set_classpath(&mut db, &jar);
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            Default::default(),
+            vlie_common::TargetVersions {
+                java: vlie_common::JavaVersion::V25,
+                java_compiler: vlie_common::JavaVersion::V25,
+                ..Default::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
         let src = "package p; import com.example.Gate; class Use {}";
         db.add_java(src);
         db.seal_workspace();

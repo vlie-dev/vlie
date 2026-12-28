@@ -423,8 +423,8 @@ mod tests {
             (VERSIONS, "JavaVersion(8)", "JavaVersion(7)"),
             (
                 VERSIONS,
-                "LATEST: JavaVersion = JavaVersion(25)",
-                "LATEST: JavaVersion = JavaVersion(26)",
+                "LATEST: JavaVersion = JavaVersion(27)",
+                "LATEST: JavaVersion = JavaVersion(28)",
             ),
             (
                 VERSIONS,

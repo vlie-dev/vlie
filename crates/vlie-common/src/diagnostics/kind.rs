@@ -1031,7 +1031,7 @@ diagnostics! {
     /// `_` in a position that may not declare an unnamed variable (JLS 6.1).
     JUnderscoreNotAllowed = "J27012" => javac["use.of.underscore.not.allowed", "use.of.underscore.not.allowed.non.variable"], "'_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.", stage = Parser;
     /// A primitive type in a pattern, which no supported release finalized.
-    JPrimitivePatternsUnsupported = "J27013" => javac["preview.feature.disabled.plural(feature.primitive.patterns)"], "primitive types in patterns are a preview feature of Java 23 to 25 and are not final in any release";
+    JPrimitivePatternsUnsupported = "J27013" => javac["preview.feature.disabled.plural(feature.primitive.patterns)"], "primitive types in patterns are a preview feature of Java 23 to 27 and are not final in any release";
     JPatternMatchingSwitchBelowMinVersion = "J27006" => javac["feature.not.supported.in.source.plural", "feature.not.supported.in.source"], "pattern matching for switch requires Java 21 or newer", stage = Parser;
     /// A use of a feature of the feature table that has no code of its own,
     /// below the release that finalized it: `{0}` names the feature and

@@ -87,10 +87,10 @@ the test, such as a type in another module that must stay invisible
 CI runs no compiler: it checks Vlie's output against each fixture's
 recorded verdict and fails a fixture whose hash or compiler version is
 stale. Capture verdicts locally with `cargo xtask verdict <path>`, which
-compiles each fixture alone at its stated level against the version in
-`tests/oracle/reference.toml` and rewrites only the `//! verdict:`
-lines. Run it on every fixture you add or edit, and commit the result
-with the fixture.
+compiles each fixture alone at its stated level against the version for
+its target in `tests/oracle/reference.toml` and rewrites only the
+`//! verdict:` lines. Run it on every fixture you add or edit, and
+commit the result with the fixture.
 
 The recorded verdicts are the layer CI runs on every change; a local
 `cargo xtask oracle` run compares Vlie with the compiler side by side on

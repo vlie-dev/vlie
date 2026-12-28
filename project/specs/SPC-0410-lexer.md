@@ -2,7 +2,7 @@
 id: SPC-0410
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-28
 states:
   [
     REQ-1500,
@@ -50,13 +50,13 @@ states:
 
 | Attribute      | Value                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | **Implemented** — Java (through Java 25) and Kotlin lexers, `JavaCursor`, `LineIndex`, literal decoders, and lexical diagnostics are live                          |
+| Implementation | **Implemented** — Java (through Java 27) and Kotlin lexers, `JavaCursor`, `LineIndex`, literal decoders, and lexical diagnostics are live                          |
 | Owning crates  | `vlie-parser` (`src/lexer/`, `src/line_index.rs`, `src/queries.rs`), `vlie-vfs` (`src/encoding.rs`), `vlie-common` (`src/syntax_kind/`, `src/diagnostics/kind.rs`) |
 
 ## Scope
 
 This specification defines how `vlie-parser` turns UTF-8 Java (through
-Java 25, `SPC-0180`) and Kotlin source text into a lossless token
+Java 27, `SPC-0180`) and Kotlin source text into a lossless token
 stream, a `LineIndex`, and lexical diagnostics. Lexers classify bytes
 and understand no grammar. Incremental re-lexing belongs to `SPC-0420`,
 `TokenSource` to `SPC-0430`, and full diagnostic rule cards to

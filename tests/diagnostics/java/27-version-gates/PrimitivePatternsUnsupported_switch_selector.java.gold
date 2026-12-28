@@ -12,4 +12,4 @@ class PrimitiveSwitchSelectorBelowLatest {
 
 ## Diagnostics
   (count: 1)
-J27013    JPrimitivePatternsUnsupported        primitive types in patterns are a preview feature of Java 23 to 25 and are not final in any release  5:16..5:19    "(l)"
+J27013    JPrimitivePatternsUnsupported        primitive types in patterns are a preview feature of Java 23 to 27 and are not final in any release  5:16..5:19    "(l)"

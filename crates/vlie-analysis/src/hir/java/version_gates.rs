@@ -188,9 +188,7 @@ impl HirFileCheck for JavaPatternSwitchSelectorCheck {
         // with preview on.
         let kind = match feature.status_in(&versions) {
             FeatureStatus::Final => return,
-            FeatureStatus::Preview
-                if versions.java == vlie_common::JavaVersion::LATEST || forced =>
-            {
+            FeatureStatus::Preview if versions.java == versions.java_compiler || forced => {
                 if !versions.java_preview {
                     DiagnosticKind::JPreviewFeatureDisabled
                 } else if forced && cx.check_enabled(DiagnosticKind::PreviewFeatureUse) {
@@ -226,8 +224,8 @@ impl HirFileCheck for JavaPatternSwitchSelectorCheck {
 
 /// J27011 / J27013 for type-dependent uses of primitive types in patterns,
 /// `instanceof`, and `switch` (JEP 507) when preview is disabled or the
-/// target release is below the latest release: `boolean`/`long`/`float`/`double`
-/// switch selectors and constant case labels, primitive `instanceof` operands,
+/// target differs from the compiling JDK's release:
+/// `boolean`/`long`/`float`/`double` switch selectors and constant case labels, primitive `instanceof` operands,
 /// and primitive-converting record pattern components. Syntax-level primitive
 /// type patterns (`o instanceof int i`, `case int i`) are gated in
 /// `vlie-parser`, and the aggregator keeps the file's first use.
@@ -261,8 +259,7 @@ impl HirFileCheck for JavaPrimitivePatternsGateCheck {
         let kind = match feature.status_in(&versions) {
             FeatureStatus::Final => return,
             FeatureStatus::Preview
-                if versions.java == vlie_common::JavaVersion::LATEST
-                    || versions.java_force_preview =>
+                if versions.java == versions.java_compiler || versions.java_force_preview =>
             {
                 if versions.java_preview {
                     return;

@@ -47,7 +47,7 @@ pub fn render(options: InitOptions) -> String {
     for line in TEMPLATE.lines() {
         let rewritten = match line {
             "# [project]" if select => Some("[project]".to_owned()),
-            "# java_version = 25" => options
+            "# java_version = 27" => options
                 .java_version
                 .map(|version| format!("java_version = {version}")),
             "# kotlin_version = \"2.5\"" if options.kotlin => {

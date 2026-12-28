@@ -480,14 +480,29 @@ impl GoldWriter {
         // A `source:` fixture compiles with `-source` and no `--release`, so
         // javac reads the runtime image itself, every package of it.
         let java_only = files.iter().all(|f| f.language == Language::Java);
+        // Only a javac verdict identifies the Java compiler and its implicit
+        // source level. Mixed fixtures can instead record kotlinc's version.
+        let javac_version = header
+            .verdict
+            .as_ref()
+            .filter(|verdict| verdict.compiler == "javac")
+            .and_then(|verdict| {
+                verdict
+                    .version
+                    .split('.')
+                    .next()?
+                    .parse()
+                    .ok()
+                    .map(vlie_common::JavaVersion)
+            });
+        let compiler = javac_version.unwrap_or(vlie_common::JavaVersion::LATEST);
         let java_release = (java_only && header.source.is_none())
-            .then(|| u16::from(header.release.unwrap_or(vlie_common::JavaVersion::LATEST).0));
+            .then(|| u16::from(header.release.unwrap_or(compiler).0));
         class_path.extend(class_files);
         // A multi-release archive serves the entries javac selects (JEP
         // 238): those of `--release`, else those of the reference javac's
         // own version, with or without `source:`.
-        let archive_release =
-            u16::from(header.release.unwrap_or(vlie_common::JavaVersion::LATEST).0);
+        let archive_release = u16::from(header.release.unwrap_or(compiler).0);
         let archives: Vec<vlie_salsa::JarEntry> = module_path
             .iter()
             .chain(&class_path)
@@ -761,7 +776,8 @@ impl GoldWriter {
             );
             db.db_mut().set_module_assignments(assignments);
         }
-        if header.release.is_some()
+        if javac_version.is_some()
+            || header.release.is_some()
             || header.source.is_some()
             || header.language_version.is_some()
             || !header.kotlin_args.is_empty()
@@ -769,6 +785,8 @@ impl GoldWriter {
             || force_preview
         {
             let mut versions = TargetVersions {
+                java: compiler,
+                java_compiler: compiler,
                 java_preview: header.preview,
                 java_force_preview: force_preview,
                 java_release: header.release.is_some(),
@@ -1159,6 +1177,59 @@ mod tests {
     use std::path::PathBuf;
 
     use super::*;
+
+    #[test]
+    fn java_target_uses_only_javac_verdict_versions() {
+        use vlie_common::JavaVersion;
+        let mixed = "// ===== file: J.java =====\nclass J {}\n// ===== file: K.kt =====\nclass K\n";
+        let latest = JavaVersion::LATEST;
+        for (verdict, extra, source, target, compiler) in [
+            ("kotlinc 2.4.20", "", mixed, latest, latest),
+            (
+                "kotlinc 2.4.20",
+                "//! release: 17\n",
+                mixed,
+                JavaVersion::V17,
+                latest,
+            ),
+            (
+                "javac 25.0.5",
+                "",
+                "class J {}\n",
+                JavaVersion::V25,
+                JavaVersion::V25,
+            ),
+            (
+                "javac 26.0.2.1",
+                "//! release: 26\n",
+                "class J {}\n",
+                JavaVersion::V26,
+                JavaVersion::V26,
+            ),
+            (
+                "javac 27.0.1.1",
+                "",
+                "class J {}\n",
+                JavaVersion::V27,
+                JavaVersion::V27,
+            ),
+        ] {
+            let fixture = format!("//! verdict: {verdict} accept h=00\n{extra}{source}");
+            let (name, language) = if verdict.starts_with("kotlinc") {
+                ("K.kt", Language::Kotlin)
+            } else {
+                ("J.java", Language::Java)
+            };
+            let writer = GoldWriter::try_new(&fixture, name, language).unwrap();
+            let db = writer.test_db().db();
+            for i in 0..writer.files().len() {
+                let file = writer.source_file(i);
+                let versions = vlie_salsa::resolve_target_versions(db, file.file_id(db));
+                assert_eq!(versions.java, target, "{verdict}");
+                assert_eq!(versions.java_compiler, compiler, "{verdict}");
+            }
+        }
+    }
 
     #[test]
     fn module_options_output_dir_preserves_compilations_and_overrides_default() {

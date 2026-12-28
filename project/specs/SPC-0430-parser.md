@@ -84,7 +84,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | Java 25 and Kotlin 2.5 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin_script` under `KT_SOURCE_FILE`, and `queries::parse_text` routes `Language::Java` files to `parse_java_at`  |
+| Implementation | Java 27 and Kotlin 2.5 grammars, diet mode, and body-level incremental reparse are implemented; `Language::KotlinScript` routes to `parse_kotlin_script` under `KT_SOURCE_FILE`, and `queries::parse_text` routes `Language::Java` files to `parse_java_at`  |
 | Owning crate   | `vlie-parser` (`crates/vlie-parser/src/parser/`)                                                                                                                                                                                                             |
 | Related specs  | `SPC-0400` (parsing pipeline), `SPC-0410` (lexer), `SPC-0440` (error recovery), `SPC-0450` (TreeSink and CST), `SPC-0460` (CST validator), `SPC-0470` (parse queries), `SPC-0170` (subtree reparse), `SPC-0180` (language versions), `SPC-0830` (benchmarks) |
 
@@ -92,7 +92,7 @@ states:
 
 The parser converts the filtered stream of meaningful tokens into a flat
 sequence of parser events without allocating tree nodes (`REQ-1680`). It
-owns the Java 25 grammar (through JEP 511 `import module`), the Kotlin
+owns the Java 27 grammar (through JEP 511 `import module`), the Kotlin
 2.5 grammar (`KotlinVersion::LATEST`, `SPC-0180`), typed parser
 diagnostics, diet mode, and body-level incremental reparsing. Error
 recovery budgets belong to `SPC-0440`, event-to-CST construction belongs

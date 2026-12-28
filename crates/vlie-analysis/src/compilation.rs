@@ -944,7 +944,7 @@ fn diagnose_level(
         );
     }
     if versions.java > OBSOLETE_LEVEL
-        && versions.java < vlie_common::JavaVersion::LATEST
+        && versions.java < versions.java_compiler
         && !versions.java_release
         && javac.system.is_none()
     {

@@ -5,7 +5,7 @@
 //! fixture's `//! verdict:` header line (ADR-0401).
 //!
 //! Each fixture is compiled alone (REQ-9427), at the release its `//! release:`
-//! line states or the latest Java release (REQ-9426), by the JDK whose version
+//! line states or the selected javac's own release (REQ-9426), by the JDK whose version
 //! `tests/oracle/reference.toml` pins, through `tools/javac-verdict`, which
 //! reports each diagnostic with its source's full path, so two embedded files
 //! of one name stay apart. The command rewrites only the fixture's header: it
@@ -23,9 +23,9 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use rayon::prelude::*;
 use vlie_common::{
-    FixtureFile, JavaVersion, Language, Verdict, VerdictDiagnostic, build_modules,
-    carries_javac_verdict, declared_module, fixture_header_line, fixture_source_hash,
-    is_kotlin_fixture_option, split_multi_file_fixture,
+    FixtureFile, Language, Verdict, VerdictDiagnostic, build_modules, carries_javac_verdict,
+    declared_module, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option,
+    split_multi_file_fixture,
 };
 use walkdir::WalkDir;
 
@@ -81,12 +81,12 @@ enum Outcome {
 
 pub fn run(args: &VerdictArgs) -> Result<()> {
     let root = workspace_root()?;
-    let pinned = crate::jdk::pinned_version(&root)?;
+    let pins = crate::jdk::javac_pins(&root)?;
     let java = find_java(args.java.as_deref())?;
     let version = java_version(&java)?;
-    if version != pinned {
+    if version != pins.version && !pins.releases.values().any(|pin| pin == &version) {
         bail!(
-            "{} is version {version}, and tests/oracle/reference.toml pins {pinned}; pass the reference JDK's java with --java",
+            "{} is version {version}, and tests/oracle/reference.toml does not pin it; pass the reference JDK's java with --java",
             java.display(),
         );
     }
@@ -116,6 +116,7 @@ pub fn run(args: &VerdictArgs) -> Result<()> {
         helper: &helper,
         version: &version,
         processors: &processors,
+        pins: &pins,
     };
     let outcomes: Vec<(PathBuf, Result<Outcome>)> = fixtures
         .par_iter()
@@ -187,6 +188,7 @@ struct Tool<'a> {
     version: &'a str,
     /// The processor coordinates `reference.toml` pins, by extension id.
     processors: &'a std::collections::BTreeMap<String, String>,
+    pins: &'a crate::jdk::Pin,
 }
 
 /// What a fixture's header states about how javac runs on it.
@@ -332,6 +334,20 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     if !carries_javac_verdict(&files, kotlin_module_name.is_some()) {
         return Ok(Outcome::Skipped);
     }
+    let pinned = release
+        .or(source)
+        .and_then(|level| tool.pins.releases.get(&level.to_string()))
+        .unwrap_or(&tool.pins.version);
+    if tool.version != pinned {
+        bail!("fixture requires javac {pinned}; pass that JDK's java with --java");
+    }
+    let release = release.unwrap_or(
+        tool.version
+            .split('.')
+            .next()
+            .context("missing javac release")?
+            .parse()?,
+    );
     // `processors:` runs each named bundled plugin's processor from the
     // archive `reference.toml` pins, as a build with it on the processor
     // path does (ADR-0686).
@@ -456,7 +472,6 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
                 .is_some_and(|n| n.contains('/') && n.ends_with("/module-info.java"))
         });
 
-    let release = release.unwrap_or(JavaVersion::LATEST.0);
     let javac = Javac {
         tool,
         release,

@@ -27,6 +27,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Preview gates and lint follow the compiling JDK, including an older target. | configuration, project-model or command-line parsing | REQ-6224 | `tests::primitive_preview_gates_follow_compiling_jdk` |
 //! | A diagnostic-stage query revalidates the shared reference index of another file after editing it. | incremental recomputation | REQ-9204 | `semantic::reference_index_tests::diagnostic_stage_reads_and_revalidates_another_files_index` |
 //! | Kotlin convention and callable-reference uses share one index. | pure data structure or algorithm | REQ-9930 | `references::tests::shared_index_records_kotlin_conventions_and_callable_references` |
 //! | Java JVM names resolve to Kotlin source declarations. | pure data structure or algorithm | REQ-9905 | `references::tests::shared_index_normalizes_java_calls_to_kotlin_declarations` |
@@ -715,6 +716,83 @@ fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
 mod tests {
     use super::*;
     use vlie_salsa::TestDb;
+
+    #[test]
+    fn primitive_preview_gates_follow_compiling_jdk() {
+        use vlie_common::{DiagnosticKind as K, JavaVersion, TargetVersions};
+        for source in [
+            "class T { boolean f(Object o) { return o instanceof int i; } }",
+            "class T { void f(boolean b) { switch (b) { default -> {} } } }",
+        ] {
+            for (compiler, preview, lint, expected) in [
+                (
+                    JavaVersion::V26,
+                    false,
+                    false,
+                    Some(K::JPreviewFeatureDisabled),
+                ),
+                (JavaVersion::V26, true, false, None),
+                (JavaVersion::V26, true, true, Some(K::PreviewFeatureUse)),
+                (
+                    JavaVersion::V27,
+                    false,
+                    false,
+                    Some(K::JPrimitivePatternsUnsupported),
+                ),
+                (
+                    JavaVersion::V27,
+                    true,
+                    true,
+                    Some(K::JPrimitivePatternsUnsupported),
+                ),
+            ] {
+                let (mut db, file) = TestDb::single_java(source);
+                db.seal_workspace();
+                let versions = vlie_salsa::LanguageVersions::new(
+                    db.db(),
+                    Default::default(),
+                    TargetVersions {
+                        java: JavaVersion::V26,
+                        java_compiler: compiler,
+                        java_preview: preview,
+                        ..Default::default()
+                    },
+                );
+                db.db_mut().set_language_versions(versions);
+                let args = if lint {
+                    vec!["-Xlint:preview".to_string()]
+                } else {
+                    Vec::new()
+                };
+                let options = vlie_salsa::CompilerOptions::new(
+                    db.db(),
+                    Default::default(),
+                    Default::default(),
+                    std::sync::Arc::new(vlie_salsa::JavacOptions::parse(&args)),
+                    Default::default(),
+                    std::sync::Arc::default(),
+                );
+                db.db_mut().set_compiler_options(options);
+                let kinds: Vec<_> = all_diagnostics(db.db(), file)
+                    .iter()
+                    .map(|d| d.kind)
+                    .filter(|k| {
+                        matches!(
+                            k,
+                            K::JPreviewFeatureDisabled
+                                | K::JPrimitivePatternsUnsupported
+                                | K::PreviewFeatureUse
+                        )
+                    })
+                    .collect();
+                assert_eq!(
+                    kinds,
+                    expected.into_iter().collect::<Vec<_>>(),
+                    "{compiler:?}, preview={preview}, lint={lint}, {source}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn slow_parse_caps_only_untracked_composition() {

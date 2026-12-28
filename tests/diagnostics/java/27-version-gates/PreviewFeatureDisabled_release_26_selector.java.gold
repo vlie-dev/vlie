@@ -1,0 +1,15 @@
+## Source
+//! release: 26
+//! verdict: javac 26.0.2.1 reject h=edb113a4035f7046 compiler.err.preview.feature.disabled.plural(compiler.misc.feature.primitive.patterns,-)@5:16
+class T {
+    void f(boolean b) {
+        switch (b) {
+//~^ J27011 primitive-switch-selector-preview-release-26
+            default -> {}
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J27011    JPreviewFeatureDisabled              This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.  5:16..5:19    "(b)"

@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0518,
@@ -79,7 +79,7 @@ states:
 
 The core harness — `GoldWriter`, inline annotations, `//!` fixture
 headers, incremental `edit::` verification, per-layer test targets, Java
-`javac 25.0.5` recorded-verdict capture and staleness checks, Java
+release-pinned javac recorded-verdict capture and staleness checks, Java
 condition/counterpart coverage tests, CI job separation/sharding, pinned
 `$KOTLIN_STDLIB` in CI, reader property tests, and fuzz targets — is
 implemented.
@@ -371,7 +371,8 @@ javac verdicts locally:
 
 - Verifies the `--java` launcher (or `$JAVA_HOME/bin/java` / `java` on
   `PATH`) matches the version pinned in `tests/oracle/reference.toml`
-  (`javac 25.0.5`).
+  (javac 25.0.5 by default, with explicit release pins for Java 26 and
+  27).
 - Uses `vlie_common::carries_javac_verdict` as the shared predicate
   deciding verdict eligibility. All-Java fixtures require a verdict, as
   do mixed fixtures ending in Java with a `kotlin-module-name:` header.
@@ -393,16 +394,23 @@ javac verdicts locally:
   changed fixtures, and prints any recorded javac key not mapped by a
   descriptor.
 
+The gold loader uses the compiler feature version in a recorded `javac`
+verdict as the implicit Java source and compiler level. A `kotlinc`
+verdict identifies the Kotlin compiler only. Kotlin and mixed fixtures
+with such a verdict keep the default Java compiler and target unless an
+explicit Java `release:` or `source:` header selects the target.
+
 In `diagnostics.rs`, for every fixture where `carries_javac_verdict`
 holds, the harness verifies without invoking a compiler that
-`//! verdict:` is present, matches `reference.toml`'s javac version, and
-matches `vlie_common::fixture_source_hash` (first 8 bytes of xxh3-128
-over the `release:`, `source:`, `preview:`, `xlint:`, `options:`,
-`module-options:`, `kotlin-module-name:`, `module-source-path:` and
-`processors:` header lines and `language-version:` when a Kotlin module
-name is stated, in order, followed by the fixture bytes after the `//!`
-header; a change to any other header line keeps the hash), naming
-`cargo xtask verdict <path>` on failure (`REQ-9423`, `REQ-9425`).
+`//! verdict:` is present, matches `reference.toml`'s javac version for
+the fixture’s target, and matches `vlie_common::fixture_source_hash`
+(first 8 bytes of xxh3-128 over the `release:`, `source:`, `preview:`,
+`xlint:`, `options:`, `module-options:`, `kotlin-module-name:`,
+`module-source-path:` and `processors:` header lines and
+`language-version:` when a Kotlin module name is stated, in order,
+followed by the fixture bytes after the `//!` header; a change to any
+other header line keeps the hash), naming `cargo xtask verdict <path>`
+on failure (`REQ-9423`, `REQ-9425`).
 
 Kotlin version-gate fixtures may also record a direct kotlinc run in the
 same header grammar. They name the compiler version, outcome, fixture

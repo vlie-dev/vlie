@@ -39,8 +39,8 @@ url_replacements = { 'regex:^https://archive\.apache\.org/dist/maven/maven-3/([^
 # Move a pin in its own commit. The VS Code extension's stages job
 # names the Node.js release itself, because it runs without mise.
 [tools]
-# Pinned to JDK 25, the release every gold fixture's verdict was recorded
-# with, so the gold harness reads the same JDK locally and on CI. Pinned to
+# Pinned to JDK 25, the default reference release for gold fixture verdicts,
+# so the gold harness reads the same JDK locally and on CI. Pinned to
 # an LTS release, not "latest": check-corpus's real Gradle/Maven dependency
 # resolution runs each project's own build-tool version, and both Gradle's
 # bundled Groovy compiler and older Maven Help Plugin versions fail outright
