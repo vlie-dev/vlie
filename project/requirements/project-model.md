@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: project-model
-revised: 2026-12-26
+revised: 2026-12-28
 ---
 
 # Project Model requirements
@@ -888,3 +888,66 @@ writes each module's dependency tree, which resolves no archive. That
 one more run resolves each module's transitive classpath, and reactor
 siblings are module edges, never resolved as artifacts, so an unbuilt
 sibling SNAPSHOT never drops a module's transitive jars.
+
+## REQ-9519
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+`vlie sync` MUST import a Bazel workspace's Java and Kotlin targets by
+running Bazel with an aspect, leaving build resolution to Bazel, and
+write the resulting targets to `.vlie/project.json` in the same project
+model used for Maven and Gradle.
+
+Vlie MUST NOT parse `BUILD` files directly to resolve a Bazel project
+model, because static parsing misses macros, generated sources, and
+toolchain-provided compiler options.
+
+## REQ-9520
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+For each imported Bazel Java or Kotlin target, the synced project model
+MUST record the sources, class paths, compiler options, generated
+sources, and annotation processors that Bazel passes to `javac` and
+`kotlinc`.
+
+Recording the exact compiler inputs that Bazel constructs ensures Vlie
+analyzes each target against the same sources, dependencies, generated
+code, and compiler flags that the build itself compiles with.
+
+## REQ-9521
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+`vlie sync` MUST allow limiting Bazel workspace import to a
+user-supplied Bazel target pattern.
+
+Large Bazel monorepos contain thousands of targets outside a developer's
+working set; scoping sync to a target pattern keeps import time and
+model size bounded to the targets being worked on.
+
+## REQ-9522
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+`vlie sync` MUST import the Java and Kotlin compilations of Bazel
+`android_library` and `android_binary` targets as plain JVM targets, and
+any Android facet recorded for them MUST follow the Gradle Android facet
+representation.
+
+Importing the Java and Kotlin compilations as plain JVM targets lets
+Vlie analyze Android library and application code immediately using the
+existing JVM model, while keeping the Android facet consistent across
+build systems.
