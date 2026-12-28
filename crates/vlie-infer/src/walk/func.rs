@@ -4232,7 +4232,8 @@ fn attribute_java_lambda<'db>(
         return false;
     }
     for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
-        infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
+        let pty = super::resolve::project_invocation_captures(ctx.db, *pty);
+        infer_pat(ctx, *pat_id, InferTy::Resolved(pty));
     }
     ctx.lambda_targets.insert(lambda, sam_ret);
     // A result still naming the callee's variables is no target: the

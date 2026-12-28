@@ -507,8 +507,16 @@ fn reduce_type_argument<'db>(
         (Star, _) | (_, Star) if options.strict_wildcard_containment && rel == Rel::Equal => {
             return false;
         }
+        // During applicability, an uncaptured ground wildcard (such as a type
+        // variable's declared bound `K extends A<?>`) is not contained by an
+        // invariant argument position. An improper covariant wildcard
+        // (`? extends α`, left uncaptured by `capture_propagated_return` for a
+        // nested generic call's return type) still flows through to the
+        // `(Covariant(s), Invariant(t))` rule below.
         (Star | Covariant(_) | Contravariant(_), Invariant(_))
-            if options.strict_wildcard_containment && sess.capture_star_arguments =>
+            if options.strict_wildcard_containment
+                && sess.capture_star_arguments
+                && !matches!(l, Covariant(s) if !sess.is_ground(db, *s)) =>
         {
             return false;
         }

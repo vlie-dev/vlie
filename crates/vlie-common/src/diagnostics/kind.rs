@@ -1665,7 +1665,7 @@ diagnostics! {
     /// An inference variable's accumulated bounds have no consistent instantiation.
     IncompatibleInferenceBounds = "J10002" => javac["cant.apply.symbol", "prob.found.req(incompatible.bounds)"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
     /// An inferred type does not conform to a declared bound or constraint.
-    InferredTypeViolatesBounds = "J10003" => javac["cant.apply.symbol"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
+    InferredTypeViolatesBounds = "J10003" => javac["cant.apply.symbol", "prob.found.req(incompatible.bounds)"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
     /// A `var` declaration has an initializer with no inferable type.
     /// A lambda where no target type reaches it: an operand of an operator,
     /// or the qualifier of a member or array access (JLS 15.27).

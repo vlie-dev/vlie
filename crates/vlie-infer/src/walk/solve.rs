@@ -878,11 +878,12 @@ fn solve_with<'db>(
             && let Some(result) = super::func::function_type(declared, ctx).map(|f| f.ret)
         {
             if !crate::kotlin_view::is_unit(db, ctx.view, result) {
+                let lhs = super::overload::captured_argument(ctx, *ret, result, k);
                 sess.add_constraint(
                     db,
                     policy,
                     Constraint {
-                        lhs: *ret,
+                        lhs,
                         rhs: result,
                         rel: Rel::Compatible,
                         source: BoundSource::Argument(u16::try_from(k).unwrap_or(u16::MAX)),
@@ -917,7 +918,7 @@ fn solve_with<'db>(
         // `<T> m(List<T>, List<T>)` gives `T` two equality bounds that
         // disagree (ADR-0541).
         let arg = if java && rel == Rel::Compatible {
-            super::overload::captured_argument(ctx, *arg, param, k)
+            capture_java_argument(ctx, *arg, param, k)
         } else {
             *arg
         };
@@ -1478,7 +1479,18 @@ fn join_argument<'db>(
                                 joined
                             }
                         }
-                        LambdaResult::Type(t) => *t,
+                        LambdaResult::Type(t) => {
+                            if java {
+                                let site = argument_capture_site(source);
+                                super::resolve::capture_java_type(
+                                    ctx,
+                                    t.capture_upper_bound(db),
+                                    site,
+                                )
+                            } else {
+                                *t
+                            }
+                        }
                     };
                     constraints.push(compatible(lhs, ret, source));
                 }
@@ -1545,7 +1557,7 @@ fn join_argument<'db>(
             let mut outputs = sess.vars_in(db, sam_ret);
             if !crate::kotlin_view::is_unit(db, ctx.view, sam_ret) {
                 let site = argument_capture_site(source);
-                let ret = super::resolve::capture_java_type(ctx, ret, site);
+                let ret = capture_propagated_return(ctx, sess, ret, site);
                 outputs.extend(sess.vars_in(db, ret));
                 constraints.push(compatible(ret, sam_ret, source));
             }
@@ -1557,6 +1569,48 @@ fn join_argument<'db>(
             deferred.extend(inputs.iter().chain(&outputs));
             sess.add_stuck(db, policy, inputs, outputs, constraints);
         }
+    }
+}
+
+/// Capture a Java argument for a compatibility constraint, including the
+/// return type of an exact method reference or already-typed lambda (JLS
+/// 18.2.1): `handler::apply` returning `Future<?>` meets `Function<T,
+/// Future<α>>` with `capture(Future<?>)`.
+fn capture_java_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: Type<'db>,
+    param: Type<'db>,
+    index: usize,
+) -> Type<'db> {
+    let db = ctx.db;
+    let arg = super::overload::captured_argument(ctx, arg, param, index);
+    match (arg.kind(db), param.kind(db)) {
+        (
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                suspend,
+            },
+            TypeKind::Function { ret: param_ret, .. },
+        ) if !crate::kotlin_view::is_unit(db, ctx.view, *param_ret) => {
+            let captured_ret = super::overload::captured_argument(ctx, *ret, *param_ret, index);
+            if captured_ret == *ret {
+                arg
+            } else {
+                Type::new(
+                    db,
+                    TypeKind::Function {
+                        receiver: *receiver,
+                        params: params.clone(),
+                        ret: captured_ret,
+                        suspend: *suspend,
+                    },
+                    arg.nullability(db),
+                )
+            }
+        }
+        _ => arg,
     }
 }
 
@@ -1741,7 +1795,7 @@ fn join_call<'db>(
             continue;
         }
         let arg = if super::flow::is_java(ctx) {
-            super::overload::captured_argument(ctx, *arg, param, k)
+            capture_java_argument(ctx, *arg, param, k)
         } else {
             *arg
         };
