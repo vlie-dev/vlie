@@ -860,13 +860,15 @@ arguments in their original lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-infer/src/walk/tests.rs]
+  crates/vlie-infer/src/walk/tests.rs,
+  crates/vlie-infer/tests/java_callback_captures.rs]
 
 An inference variable MUST NOT escape a call's own resolution into
-`InferenceResult`, a Salsa-stored value, or a diagnostic message.
+`InferenceResult`, a Salsa-stored value, or a diagnostic message. An
+invocation-local capture MUST NOT escape into `InferenceResult`.
 
 ## REQ-2402
 

@@ -578,7 +578,8 @@ Under `VLIE_PHASES=1`:
   ` forcing estimate <seconds>s bodies=<n>` and
   ` forcing force <seconds>s passes=<n> cycle_initials=<n>`. It ends
   with ` prefetch joined=<true|false>` (`REQ-8885`), which is not a
-  ` phase` row.
+  ` phase` row. `check-corpus --no-cache` carries the inference row's
+  `escaped_solver_state` count into each project report (SPC-0820).
 - The forcing records come from `vlie_analysis::forcing_totals`, which
   returns the wall time and counted work every `Schedule::LongestFirst`
   batch's `force_bodies` added to process-wide relaxed atomics: the

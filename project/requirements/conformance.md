@@ -374,7 +374,7 @@ it against the other sources needs one.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
@@ -405,7 +405,11 @@ it against the other sources needs one.
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_method_ref_explicit_type_args_shadowing_negative.java,
   tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
-  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java]
+  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_method_reference.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_stream_map_lambda.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_supplier_lambda.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
 javac 25 compiles without an error at the project's language level.

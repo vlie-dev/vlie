@@ -587,6 +587,13 @@ expressions unequal.
   capture variables (`CaptureOf`) whose proper bounds follow JLS §18.3.2
   (`bounds::capture_implied`) and resolve in the `CAPTURED` step
   (`REQ-9765`).
+- A joined Java callback whose function-type result denotes an inference
+  variable contributes the upward projection (JLS §4.10.5) of captures
+  introduced by its return conversion (`callback_result_bound` in
+  `walk/solve.rs`). This applies to lambda results and inexact method
+  references. The projection preserves expression captures and captures
+  supplied by other arguments, and a structured result target such as
+  `List<R>` retains captures for type-argument containment.
 - Full solves preserve `CaptureSite::Expression` captures
   (`outlives_invocation`), while nested-call
   `CompletionMode::Applicability` solves close them to their bounds

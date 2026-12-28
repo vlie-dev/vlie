@@ -444,8 +444,14 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   `diamond_selection_lists` retries with the class's type parameters as
   wildcards (`REQ-5688`).
 - `upward_projection` (`walk/resolve.rs`) implements JLS §4.10.5 upward
-  projection for Java `var` declarations and invocation-internal
-  captures leaving `Solution::types`.
+  projection for Java `var` declarations. `project_captures` applies the
+  same projection to selected capture sites. `callback_result_bound`
+  projects return-conversion captures before a Java lambda result or
+  joined method reference constrains a function-type result variable;
+  expression captures and captures supplied by other arguments retain
+  their identity. A structured result target retains captures for
+  containment constraints. `close` projects invocation-internal captures
+  leaving `Solution::types`.
 - Capture conversion inside Kotlin typing follows Kotlin's own variance
   and projection rules rather than JLS §5.1.10.
 

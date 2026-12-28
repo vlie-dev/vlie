@@ -312,6 +312,22 @@ pub(super) fn check_one(
         }
     };
 
+    // VLIE_PHASES reports the inference counter on stderr. Preserve the
+    // count in each project's deterministic report without its phase time.
+    if let Some(escaped) = run.stderr.lines().find_map(|line| {
+        line.trim_start()
+            .strip_prefix("phase inference ")?
+            .split_whitespace()
+            .find_map(|field| {
+                field
+                    .strip_prefix("escaped_solver_state=")?
+                    .parse::<u64>()
+                    .ok()
+            })
+    }) {
+        let _ = writeln!(out, "  escaped_solver_state={escaped}");
+    }
+
     if args.verify_determinism {
         let again = run_vlie_check(binary, dir, workers)?;
         let differs = again.diagnostics.len() != run.diagnostics.len()
@@ -807,6 +823,22 @@ exit 1
             &none,
         )
         .unwrap()
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn corpus_report_preserves_the_escape_counter_from_phase_measurement() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let report = report_of(
+            dir.path(),
+            "printf '%s\\n' '  phase inference 0.123s bodies_inferred=20 escaped_solver_state=3' >&2",
+            false,
+            None,
+        );
+        assert!(report.stdout.contains("  escaped_solver_state=3\n"));
+        assert!(!report.stdout.contains("0.123s"));
+        let unmeasured = report_of(dir.path(), "exit 0", false, None);
+        assert!(!unmeasured.stdout.contains("escaped_solver_state="));
     }
 
     /// REQ-7925: a model that doesn't load, and a preparation that failed, are

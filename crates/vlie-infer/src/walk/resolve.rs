@@ -6343,36 +6343,57 @@ fn meet_with_declared_bound<'db>(
 /// The upward projection of `ty` with respect to every capture it mentions
 /// (JLS 4.10.5), the type a Java `var` declares (JLS 14.4.1): a capture
 /// becomes its upper bound's projection; a type argument that is a capture
-/// becomes `? super L` for a capture with the lower bound `L`, `?` for one
-/// bounded by `Object` and `? extends` its upper bound's projection
+/// becomes `? super L` for a lower bound `L` without a projected capture,
+/// `?` for one bounded by `Object` and `? extends` its upper bound's projection
 /// otherwise; and a type argument that mentions a capture deeper becomes `?
 /// extends` its own projection, or `?` in a `? super` position.
 pub(super) fn upward_projection<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
-    if !mentions_capture(db, ty) {
+    project_captures(db, ty, &|_| true)
+}
+
+/// Upward projection with respect to the captures selected by `project`.
+/// Callback result constraints select only captures introduced by their own
+/// attribution, so captures already present in the callback's inputs keep
+/// their identity in the enclosing inference.
+pub(super) fn project_captures<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    project: &impl Fn(CaptureSite) -> bool,
+) -> Type<'db> {
+    if !mentions_capture(db, ty, project) {
         return ty;
     }
     match ty.kind(db) {
-        TypeKind::Captured { upper, .. } => upward_projection(db, *upper),
+        TypeKind::Captured { upper, .. } => project_captures(db, *upper, project),
         TypeKind::Applied { base, args, outer } => {
             let args: Box<[TypeArg<'db>]> = args
                 .iter()
                 .map(|a| match a {
                     TypeArg::Invariant(t) => match t.kind(db) {
                         TypeKind::Captured {
-                            lower: Some(lower), ..
-                        } => TypeArg::Contravariant(*lower),
-                        TypeKind::Captured { upper, .. }
-                            if upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) =>
+                            lower: Some(lower),
+                            site,
+                            ..
+                        } if project(*site) => {
+                            if mentions_capture(db, *lower, project) {
+                                TypeArg::Star
+                            } else {
+                                TypeArg::Contravariant(*lower)
+                            }
+                        }
+                        TypeKind::Captured { upper, site, .. }
+                            if project(*site)
+                                && upper.is_bare(db, vlie_salsa::WellKnownType::JavaLangObject) =>
                         {
                             TypeArg::Star
                         }
-                        _ if mentions_capture(db, *t) => {
-                            TypeArg::Covariant(upward_projection(db, *t))
+                        _ if mentions_capture(db, *t, project) => {
+                            TypeArg::Covariant(project_captures(db, *t, project))
                         }
                         _ => a.clone(),
                     },
-                    TypeArg::Covariant(t) => TypeArg::Covariant(upward_projection(db, *t)),
-                    TypeArg::Contravariant(t) if mentions_capture(db, *t) => TypeArg::Star,
+                    TypeArg::Covariant(t) => TypeArg::Covariant(project_captures(db, *t, project)),
+                    TypeArg::Contravariant(t) if mentions_capture(db, *t, project) => TypeArg::Star,
                     TypeArg::Contravariant(_) | TypeArg::Star => a.clone(),
                 })
                 .collect();
@@ -6381,40 +6402,49 @@ pub(super) fn upward_projection<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>)
                 TypeKind::Applied {
                     base: *base,
                     args,
-                    outer: outer.map(|o| upward_projection(db, o)),
+                    outer: outer.map(|o| project_captures(db, o, project)),
                 },
                 ty.nullability(db),
             )
         }
         TypeKind::Array(elem) => Type::new(
             db,
-            TypeKind::Array(upward_projection(db, *elem)),
+            TypeKind::Array(project_captures(db, *elem, project)),
             ty.nullability(db),
         ),
         TypeKind::Intersection(parts) => Type::new(
             db,
-            TypeKind::Intersection(parts.iter().map(|p| upward_projection(db, *p)).collect()),
+            TypeKind::Intersection(
+                parts
+                    .iter()
+                    .map(|p| project_captures(db, *p, project))
+                    .collect(),
+            ),
             ty.nullability(db),
         ),
         _ => ty,
     }
 }
 
-/// Whether `ty` mentions a capture at any depth.
-fn mentions_capture<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
+/// Whether `ty` mentions a selected capture at any depth.
+fn mentions_capture<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    project: &impl Fn(CaptureSite) -> bool,
+) -> bool {
     match ty.kind(db) {
-        TypeKind::Captured { .. } => true,
+        TypeKind::Captured { site, .. } => project(*site),
         TypeKind::Applied { args, outer, .. } => {
-            outer.is_some_and(|o| mentions_capture(db, o))
+            outer.is_some_and(|o| mentions_capture(db, o, project))
                 || args.iter().any(|a| match a {
                     TypeArg::Invariant(t) | TypeArg::Covariant(t) | TypeArg::Contravariant(t) => {
-                        mentions_capture(db, *t)
+                        mentions_capture(db, *t, project)
                     }
                     TypeArg::Star => false,
                 })
         }
-        TypeKind::Array(elem) => mentions_capture(db, *elem),
-        TypeKind::Intersection(parts) => parts.iter().any(|p| mentions_capture(db, *p)),
+        TypeKind::Array(elem) => mentions_capture(db, *elem, project),
+        TypeKind::Intersection(parts) => parts.iter().any(|p| mentions_capture(db, *p, project)),
         _ => false,
     }
 }
