@@ -449,6 +449,15 @@ accepts the source locations with the modeled dependencies and
 applicable compiler plugin, and each residual cause has tracked
 attribution.
 
+The `turbine` baseline records 482 diagnostics: 453 restricted to Native
+compilations with missing platform declarations and their downstream
+resolution and type errors, 15 ambiguous JVM `flowOf` calls, and 14
+ambiguous JVM `emptyFlow` and test assertion calls. The reference
+compiler accepts the common and JVM sources with the modeled
+dependencies, and each residual cause has tracked attribution. The model
+reports an unresolved metadata provider for non-JVM and web source sets
+separately from the counted diagnostics.
+
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the
 severity floor is result-neutral because baselines track only errors,
