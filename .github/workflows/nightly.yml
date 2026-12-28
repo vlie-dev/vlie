@@ -1,6 +1,6 @@
 # The one scheduled workflow. It runs the full CI and everything the
-# merge queue doesn't: the editors on three systems, the corpora, the compiler
-# oracle and the latency budgets. Each part is its own workflow, which can be started by hand.
+# merge queue doesn't: fuzzing, the editors on three systems, the corpora, the
+# compiler oracle and the latency budgets. Each part is its own workflow, which can be started by hand.
 name: Nightly
 
 on:
@@ -63,6 +63,13 @@ jobs:
     with:
       full: true
       fuzz: true
+
+  # An hour for each target, and a finding fails only this run.
+  fuzz:
+    name: Fuzzing
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/fuzz.yml
 
   binaries:
     name: Binaries
@@ -137,6 +144,7 @@ jobs:
       - gate
       - policies
       - code-checks
+      - fuzz
       - binaries
       - build-and-test
       - editors

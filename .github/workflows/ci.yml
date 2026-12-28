@@ -125,7 +125,7 @@ jobs:
           # No Rust test reads these paths. The record under `project/` is not
           # among them: the `meta` tests parse it.
           no_rust='^(editors/|guide/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(sh|ps1)$)'
-          rust_workflows='^\.github/workflows/(ci|binaries|build-and-test|code-checks)\.yml$'
+          rust_workflows='^\.github/workflows/(ci|binaries|build-and-test|code-checks|fuzz|nightly)\.yml$'
           # A pull request that changes an editor package opens real projects in
           # VS Code and Neovim, and checks Vim or Zed if it changes theirs. A
           # change under `crates/vlie-lsp/` does so in the merge queue, on the

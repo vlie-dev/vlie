@@ -245,7 +245,8 @@ baseline, CI MUST fail.
 - verification: evaluation
 - tests:
   [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
-  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
+  crates/vlie-xtask/tests/it/fuzz_workflow.rs]
 
 Every lexer SHOULD have a fuzz target that asserts the lossless
 invariant, runs crash-free for at least one hour, and runs nightly in
@@ -946,12 +947,13 @@ invariants fail on inputs nobody thought of.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-xtask/tests/it/fuzz_workflow.rs]
 
 The lexers, the parsers and the class-file reader MUST each have a fuzz
-target that a developer runs locally, with every crash it finds kept as
-a regression fixture or unit test.
+target that a developer can run locally, with every crash it finds kept
+as a regression fixture or unit test.
 
 Arbitrary bytes reach these readers from user files and jars, and a fuzz
 run finds the panics and hangs that generated well-formed input doesn't.

@@ -5,6 +5,9 @@ publish = false
 edition = "2024"
 
 # Keep fuzzing in a separate workspace so the main build never compiles it.
+# `.github/workflows/fuzz.yml` runs every target below for an hour at night,
+# so a new one needs a matrix entry there. Each also runs on a developer's
+# machine: `cargo +nightly fuzz run <target>`.
 [workspace]
 members = ["."]
 

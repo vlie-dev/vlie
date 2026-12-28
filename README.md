@@ -1053,6 +1053,16 @@ mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
   fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30
 ```
 
+CI also fuzzes every target in `fuzz/` for an hour each night. To
+reproduce a finding, download the `fuzz-crash-<target>` artifact of the
+failed run and pass the file to the target (add `--no-default-features`
+for `extension_manifest`).
+
+```bash
+mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
+  <target> <crash-file>
+```
+
 Release maintainers can preview patch, minor, or major releases with
 `cargo xtask release-notes prepare` and select a specific version with
 `--version 0.1.0-alpha`. See

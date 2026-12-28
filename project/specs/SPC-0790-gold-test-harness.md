@@ -564,17 +564,41 @@ The edit sequence covers:
   `crates/vlie-parser/src/token_cache/tests.rs`) comparing tokens,
   offsets, and lexer diagnostics against a fresh lex for Java and
   Kotlin.
-- **Local fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace
-  crate `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`,
-  `kotlin_parser`, `class_reader`, and `full_pipeline` (`REQ-9892`).
+- **Fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace crate
+  `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`,
+  `kotlin_parser`, `class_reader`, `full_pipeline` (`REQ-9892`), and
+  `extension_manifest`. A developer can run each with
+  `cargo fuzz run <target>` on a nightly toolchain.
+- **Nightly fuzzing (`.github/workflows/fuzz.yml`, `REQ-8935`):**
+  `nightly.yml` calls the workflow when `main` has new commits, and it
+  can be started by hand. It never runs on a pull request or in the
+  merge queue. One matrix job per target runs `cargo fuzz run` on the
+  pinned nightly toolchain with `-max_total_time=3600` and
+  `-timeout=60`, after building the target. Every job also reads seed
+  inputs from the checkout: the Java or Kotlin files under
+  `tests/diagnostics/` for the parsers, both with the language selector
+  byte for `full_pipeline`, the classes of the `vlie-stubs` test jars
+  for `class_reader`, and `fuzz/seeds/extension_manifest/`. The corpus
+  is restored from the newest Actions cache entry of the target,
+  minimized with `cargo fuzz cmin` after the run, and saved under the
+  run's key, also when the run found a failure. A crash, hang, or
+  out-of-memory input fails the job and is uploaded as the
+  `fuzz-crash-<target>` artifact. A failed `cargo fuzz cmin` also fails
+  the job and leaves the corpus whole.
+  `crates/vlie-xtask/tests/it/fuzz_workflow.rs` requires a matrix job
+  and seed inputs for every target in `fuzz/Cargo.toml`, runs the seed
+  and minimization scripts, and checks the time limits, the cache steps,
+  and the artifact upload. A change to a workflow or to
+  `fuzz/Cargo.toml` selects the `vlie-xtask` tests in
+  `cargo xtask verify`.
 - **Extension manifest fuzzing (`SPC-0330`):** The `extension_manifest`
   target calls `Manifest::parse` with arbitrary UTF-8 and checks that a
   typed refusal renders a nonempty message. It also checks that adding
   an unknown top-level key to a valid manifest produces a TOML refusal.
-  The `fuzz-extension-manifest` CI job runs it for 30 seconds with the
-  bundled Lombok manifest as a seed, each night, in the manual run
-  before a release, and in the merge queue for changes to
-  `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
+  Besides the nightly hour, the `fuzz-extension-manifest` CI job runs it
+  for 30 seconds with the bundled Lombok manifest as a seed, each night,
+  in the manual run before a release, and in the merge queue for changes
+  to `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
   `fuzz/`, `ci.yml` and `code-checks.yml`. Mutated inputs go in a
   separate writable corpus.
 

@@ -5,6 +5,7 @@
 
 mod check_python;
 mod executable;
+mod fuzz_workflow;
 mod installers;
 mod license_headers;
 mod linux_packages;
