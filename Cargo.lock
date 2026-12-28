@@ -4580,6 +4580,7 @@ dependencies = [
  "parking_lot 0.13.0",
  "rowan",
  "rustc-hash 2.1.4",
+ "salsa",
  "serde",
  "serde_json",
  "sha2",

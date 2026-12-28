@@ -6,30 +6,36 @@
 //!
 //! `vlie check` times whole-project analysis, which averages slow inference
 //! paths into parsing, resolution, stub decoding and flow. This loads each
-//! probe project once in process and, for each timed run, rebuilds a fresh
-//! `VlieDatabase` from the loaded inputs via `VlieDatabase::rebuild_into`.
+//! probe project once in process via `vlied::Session::open`, forces workspace
+//! prerequisites (`item_tree` and `vlie_analysis::warm_shared_queries`), and
+//! collects every Java and Kotlin function and field initializer that has a
+//! body (declarations without a body, such as abstract methods, bodiless
+//! interface methods and fields without initializers, are excluded).
 //!
-//! Why a fresh rebuilt database per run instead of a revision bump or LRU
-//! eviction:
+//! Why `vlie_infer::inference_uncached` on a warmed database instead of a
+//! revision bump or a fresh database per run:
 //!
 //! - A revision bump without mutating inputs leaves every memo valid through
 //!   Salsa's durability and early-cutoff validation, so `vlie_infer::inference`
-//!   would return a memo hit instead of running.
-//! - `inference_cyclic` has no LRU (fixpoint queries are never evicted), so
-//!   `gc_sweep` cannot clear cyclic inference memos.
-//! - Rebuilding from the loaded inputs starts every `inference_acyclic` and
-//!   `inference_cyclic` memo cold without repeating disk I/O, VFS scanning or
-//!   classpath discovery.
+//!   returns a memo hit instead of running.
+//! - Even a fresh database per run lets an earlier body populate
+//!   `inference_cyclic` (which has no LRU) for a later sampled body in the
+//!   same run — for example a Kotlin caller reading an omitted-return callee,
+//!   a mutually recursive cycle, an inferred property, or a Java body with an
+//!   anonymous class — turning that later sample into a memo hit.
+//! - Warming only source-declared types misses library types referenced solely
+//!   inside method bodies (e.g. `new java.util.ArrayList<String>()`) and
+//!   supertype edges reachable past an incomplete hierarchy.
 //!
-//! Before timing any body in a run, every prerequisite is forced untimed on
-//! that run's database: item trees, the workspace declaration index and shared
-//! queries, file import maps, declared type declarations, and supertypes
-//! (which also decode referenced classpath stubs). Immediately before timing
-//! each body, its `file_import_map` and `function_body` are warmed untimed so
-//! their `lru = 128` caps never evict a body's lowered HIR or import map and
-//! charge parsing or lowering to inference. Declarations without a body
-//! (abstract methods, bodiless interface methods, fields without initializers)
-//! are excluded.
+//! Before timing each body, `vlie_infer::inference(db, func)`,
+//! `vlie_resolve::file_import_map(db, source)` and
+//! `vlie_hir::function_body(db, func)` run untimed so every prerequisite that
+//! body actually reads (item trees, declaration index, body-only classpath
+//! stubs, supertype hierarchies in every class view, implicit return types of
+//! callees, and LRU-bounded queries) is warm in `db`. The timed call then
+//! invokes `vlie_infer::inference_uncached(db, func)`, which runs the full
+//! per-body inference pass without reading or storing `func`'s own Salsa
+//! inference memo.
 //!
 //! A typical function is defined as the median (`p50`) body, and the report
 //! prints `p50`, `p95`, `p99` and `max` beside the 1 ms target (`BUDGET =
@@ -37,13 +43,13 @@
 //! nothing gates on them.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use vlie_common::Language;
-use vlie_def::ClassViewKey;
-use vlie_hir::FunctionLoc;
+use vlie_hir::{FunctionLoc, InferenceResult};
 use vlie_salsa::{Db, SourceFile, VlieDatabase};
 
 use super::lsp::percentile;
@@ -87,28 +93,33 @@ pub(crate) fn run(args: InferArgs) -> Result<()> {
     }
     let selected = probe::select(&root, args.project.as_deref())?;
     let conditions = Conditions::current(&profile, args.jobs, false);
+    let record = build_record(&selected, &args, conditions)?;
+    report(&record);
+    let path = record.save(&root)?;
+    println!();
+    println!("saved {}", path.display());
+    Ok(())
+}
+
+/// Measure every selected project and assemble its [`Record`].
+fn build_record(selected: &[Selected], args: &InferArgs, conditions: Conditions) -> Result<Record> {
     let mut projects = Vec::new();
-    for project in &selected {
+    for project in selected {
         eprintln!(
             "timing type inference on {} ({} runs)...",
             project.name, args.runs
         );
         projects.push(ProjectRecord {
             name: project.name.clone(),
-            figures: measure_on_analysis_stack(project, &args)?,
+            figures: measure_on_analysis_stack(project, args)?,
         });
     }
-    let record = Record {
+    Ok(Record {
         kind: "infer".to_string(),
-        label: args.label.unwrap_or_else(|| "infer".to_string()),
+        label: args.label.clone().unwrap_or_else(|| "infer".to_string()),
         conditions,
         projects,
-    };
-    report(&record);
-    let path = record.save(&root)?;
-    println!();
-    println!("saved {}", path.display());
-    Ok(())
+    })
 }
 
 /// Run `measure` with the analysis thread stack size, which the shared
@@ -133,22 +144,41 @@ fn measure(project: &Selected, args: &InferArgs) -> Result<Vec<Figure>> {
     })
     .with_context(|| format!("loading {}", project.dir.display()))?;
 
-    let files = session.files();
-    let mut runs = Vec::with_capacity(args.runs);
-    let mut body_count = 0usize;
-    for _ in 0..args.runs {
-        let db = session.database().rebuild_into(VlieDatabase::new());
-        let samples = time_cold_run(&db, files);
-        if samples.is_empty() {
-            bail!("{} has no function body to time", project.name);
-        }
-        body_count = samples.len();
-        runs.push(samples);
+    measure_database(
+        session.database(),
+        session.files(),
+        &project.name,
+        args.runs,
+    )
+}
+
+/// Measure every function body in `db` for `runs` cold passes.
+fn measure_database(
+    db: &VlieDatabase,
+    files: &[vlie_common::FileId],
+    project_name: &str,
+    runs: usize,
+) -> Result<Vec<Figure>> {
+    let bodies = collect_bodies(db, files);
+    if bodies.is_empty() {
+        bail!("{project_name} has no function body to time");
     }
 
-    let mut figures = vec![Figure::new("bodies", Unit::Count, vec![body_count as f64])];
+    let mut run_samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        run_samples.push(time_bodies(db, &bodies, |_, _, _| {}));
+    }
+
+    let mut figures = vec![Figure::new(
+        "bodies",
+        Unit::Count,
+        vec![bodies.len() as f64],
+    )];
     for (label, quantile) in PERCENTILES {
-        let samples = runs.iter().map(|run| percentile(run, quantile)).collect();
+        let samples = run_samples
+            .iter()
+            .map(|run| percentile(run, quantile))
+            .collect();
         figures.push(Figure::new(
             format!("infer:{label}"),
             Unit::Seconds,
@@ -158,10 +188,12 @@ fn measure(project: &Selected, args: &InferArgs) -> Result<Vec<Figure>> {
     Ok(figures)
 }
 
-/// Warm every prerequisite untimed on a cold database, then time
-/// `vlie_infer::inference` on each function body that has a body expression.
-fn time_cold_run(db: &VlieDatabase, files: &[vlie_common::FileId]) -> Vec<f64> {
-    // 1. Force item trees for every indexed file.
+/// Force workspace-wide item trees and shared queries untimed, then collect
+/// every Java or Kotlin function and field initializer that has a body.
+fn collect_bodies<'db>(
+    db: &'db VlieDatabase,
+    files: &[vlie_common::FileId],
+) -> Vec<(SourceFile, FunctionLoc<'db>)> {
     let mut sources = Vec::with_capacity(files.len());
     for &file in files {
         let Some(source) = Db::lookup_file(db, file) else {
@@ -174,25 +206,13 @@ fn time_cold_run(db: &VlieDatabase, files: &[vlie_common::FileId]) -> Vec<f64> {
             continue;
         }
         vlie_def::queries::item_tree(db, source);
-        sources.push((file, source));
+        sources.push(source);
     }
 
-    // 2. Force the workspace declaration index and shared workspace queries.
     vlie_analysis::warm_shared_queries(db);
 
-    // 3. Force import maps, type declarations, supertypes and referenced stubs.
-    for &(file, source) in &sources {
-        let view = ClassViewKey::of_file(db, file);
-        let _ = vlie_resolve::file_import_map(db, source);
-        for &tid in vlie_infer::file_named_types(db, source).iter() {
-            let _ = vlie_def::type_decl_in(db, view, tid);
-            let _ = vlie_infer::supertypes_resolved(db, view, tid);
-        }
-    }
-
-    // 4. Collect every function and field initializer that has a body.
-    let mut bodies: Vec<(SourceFile, FunctionLoc<'_>)> = Vec::new();
-    for &(_, source) in &sources {
+    let mut bodies = Vec::new();
+    for source in sources {
         let functions = vlie_hir::file_functions(db, source);
         let initializers = vlie_hir::file_field_initializers(db, source);
         for func in functions.into_iter().chain(initializers) {
@@ -201,30 +221,54 @@ fn time_cold_run(db: &VlieDatabase, files: &[vlie_common::FileId]) -> Vec<f64> {
             }
         }
     }
+    bodies
+}
 
-    // 5. Time cold inference per body, warming LRU-bounded prerequisites right
-    //    before each body so eviction never charges parsing or lowering to it.
+/// Warm every prerequisite for each body untimed, then time
+/// `vlie_infer::inference_uncached` cold for that body.
+///
+/// `on_sample` receives each sampled body's location, its warmed memoized
+/// result, and the fresh uncached result produced inside the timed interval.
+fn time_bodies<'db>(
+    db: &'db VlieDatabase,
+    bodies: &[(SourceFile, FunctionLoc<'db>)],
+    mut on_sample: impl FnMut(FunctionLoc<'db>, &Arc<InferenceResult<'db>>, &Arc<InferenceResult<'db>>),
+) -> Vec<f64> {
     let mut samples = Vec::with_capacity(bodies.len());
-    for (source, func) in bodies {
+    for &(source, func) in bodies {
+        // Warm every prerequisite this body reads — including body-only
+        // library stubs, supertype hierarchies across incomplete edges,
+        // implicit return types of callees, and LRU-bounded queries — outside
+        // the timed interval.
+        let memoized = vlie_infer::inference(db, func);
         let _ = vlie_resolve::file_import_map(db, source);
         let _ = vlie_hir::function_body(db, func);
+
         let started = Instant::now();
-        std::hint::black_box(vlie_infer::inference(db, func));
+        let uncached = std::hint::black_box(vlie_infer::inference_uncached(db, func));
         samples.push(started.elapsed().as_secs_f64());
+
+        on_sample(func, &memoized, &uncached);
     }
     samples
 }
 
 fn report(record: &Record) {
-    println!("{}", record.conditions.describe());
+    print!("{}", render_report(record));
+}
+
+fn render_report(record: &Record) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", record.conditions.describe());
     for project in &record.projects {
-        println!();
+        let _ = writeln!(out);
         let bodies = project
             .figure("bodies")
             .and_then(Figure::stats)
             .map_or(0.0, |stats| stats.min);
-        println!("{} ({bodies:.0} bodies)", project.name);
-        println!(
+        let _ = writeln!(out, "{} ({bodies:.0} bodies)", project.name);
+        let _ = writeln!(
+            out,
             "  {:<20} {:>9} {:>9} {:>9} {:>9}  {:>9}",
             "pass", "p50", "p95", "p99", "max", "budget"
         );
@@ -250,14 +294,22 @@ fn report(record: &Record) {
             BUDGET * 1e6,
             worst_spread * 100.0
         );
-        println!("{line}");
+        let _ = writeln!(out, "{line}");
     }
-    println!();
-    println!("budget: infer REQ-3901 — target measured locally; nothing gates on it");
+    let _ = writeln!(out);
+    let _ = writeln!(
+        out,
+        "budget: infer REQ-3901 — target measured locally; nothing gates on it"
+    );
+    out
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    use parking_lot::Mutex;
+
     use super::*;
 
     fn project_of(files: &[(&str, &str)]) -> (tempfile::TempDir, Selected) {
@@ -332,41 +384,145 @@ mod tests {
             "B.kt",
             "interface I { fun f(): Int }\nabstract class C { abstract val p: Int; abstract fun g(): Int; fun h(): Int = 1 }\n",
         )]);
+        let session = vlied::Session::open(&kt_project.dir, None, Some(1), |_| {}).unwrap();
+        let db = session.database();
+        let bodies = collect_bodies(db, session.files());
+        let names: Vec<String> = bodies
+            .iter()
+            .map(|&(source, func)| {
+                let tree = vlie_def::queries::item_tree(db, source);
+                func.function_item(db, tree)
+                    .map(|f| f.name.to_string())
+                    .unwrap_or_else(|| format!("{:?}", func.owner(db)))
+            })
+            .collect();
+        // Only `h` has a body; `I.f`, `C.p`, and `C.g` are excluded.
+        assert_eq!(names, vec!["h"]);
         let kt_figures = measure_on_analysis_stack(&kt_project, &args(1)).unwrap();
-        // Only `h` (plus `C`'s default constructor if lowered as a body) is counted;
-        // none of the three bodiless declarations `I.f`, `C.p`, or `C.g` is counted.
-        let count = body_count(&kt_figures);
-        assert!(
-            (1.0..=2.0).contains(&count),
-            "expected only concrete bodies, got {count}"
-        );
+        assert_eq!(body_count(&kt_figures), 1.0);
     }
 
-    fn bodies_inferred() -> u64 {
-        vlie_infer::counters::snapshot()
-            .into_iter()
-            .find(|c| c.name == "bodies_inferred")
-            .unwrap()
-            .value
-    }
-
-    /// Rebuilding a fresh database per run executes inference cold on every
-    /// run rather than returning cached memos from the first run.
+    /// Every sampled body executes cold on every run — including a Kotlin
+    /// callee whose omitted return type was already read by an earlier caller,
+    /// mutually recursive cycles, inferred properties, and Java anonymous
+    /// classes — proven per body on the same database via distinct `Arc`
+    /// allocations (no global counters).
     #[test]
-    fn each_run_infers_every_body_cold() {
+    fn every_sampled_body_executes_cold_including_linked_callers_and_cycles() {
         let (_dir, project) = project_of(&[
-            ("A.java", "class A { int f(int n) { return n + 1; } }\n"),
-            ("B.kt", "fun g(n: Int) = n + 1\n"),
+            (
+                "CallerCallee.kt",
+                concat!(
+                    "fun caller() = callee()\n",
+                    "fun callee() = 1\n",
+                    "fun cycleA() = cycleB()\n",
+                    "fun cycleB() = cycleA()\n",
+                    "val propA = propB\n",
+                    "val propB = 42\n",
+                ),
+            ),
+            (
+                "Anon.java",
+                "class Anon { Runnable make() { return new Runnable() { public void run() {} }; } }\n",
+            ),
         ]);
-        let before = bodies_inferred();
-        let figures = measure_on_analysis_stack(&project, &args(2)).unwrap();
-        let after = bodies_inferred();
-        let bodies = body_count(&figures) as u64;
+        let session = vlied::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
+        let db = session.database();
+        let bodies = collect_bodies(db, session.files());
         assert!(
-            after - before >= bodies * 2,
-            "expected at least {} cold inferences across 2 runs, saw {}",
-            bodies * 2,
-            after - before
+            bodies.len() >= 8,
+            "expected caller, callee, cycleA, cycleB, propA, propB, Anon ctor, make (got {})",
+            bodies.len()
+        );
+
+        // Keep run 1's `Arc` allocations live across run 2 so the allocator
+        // cannot recycle a freed address and create a false pointer match.
+        let mut run1_results = Vec::with_capacity(bodies.len());
+        let run1 = time_bodies(db, &bodies, |func, memoized, uncached| {
+            assert!(
+                !Arc::ptr_eq(memoized, uncached),
+                "run 1 returned the memoized InferenceResult for {func:?}"
+            );
+            run1_results.push((func, Arc::clone(uncached)));
+        });
+        assert_eq!(run1.len(), bodies.len());
+
+        let mut run2_index = 0usize;
+        let run2 = time_bodies(db, &bodies, |func, memoized, uncached| {
+            let (prev_func, prev_result) = &run1_results[run2_index];
+            run2_index += 1;
+            assert_eq!(func, *prev_func);
+            assert!(
+                !Arc::ptr_eq(memoized, uncached),
+                "run 2 returned the memoized InferenceResult for {func:?}"
+            );
+            assert!(
+                !Arc::ptr_eq(prev_result, uncached),
+                "run 2 reused run 1's InferenceResult for {func:?}"
+            );
+        });
+        assert_eq!(run2.len(), bodies.len());
+    }
+
+    /// Prerequisite queries — including body-only library types (`ArrayList`,
+    /// `HashMap`) and supertype edges past an incomplete hierarchy — execute
+    /// strictly outside the timed inference window, proven via per-database
+    /// Salsa `WillExecute` events.
+    #[test]
+    fn prerequisites_stay_outside_the_timed_interval() {
+        let (_dir, project) = project_of(&[(
+            "Deps.java",
+            concat!(
+                "class Deps {\n",
+                "    Object onlyInBody() { return new java.util.ArrayList<String>(); }\n",
+                "}\n",
+                "class Sub extends MissingBase implements Runnable {\n",
+                "    public void run() { new java.util.HashMap<String, Integer>(); }\n",
+                "}\n",
+            ),
+        )]);
+        let session = vlied::Session::open(&project.dir, None, Some(1), |_| {}).unwrap();
+
+        let in_timed_window = Arc::new(AtomicBool::new(false));
+        let warmup_executes = Arc::new(AtomicUsize::new(0));
+        let timed_executes: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+
+        let hook_window = Arc::clone(&in_timed_window);
+        let hook_warmup = Arc::clone(&warmup_executes);
+        let hook_timed = Arc::clone(&timed_executes);
+        let fresh = VlieDatabase::with_event_hook(move |event| {
+            if let salsa::EventKind::WillExecute { database_key } = event.kind {
+                if hook_window.load(Ordering::SeqCst) {
+                    hook_timed.lock().push(format!("{database_key:?}"));
+                } else {
+                    hook_warmup.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
+        let db = session.database().rebuild_into(fresh);
+        let bodies = collect_bodies(&db, session.files());
+        assert_eq!(bodies.len(), 4);
+
+        for &(source, func) in &bodies {
+            let memoized = vlie_infer::inference(&db, func);
+            let _ = vlie_resolve::file_import_map(&db, source);
+            let _ = vlie_hir::function_body(&db, func);
+
+            in_timed_window.store(true, Ordering::SeqCst);
+            let uncached = vlie_infer::inference_uncached(&db, func);
+            in_timed_window.store(false, Ordering::SeqCst);
+
+            assert!(!Arc::ptr_eq(&memoized, &uncached));
+        }
+
+        assert!(
+            warmup_executes.load(Ordering::SeqCst) > 0,
+            "expected prerequisite Salsa queries to execute during untimed warm-up"
+        );
+        let leaked = timed_executes.lock();
+        assert!(
+            leaked.is_empty(),
+            "prerequisite Salsa queries executed inside the timed interval: {leaked:?}"
         );
     }
 
@@ -382,5 +538,41 @@ mod tests {
         let (_dir, project) = project_of(&[("A.java", &text)]);
         let figures = measure_on_analysis_stack(&project, &args(1)).unwrap();
         assert_eq!(body_count(&figures), 2.0);
+    }
+
+    /// End-to-end report rendering and saved record round-trip preserve the
+    /// four percentile labels, the 1 ms budget, and the `REQ-3920` conditions.
+    #[test]
+    fn report_and_saved_record_include_percentiles_budget_and_conditions() {
+        let (_dir, project) = project_of(&[
+            ("A.java", "class A { int f(int n) { return n + 1; } }\n"),
+            ("B.kt", "fun g(n: Int): Int = n + 1\n"),
+        ]);
+        let conditions = Conditions {
+            revision: "0123456789ab".into(),
+            profile: "dist".into(),
+            machine: "linux aarch64 test, 4 cores".into(),
+            jobs: "1".into(),
+            cache: "warm".into(),
+            load: Some("1.00, 1.50, 2.00".into()),
+        };
+        let record = build_record(&[project], &args(2), conditions.clone()).unwrap();
+        assert_eq!(record.kind, "infer");
+        assert_eq!(record.label, "infer");
+        assert_eq!(record.conditions, conditions);
+
+        let root = tempfile::tempdir().unwrap();
+        let saved_path = record.save(root.path()).unwrap();
+        let reloaded = Record::load(root.path(), saved_path.to_str().unwrap()).unwrap();
+        assert_eq!(reloaded, record);
+
+        let text = render_report(&reloaded);
+        assert!(text.contains(&conditions.describe()), "{text}");
+        assert!(text.contains("tiny (3 bodies)"), "{text}");
+        for label in ["p50", "p95", "p99", "max"] {
+            assert!(text.contains(label), "missing {label} in:\n{text}");
+        }
+        assert!(text.contains("< 1000 µs"), "{text}");
+        assert!(text.contains("REQ-3901"), "{text}");
     }
 }

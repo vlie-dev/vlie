@@ -801,22 +801,23 @@ flowchart LR
   the spread, and the body count, against the 1 ms, 0.5 ms, 0.5 ms and
   0.1 ms budgets. The budgets gate nothing. Writes
   `target/bench/<revision>-<label>.json`.
-- **`bench infer`:** Times `vlie_infer::inference` on every function
-  body in each probe project, in process (a declaration with no body is
-  not counted) (`REQ-3901`). It loads each project once via
-  `vlied::Session::open` on a thread with the analysis stack and, for
-  each timed run (`--runs`, default `3`), rebuilds a fresh
-  `VlieDatabase` from the loaded inputs via `VlieDatabase::rebuild_into`
-  so every `inference_acyclic` and `inference_cyclic` memo starts cold.
-  On each run's database it warms item trees, the declaration index and
-  shared queries, file import maps, declared type declarations, and
-  supertypes (decoding referenced classpath stubs) untimed, and warms
-  each body's `file_import_map` and `function_body` untimed immediately
-  before timing `vlie_infer::inference`. It reports the median (`p50`,
-  the typical function), 95th and 99th percentile and maximum of its
-  per-body latencies, the minimum of each over the runs, the spread, and
-  the body count, against the 1 ms target (`BUDGET = 0.001`). The target
-  gates nothing. Writes `target/bench/<revision>-<label>.json`.
+- **`bench infer`:** Times `vlie_infer::inference_uncached` on every
+  function body in each probe project, in process (a declaration with no
+  body is not counted) (`REQ-3901`). It loads each project once via
+  `vlied::Session::open` on a thread with the analysis stack and warms
+  workspace item trees and shared queries untimed. Before timing each
+  body in each run (`--runs`, default `3`), it runs
+  `vlie_infer::inference`, `vlie_resolve::file_import_map` and
+  `vlie_hir::function_body` untimed so every prerequisite the body reads
+  — including body-only library stubs, supertype hierarchies across
+  incomplete edges, implicit return types of callees, and LRU-bounded
+  queries — is warm, then times `vlie_infer::inference_uncached` cold
+  without reading or storing that body's Salsa inference memo. It
+  reports the median (`p50`, the typical function), 95th and 99th
+  percentile and maximum of its per-body latencies, the minimum of each
+  over the runs, the spread, and the body count, against the 1 ms target
+  (`BUDGET = 0.001`). The target gates nothing. Writes
+  `target/bench/<revision>-<label>.json`.
 - **`bench format`:** Times `vlie_formatter::format_source`, the whole
   parse, lowering and print pass, in process (`REQ-3902`, `REQ-8200`).
   By default it formats a generated Java file and a generated Kotlin

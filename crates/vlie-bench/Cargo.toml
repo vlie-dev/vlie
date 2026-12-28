@@ -46,3 +46,6 @@ tempfile = "3"
 toml = "1"
 walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[dev-dependencies]
+salsa = "0.28"
