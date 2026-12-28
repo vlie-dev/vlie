@@ -436,6 +436,12 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
 - Wildcard-parameterized receivers are captured before supertype
   substitution (`REQ-2445`), and wildcard arguments are captured before
   constraining invocation variables (`REQ-2446`).
+- A Java method call on a type variable, a captured variable, or an
+  intersection selects in the capture of each class type of its bound
+  (javac's `Attr.visitSelect`), tagged `Expression(u32)` with the
+  receiver expression. An implicitly typed lambda argument's parameter
+  therefore holds a capture of the receiver expression, which the body's
+  inference result keeps.
 - During `retype_poly_argument` (`REQ-5687`), `close` retains captures
   carried by the candidate's target parameter (`keep_target_captures`),
   and the speculative result is never recorded as the argument's type.

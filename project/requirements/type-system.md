@@ -614,7 +614,8 @@ declaration is Kotlin source-level.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_lambda_on_captured_receiver_negative.java]
 
 A wildcard-parameterized receiver MUST be capture-converted at the
 receiver of the member access, before the supertype walk, so

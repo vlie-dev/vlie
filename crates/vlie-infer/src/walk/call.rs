@@ -2635,10 +2635,21 @@ fn infer_call<'db>(
             if let Some(result) = kotlin_call_on_classes(ctx, &call, classes) {
                 return result;
             }
-        } else if let Some((site, result)) =
-            super::java_call::type_selection_among(ctx, &call, &classes)
-        {
-            return finish_receiver_call(ctx, &call, site, result);
+        } else {
+            // javac selects in the capture of the bound (`Attr.visitSelect`),
+            // identified by the receiver expression as its own capture is.
+            let classes: Vec<Type<'db>> = match receiver {
+                Some(receiver) => classes
+                    .into_iter()
+                    .map(|class| super::capture_at_expression(ctx, receiver, class))
+                    .collect(),
+                None => classes,
+            };
+            if let Some((site, result)) =
+                super::java_call::type_selection_among(ctx, &call, &classes)
+            {
+                return finish_receiver_call(ctx, &call, site, result);
+            }
         }
     }
 

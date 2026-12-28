@@ -381,6 +381,8 @@ it against the other sources needs one.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_conditional_of_different_lower_bounds.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_conditional_of_lower_bounded_wildcards_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_transitive_type_variable_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_intersection_bound_covariant_return_negative.java,
