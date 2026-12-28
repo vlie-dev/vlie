@@ -371,6 +371,21 @@ fn interfaces_offer_no_object_methods() {
     assert_eq!(signatures(&found), ["override fun run()"]);
 }
 
+/// Without `java.lang.Object` on the classpath, `kotlin.Any`'s modeled
+/// methods (`equals`, `hashCode`, `toString`) are still excluded from
+/// Kotlin interface override completion.
+#[test]
+fn kotlin_interface_without_jdk_offers_no_any_methods() {
+    let text = "interface Named { fun run() }\ninterface Other : Named {\n    override fun |\n}\n";
+    let offset = TextSize::of(&text[..text.find('|').unwrap()]);
+    let text = text.replace('|', "");
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(&text).0;
+    db.seal_workspace();
+    let found = completion(db.db(), file, offset);
+    assert_eq!(signatures(&found), ["override fun run()"]);
+}
+
 /// The type arguments of enclosing classes and every bound stay.
 #[test]
 fn stubs_keep_qualified_generics_and_every_bound() {

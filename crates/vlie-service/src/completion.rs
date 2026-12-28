@@ -1967,10 +1967,28 @@ mod tests {
                 /* café 😀 */ list?.getCount
                 list?.
             }";
-        for (language, text, typed, empty) in [
-            (Language::Java, java, "*/ list.ge", "list.\n"),
-            (Language::Kotlin, kotlin, "*/ list?.ge", "list?.\n"),
-            (Language::KotlinScript, kotlin, "*/ list?.ge", "list?.\n"),
+        for (language, text, typed, empty, bare_expected) in [
+            (
+                Language::Java,
+                java,
+                "*/ list.ge",
+                "list.\n",
+                &["getCount", "size"][..],
+            ),
+            (
+                Language::Kotlin,
+                kotlin,
+                "*/ list?.ge",
+                "list?.\n",
+                &["getCount", "size", "equals", "hashCode", "toString"][..],
+            ),
+            (
+                Language::KotlinScript,
+                kotlin,
+                "*/ list?.ge",
+                "list?.\n",
+                &["getCount", "size", "equals", "hashCode", "toString"][..],
+            ),
         ] {
             let mut db = TestDb::new();
             let (file, _) = db.add_file_lang(text, language);
@@ -1991,7 +2009,7 @@ mod tests {
             let bare = end_of(text, empty) - TextSize::of('\n');
             let found = completion(db.db(), file, bare);
             assert_eq!(found.replace, TextRange::empty(bare), "{language:?}");
-            assert_eq!(labels(&found), ["getCount", "size"], "{language:?}");
+            assert_eq!(labels(&found), bare_expected, "{language:?}");
         }
     }
 

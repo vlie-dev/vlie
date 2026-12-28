@@ -88,7 +88,7 @@ fn is_object_method<'db>(site: &Site<'db>, m: &vlie_infer::InheritedMethod<'db>)
             parameters().as_slice(),
             [(_, ty)] if matches!(
                 crate::render::source_type_text(ty, false).trim_end_matches('?'),
-                "Object" | "java.lang.Object" | "Any"
+                "Object" | "java.lang.Object" | "Any" | "kotlin.Any"
             )
         ),
         _ => false,
