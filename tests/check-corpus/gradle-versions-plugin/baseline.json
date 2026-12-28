@@ -32,11 +32,6 @@
     },
     {
       "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesTask.kt",
-      "line": 226,
-      "code": "K06004"
-    },
-    {
-      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesTask.kt",
       "line": 468,
       "code": "K10006"
     },
