@@ -166,10 +166,8 @@ impl SemanticVisitor for InterruptibleCloseVisitor {
                 let from = if node.kind() == SyntaxKind::NEW_EXPR {
                     vec![start]
                 } else {
-                    let decl = cx.type_decl(start);
-                    decl.superclass(db)
-                        .into_iter()
-                        .chain(decl.interfaces(db).iter().copied())
+                    vlie_resolve::direct_supertypes_in(db, cx.view(), start)
+                        .iter()
                         .collect()
                 };
                 match inherited_close_throws(cx, from) {
@@ -346,8 +344,7 @@ fn inherited_close_throws<'db>(
                 }
             });
         }
-        queue.extend(decl.superclass(db));
-        queue.extend(decl.interfaces(db).iter().copied());
+        queue.extend(vlie_resolve::direct_supertypes_in(db, cx.view(), owner).iter());
     }
     None
 }

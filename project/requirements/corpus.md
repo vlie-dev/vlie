@@ -849,10 +849,12 @@ releases exercise the language-level gates on one code base.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/main.rs,
-  crates/vlie-corpus/src/check_corpus/openjdk.rs]
+  crates/vlie-corpus/src/check_corpus/openjdk.rs,
+  crates/vlie-corpus/src/check_corpus/openjdk/settings/tests.rs,
+  crates/vlie-corpus/src/check_corpus/download.rs]
 
 The model of an OpenJDK corpus tree MUST compile each source file that
 the JDK build compiles for the host's operating system, once and on an
@@ -905,14 +907,15 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/main.rs]
 
 One GitHub Actions workflow (`corpus.yml`) MUST run the `java`,
 `kotlin`, or `mixed` corpus, on manual dispatch and from the nightly
-run, keeping the runner's preinstalled Android SDK available so Android
-and Compose projects can sync.
+run, keeping the runner's preinstalled Android SDK available for
+`kotlin`, `mixed`, and Java projects whose sync runs an Android build,
+and freeing it for other `java` jobs for extra disk space.
 
 One workflow keeps action commit pins, tool versions, matrix execution,
 and report generation in one place while letting each language category

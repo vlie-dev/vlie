@@ -331,8 +331,14 @@ a class, enum, record, annotation interface, or interface whose abstract
 methods (declared and inherited, excluding methods matching a public
 method of `Object` and those overridden by a `default` method) do not
 count to exactly one fires at the annotation (REQ-4860, JLS 9.6.4.9,
-9.8). Methods are distinguished by name and arity; an interface whose
-hierarchy cannot be read reports nothing.
+9.8). Methods are distinguished by their signature as members of the
+interface, including substituted parameter types. Distinct declarations
+from the same owner count as one when their substituted signatures are
+override-equivalent. Equal erasures alone do not establish this
+relation. The signature reader resolves source signatures in their
+declaring file and class-file signatures directly in the reading class
+view, then substitutes superinterface arguments in that view. An
+interface whose hierarchy cannot be read reports nothing.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.bad.functional.intf.anno.1`

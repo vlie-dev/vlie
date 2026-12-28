@@ -231,7 +231,9 @@ Each card names the single stage that owns and emits it (`SPC-0230`):
   `file_import_map`.
 - **Type inference (`vlie-infer`)**: `type_diagnostics`, covering
   per-body `inference`, implicit-return checks, type-parameter misuse,
-  and member delegate checks.
+  member delegate checks, and `K90001` (`KInternalError`) emitted once
+  per invocation when constraint incorporation does not settle
+  (`SPC-0570`).
 - **Flow analysis (`vlie-cfg`)**: `file_flow_diagnostics` /
   `flow_diagnostics` over the CFG.
 - **Semantic and HIR analysis (`vlie-analysis`)**:
@@ -772,6 +774,8 @@ compatibility, six inference, and three nullability lines.
   `K14035`) and `K14NNN` `SealedTypeError` (realized by `K14013`,
   `K14028`, `K14029`, `K14032`, `K14036`).
 - An analysis panic in a Kotlin unit is isolated as `K90001`
-  (`KInternalError`), and nesting beyond `vlie_common::depth::MAX_DEPTH`
-  emits `K90002` (`KInternalLimit`) while preserving other diagnostics
-  in the file (`SPC-0230`).
+  (`KInternalError`), constraint incorporation that does not settle in
+  `vlie-infer` emits `K90001` once per invocation (`SPC-0570`), and
+  nesting beyond `vlie_common::depth::MAX_DEPTH` emits `K90002`
+  (`KInternalLimit`) while preserving other diagnostics in the file
+  (`SPC-0230`).

@@ -1,0 +1,49 @@
+## Source
+import java.util.*;
+import java.util.function.*;
+
+abstract class A {
+    abstract <K> Map<K, ?> f();
+    abstract <R, S> void g(Supplier<Map<R, S>> s);
+    void ref() { g(this::f); }
+    void lambda() { g(() -> f()); }
+    void conditional(boolean flag) { g(flag ? this::f : null); }
+    void switched(int value) { g(switch (value) { case 0 -> this::f; default -> null; }); }
+}
+
+## Inference: A.f
+  (no expressions)
+
+## Inference: A.g
+  (no expressions)
+
+## Inference: A.ref
+  171..175    "this"                This                A
+  171..178    "this::f"             MethodRef           Supplier<Map<Object!, *>!>!
+  168..179    " g(this::f)"         Call                Unit
+  166..182    " { g(this::f); }"    Block               Unit
+
+## Inference: A.lambda
+  210..214    " f()"                Call                Map<Object!, capture of Object!!>!
+  205..214    "() -> f()"           Lambda              () -> Map<Object!, *>!
+  202..215    " g(() -> f())"       Call                Unit
+  200..218    " { g(() -> f()); }"  Block               Unit
+
+## Inference: A.conditional
+  258..262    "flag"                Path                Boolean
+  264..269    " this"               This                A
+  264..272    " this::f"            MethodRef           Supplier<Map<Object!, *>!>!
+  274..279    " null"               Literal             Nothing!
+  258..279    "flag ? this::f : null"  If                  Supplier<Map<Object!, *>!>!
+  255..280    " g(flag ? this::f : null)"  Call                Unit
+  253..283    " { g(flag ? this::f : null); }"  Block               Unit
+
+## Inference: A.switched
+  325..330    "value"               Path                Int
+  338..340    " 0"                  Literal             Int
+  343..348    " this"               This                A
+  343..351    " this::f"            MethodRef           Supplier<Map<Object!, *>!>!
+  363..368    " null"               Literal             Nothing!
+  317..371    "switch (value) { case 0 -> this::f; default -> null; }"  Match               Supplier<Map<Object!, *>!>!
+  314..372    " g(switch (value) { case 0 -> this::f; default -> null; })"  Call                Unit
+  312..375    " { g(switch (value) { case 0 -> this::f; default -> null; }); }"  Block               Unit

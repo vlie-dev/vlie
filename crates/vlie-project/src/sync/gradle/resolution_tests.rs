@@ -737,6 +737,190 @@ fn an_unbuilt_included_build_is_named() {
     );
 }
 
+/// A source-less project whose jar task packs `from`.
+fn packing(from: &str) -> String {
+    format!(
+        "plugins {{ id 'java' }}\n\
+         def unpack = tasks.register('unpack', Copy) {{\n\
+           from 'absent'; into \"$buildDir/unpacked\" }}\n\
+         jar {{ from({from}) }}\n"
+    )
+}
+
+/// An Android module without the plugin, whose debug compile task reads
+/// `classpath`.
+fn android(source_sets: &str, classpath: &str) -> String {
+    format!(
+        "def set = {{ n -> new Expando(name: n,\n\
+           java: new Expando(srcDirs: [file(\"src/$n/java\")])) }}\n\
+         extensions.add('android',\n\
+           new Expando(sourceSets: [{source_sets}], bootClasspath: []))\n\
+         tasks.register('compileDebugJavaWithJavac', JavaCompile) {{\n\
+           classpath = files({classpath}) }}\n"
+    )
+}
+
+/// A compiling module whose `early` source set, listed before `late`, has a
+/// jar task without an archive; `late` writes into `unpacked`'s build.
+const BROKEN_JAR: &str = "plugins { id 'java' }\n\
+             sourceSets { early; late }\n\
+             tasks.register('earlyJar')\n\
+             tasks.register('lateJar', Jar) {\n\
+               from sourceSets.late.output; archiveBaseName = 'late'\n\
+               destinationDirectory = file(\"$rootDir/unpacked/build/shared\") }\n";
+
+/// A Kotlin module that spells its output in `unpacked`'s build with `..`. It
+/// publishes a JVM API variant, as every Kotlin JVM target does.
+const SPELLED: &str = "configurations.create('jvmApiElements') {\n\
+               canBeResolved = false\n\
+               attributes.attribute(Usage.USAGE_ATTRIBUTE,\n\
+                 objects.named(Usage, Usage.JAVA_API)) }\n\
+             def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
+               kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
+             def out = new File(\"$rootDir/unpacked/build/../build/shared/spelled.jar\")\n\
+             def comp = new Expando(defaultSourceSet: main,\n\
+               compileDependencyConfigurationName: 'none', allKotlinSourceSets: [main],\n\
+               output: new Expando(classesDirs: new Expando(files: [out])))\n\
+             extensions.add('kotlin', new Expando(kotlinPluginVersion: '1.9.25',\n\
+               targets: [new Expando(platformType: 'jvm', compilations: [comp])],\n\
+               sourceSets: [main]))\n";
+
+/// An archive that no source root backs, absent from a source-less sibling, is
+/// a gap; a sibling's output that compiling makes is not, wherever it goes.
+#[test]
+fn an_unbuilt_archive_of_a_source_less_sibling_is_reported() {
+    let main = ("src/main/java/p/A.java", SOURCE);
+    let app = |dependency: &str| {
+        format!("plugins {{ id 'java' }}\ndependencies {{ implementation {dependency} }}\n")
+    };
+    let file = |path: &str| app(&format!("files(\"$rootDir/{path}\")"));
+    let jar_of = |project: &str| file(&format!("{project}/build/libs/{project}.jar"));
+    let build_dir = |path: &str| format!("layout.buildDirectory.set(file(\"$rootDir/{path}\"))\n");
+    // The consumer, its producer and the absent archive.
+    let gaps = [
+        (
+            "artifact-app",
+            "platform",
+            "platform/build/dist/platform.jar",
+        ),
+        ("file-app", "unpacked", "unpacked/build/lib/dep.jar"),
+        ("zip-app", "zipped", "zipped/build/libs/zipped.jar"),
+        ("copy-app", "copied", "copied/build/libs/copied.jar"),
+        ("android-app", "zipped", "zipped/build/libs/zipped.jar"),
+        ("outside-app", "outside", "outside/dist/outside.jar"),
+        ("nested-app", "nested", "lib/build/nested/dep.jar"),
+        ("resources-app", "resources", "resources/build/dist/res.jar"),
+    ];
+    // Each of these reads something its producer loses no class without.
+    let complete = [
+        ("aggregator-app", jar_of("aggregator")),
+        ("class-dir-app", app("project(':aggregator')")),
+        ("resources-jar-app", jar_of("resources")),
+        ("lib-app", jar_of("lib")),
+        ("writer-app", file("unpacked/build/shared/writer.jar")),
+        ("late-app", file("unpacked/build/shared/late.jar")),
+        ("spelled-app", file("unpacked/build/shared/spelled.jar")),
+        ("inner-app", file("unpacked/build/inner/extra.jar")),
+        (
+            "intermediates-app",
+            file("android-res/build/intermediates/r/R.jar"),
+        ),
+    ];
+    let mut modules = vec![
+        module(
+            "platform",
+            "plugins { id 'base' }\n\
+             artifacts.add('default', file(\"$buildDir/dist/platform.jar\"))\n",
+            &[],
+        ),
+        module("unpacked", "plugins { id 'base' }\n", &[]),
+        module("zipped", &packing("{ zipTree('absent.zip') }"), &[]),
+        module("copied", &packing("unpack"), &[]),
+        module(
+            "outside",
+            &(packing("unpack") + "jar.destinationDirectory = file('dist')\n"),
+            &[],
+        ),
+        module(
+            "nested",
+            &("plugins { id 'base' }\n".to_string() + &build_dir("lib/build/nested")),
+            &[],
+        ),
+        module("aggregator", "plugins { id 'java-library' }\n", &[]),
+        module(
+            "resources",
+            "plugins { id 'java' }\n",
+            &[("src/main/resources/r.txt", "r")],
+        ),
+        module("lib", "plugins { id 'java' }\n", &[main]),
+        module(
+            "writer",
+            "plugins { id 'java' }\n\
+             jar.destinationDirectory = file(\"$rootDir/unpacked/build/shared\")\n",
+            &[main],
+        ),
+        module(
+            "inner",
+            &("plugins { id 'java' }\n".to_string() + &build_dir("unpacked/build/inner")),
+            &[main],
+        ),
+        module(
+            "broken-jar",
+            BROKEN_JAR,
+            &[("src/late/java/p/L.java", "package p; class L {}\n")],
+        ),
+        module(
+            "spelled",
+            SPELLED,
+            &[("src/jvmMain/kotlin/S.kt", "class S\n")],
+        ),
+        module("android-res", &android("", ""), &[]),
+        module(
+            "android-app",
+            &android("set('main')", "\"$rootDir/zipped/build/libs/zipped.jar\""),
+            &[main],
+        ),
+    ];
+    for (id, _, path) in gaps {
+        if id != "android-app" {
+            let build = if id == "artifact-app" {
+                app("project(':platform')")
+            } else {
+                file(path)
+            };
+            modules.push(module(id, &build, &[main]));
+        }
+    }
+    for (id, build) in &complete {
+        modules.push(module(id, build, &[main]));
+    }
+    let Some((_tmp, root, config)) = sync_modules(&modules) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert_eq!(report.lines().count(), gaps.len(), "{report}");
+    for (id, producer, path) in gaps {
+        let line = line(report, &format!(":{id}"));
+        let gap = format!(
+            "unbuilt output of source-less project :{producer}: {}",
+            root.join(path).display()
+        );
+        assert!(line.contains(&gap), "{line}");
+    }
+    for module in &config.modules {
+        let consumer = gaps.iter().any(|(id, ..)| module.id == format!(":{id}"));
+        for compilation in &module.compilations {
+            assert_eq!(
+                compilation.classpath_incomplete,
+                consumer && compilation.name == "main",
+                "{} {}",
+                module.id,
+                compilation.name
+            );
+        }
+    }
+}
+
 /// `buildSrc` reports under its own path, also when the build fails on
 /// deprecation warnings.
 #[test]

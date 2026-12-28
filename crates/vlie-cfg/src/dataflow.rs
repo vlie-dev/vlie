@@ -68,6 +68,26 @@ pub trait Analysis<'db> {
         false
     }
 
+    /// Whether a forward analysis refines states per outgoing edge via
+    /// [`Analysis::edge_transfer`]. Default is `false` so analyses without
+    /// edge-sensitive narrowing keep the fast shared-state merge path.
+    fn has_edge_transfer(&self) -> bool {
+        false
+    }
+
+    /// Refine `state` along the control-flow edge `from -> to` in a forward
+    /// analysis, after `from`'s [`Analysis::transfer`] has run and before
+    /// merging into `to`. Called only when [`Analysis::has_edge_transfer`]
+    /// returns `true`.
+    fn edge_transfer(
+        &self,
+        _from: BasicBlockId<'db>,
+        _to: BasicBlockId<'db>,
+        _state: &mut Self::State,
+        _cfg: &Cfg<'db>,
+    ) {
+    }
+
     /// Apply `block`'s effect to `state` in place. For backward analyses the
     /// implementation should process the block's operations in reverse.
     ///
@@ -149,6 +169,7 @@ pub fn solve<'db, A: Analysis<'db>>(
     let boundary = analysis.initial_state(cfg);
     let traversal = cfg.traversal();
     let follow_dead = A::DIRECTION == Direction::Forward && analysis.follows_dead_edges();
+    let edge_sensitive = A::DIRECTION == Direction::Forward && analysis.has_edge_transfer();
 
     let mut entry: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::default();
     let mut exit: ArenaMap<BasicBlockId<'db>, A::State> = ArenaMap::default();
@@ -208,6 +229,17 @@ pub fn solve<'db, A: Analysis<'db>>(
                     stamps[block].visited = visits;
                     let mut in_state = if block == cfg.entry {
                         boundary.clone()
+                    } else if edge_sensitive {
+                        let mut merged: Option<A::State> = None;
+                        for pred in inputs {
+                            let mut edge_state = exit[pred].clone();
+                            analysis.edge_transfer(pred, block, &mut edge_state, cfg);
+                            merged = Some(match merged {
+                                Some(acc) => analysis.merge(&acc, &edge_state),
+                                None => edge_state,
+                            });
+                        }
+                        merged.unwrap_or_else(|| bottom.clone())
                     } else {
                         merge_all(analysis, inputs.map(|p| &exit[p]))
                             .unwrap_or_else(|| bottom.clone())
@@ -335,6 +367,7 @@ mod tests {
             nested: Box::new([]),
             lambda_body: false,
             nonlocal_returns: Box::new([]),
+            nonlocal_loop_exits: Box::new([]),
         }
     }
 

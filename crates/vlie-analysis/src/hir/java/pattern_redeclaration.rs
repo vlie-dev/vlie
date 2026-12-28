@@ -102,16 +102,14 @@ fn pattern_variables<'db>(
             out.push(Diagnostic::with_args(kind, at, [name.clone()]));
         }
     };
-    // The switches inference finds must be exhaustive, which an introduction's
-    // completion reads (JLS 14.11.2). Inferred at the first introduction met.
-    let exhaustive = std::cell::LazyCell::new(|| {
-        vlie_cfg::expected_exhaustive_switches(
+    let is_enhanced = |switch| {
+        vlie_resolve::ResolutionFacts::switch_is_enhanced(
+            &vlie_infer::InferredFacts,
             db,
-            vlie_def::ClassViewKey::of_file(db, func.file(db)),
-            &bwsm.body,
-            &vlie_infer::inference(db, func),
+            func,
+            switch,
         )
-    });
+    };
     let mut bindings: Vec<(BindingId<'db>, ScopeIdx<'db>)> =
         declared_in.iter().map(|(&b, &s)| (b, s)).collect();
     bindings.sort_by_key(|&(b, _)| written_at(b));
@@ -175,7 +173,7 @@ fn pattern_variables<'db>(
                     func,
                     &bwsm,
                     introduction,
-                    Some(&exhaustive),
+                    &is_enhanced,
                 ) {
                     continue;
                 }

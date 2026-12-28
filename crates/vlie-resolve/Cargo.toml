@@ -2,6 +2,7 @@
 name = "vlie-resolve"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
@@ -20,6 +21,7 @@ vlie-types = { path = "../vlie-types" }
 la-arena = "0.3"
 rowan = "0.17"
 rustc-hash = { workspace = true }
+inventory = "0.3"
 smol_str = { workspace = true }
 smallvec = "1"
 salsa = "0.28"

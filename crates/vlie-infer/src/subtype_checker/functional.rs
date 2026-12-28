@@ -230,11 +230,11 @@ enum MethodComparison {
 impl<'db> AbstractMethod<'db> {
     /// Whether `self` and `other`, read as members of `root`, are one
     /// method: the same member reached twice, or methods of two
-    /// declarations whose signatures are override-equivalent, the
-    /// erasures of their parameter types the same once the superinterface
-    /// type arguments `root` gives are substituted (JLS 8.4.2, 9.4.1). Two
-    /// members of one declaration are two methods. `None` when a member's
-    /// parameter erasures can't be read, so the caller treats the
+    /// declarations whose signatures are override-equivalent. Parameter
+    /// erasures first filter the candidates after substitution; distinct
+    /// declarations of one interface compare their substituted signatures
+    /// as well (JLS 8.4.2, 9.4.1). `None` when the required signatures can't
+    /// be read, so the caller treats the
     /// interface's functional shape as unknown rather than merging
     /// unrelated methods.
     fn same_method(
@@ -248,8 +248,8 @@ impl<'db> AbstractMethod<'db> {
         if self.name != other.name || self.arity != other.arity {
             return Some(false);
         }
-        if self.owner == other.owner {
-            return Some(self.member_index == other.member_index);
+        if self.owner == other.owner && self.member_index == other.member_index {
+            return Some(true);
         }
         let erased = |m: &AbstractMethod<'db>| {
             crate::member_parameters::erased_parameter_names(
@@ -263,6 +263,23 @@ impl<'db> AbstractMethod<'db> {
         let own = erased(self)?;
         let inherited = erased(other)?;
         if own == inherited {
+            // Distinct declarations of one interface can acquire the same
+            // signature in a parameterized subinterface (JLS 9.8). Their
+            // substituted types must actually be override-equivalent, since
+            // List<String> and List<Integer> have one erasure but two signatures.
+            if self.owner == other.owner {
+                let read = |m: &AbstractMethod<'db>| {
+                    crate::member_parameters::member_parameters_in_view(
+                        db,
+                        view,
+                        root,
+                        m.owner,
+                        m.member_index,
+                    )
+                };
+                let (a, b) = (read(self)?, read(other)?);
+                return Some(a.subsignature(db, root, &b)? || b.subsignature(db, root, &a)?);
+            }
             return Some(true);
         }
         // A Kotlin non-null primitive also overrides a Java platform wrapper
@@ -338,27 +355,11 @@ fn abstract_signatures<'db>(
         }
     }
     let mut inherited: Vec<AbstractMethod<'db>> = Vec::new();
-    // Kotlin's item tree stores the first written supertype in the superclass
-    // slot. Count it when it resolves to a superinterface, including when a
-    // Java lambda targets the Kotlin declaration (JLS 9.8). Object is excluded.
-    let first_interface = if matches!(
-        vlie_def::declaring_language(db, view, base),
-        Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
-    ) {
-        decl.superclass(db).filter(|&parent| {
-            vlie_def::type_decl_in(db, view, parent)
-                .kind(db)
-                .is_interface_like()
-        })
-    } else {
-        None
-    };
-    let interfaces = decl.interfaces(db);
-    for iface in first_interface
-        .into_iter()
-        .chain(interfaces.iter().copied())
-    {
-        abstract_signatures(db, view, root, iface, depth + 1, &mut inherited)?;
+    // The first supertype a Kotlin interface writes counts when it resolves to
+    // a superinterface, including when a Java lambda targets the Kotlin
+    // declaration (JLS 9.8). `Object` is a superclass here, so it is excluded.
+    for iface in vlie_resolve::resolved_interfaces_in(db, view, base).iter() {
+        abstract_signatures(db, view, root, *iface, depth + 1, &mut inherited)?;
     }
     // A method `base` declares overrides the inherited ones of its
     // signature, which are then no members of it; methods inherited from two

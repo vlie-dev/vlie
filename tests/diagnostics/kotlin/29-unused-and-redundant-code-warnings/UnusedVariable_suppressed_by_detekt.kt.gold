@@ -1,0 +1,48 @@
+## Source
+//! tests: K29001 suppressed-by-detekt
+//! options: -Wextra
+@Suppress("UnusedVariable")
+fun byBare(x: Int): Int {
+    val unused = 1
+    return x / 0 //~ K32001
+}
+
+@Suppress("unused")
+fun byDetektAlias(x: Int): Int {
+    val unused = 2
+    return x / 0 //~ K32001
+}
+
+@Suppress("detekt:UnusedVariable")
+fun byColon(x: Int): Int {
+    val unused = 3
+    return x / 0 //~ K32001
+}
+
+@Suppress("detekt.UnusedVariable")
+fun byDot(x: Int): Int {
+    val unused = 4
+    return x / 0 //~ K32001
+}
+
+@Suppress("detekt:style:UnusedVariable")
+fun byRuleset(x: Int): Int {
+    val unused = 5
+    return x / 0 //~ K32001
+}
+
+@Suppress("detekt:invented:UnusedVariable")
+fun byInventedRuleset(): Int {
+    val unused = 6
+    //  ^^^^^^ K29001
+    return 1
+}
+
+## Diagnostics
+  (count: 6)
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  6:12..6:17    "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:12..12:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  18:12..18:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  24:12..24:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  30:12..30:17  "x / 0"
+K29001    KUnusedVariable                      Variable 'unused' is never used. Remove it.         35:9..35:15   "unused"

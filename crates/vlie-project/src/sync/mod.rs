@@ -52,7 +52,9 @@ pub use inspection::{
 pub use jdk::{LauncherJvm, inspect_launcher_jvm, inspect_launcher_jvm_in, selected_jdk_in};
 pub use model_file::{ProjectConfigError, load_project_config, write_project_config};
 pub use options::BuildTool as BuildSystemOverride;
-pub use options::{BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
+pub use options::{
+    BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions, SyncStart,
+};
 pub use refinement::ModelViolation;
 
 use flight::{BuildInFlight, InFlight};
@@ -342,6 +344,14 @@ pub fn ensure_model_current(
         return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
     }
 
+    let build_tool = build_tool_display(
+        build_system,
+        published.as_ref().and_then(|c| c.build_system.as_deref()),
+    );
+    options.notify_start(SyncStart {
+        build_tool,
+        first_sync,
+    });
     match run_sync(&sync_lock, root, options, build_system, published) {
         Ok(new_config) if first_sync => Ok(ModelSyncOutcome::FirstSynced {
             modules: new_config.modules.len(),

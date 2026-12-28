@@ -67,6 +67,27 @@ fn definitely_assigned_step<'db>(op: &CfgOp<'db>, state: &mut BitSet, cfg: &Cfg<
                 state.union_with(&assigned_at_normal_completion(&nested.graph, &seeded));
             }
         }
+        CfgOp::NestedLoopExit(index, source) => {
+            let graph = &cfg.nested[*index as usize].graph;
+            let seeded = DefiniteAssignment::seeded(graph, state.clone());
+            let results = solve(&seeded, graph);
+            let mut assigned = None::<BitSet>;
+            for &(jump, block) in &graph.nonlocal_loop_exits {
+                if jump == *source
+                    && results.traversal.is_reachable(block)
+                    && let Some(exit) = results.block_exit.get(block)
+                {
+                    if let Some(common) = &mut assigned {
+                        common.intersect_with(exit);
+                    } else {
+                        assigned = Some(exit.clone());
+                    }
+                }
+            }
+            if let Some(assigned) = assigned {
+                state.union_with(&assigned);
+            }
+        }
         _ => {}
     }
 }
@@ -280,7 +301,13 @@ fn assigned_at_normal_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignm
             crate::Terminator::Return { .. } => true,
             _ => false,
         };
-        if normal && let Some(state) = results.block_exit.get(pred) {
+        if normal
+            && !cfg
+                .nonlocal_loop_exits
+                .iter()
+                .any(|(_, block)| *block == pred)
+            && let Some(state) = results.block_exit.get(pred)
+        {
             assigned.intersect_with(state);
         }
     }

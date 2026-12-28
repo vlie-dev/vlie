@@ -49,8 +49,18 @@ pub fn inline_values(
         return Vec::new();
     };
     let body = vlie_hir::function_body(db, func);
+    let fim = vlie_resolve::file_import_map(db, file);
+    let is_enhanced = |switch| {
+        vlie_resolve::ResolutionFacts::switch_is_enhanced(
+            &vlie_infer::InferredFacts,
+            db,
+            func,
+            switch,
+        )
+    };
+    let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, &body, &is_enhanced);
     let mut visible = FxHashMap::default();
-    for (_, data) in body.scopes.enclosing(scope) {
+    for (_, data) in scopes.enclosing(scope) {
         for &binding in &data.bindings {
             if let Some(&declared) = body.source_map.binding_names.get(binding)
                 && declared.start() < at_start

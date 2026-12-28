@@ -305,6 +305,58 @@ fn java_folded_short_circuit_evaluates_each_operand_once() {
 }
 
 #[test]
+fn kotlin_safe_call_chain_evaluates_each_link_once() {
+    assert_links_evaluated_once("fun t(a: A?) { a?.f(1)?.p?.f(2)?.p }");
+}
+
+/// `x?.(f)(1)` evaluates `f` too, and passes the `x` it has tested.
+#[test]
+fn kotlin_safe_value_invocation_evaluates_its_function_once() {
+    assert_links_evaluated_once(
+        "fun t(a: A?, f: A.(Int) -> A?) { a?.(f)(1)?.(f)(2)?.p?.(if (c()) f else f)(3) }",
+    );
+}
+
+#[test]
+fn kotlin_safe_value_invocation_reads_its_function() {
+    with_kotlin("fun t(a: A?, f: A.() -> A?) { a?.(f)() }", "t", |bwsm| {
+        let graph = cfg_of(bwsm);
+        let reads = graph
+            .blocks
+            .iter()
+            .flat_map(|(_, block)| &block.ops)
+            .filter(|op| matches!(op, CfgOp::Read(..)));
+        assert_eq!(reads.count(), 2, "`a` and `f` are read once each");
+    });
+}
+
+/// Assert that the body of `t` in `src`, a chain of four safe calls, evaluates
+/// each of its expressions once.
+fn assert_links_evaluated_once(src: &str) {
+    with_kotlin(src, "t", |bwsm| {
+        let graph = cfg_of(bwsm);
+        let links = bwsm
+            .body
+            .exprs
+            .iter()
+            .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::SafeCall { .. }));
+        assert_eq!(links.count(), 4);
+        assert!(
+            bwsm.body
+                .exprs
+                .iter()
+                .all(|(expr, _)| graph.expr_block_map.contains_key(&expr)),
+            "a link isn't evaluated"
+        );
+        assert!(
+            graph.expr_copy_blocks.is_empty(),
+            "a selector evaluated its receiver again: {:?}",
+            graph.expr_copy_blocks
+        );
+    });
+}
+
+#[test]
 fn return_from_a_finally_copy_runs_the_enclosing_finally() {
     with_java(
         "class C { void f() { int x; try { try { return; } finally { return; } } \

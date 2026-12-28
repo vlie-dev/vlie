@@ -25,6 +25,7 @@ mod codegen;
 mod contribution;
 mod editor_protocol;
 mod editor_test;
+mod guide;
 mod license_headers;
 mod release;
 mod server_notices;
@@ -66,6 +67,9 @@ enum Command {
     EditorTest(editor_test::EditorTestArgs),
     /// Check the Zed extension against the grammar pins and the server version.
     CheckZed(check_zed::CheckZedArgs),
+    /// Run the verified shell blocks of the user guide on a Maven and a Gradle
+    /// project.
+    GuideTest(guide::GuideTestArgs),
     /// Check or add SPDX headers on the source files Git selects.
     LicenseHeaders(license_headers::LicenseHeadersArgs),
     /// Read release version metadata.
@@ -74,6 +78,12 @@ enum Command {
     ReleaseNotes(release::notes::NotesArgs),
     /// Generate CycloneDX release inventories.
     ReleaseSbom(release::sbom::SbomArgs),
+    /// Exercise a release binary's CLI analysis and LSP stdio transport.
+    ReleaseSmoke(release::smoke::SmokeArgs),
+    /// Exercise the published installer in a temporary directory against a draft.
+    InstallerSmoke(release::installer_smoke::InstallerSmokeArgs),
+    /// Run the release acceptance scenario on the assembled Linux assets.
+    ReleaseAcceptance(release::acceptance::AcceptanceArgs),
     /// Generate the third-party notices for locked release targets.
     ServerNotices(server_notices::ServerNoticesArgs),
     /// Remove the build variants in `target/` no build has used for days.
@@ -128,10 +138,17 @@ fn main() -> Result<ExitCode> {
         Command::CheckEditorProtocol(args) => editor_protocol::run(&args),
         Command::EditorTest(args) => editor_test::run(args),
         Command::CheckZed(args) => check_zed::run(args),
+        Command::GuideTest(args) => {
+            guide::run(args)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::LicenseHeaders(args) => license_headers::run(&args),
         Command::ReleaseVersion(args) => release_result(release::version::run(&args)),
         Command::ReleaseNotes(args) => release_result(release::notes::run(args)),
         Command::ReleaseSbom(args) => release_result(release::sbom::run(args)),
+        Command::ReleaseSmoke(args) => release::smoke::run(&args),
+        Command::InstallerSmoke(args) => release::installer_smoke::run(args),
+        Command::ReleaseAcceptance(args) => release_result(release::acceptance::run(&args)),
         Command::ServerNotices(args) => server_notices::run(&args),
         Command::Sweep(args) => {
             sweep::run(&args)?;

@@ -840,7 +840,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         match self.body {
             Some((func, scope)) => {
                 let body = vlie_hir::function_body(db, func);
-                vlie_resolve::resolve_name_in_body(
+                vlie_infer::resolve_name_in_body(
                     db,
                     &fim,
                     func,
@@ -848,7 +848,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                     scope,
                     name,
                     vlie_resolve::Namespace::Value,
-                    &vlie_infer::InferredSupertypes,
+                    &vlie_infer::InferredFacts,
                 )
                 .first()
                 .cloned()
@@ -875,7 +875,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
         let db = self.cx.db();
         let fim = self.cx.import_map();
         let body = vlie_hir::function_body(db, func);
-        vlie_resolve::resolve_name_in_body(
+        vlie_infer::resolve_name_in_body(
             db,
             &fim,
             func,
@@ -883,7 +883,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
             scope,
             name,
             vlie_resolve::Namespace::Type,
-            &vlie_infer::InferredSupertypes,
+            &vlie_infer::InferredFacts,
         )
         .iter()
         .any(|found| match found {
@@ -945,7 +945,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                 // A nested type of that name is a type, not a variable,
                 // which javac reports otherwise.
                 None if !matches!(
-                    vlie_def::resolve_nested_type_in(
+                    vlie_resolve::resolve_nested_type_in(
                         db,
                         vlie_def::ClassViewKey::of_file(db, file),
                         owner,

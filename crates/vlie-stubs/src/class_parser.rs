@@ -218,6 +218,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
 
     // Extract Kotlin @Metadata annotation if present
     extract_kotlin_metadata(&class_file, &mut stub);
+    read_kotlin_binary_annotations(&class_file, &mut stub);
 
     Ok(stub)
 }
@@ -536,6 +537,111 @@ fn extract_kotlin_metadata(class_file: &ClassFile, stub: &mut ClassStub) {
         }
         crate::kotlin_metadata::enrich_class_stub_with_kotlin_metadata(stub, meta);
         return;
+    }
+}
+
+/// Keep the annotations of binary-retained Kotlin declarations alongside
+/// their metadata, including annotation enum arguments.
+fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassStub) {
+    use crate::kotlin_model::KotlinMemberInfo;
+    let Some(info) = stub.kotlin_info.as_mut() else {
+        return;
+    };
+    merge_binary_annotations(&class_file.attributes, &mut info.annotations);
+    for member in &mut stub.members {
+        let (signature, annotations) = match member.kotlin_info.as_mut() {
+            Some(KotlinMemberInfo::Function(function)) => {
+                (function.jvm_signature.as_ref(), &mut function.annotations)
+            }
+            Some(KotlinMemberInfo::Constructor(constructor)) => (
+                constructor.jvm_signature.as_ref(),
+                &mut constructor.annotations,
+            ),
+            Some(KotlinMemberInfo::Property(property)) => {
+                for signature in [&property.jvm.synthetic_method, &property.jvm.getter]
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(method) = class_file.methods.iter().find(|method| {
+                        method.name.as_ref() == signature.name.as_str()
+                            && method.descriptor.to_string() == signature.desc.as_str()
+                    }) {
+                        merge_binary_annotations(&method.attributes, &mut property.annotations);
+                    }
+                }
+                if let Some(signature) = &property.jvm.field
+                    && let Some(field) = class_file.fields.iter().find(|field| {
+                        field.name.as_ref() == signature.name.as_str()
+                            && field.descriptor.to_string() == signature.desc.as_str()
+                    })
+                {
+                    merge_binary_annotations(&field.attributes, &mut property.annotations);
+                }
+                continue;
+            }
+            _ => continue,
+        };
+        let (name, desc) = signature.map_or(
+            (member.name.as_str(), member.jvm_descriptor.as_str()),
+            |sig| (sig.name.as_str(), sig.desc.as_str()),
+        );
+        if let Some(method) = class_file
+            .methods
+            .iter()
+            .find(|method| method.name.as_ref() == name && method.descriptor.to_string() == desc)
+        {
+            merge_binary_annotations(&method.attributes, annotations);
+        }
+    }
+}
+
+fn merge_binary_annotations(
+    attributes: &[cafebabe::attributes::AttributeInfo<'_>],
+    out: &mut Vec<crate::kotlin_model::KotlinAnnotation>,
+) {
+    use crate::kotlin_model::{KotlinAnnotation, KotlinAnnotationValue as Value};
+    use cafebabe::attributes::{AnnotationElementValue as V, AttributeData};
+    fn binary(descriptor: &str) -> SmolStr {
+        SmolStr::new(
+            descriptor
+                .strip_prefix('L')
+                .and_then(|d| d.strip_suffix(';'))
+                .unwrap_or(descriptor)
+                .replace('/', "."),
+        )
+    }
+    for attr in attributes {
+        let (AttributeData::RuntimeVisibleAnnotations(annotations)
+        | AttributeData::RuntimeInvisibleAnnotations(annotations)) = &attr.data
+        else {
+            continue;
+        };
+        for annotation in annotations {
+            let class = binary(&annotation.type_descriptor.to_string());
+            if class == "kotlin.Metadata" || out.iter().any(|a| a.class == class) {
+                continue;
+            }
+            let arguments = annotation
+                .elements
+                .iter()
+                .filter_map(|element| {
+                    let value = match &element.value {
+                        V::EnumConstant {
+                            type_name,
+                            const_name,
+                        } => Value::Enum {
+                            class: binary(&type_name.to_string()),
+                            entry: SmolStr::new(const_name.as_ref()),
+                        },
+                        V::StringConstant(value) => Value::String(SmolStr::new(value)),
+                        V::BooleanConstant(value) => Value::Boolean(*value != 0),
+                        _ => return None,
+                    };
+                    Some((SmolStr::new(element.name.as_ref()), value))
+                })
+                .collect();
+            out.push(KotlinAnnotation { class, arguments });
+        }
     }
 }
 

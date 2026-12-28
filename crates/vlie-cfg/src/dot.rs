@@ -16,6 +16,7 @@ fn render_op(op: &CfgOp<'_>) -> String {
     match op {
         CfgOp::Read(b, _) => format!("read v{}", block_index_binding(*b)),
         CfgOp::Write(b, _) => format!("write v{}", block_index_binding(*b)),
+        CfgOp::Store(e) => format!("store e{}", e.into_raw().into_u32()),
         CfgOp::Expr(e) => format!("expr e{}", e.into_raw().into_u32()),
         CfgOp::ResourceOpen(b) => format!("open v{}", block_index_binding(*b)),
         CfgOp::ResourceClose(b) => format!("close v{}", block_index_binding(*b)),
@@ -23,6 +24,7 @@ fn render_op(op: &CfgOp<'_>) -> String {
         CfgOp::Declare(b) => format!("declare v{}", block_index_binding(*b)),
         CfgOp::Unassign(b) => format!("unassign v{}", block_index_binding(*b)),
         CfgOp::Nested(i) => format!("lambda #{i}"),
+        CfgOp::NestedLoopExit(i, _) => format!("lambda #{i} loop exit"),
     }
 }
 

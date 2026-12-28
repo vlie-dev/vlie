@@ -10,11 +10,12 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_read_in_unreachable_code.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_pattern_after_exhaustive_switch_negative.java,
   crates/vlie-cfg/tests/cfg.rs]
 
 When a local variable in a file without syntax errors is read at a point
@@ -82,11 +83,12 @@ MUST report J21005 FinalParameterAssignment.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture_negative.java]
+  tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture_negative.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture_pattern_after_exhaustive_switch.java]
 
 When a lambda body reads an enclosing local that is written more than
 once, or an enclosing parameter that is reassigned, the flow analysis

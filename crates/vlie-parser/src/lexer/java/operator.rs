@@ -5,7 +5,7 @@ use super::super::java_cursor::JavaCursor;
 use vlie_common::{DiagnosticKind, SyntaxKind};
 
 pub(super) fn lex_operator(
-    cursor: &mut JavaCursor,
+    cursor: &mut JavaCursor<'_>,
 ) -> Option<(SyntaxKind, Option<DiagnosticKind>)> {
     let kind = match cursor.first() {
         '(' => {

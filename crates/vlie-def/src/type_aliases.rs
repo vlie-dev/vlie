@@ -13,17 +13,14 @@ pub use identity::{source_alias_at, source_alias_item, type_alias_name};
 use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, TypeId};
 
-use crate::decl_provider::{
-    declared_kotlin_type, member_type_of_any, resolve_class_ref, resolve_type_ref_to_id,
-};
+use crate::decl_provider::{declared_kotlin_type, member_type_of_any};
 use crate::decl_queries::{
-    ClassViewKey, FileTypes, InheritedLookup, classpath_facades, companion_type_id_in,
-    declared_nested_type_id_in, enclosing_class_type_id, type_decl_in,
+    ClassViewKey, FileTypes, classpath_facades, companion_type_id_in, declared_nested_type_id_in,
+    enclosing_class_type_id, type_decl_in,
 };
-use crate::item_tree::{
-    FileHeader, ImportItem, Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility,
-};
-use crate::queries::{file_header, item_tree};
+use crate::declaration_resolver::{class_named, supertypes_in};
+use crate::item_tree::{ImportItem, Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility};
+use crate::queries::item_tree;
 use crate::source_callables::source_package_aliases;
 
 /// The declaration of one typealias.
@@ -334,23 +331,16 @@ fn classifier_in_class<'db>(
     if let Some(own) = declared_classifier(db, view, class, name) {
         return Some(own);
     }
-    if let Some(_lookup) = InheritedLookup::enter_alias(class, name) {
-        let mut seen = vec![class];
-        let mut at = class;
-        while let Some(superclass) = type_decl_in(db, view, at).superclass(db)
-            && !seen.contains(&superclass)
-            // The first supertype of a class that calls no superclass
-            // constructor may be an interface.
-            && !type_decl_in(db, view, superclass)
-                .kind(db)
-                .is_interface_like()
-        {
-            if let Some(inherited) = declared_classifier(db, view, superclass, name) {
-                return Some(inherited);
-            }
-            seen.push(superclass);
-            at = superclass;
+    let mut seen = vec![class];
+    let mut at = class;
+    while let Some(superclass) = supertypes_in(db, view, at).superclass
+        && !seen.contains(&superclass)
+    {
+        if let Some(inherited) = declared_classifier(db, view, superclass, name) {
+            return Some(inherited);
         }
+        seen.push(superclass);
+        at = superclass;
     }
     declared_classifier(db, view, companion_type_id_in(db, view, class)?, name)
 }
@@ -428,8 +418,7 @@ fn qualified_type_alias<'db>(
 ) -> Option<TypeAliasLoc<'db>> {
     let (class, outer) = qualifier.split_last()?;
     let owner = TypeRef::named(outer.to_vec(), class.clone());
-    let header = file_header(db, db.lookup_file(file)?);
-    let owner = resolve_class_ref(db, &header, &owner, enclosing)?;
+    let owner = class_named(db, file, enclosing, &owner)?;
     declared_type_alias(db, ClassViewKey::of_file(db, file), owner, name.as_str())
 }
 
@@ -597,7 +586,7 @@ fn source_alias_type<'db>(
     };
     AliasScope {
         db,
-        header: &file_header(db, declaring),
+        file,
         enclosing: &enclosing,
         params: &alias.type_params,
     }
@@ -616,7 +605,7 @@ fn recursive_alias_type<'db>(
 /// Where a source typealias's right-hand side resolves its names.
 struct AliasScope<'a, 'db> {
     db: &'db dyn Db,
-    header: &'a FileHeader,
+    file: FileId,
     /// The classes around the alias, innermost first.
     enclosing: &'a [TypeId<'db>],
     params: &'a [Name],
@@ -656,10 +645,9 @@ impl<'db> AliasScope<'_, 'db> {
                 type_args.clone(),
                 qualifier_args.clone(),
             );
-            let file = self.header.file;
+            let file = self.file;
             let nested = qualifier.is_empty()
-                && member_type_of_any(self.db, self.header, self.enclosing, name.as_str())
-                    .is_some();
+                && member_type_of_any(self.db, file, self.enclosing, name.as_str()).is_some();
             let alias =
                 enclosing_type_alias_named(self.db, file, self.enclosing, named).or_else(|| {
                     (!nested)
@@ -671,7 +659,7 @@ impl<'db> AliasScope<'_, 'db> {
             {
                 return Some(expanded);
             }
-            let class = resolve_type_ref_to_id(self.db, self.header, named, self.enclosing)?;
+            let class = class_named(self.db, file, self.enclosing, named)?;
             let fqn = class.fqn(self.db);
             let (simple, outer) = fqn.class_path.split_last()?;
             let path: Box<[Name]> = fqn

@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (261 fixtures in
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (263 fixtures in
   `tests/diagnostics/kotlin/06-resolution/`: 118 firing `K06*` across 14
-  codes, 132 clean negatives and 11 firing only codes of other themes;
+  codes, 134 clean negatives and 11 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -220,9 +220,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   after the resolution guards. A bare `when` condition also resolves
   against the subject's sealed hierarchy as described under `K06016`.
 - Property or field (`infer_field_access`): `recv.member` is absent from
-  the receiver's class and every resolved supertype, after enum-entry
-  selection and in-scope extension suppression, with a source owner and
-  fully resolved supertype chain. (REQ-5854)
+  the effective receiver type and its resolved supertypes, including
+  each component of a smart-cast intersection (`SPC-0560`), after
+  enum-entry selection and in-scope extension suppression, with declared
+  owners and fully resolved supertype chains. For an intersection, every
+  component must have known members before absence is reported.
+  (REQ-5854)
 - Operator (`operator_selection::report`): an operator whose function
   neither the receiver's type nor an extension in scope declares, such
   as `a + b` without `plus`. A missing `get` or `set` is kotlinc's
@@ -260,6 +263,15 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   `p`. Another value is asked after the extensions: it reports `K06007`
   when it can't be invoked, and otherwise leaves the call's type
   unknown. (REQ-5854, REQ-5857)
+- A member extension property declared on an implicit dispatch receiver
+  can supply the callable value, including when a receiver lambda
+  supplies the dispatch receiver. The extension receiver can be explicit
+  or implicit, and an in-scope extension `invoke` can call the
+  property's value without `K06004`. Generic dispatch receivers supply
+  their own and inherited type arguments, and local and anonymous
+  classes supply member extensions through their declaring bodies.
+  Inapplicable property values leave later tower levels open
+  (`SPC-0550`, REQ-9716).
 - A call on a receiver of unknown type takes only an extension as its
   candidate. A function or class member that declares no receiver
   doesn't answer it, so the call reports nothing and its type is
@@ -293,10 +305,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 ### K06006 NestedClassViaInstance
 
 - Trigger: a selector resolves to a nested type of the receiver's class
-  (`resolve_nested_type`), as a field access in `infer_field_access` or
-  a constructor call in `infer_call`, and the receiver is not recorded
-  as a static type reference (a bare classifier name or a nested-type
-  access). (REQ-5856)
+  (`vlie_resolve::resolve_nested_type_in`), as a field access in
+  `infer_field_access` or a constructor call in `infer_call`, and the
+  receiver is not recorded as a static type reference (a bare classifier
+  name or a nested-type access). (REQ-5856)
 - Message:
   `"Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`,

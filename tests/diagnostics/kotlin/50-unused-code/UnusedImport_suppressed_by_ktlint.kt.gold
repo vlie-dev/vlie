@@ -1,0 +1,17 @@
+## Source
+// ===== file: lib/Lib.kt =====
+package lib
+
+class Helper
+
+// ===== file: app/ByKtlint.kt =====
+@file:Suppress("ktlint:standard:no-unused-imports")
+package app
+
+import lib.Helper
+
+fun ktlint(x: Int): Int = x / 0 //~ K32001
+
+## Diagnostics
+  (count: 1)
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:27..12:32  "x / 0"

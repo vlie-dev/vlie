@@ -4,7 +4,9 @@
 use super::super::java_cursor::JavaCursor;
 use vlie_common::{DiagnosticKind, SyntaxKind};
 
-pub(super) fn lex_char_literal(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+pub(super) fn lex_char_literal(
+    cursor: &mut JavaCursor<'_>,
+) -> (SyntaxKind, Option<DiagnosticKind>) {
     cursor.advance(); // opening '
     let mut diag = None;
 
@@ -69,7 +71,7 @@ pub(super) fn lex_char_literal(cursor: &mut JavaCursor) -> (SyntaxKind, Option<D
 }
 
 pub(super) fn lex_string_or_text_block(
-    cursor: &mut JavaCursor,
+    cursor: &mut JavaCursor<'_>,
 ) -> (SyntaxKind, Option<DiagnosticKind>) {
     cursor.advance(); // first "
 
@@ -84,7 +86,7 @@ pub(super) fn lex_string_or_text_block(
     lex_string_body(cursor)
 }
 
-fn lex_string_body(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+fn lex_string_body(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
     let mut diag = None;
 
     loop {
@@ -120,7 +122,7 @@ fn lex_string_body(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKin
     }
 }
 
-fn lex_text_block(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+fn lex_text_block(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
     let mut diag = None;
 
     // JLS 3.10.6: only white space may follow the opening delimiter on its
@@ -185,7 +187,7 @@ fn lex_text_block(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind
 }
 
 /// Consume one line terminator: `\n`, `\r` or `\r\n`.
-fn skip_line_terminator(cursor: &mut JavaCursor) {
+fn skip_line_terminator(cursor: &mut JavaCursor<'_>) {
     if cursor.first() == '\r' {
         cursor.advance();
         if cursor.first() == '\n' {
@@ -198,7 +200,7 @@ fn skip_line_terminator(cursor: &mut JavaCursor) {
 
 /// Lex a Java escape sequence (after the backslash is consumed).
 /// Returns `None` if the escape is valid, `Some(kind)` with the specific error.
-fn lex_escape(cursor: &mut JavaCursor) -> Option<DiagnosticKind> {
+fn lex_escape(cursor: &mut JavaCursor<'_>) -> Option<DiagnosticKind> {
     if cursor.is_eof() {
         return Some(DiagnosticKind::JInvalidEscape);
     }

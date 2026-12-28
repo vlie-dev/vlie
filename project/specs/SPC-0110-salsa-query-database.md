@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0400,
@@ -50,7 +50,7 @@ states:
 | Dimension            | Current state                                                                                                                                   |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28 |
-| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,core_types,javac_options,vfs_bridge,test_db}.rs`)                        |
+| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,vfs_bridge,test_db}.rs`)            |
 
 ## Scope
 
@@ -100,11 +100,11 @@ implements `Deref` and `DerefMut` to it for tests.
 `vlie-ext-abi`, `rowan`, `dashmap`, `parking_lot`, `rustc-hash`,
 `smol_str`, and `tracing` (`crates/vlie-salsa/Cargo.toml`). It depends
 on no parser, HIR, or semantic crate (`REQ-9101`). Domain tracked
-queries (`diet_cst`, `full_cst`, `expanded_cst` in `vlie-parser`,
-`item_tree` in `vlie-def`, and later-stage queries in their owning
-crates) live outside `vlie-salsa` to prevent upward dependencies from
-the database crate onto domain types. The trade-off is that
-`vlie-parser` depends directly on `vlie-salsa` and `salsa`, so the
+queries (`lexed`, `diet_cst`, `full_cst`, `expanded_cst` in
+`vlie-parser`, `item_tree` in `vlie-def`, and later-stage queries in
+their owning crates) live outside `vlie-salsa` to prevent upward
+dependencies from the database crate onto domain types. The trade-off is
+that `vlie-parser` depends directly on `vlie-salsa` and `salsa`, so the
 parser cannot be built or reused without Salsa and callers needing
 database-backed parses must depend on `vlie-parser` rather than
 `vlie-salsa` alone.
@@ -142,13 +142,27 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   `ProjectConfig` (defined in `inputs.rs` without a production
   populator). `SourceRoot` is also defined in `inputs.rs` without a
   production populator.
-- **Folder diagnostic configuration**: `Handles` stores an ordered list
-  of canonical slash-separated workspace folder paths and
-  `DiagnosticsConfig` handles. `source_diagnostics_config` is a tracked
-  lookup from `SourceFile::path` that selects the deepest containing
-  folder, falling back to the first configuration for outside files. A
-  change to one folder backdates lookups whose selected handle stays
+- **Folder diagnostic configuration and per-rule parameters**: `Handles`
+  stores an ordered list of canonical slash-separated workspace folder
+  paths and `DiagnosticsConfig` handles.
+  `source_diagnostics_config_index` is a tracked lookup from
+  `SourceFile::path` that selects the deepest containing folder index
+  (falling back to index `0` for outside files), and
+  `source_diagnostics_config` returns the handle at that index; a change
+  to one folder backdates lookups whose selected index or handle stays
   equal. Single-project callers install one fallback configuration.
+  `DiagnosticsConfig::rule_params` (defaulted empty) stores per-rule
+  parameters as `BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>`.
+  `vlie_salsa::rule_params` and `rule_params_for_code`
+  (`crates/vlie-salsa/src/rule_params.rs`) resolve the folder index
+  through `source_diagnostics_config_index` and read one rule's
+  `RuleParams` through the tracked
+  `folder_rule_params(db, code, folder_index)` query. On live reload, a
+  parameter-only `.vlie.toml` edit updates
+  `DiagnosticsConfig::rule_params` in place via `set_rule_params`,
+  leaving the handle, `source_diagnostics_config`, and `check_enabled`
+  untouched while `folder_rule_params` backdates for every rule whose
+  parameters did not change.
 - **Generated-source provenance and
   `DiagnosticsConfig::lint_generated`**:
   `vlie_salsa::is_generated(db, source)` is a memoized query over
@@ -441,7 +455,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   carries `#[salsa_value(unsafe(prove(...)))]`, whose bound on the
   field's `'db` part keeps that part compiler-checked.
   `unsafe(non_salsa_values)`, which removes the check for a whole query,
-  is limited to twelve tracked queries whose values hold foreign types
+  is limited to fifteen tracked queries whose values hold foreign types
   throughout: `function_body` (`la_arena::Arena<T>`,
   `la_arena::ArenaMap` and `la_arena::Idx<T>` ids in the body, source
   map and scopes) and `body_sites` (`la_arena::Idx<T>` keys beside
@@ -455,16 +469,18 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   captured candidate), `body_uses` (`ScopeIdx` keys and `SmolStr` names)
   and `scope_answers` (its `ScopeIdx` argument, `BindingId` answers and
   `SmolStr` keys) in `vlie-resolve`; `not_effectively_final_locals`
-  (`BindingId` keys) in `vlie-cfg`; `file_references` (the `BindingId`
-  of a `DefKind::Local` key and `TextRange` values) in `vlie-analysis`;
-  and `confirmed_references` (`OnceLock<Box<[KeyedReference]>>` with
-  owned stable keys and ranges), and `reference_lens_targets`
-  (`OnceLock<LensTargets>` with owned file ids and byte ranges) in
-  `vlie-service`. Every other tracked query derives or accepts its
-  value: `file_import_map`, `member_closure`, which keeps each member as
-  a `ClosureMember` of declaring type and member index and spells it as
-  `ResolvedName::Member` outside the memo, and
-  `workspace_named_subtypes`, an `FxHashMap` of interned `TypeId`s,
+  (`BindingId` keys), `single_write_analysis` (`BindingId` and
+  `MemberId` keys), `collection_mutation_analysis` (`BindingId` keys),
+  and `nullability_flow` (`ExprId` and `BindingId` keys) in `vlie-cfg`;
+  `file_references` (the `BindingId` of a `DefKind::Local` key and
+  `TextRange` values) in `vlie-analysis`; and `confirmed_references`
+  (`OnceLock<Box<[KeyedReference]>>` with owned stable keys and ranges),
+  and `reference_lens_targets` (`OnceLock<LensTargets>` with owned file
+  ids and byte ranges) in `vlie-service`. Every other tracked query
+  derives or accepts its value: `file_import_map`, `member_closure`,
+  which keeps each member as a `ClosureMember` of declaring type and
+  member index and spells it as `ResolvedName::Member` outside the memo,
+  and `workspace_named_subtypes`, an `FxHashMap` of interned `TypeId`s,
   among them. Every opt-out carries a `// SAFETY:` comment directly
   above its attribute, past doc comments and other attributes, that
   names the blocking type in backticks without leaning on another
@@ -566,11 +582,10 @@ state to the worker.
   divergence, monitored via `vlie_infer::cycle_initials`
   (`counters::CYCLE_SEEDS`, which must remain invariant across worker
   counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`. The
-  declaration hierarchy in `vlie-resolve` also uses uncapped
-  `direct_edges` and `nested_candidates` fixed-point queries. Recursive
-  supertype and member-type name lookup starts and recovers with an
-  empty edge or candidate list. The public hierarchy queries read those
-  owned results by type identity (SPC-0600).
+  declaration hierarchy in `vlie-resolve` also uses the uncapped
+  fixed-point query `source_supertypes`. A supertype name whose lookup
+  returns to the class it is written on starts from no supertypes, and
+  one that settles on no answer keeps none (SPC-0600).
 
 ### Concurrency
 
@@ -635,12 +650,13 @@ under its `FileId` (with caller-supplied per-file durability), every
 singleton input (copied in one exhaustive call so adding a handle
 without copying fails to compile), with every folder configuration
 handle recreated in order and every field of each `DiagnosticsConfig`
-including `lint_generated`, and the availability level. Dropping the old
-database releases intern tables and fixpoint memos that LRU eviction
-never frees. `VlieDatabase::outstanding_snapshots` reports live database
-clones so the language server only runs idle reclamation when no request
-snapshot is active and guards main-loop mutations against runaway
-snapshot accumulation (`SPC-0260`).
+including `lint_generated` and `rule_params`, and the availability
+level. Dropping the old database releases intern tables and fixpoint
+memos that LRU eviction never frees.
+`VlieDatabase::outstanding_snapshots` reports live database clones so
+the language server only runs idle reclamation when no request snapshot
+is active and guards main-loop mutations against runaway snapshot
+accumulation (`SPC-0260`).
 
 ## Failure paths
 

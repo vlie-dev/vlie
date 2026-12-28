@@ -55,6 +55,12 @@ def vlieResolutionFailures = new TreeMap()
 // The output paths of this build's source sets, each with the project path
 // and source set that writes it. The model task fills it.
 def vlieOutputOwners = [:]
+// The name of the archive task that writes each of those paths that is one.
+def vlieOutputArchives = [:]
+// A path without `.` and `..` segments, to compare containment and depth.
+def vlieNormalized = { File file -> file.toPath().toAbsolutePath().normalize() }
+// The key of an output in the two maps above.
+def vlieOutputKey = { File file -> vlieNormalized(file).toString() }
 def vlieFirstLine = { text ->
     def lines = String.valueOf(text).readLines()
     lines.isEmpty() ? '' : lines.first().trim()
@@ -116,15 +122,21 @@ def vlieNoteConfigurationFailures = { proj, String sourceSet, conf, lenientConfi
         vlieNoteResolutionError(proj.path, sourceSet, conf.name, failure)
     }
 }
-// Records a classpath entry that does not exist. An unbuilt output of this
-// build is its producer's to make, not a gap in the classpath. One of an
-// included build is a gap, because no module edge leads to that build.
+// Absent outputs of this build and entries under its build directories, judged
+// by `vlieNoteAbsentOutputs` once every module's source roots are known.
+def vlieAbsentOutputs = []
+// Records a classpath entry that does not exist. An unbuilt output of a
+// project that compiles sources is its producer's to make, not a gap in the
+// classpath. One of an included build is a gap, because no module edge leads
+// to that build.
 def vlieNoteMissingFile = { proj, String sourceSet, File file ->
-    if (file.exists() || vlieOutputOwners.containsKey(file.absolutePath)) {
+    if (file.exists()) {
         return
     }
-    def path = file.toPath()
-    if (proj.rootProject.allprojects.any { path.startsWith(it.buildDir.toPath()) }) {
+    def path = vlieNormalized(file)
+    if (vlieOutputOwners.containsKey(vlieOutputKey(file)) ||
+            proj.rootProject.allprojects.any { path.startsWith(vlieNormalized(it.buildDir)) }) {
+        vlieAbsentOutputs << [proj: proj, sourceSet: sourceSet, file: file]
         return
     }
     def included = proj.gradle.includedBuilds.find {
@@ -134,6 +146,75 @@ def vlieNoteMissingFile = { proj, String sourceSet, File file ->
     def what = included == null ? "missing file ${file.absolutePath}" :
         "unbuilt output of included build ${included.name}: ${file.absolutePath}"
     vlieNoteResolutionFailure(proj.path, sourceSet, what.toString(), '')
+}
+// Whether the archive task writing `file` in `producer` has anything to pack
+// besides what compiling would add: content it copies, or a task that copies
+// or runs something to make that content.
+def vliePacksContent = { producer, File file ->
+    try {
+        // By name, so no unrelated task of the producer is realized.
+        def name = vlieOutputArchives[vlieOutputKey(file)]
+        def task = name == null ? null : producer.tasks.findByName(name)
+        if (task == null) {
+            return true
+        }
+        // The generated manifest, in the task's own directory, is not content.
+        def temporary = vlieNormalized(task.temporaryDir)
+        return task.source.files.any { !vlieNormalized(it).startsWith(temporary) } ||
+            task.taskDependencies.getDependencies(task).any {
+                it instanceof org.gradle.api.tasks.Exec ||
+                    (it instanceof org.gradle.api.tasks.AbstractCopyTask &&
+                        !(it instanceof org.gradle.language.jvm.tasks.ProcessResources))
+            }
+    } catch (Exception ignored) {
+        // Content that can't be listed, such as the tree of an absent archive.
+        return true
+    }
+}
+// Reports each absent entry that no source root backs: an output of another
+// project that compiles no sources, or a file under its build directory that
+// no project is recorded to write.
+def vlieNoteAbsentOutputs = { List modules ->
+    def compiling = modules.findAll { module ->
+        module.source_roots.any { it.language != null }
+    }.collect { it.id } as Set
+    vlieAbsentOutputs.each { absent ->
+        def proj = absent.proj
+        def file = absent.file
+        def path = vlieNormalized(file)
+        // A recorded writer owns its output wherever it writes it, such as
+        // into the build directory of another project.
+        def written = vlieOutputOwners[vlieOutputKey(file)]
+        def owners
+        if (written != null) {
+            owners = [proj.rootProject.findProject(written[0])]
+        } else {
+            def containing = proj.rootProject.allprojects.findAll {
+                path.startsWith(vlieNormalized(it.buildDir))
+            }
+            // Build directories can nest; the deepest one owns the entry.
+            def depth = containing.collect { vlieNormalized(it.buildDir).nameCount }.max()
+            owners = containing.findAll { vlieNormalized(it.buildDir).nameCount == depth }
+        }
+        if (owners.any { it.path == proj.path || compiling.contains(it.path) }) {
+            return
+        }
+        def producer = owners.sort { it.path }.first()
+        // The Android plugin makes these for a library of resources only.
+        if (producer.extensions.findByName('android') != null &&
+                path.startsWith(vlieNormalized(new File(producer.buildDir, 'intermediates')))) {
+            return
+        }
+        // A source set's class directory, or its jar with nothing to pack,
+        // loses no class.
+        if (written != null &&
+                !((file.name.endsWith('.jar') || file.name.endsWith('.klib')) &&
+                    vliePacksContent(producer, file))) {
+            return
+        }
+        vlieNoteResolutionFailure(proj.path, absent.sourceSet,
+            "unbuilt output of source-less project ${producer.path}: ${file.absolutePath}".toString(), '')
+    }
 }
 def vlieResolutionFailureReport = {
     vlieResolutionFailures.collect { projectPath, entries ->
@@ -1112,6 +1193,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
         def collectAndroidClasspath = { String sourceSet, filesList, scope ->
             def order = []
             filesList.each { f ->
+                vlieNoteMissingFile(proj, sourceSet, f)
                 def owner = ownerOf(f)
                 if (owner != null) {
                     if (owner[0] != proj.path) {
@@ -1130,7 +1212,6 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                     }
                     return
                 }
-                vlieNoteMissingFile(proj, sourceSet, f)
                 if (!f.exists() || (!f.name.endsWith('.jar') && !f.isDirectory())) {
                     return
                 }
@@ -1397,7 +1478,9 @@ allprojects {
                 try {
                     def jar = p.tasks.findByName(set.jarTaskName)
                     if (jar) {
-                        files << jar.archiveFile.get().asFile
+                        def archive = jar.archiveFile.get().asFile
+                        files << archive
+                        vlieOutputArchives[vlieOutputKey(archive)] = jar.name
                     }
                 } catch (Exception ignored) {
                 }
@@ -1546,10 +1629,11 @@ allprojects {
             def outputOwners = vlieOutputOwners
             def outputRoots = [:]
             def ownerOf = { f ->
-                def exact = outputOwners[f.absolutePath]
+                def file = vlieNormalized(f).toFile()
+                def exact = outputOwners[file.path]
                 if (exact != null) return exact
-                for (def dir = f.parentFile; dir != null; dir = dir.parentFile) {
-                    def root = outputRoots[dir.absolutePath]
+                for (def dir = file.parentFile; dir != null; dir = dir.parentFile) {
+                    def root = outputRoots[dir.path]
                     if (root != null) return root
                 }
                 return null
@@ -1579,7 +1663,7 @@ allprojects {
                     if (hasStandardSourceSets(p)) {
                         p.sourceSets.each { set ->
                             outputsOf(p, set).each {
-                                outputOwners[it.absolutePath] = [p.path, set.name]
+                                outputOwners[vlieOutputKey(it)] = [p.path, set.name]
                             }
                         }
                     }
@@ -1595,25 +1679,41 @@ allprojects {
                     (targets ?: []).each { target ->
                         kotlinModel(p, 'kotlin', 'target') {
                             def platform = target.platformType.toString().toLowerCase()
+                            def apiElements = null
+                            if (platform == 'jvm') {
+                                try {
+                                    apiElements = target.apiElementsConfigurationName
+                                } catch (MissingPropertyException ignored) {
+                                } catch (Throwable ignored) {
+                                }
+                                if (!apiElements) {
+                                    apiElements = 'jvmApiElements'
+                                }
+                            }
                             def mains = []
                             target.compilations.each { comp ->
                                 kotlinModel(p, kotlinNameOf { comp.defaultSourceSet.name }, 'compilation') {
                                     def name = comp.defaultSourceSet.name
                                     def config = comp.compileDependencyConfigurationName
-                                    sets[name] = [platform:platform, compilation:comp, classpath:config]
+                                    sets[name] = [
+                                        platform: platform,
+                                        compilation: comp,
+                                        classpath: config,
+                                        apiElements: apiElements,
+                                    ]
                                     (comp.allKotlinSourceSets ?: []).each { ss ->
                                         if (ss.name.startsWith('android') && platform.contains('android'))
                                             sets.putIfAbsent(ss.name, [platform:platform, classpath:config])
                                     }
                                     (comp.output?.classesDirs?.files ?: []).each { dir ->
-                                        outputOwners[dir.absolutePath] = [p.path, name]
+                                        outputOwners[vlieOutputKey(dir)] = [p.path, name]
                                     }
                                     def isMain = !(name =~ /(Test|TestFixtures)$/)
                                     if (platform.contains('android') && isMain) {
                                         // AGP hands a consumer the variant's class jars, not its classes directories.
                                         ['compile_library_classes_jar', 'runtime_library_classes_jar'].each { folder ->
                                             def dir = new File(p.buildDir, "intermediates/$folder/${comp.name}")
-                                            outputRoots.putIfAbsent(dir.absolutePath, [p.path, name])
+                                            outputRoots.putIfAbsent(vlieOutputKey(dir), [p.path, name])
                                         }
                                     }
                                     if (name.endsWith('Main') || (platform.contains('android') && isMain)) {
@@ -1635,7 +1735,8 @@ allprojects {
                                     names.contains('commonMain') ? 'commonMain' :
                                     (mains.findAll { m -> m.parents.every { !names.contains(it) } }
                                         .collect { it.name }.sort() ?: names.sort())[0])
-                                outputOwners.putIfAbsent(jar.asFile.absolutePath, [p.path, owner])
+                                outputOwners.putIfAbsent(vlieOutputKey(jar.asFile), [p.path, owner])
+                                vlieOutputArchives.putIfAbsent(vlieOutputKey(jar.asFile), artTask.name)
                             }
                         }
                     }
@@ -1685,6 +1786,7 @@ allprojects {
                         .relativize(proj.projectDir.toPath()).toString(),
                     coordinates: coordinatesOf(proj),
                     exported_classpath: [],
+                    exported_classpath_incomplete: false,
                     source_roots: [],
                     dependencies: [],
                     dependency_refs: [],
@@ -2025,44 +2127,132 @@ allprojects {
                 }
                 module.dependency_refs = module.dependency_refs.unique { "${it.ref}|${it.scope}" }
 
-                // Nested consumers see Gradle's ordered API variant.
+                def resolveExportedVariant = { conf ->
+                    def resolved = null
+                    def view = null
+                    def files = [] as LinkedHashSet
+                    def failed = false
+                    def error = null
+                    try {
+                        resolved = conf.resolvedConfiguration.lenientConfiguration
+                        if (resolved?.unresolvedModuleDependencies
+                                && !resolved.unresolvedModuleDependencies.isEmpty()) {
+                            failed = true
+                        }
+                    } catch (Throwable failure) {
+                        failed = true
+                        error = failure
+                    }
+                    try {
+                        view = conf.incoming.artifactView { it.lenient = true }
+                        if (view?.artifacts?.failures && !view.artifacts.failures.isEmpty()) {
+                            failed = true
+                        }
+                        files.addAll(view.files.files)
+                    } catch (Throwable failure) {
+                        failed = true
+                        if (error == null) {
+                            error = failure
+                        }
+                    }
+                    def entries = []
+                    def missingFiles = []
+                    files.each { f ->
+                        def owner = ownerOf(f)
+                        if (owner != null) {
+                            entries << [module: owner[0], compilation: owner[1]]
+                            return
+                        }
+                        if (!f.isFile() && !f.isDirectory()) {
+                            def p = f.toPath()
+                            def ownBuild = proj.rootProject.allprojects.any {
+                                p.startsWith(it.buildDir.toPath())
+                            }
+                            if (!ownBuild) {
+                                failed = true
+                                missingFiles << f
+                            }
+                            return
+                        }
+                        entries << [ref: internJar([
+                            id: f.absolutePath,
+                            group: '',
+                            artifact: f.name,
+                            version: '',
+                            path: f.absolutePath,
+                            scope: 'compile',
+                            direct: true,
+                        ])]
+                    }
+                    [
+                        conf: conf,
+                        resolved: resolved,
+                        view: view,
+                        entries: entries,
+                        missingFiles: missingFiles,
+                        complete: !failed,
+                        error: error,
+                    ]
+                }
+                def reportExportedFailures = { attempt ->
+                    if (attempt.complete) {
+                        return
+                    }
+                    module.exported_classpath_incomplete = true
+                    if (attempt.error != null && attempt.resolved == null && attempt.view == null) {
+                        vlieNoteResolutionError(
+                            proj.path,
+                            'exportedApi',
+                            attempt.conf.name,
+                            attempt.error
+                        )
+                    } else {
+                        vlieNoteConfigurationFailures(
+                            proj,
+                            'exportedApi',
+                            attempt.conf,
+                            attempt.resolved,
+                            attempt.view
+                        )
+                        if (attempt.error != null) {
+                            vlieNoteUnlessReported(
+                                proj.path,
+                                'exportedApi',
+                                attempt.conf.name,
+                                attempt.error
+                            )
+                        }
+                    }
+                    attempt.missingFiles.each { f ->
+                        vlieNoteMissingFile(proj, 'exportedApi', f)
+                    }
+                }
+
+                // Nested consumers see Gradle's ordered API variant, resolved
+                // through the owning project so its repositories apply.
                 if (useStandardSourceSets && !module.source_roots.isEmpty()) {
                     try {
-                        def apiConf = rootProject.configurations.detachedConfiguration(
-                            rootProject.dependencies.project(path: proj.path)
+                        def apiConf = proj.configurations.detachedConfiguration(
+                            proj.dependencies.project(path: proj.path)
                         )
                         apiConf.attributes.attribute(
                             org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
-                            rootProject.objects.named(
+                            proj.objects.named(
                                 org.gradle.api.attributes.Usage,
                                 org.gradle.api.attributes.Usage.JAVA_API
                             )
                         )
+                        def attempt = resolveExportedVariant(apiConf)
                         def exportedOrder = []
                         if (!compilationRoots['main'].isEmpty()) {
                             exportedOrder << [module: proj.path, compilation: 'main']
                         }
-                        apiConf.incoming.artifactView { it.lenient = true }.files.each { f ->
-                            def owner = ownerOf(f)
-                            if (owner != null) {
-                                exportedOrder << [module: owner[0], compilation: owner[1]]
-                                return
-                            }
-                            if (!f.isFile() && !f.isDirectory()) {
-                                return
-                            }
-                            exportedOrder << [ref: internJar([
-                                id: f.absolutePath,
-                                group: '',
-                                artifact: f.name,
-                                version: '',
-                                path: f.absolutePath,
-                                scope: 'compile',
-                                direct: true,
-                            ])]
-                        }
+                        exportedOrder.addAll(attempt.entries)
                         module.exported_classpath = exportedOrder.unique()
-                    } catch (Throwable ignored) {
+                        reportExportedFailures(attempt)
+                    } catch (Throwable failure) {
+                        module.exported_classpath_incomplete = true
+                        vlieNoteResolutionError(proj.path, 'exportedApi', 'apiElements', failure)
                     }
                 }
 
@@ -2105,7 +2295,7 @@ allprojects {
                                 return
                             }
                             def outputs = outputsOf(proj, other)
-                            ownOutputs.addAll(outputs.collect { it.absolutePath })
+                            ownOutputs.addAll(outputs.collect { vlieOutputKey(it) })
                             // JavaCompile may remove main or move it to the module path.
                             def onClasspath = outputs.any { out ->
                                 classpath?.contains(out) ||
@@ -2238,7 +2428,7 @@ allprojects {
                 }
 
                 module.dependency_refs = module.dependency_refs.findAll {
-                    !ownOutputs.contains(model.jar_pool[it.ref].path)
+                    !ownOutputs.contains(vlieOutputKey(new File(model.jar_pool[it.ref].path)))
                 }
 
                 def sourceConf = proj.configurations.findByName('compileClasspath')
@@ -2428,7 +2618,7 @@ allprojects {
                                 }
                                 return
                             }
-                            if (!f.exists() || ownOutputs.contains(f.absolutePath) || (friends.contains(f) && f.isDirectory()) ||
+                            if (!f.exists() || ownOutputs.contains(vlieOutputKey(f)) || (friends.contains(f) && f.isDirectory()) ||
                                 !(f.isDirectory() || f.name.endsWith('.jar') || f.name.endsWith('.klib'))) return
                             def idx = internJar([id:mid?.toString() ?: f.absolutePath,group:mid?.group ?: '',
                                 artifact:mid?.name ?: f.name,version:mid?.version ?: '',classifier:classifier,
@@ -2559,6 +2749,99 @@ allprojects {
                     }
                 }
                 }
+                // Nested consumers also see the JVM API variant of Kotlin
+                // Multiplatform producers (`jvmMain` / `jvmApiElements`).
+                if (module.exported_classpath.isEmpty()) {
+                    def jvmMainComp = module.compilations.find {
+                        it.name == 'main' && it.target_platform == 'jvm'
+                    } ?: module.compilations.find {
+                        it.name == 'jvmMain' && it.target_platform == 'jvm'
+                    } ?: module.compilations.find {
+                        it.target_platform == 'jvm' && !(it.name =~ /(Test|TestFixtures)$/)
+                    }
+                    if (jvmMainComp != null) {
+                        def primary = null
+                        def primarySetupError = null
+                        try {
+                            def apiConf = proj.configurations.detachedConfiguration(
+                                proj.dependencies.project(path: proj.path)
+                            )
+                            apiConf.attributes.attribute(
+                                org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
+                                proj.objects.named(
+                                    org.gradle.api.attributes.Usage,
+                                    org.gradle.api.attributes.Usage.JAVA_API
+                                )
+                            )
+                            try {
+                                apiConf.attributes.attribute(
+                                    org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                                    proj.objects.named(
+                                        org.gradle.api.attributes.java.TargetJvmEnvironment,
+                                        org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM
+                                    )
+                                )
+                            } catch (Throwable ignored) {
+                            }
+                            try {
+                                apiConf.attributes.attribute(
+                                    org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE,
+                                    proj.objects.named(
+                                        org.gradle.api.attributes.Category,
+                                        org.gradle.api.attributes.Category.LIBRARY
+                                    )
+                                )
+                            } catch (Throwable ignored) {
+                            }
+                            primary = resolveExportedVariant(apiConf)
+                        } catch (Throwable failure) {
+                            primarySetupError = failure
+                        }
+                        def fallback = null
+                        def apiElementsName = kotlinTargets[proj.path]?.get(jvmMainComp.name)?.apiElements
+                            ?: 'jvmApiElements'
+                        if ((primary == null || !primary.complete || primary.entries.isEmpty())
+                                && proj.configurations.findByName(apiElementsName)?.canBeConsumed) {
+                            try {
+                                def fallbackConf = proj.configurations.detachedConfiguration(
+                                    proj.dependencies.project(
+                                        path: proj.path,
+                                        configuration: apiElementsName
+                                    )
+                                )
+                                fallback = resolveExportedVariant(fallbackConf)
+                            } catch (Throwable ignored) {
+                            }
+                        }
+                        def chosen = null
+                        if (fallback != null && fallback.complete && !fallback.entries.isEmpty()) {
+                            chosen = fallback
+                        } else if (fallback != null && fallback.complete
+                                && (primary == null || !primary.complete)) {
+                            chosen = fallback
+                        } else if (primary != null && !primary.entries.isEmpty()) {
+                            chosen = primary
+                        } else if (fallback != null) {
+                            chosen = fallback
+                        } else {
+                            chosen = primary
+                        }
+                        def exportedOrder = [[module: proj.path, compilation: jvmMainComp.name]]
+                        if (chosen != null) {
+                            exportedOrder.addAll(chosen.entries)
+                            reportExportedFailures(chosen)
+                        } else if (primarySetupError != null) {
+                            module.exported_classpath_incomplete = true
+                            vlieNoteResolutionError(
+                                proj.path,
+                                'exportedApi',
+                                apiElementsName,
+                                primarySetupError
+                            )
+                        }
+                        module.exported_classpath = exportedOrder.unique()
+                    }
+                }
                 def compileJava = proj.tasks.findByName('compileJava')
                 if (compileJava) {
                     def args = vlieReadJavacArgs(proj, 'main', compileJava)
@@ -2614,6 +2897,7 @@ allprojects {
             } catch (Exception ignored) {
             }
 
+            vlieNoteAbsentOutputs(model.modules)
             model.modules.each { mod ->
                 def moduleFailures = vlieResolutionFailures[mod.id]
                 if (moduleFailures != null && !moduleFailures.isEmpty()) {

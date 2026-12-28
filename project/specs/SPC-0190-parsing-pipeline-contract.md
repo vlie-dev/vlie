@@ -2,7 +2,7 @@
 id: SPC-0190
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [REQ-1185, REQ-1186, REQ-1187, REQ-1188, REQ-1189, REQ-1190, REQ-1191]
 ---
@@ -98,8 +98,8 @@ Java `static final` field initializers, Kotlin `const val` initializers
 
 `crates/vlie-parser/src/queries.rs` (detailed in `SPC-0470`) exposes the
 pipeline to the rest of the workspace through `ParseResult`
-(`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and eight tracked queries:
-`diet_cst`, `full_cst`, `expanded_cst`, `lexer_diagnostics`,
+(`Arc<GreenNode>` plus `Arc<[Diagnostic]>`) and nine tracked queries:
+`lexed`, `diet_cst`, `full_cst`, `expanded_cst`, `lexer_diagnostics`,
 `parser_diagnostics`, `full_parser_diagnostics`,
 `syntax_check_diagnostics`, and `syntax_diagnostics`. Full-CST
 diagnostics (`syntax_check_diagnostics`, `syntax_diagnostics`) are
@@ -133,15 +133,16 @@ flowchart LR
 
 The first four stages run synchronously inside `parse_java`,
 `parse_java_at`, `parse_java_module`, and `parse_kotlin`; `TreeSink`
-constructs a second `TokenSource` over the same `&lex_output.tokens`
-slice to re-attach trivia in source order. Diet parse is a `ParseMode`,
-not a separate stage. For one edit inside an open document's body (the
-language server coalesces the ranged changes of a notification into one,
-`SPC-0260`) (`BLOCK`/`KT_BLOCK` in full mode, `BLOCK_STUB` or inline
-`KT_BLOCK` in diet mode), `queries::edit_open_document` and
-`parser/reparse.rs` re-lex and reparse only that body and splice it into
-the previous `GreenNode`, falling back to a full parse whenever the
-boundary check declines.
+constructs a second `TokenSource` over the same tokens to re-attach
+trivia in source order. The database queries run the lexer once, in
+`queries::lexed` (`SPC-0470`), and hand its result to the parser. Diet
+parse is a `ParseMode`, not a separate stage. For one edit inside an
+open document's body (the language server coalesces the ranged changes
+of a notification into one, `SPC-0260`) (`BLOCK`/`KT_BLOCK` in full
+mode, `BLOCK_STUB` or inline `KT_BLOCK` in diet mode),
+`queries::edit_open_document` and `parser/reparse.rs` re-lex and reparse
+only that body and splice it into the previous `GreenNode`, falling back
+to a full parse whenever the boundary check declines.
 
 Stage separation holds across the pipeline: lexers classify bytes
 without consulting grammar; the parser emits flat events without

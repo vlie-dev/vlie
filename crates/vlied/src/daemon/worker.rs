@@ -36,15 +36,7 @@ impl Worker {
         let linked = link.handoff();
         #[cfg(unix)]
         let linked = Handoff::default();
-        let handoff = Handoff {
-            client_build_id: Some(crate::BUILD_ID.to_owned()),
-            umask: call.umask,
-            stdout_terminal: Some(call.stdout_terminal),
-            daemon_process: Some(std::process::id()),
-            daemon_log: log.map(Path::to_path_buf),
-            request_id: Some(call.request_id.clone()),
-            ..linked
-        };
+        let handoff = worker_handoff(call, log, &linked);
         if !Path::new(&call.engine).is_absolute() {
             return Err(io::ErrorKind::InvalidInput.into());
         }
@@ -149,10 +141,51 @@ fn separate(command: &mut Command) {
     }
 }
 
+fn worker_handoff(call: &Call, log: Option<&Path>, linked: &Handoff) -> Handoff {
+    Handoff {
+        client_build_id: Some(crate::BUILD_ID.to_owned()),
+        client_process: linked.client_process,
+        interrupt_event: linked.interrupt_event,
+        umask: call.umask,
+        stdout_terminal: Some(call.stdout_terminal),
+        stderr_terminal: Some(call.stderr_terminal),
+        daemon_process: Some(std::process::id()),
+        daemon_log: log.map(Path::to_path_buf),
+        request_id: Some(call.request_id.clone()),
+    }
+}
+
 fn outcome(status: ExitStatus) -> Outcome {
     #[cfg(unix)]
     if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
         return Outcome::Signaled(signal);
     }
     Outcome::Exited(status.code().unwrap_or(2))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_handoff_forwards_stdout_and_stderr_terminal_state() {
+        for (stdout_terminal, stderr_terminal) in [(true, true), (true, false), (false, true)] {
+            let call = Call {
+                request_id: vlie::daemon::RequestId::generate(),
+                client_pid: std::process::id(),
+                engine: "/bin/vlied".into(),
+                args: vec!["check".into()],
+                path_map: Vec::new(),
+                directory: ".".into(),
+                environment: Vec::new(),
+                umask: Some(0o022),
+                stdout_terminal,
+                stderr_terminal,
+                one_stream: false,
+            };
+            let handoff = worker_handoff(&call, None, &Handoff::default());
+            assert_eq!(handoff.stdout_terminal, Some(stdout_terminal));
+            assert_eq!(handoff.stderr_terminal, Some(stderr_terminal));
+        }
+    }
 }

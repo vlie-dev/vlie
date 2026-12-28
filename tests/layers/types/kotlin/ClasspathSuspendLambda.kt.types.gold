@@ -1,0 +1,42 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun plainSuspend(): suspend () -> Int = suspend { 42 }
+
+fun sequenceBuilder(): Sequence<Int> = sequence {
+    yield(1)
+}
+
+fun recursiveBuilder(): DeepRecursiveFunction<Int, Int> = DeepRecursiveFunction<Int, Int> { n ->
+    if (n <= 1) 1 else n * callRecursive(n - 1)
+}
+
+## Inference: plainSuspend
+  143..146    " 42"                 Literal             Int
+  143..146    " 42"                 Block               Int
+  141..148    " { 42 }"             Lambda              suspend () -> Int
+  133..148    " suspend { 42 }"     Call                suspend () -> Int
+
+## Inference: sequenceBuilder
+  210..211    "1"                   Literal             Int
+  199..212    ""                    Call                Unit
+  199..212    ""                    Block               Unit
+  197..214    " {"                  Lambda              suspend () -> Unit
+  188..214    " sequence {"         Call                Sequence<Int>
+
+## Inference: recursiveBuilder
+  321..322    "n"                   Path                Int
+  325..327    " 1"                  Literal             Int
+  321..327    "n <= 1"              BinaryOp            Boolean
+  328..330    " 1"                  Literal             Int
+  335..337    " n"                  Path                Int
+  354..355    "n"                   Path                Int
+  357..359    " 1"                  Literal             Int
+  354..359    "n - 1"               BinaryOp            Int
+  339..360    " callRecursive(n - 1)"  Call                Int
+  335..360    " n * callRecursive(n - 1)"  BinaryOp            Int
+  312..360    ""                    If                  Int
+  312..360    ""                    Block               Int
+  305..362    " { n ->"             Lambda              suspend (Int) -> Int
+  273..362    " DeepRecursiveFunction<Int, Int> { n ->"  Call                DeepRecursiveFunction<Int, Int>

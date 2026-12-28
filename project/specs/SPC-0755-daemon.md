@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0722,
@@ -351,18 +351,21 @@ adjacent to sentence punctuation. Structured JSON records, SARIF
 documents, and GitLab Code Quality arrays retain source text and edit
 replacement text verbatim, including the compact JSON lines of SARIF and
 GitLab watches. Output files written by `check` carry the client's paths
-too. A confined worker validates both the report path and its parent
-directory before atomic replacement. For LSP the daemon assembles
-complete `Content-Length` frames even when an IPC chunk ends inside a
-header or body. It maps file URIs in both message values and object
-keys, including workspace edit maps, and recomputes the frame length.
-Legacy initialization `rootPath` is mapped. The scoped transport uses
-the connection to monitor the client and clears `initialize.processId`,
-because a container's process ID belongs to its own process namespace. A
-malformed or unauthorized path terminates the confined LSP session with
-an error. Virtual `vlie-lib:` URIs retain their library document
-identity. A confined client without `workspace.textDocumentContent`
-receives no library cache location.
+too. A confined worker translates the `--baseline` path and checks read
+authority before opening the report. Baseline matching uses the same
+client-side path and message spelling as JSON output. It validates both
+the output report path and its parent directory before atomic
+replacement. For LSP the daemon assembles complete `Content-Length`
+frames even when an IPC chunk ends inside a header or body. It maps file
+URIs in both message values and object keys, including workspace edit
+maps, and recomputes the frame length. Legacy initialization `rootPath`
+is mapped. The scoped transport uses the connection to monitor the
+client and clears `initialize.processId`, because a container's process
+ID belongs to its own process namespace. A malformed or unauthorized
+path terminates the confined LSP session with an error. Virtual
+`vlie-lib:` URIs retain their library document identity. A confined
+client without `workspace.textDocumentContent` receives no library cache
+location.
 
 ## Idle exit
 
@@ -464,10 +467,11 @@ is `command`, `lsp`, or `lsp-reconnect` and whose payload
 the client, the arguments after the program name, the declared path
 mappings, the working directory, the environment without
 `VLIE_DAEMON_TOKEN`, the umask on Unix, whether standard output is a
-terminal, and whether standard output and standard error are the same
-file. Arguments, paths, and variables needn't be Unicode. A string that
-is Unicode travels as text, which either kind of platform reads; one
-that isn't keeps its platform's bytes or code units.
+terminal, whether standard error is a terminal, and whether standard
+output and standard error are the same file. Arguments, paths, and
+variables needn't be Unicode. A string that is Unicode travels as text,
+which either kind of platform reads; one that isn't keeps its platform's
+bytes or code units.
 
 - **Output.** The daemon sends standard output and standard error as
   stream chunks of at most 64 KiB and the client writes each as it
@@ -655,7 +659,8 @@ snapshot handles. The workspace turn restores temporary disk and
 severity inputs even when the command fails.
 
 The daemon passes a worker the client's umask (`--client-umask`),
-whether its standard output is a terminal (`--client-terminal`), its own
+whether its standard output is a terminal (`--client-terminal`), whether
+its standard error is a terminal (`--client-stderr-terminal`), its own
 process ID (`--daemon-process`), and the call's correlation identifier
 (`--request-id`). A worker on Unix leads a process group of its own, so
 an interrupt also reaches the build tools it runs. It looks for its
@@ -1126,7 +1131,7 @@ refusal for the protocol is reported with both ranges. A client drops a
 connection accepted at a version outside its own range. The layouts of
 these two frames are the same at every version. The local endpoint
 requires an equal build ID; an address doesn't compare it. This build
-speaks version 7 only. `ipc_protocol_version` versions the channel
+speaks version 8 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 

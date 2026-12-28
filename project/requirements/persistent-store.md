@@ -174,7 +174,8 @@ only on a mismatch.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-store/tests/processes.rs,
+  crates/vlie-store/src/sys.rs]
 
 When reading the memory-mapped cache faults, the server MUST mark the
 cache corrupt rather than crash.

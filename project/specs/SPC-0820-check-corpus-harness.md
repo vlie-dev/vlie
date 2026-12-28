@@ -2,7 +2,7 @@
 id: SPC-0820
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0312,
@@ -191,11 +191,15 @@ they mutate shared Git, Maven, and Gradle caches:
   checkout rather than via baseline `excluded_paths` because its 28,000+
   intentionally invalid compiler diagnostic tests would otherwise still
   be parsed and analyzed, exhausting runner RAM and time; OpenJDK trees
-  keep only `src/` (JDK 9+) or `<component>/src/` (JDK 8) because jtreg
-  `test/` (compiled individually with intentional failures) and `make/`
-  are not module sources and more than double peak memory (25 GB with
-  jtreg versus ~9.8 GB source-only on `jdk25u`, exceeding 16 GB CI
-  runners).
+  keep only `src/` (JDK 9+) or `<component>/src/` (JDK 8), plus the make
+  files that hold the modules' javac options and exclusions:
+  `make/CompileJavaModules.gmk` for JDK 9–16 and
+  `make/modules/*/Java.gmk` from JDK 17. jtreg `test/` (compiled
+  individually with intentional failures) and the rest of `make/` (build
+  tools) are not module sources and more than double peak memory (25 GB
+  with jtreg versus ~9.8 GB source-only on `jdk25u`, exceeding 16 GB CI
+  runners). A cached sparse checkout of other paths than its model asks
+  for is replaced, as one of another commit is.
 - **Build-tool sync and staleness (`sync.rs`, `build.rs`, `REQ-3750`,
   `REQ-7057`).** For `Model::Sync` and `Model::SyncExcluding`, the
   corpus binary sends sync warnings to stderr at `warn` level.
@@ -258,12 +262,33 @@ they mutate shared Git, Maven, and Gradle caches:
   JDK's `release` `MODULES`, ordered `<os>/classes` (`linux` or
   `macosx`), `unix/classes`, `share/classes`, excluding
   `module-info.java`, `**/snippet-files/**`, and earlier-root duplicate
-  relative paths. `jdk.internal.vm.compiler` also excludes `*.test/**`,
-  `*.jtt/**`, and `*.microbenchmarks/**`; `jdk.incubator.vector` at Java
-  21+ passes `--enable-preview`. On macOS (`Os::Macos`),
-  `java.desktop`'s `unix/classes` includes X11 sources omitted by the
-  macOS JDK build, causing `javac` errors on macOS that do not occur on
-  Linux CI.
+  relative paths. `openjdk/make.rs` reads each module's settings from
+  the tree's make files: `<module>_ADD_JAVAC_FLAGS`,
+  `<module>_EXCLUDES`, and `<module>_EXCLUDE_FILES` in
+  `CompileJavaModules.gmk`, or `JAVAC_FLAGS`, `EXCLUDES`, and
+  `EXCLUDE_FILES` in `make/modules/<module>/Java.gmk`. `--add-exports`,
+  `--add-reads`, and `--enable-preview` join the module's compiler
+  arguments; other options, such as warnings, `-Xlint`, and doclint, are
+  ignored. An excluded directory leaves `<dir>/**` out of every root,
+  and an excluded file leaves out each path that ends with it, or only
+  the file the make file names under `$(TOPDIR)`; a `$(wildcard …)`
+  there leaves out what its pattern matches in that directory. A file
+  the build leaves out of one root hides no file of a later root. The
+  reader is not a make evaluator: it handles assignments, `+=`, line
+  continuations, comments, and conditionals, answering `isTargetOs` and
+  `isTargetOsType` for the host and reading other unassigned variables
+  in a condition as empty. It skips, with a note naming the module, an
+  exclusion or option value that only make can expand, the whole `$(…)`
+  expression with its arguments. A tree has no model when it is JDK 9–16
+  without `make/CompileJavaModules.gmk`, or JDK 17+ without any
+  `make/modules/*/Java.gmk`, or when a make file it holds can't be read.
+  `jdk.incubator.vector` at Java 21+ also passes `--enable-preview`,
+  which no make file states. A full evaluation would need a configured
+  build; the reader covers the pinned trees at the cost of missing a
+  setting that depends on the build configuration. The exclusions follow
+  the host: on macOS the make files leave the X11 directories of
+  `java.desktop` out of every root, and on Linux they leave out single
+  X11 files.
 - **JDK 8:** six unpatched component units (`corba`, `jaxp`, `jaxws`,
   `jdk`, `langtools`, `nashorn`) compile at `-source 8` against the
   matching JDK. The model puts each available archive from
@@ -324,6 +349,11 @@ they mutate shared Git, Maven, and Gradle caches:
   verdict and report while stderr carries progress
   (`[done/total] <name> (<secs>s elapsed)`) and timing so merging
   streams does not break byte stability.
+- With `VLIE_PHASES=1` and `--no-cache`, each project report records
+  `escaped_solver_state=<count>` from the engine's inference phase row
+  (SPC-0830). The count includes every type that fixup replaces with
+  `Error` in a release build. An unmeasured or cached check omits the
+  count.
 - **Peak RSS and crash capture (`rusage.rs`, `check.rs`, `REQ-7026`,
   `REQ-7042`).** `vlie check` runs under external `time`
   (`/usr/bin/time` first, then `PATH`; `-l` on BSD/macOS and `-v` on
@@ -380,6 +410,44 @@ Each entry records the observed location and diagnostic code. It carries
 no diagnostic message, compiler verdict, source construct, or
 attribution to the analyzer mechanism that caused it. The report derives
 per-code counts by counting every entry, including repeated identities.
+
+The `spring-integration` baseline records reviewed Kotlin callback and
+overload inference discrepancies. The `assertj` baseline records
+reviewed Java generic navigation and Kotlin callback inference
+discrepancies. The `spring-ai` baseline records reviewed Java covariant
+clone resolution and unchecked generic inference discrepancies.
+
+The committed baseline directories are the inventory of projects with
+baselines. A new or updated baseline requires a fresh measurement and a
+review of every counted error by code and cause. The pull request
+description links each group to an open tracked defect or a matching
+reference compiler verdict outside the baseline file. A project with any
+uncovered error remains pending. The update is followed by a comparison
+in the same measurement environment to verify the reviewed multiset.
+
+The Kotlin catalog includes a baseline for `village-dsl` containing the
+two unresolved member extension property accesses on an implicit
+dispatch receiver. The reference compiler accepts both accesses; the
+tracked resolution defect covers the residual diagnostics. The
+`kotlin-retry` baseline records 265 diagnostics: 257 restricted to
+Native source sets, two nested generic call inference errors, and six
+nullable-receiver diagnostics after guarded assignments. The Native
+declaration support, nested-call inference, and smart-cast defects each
+have tracked attribution. The `hamkrest` baseline records 12 diagnostics
+on recursive-bound call applicability, nullable extension selection,
+test assertion ambiguity, generic calls shadowed by a same-named member,
+and unbound callable reference attribution. The `svg-to-compose`
+baseline records two extension property diagnostics on Java flexible
+receiver types. The reference compiler accepts the source locations in
+both projects, and each residual cause has tracked attribution. The
+`kotlinx-knit` baseline records 41 diagnostics: 35 in Gradle build logic
+using SAM-with-receiver conversion, one unresolved reduction on a
+chained generic receiver, one captured-variable diagnostic on a non-null
+assertion, two unresolved properties on refined extension receivers, and
+two ambiguous JVM multifile test assertions. The reference compiler
+accepts the source locations with the modeled dependencies and
+applicable compiler plugin, and each residual cause has tracked
+attribution.
 
 Only `error`-severity diagnostics are tracked: the harness invokes
 `vlie check --limit 0 --min-severity error`, listing every error (the
@@ -485,9 +553,13 @@ corpus downloads or checks (`REQ-9401`).
    `vlie-corpus check-corpus --list --language <lang>` (filtering to
    `inputs.projects` or `all`).
 2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per
-   project):** installs `mise` tools (`java`, `gradle`, `maven`, plus
-   `kotlin` for Kotlin and Mixed), runs `vlie-corpus corpus toolchains`,
-   runs
+   project):** for `java` runs other than projects whose sync runs an
+   Android Gradle subproject or nested build (`commonmark-java`,
+   `grpc-java`, `nullaway`), frees the runner's preinstalled Android SDK
+   (~10 GB) for extra disk space while keeping it for `kotlin`, `mixed`,
+   and those Android-bearing Java projects (`REQ-7079`); installs `mise`
+   tools (`java`, `gradle`, `maven`, plus `kotlin` for Kotlin and
+   Mixed), runs `vlie-corpus corpus toolchains`, runs
    `check-corpus --project <p> --vlie target/release/vlie --no-cache`,
    and uploads the run artifact and log.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`

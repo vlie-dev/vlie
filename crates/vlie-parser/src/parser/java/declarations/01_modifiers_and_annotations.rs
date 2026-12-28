@@ -95,6 +95,10 @@ pub(crate) fn parse_annotation_elements(p: &mut Parser) {
         // Key-value pairs
         parse_annotation_elem(p);
         while p.eat(SyntaxKind::COMMA) {
+            if p.at(SyntaxKind::R_PAREN) {
+                p.error_diagnostic(DiagnosticKind::JExpectedExpr);
+                break;
+            }
             parse_annotation_elem(p);
         }
     } else if p.at(SyntaxKind::IDENT)

@@ -10,7 +10,8 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 
 use vlie_common::{
-    Category, ContentHash, FileId, Language, Severity, SourceOrigin, TargetVersions,
+    Category, ContentHash, DiagnosticGroup, FileId, Language, Severity, SourceOrigin,
+    TargetVersions,
 };
 
 #[salsa::input]
@@ -305,6 +306,16 @@ pub struct DiagnosticsConfig {
     #[default]
     #[returns(clone)]
     pub lint_generated: bool,
+    /// `.vlie.toml`'s `[lint.rules."<code>"]` per-rule parameters, keyed by
+    /// rule code and then parameter name.
+    #[default]
+    #[returns(ref)]
+    pub rule_params: BTreeMap<SmolStr, BTreeMap<SmolStr, vlie_common::RuleParamValue>>,
+    /// `.vlie.toml`'s `[lint.groups]` overrides (`None` disables the group,
+    /// `Some(level)` enables and sets its severity).
+    #[default]
+    #[returns(ref)]
+    pub group_overrides: BTreeMap<DiagnosticGroup, Option<Severity>>,
 }
 
 impl DiagnosticsConfig {
@@ -327,6 +338,7 @@ impl DiagnosticsConfig {
         self.set_severity_overrides(db).to(overrides);
         self.set_disabled_rules(db).to(BTreeSet::new());
         self.set_disabled_categories(db).to(BTreeSet::new());
+        self.set_group_overrides(db).to(BTreeMap::new());
         self.set_lint_enabled(db).to(true);
         self.set_min_severity(db).to(None);
         self.set_lint_generated(db).to(true);
@@ -335,8 +347,8 @@ impl DiagnosticsConfig {
     /// Whether the check that reports `kind` runs under this config, in a
     /// file where `kind`'s level before any override is `base`: its severity
     /// resolves to a level, that level is at least `min_severity`, and either
-    /// `[lint.rules]` names the code or `lint_on` says the compilation's javac
-    /// enables its lint category.
+    /// `[lint.rules]` names the code, a `[lint.groups]` level enables it, or
+    /// `lint_on` says the compilation's javac enables its lint category.
     pub fn runs(
         self,
         db: &dyn crate::Db,
@@ -348,8 +360,16 @@ impl DiagnosticsConfig {
         let Some(severity) = self.resolve_severity_in(db, kind, base, origin()) else {
             return false;
         };
+        let enabled_by_config = self.severity_overrides(db).contains_key(kind.code())
+            || matches!(
+                vlie_common::SeverityOverrides::resolve_group_setting(
+                    self.group_overrides(db),
+                    kind
+                ),
+                Some(Some(_))
+            );
         self.min_severity(db).is_none_or(|floor| severity <= floor)
-            && (self.severity_overrides(db).contains_key(kind.code()) || lint_on())
+            && (enabled_by_config || lint_on())
     }
 
     /// Resolves the effective severity for `kind` against this config, in a
@@ -380,6 +400,7 @@ impl DiagnosticsConfig {
             disabled_categories: self.disabled_categories(db),
             severity_overrides: self.severity_overrides(db),
             category_overrides: self.category_overrides(db),
+            group_overrides: self.group_overrides(db),
             lint_enabled: self.lint_enabled(db),
             lint_default_severity: self.lint_default_severity(db),
             // Read only where it decides, so a written file's queries don't

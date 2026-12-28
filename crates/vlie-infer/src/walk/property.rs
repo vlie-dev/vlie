@@ -112,6 +112,13 @@ pub(super) fn assigned_type<'db>(
                         ctx.in_progress.path_resolutions.insert(target, property);
                         ty
                     }
+                    ImplicitProperty::Extension(property) => {
+                        property.check_dispatch(ctx, target);
+                        ctx.in_progress
+                            .path_resolutions
+                            .insert(target, property.name);
+                        property.ty
+                    }
                     ImplicitProperty::Java(property) => property.ty(ctx),
                 }))
             } else {

@@ -32,8 +32,28 @@ with deterministic, validated workspace edits.
   tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
 
 When Vlie reports a Kotlin compiler-level error or warning, the report
 MUST agree with the Kotlin specification on whether the code is in

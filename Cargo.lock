@@ -4687,6 +4687,7 @@ name = "vlie-def"
 version = "0.0.4-pre-alpha"
 dependencies = [
  "base64",
+ "inventory",
  "md-5",
  "parking_lot 0.13.0",
  "rkyv",
@@ -4925,6 +4926,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "smol_str",
  "tempfile",
  "thiserror",
  "toml",
@@ -4942,6 +4944,7 @@ name = "vlie-resolve"
 version = "0.0.4-pre-alpha"
 dependencies = [
  "expect-test",
+ "inventory",
  "la-arena",
  "parking_lot 0.13.0",
  "rkyv",
@@ -5230,17 +5233,25 @@ dependencies = [
  "anyhow",
  "base64",
  "clap",
+ "flate2",
  "jiff",
+ "oneyaml",
  "percent-encoding",
+ "pulldown-cmark",
  "regex",
  "semver",
  "serde",
  "serde_json",
  "sha1",
+ "sha2",
+ "tar",
  "tempfile",
  "toml",
  "ungrammar",
+ "url",
  "uuid",
+ "which",
+ "zip",
 ]
 
 [[package]]

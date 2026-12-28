@@ -1,0 +1,110 @@
+{
+  "entries": [
+    {
+      "file": "kotlin-sqlobject/src/main/kotlin/org/jdbi/v3/sqlobject/kotlin/KotlinSqlObjectPlugin.kt",
+      "line": 35,
+      "code": "K10006"
+    },
+    {
+      "file": "kotlin-sqlobject/src/main/kotlin/org/jdbi/v3/sqlobject/kotlin/KotlinSqlObjectPlugin.kt",
+      "line": 36,
+      "code": "K10006"
+    },
+    {
+      "file": "kotlin-sqlobject/src/test/kotlin/org/jdbi/v3/sqlobject/kotlin/TestIssue2961.kt",
+      "line": 106,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 59,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 146,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 153,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 153,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 154,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 218,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 257,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 301,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 303,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 321,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 323,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 323,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 342,
+      "code": "K19009"
+    },
+    {
+      "file": "kotlin/src/main/kotlin/org/jdbi/v3/core/kotlin/KotlinMapper.kt",
+      "line": 360,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
+      "line": 177,
+      "code": "K06008"
+    },
+    {
+      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/Jdbi858ExtensionsTest.kt",
+      "line": 206,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/Jdbi858ExtensionsTest.kt",
+      "line": 233,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "eaf16d73cfd4e4e2f51c7b608dd4fad0",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}

@@ -15,7 +15,6 @@ mod generics;
 mod inheritance;
 mod modifiers;
 mod operators;
-mod optin;
 mod receivers;
 mod redeclaration;
 mod redundant;
@@ -73,7 +72,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(operators::KotlinOperatorArityCheck),
             Box::new(operators::KotlinCompareToOperatorCheck),
             Box::new(operators::KotlinInfixModifierCheck),
-            Box::new(optin::KotlinOptInUsageCheck),
             Box::new(redundant::KotlinRedundantReturnUnitTypeCheck),
             Box::new(redundant::KotlinRedundantSetterParameterTypeCheck),
         ]

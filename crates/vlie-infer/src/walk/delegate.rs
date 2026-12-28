@@ -329,7 +329,7 @@ fn record_delegate_operators<'db>(
 /// How many extension functions of source files `name` means at the expression
 /// `at`, whatever their receivers.
 fn extensions_named<'db>(ctx: &InferenceContext<'db>, at: ExprId<'db>, name: &str) -> usize {
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     let scope = scopes.expr_scopes.get(&at).copied().unwrap_or(scopes.root);
     vlie_resolve::resolve_callee_in_body(
         ctx.db,
@@ -338,7 +338,7 @@ fn extensions_named<'db>(ctx: &InferenceContext<'db>, at: ExprId<'db>, name: &st
         &ctx.bwsm,
         scope,
         name,
-        &crate::InferredSupertypes,
+        &ctx.resolution_facts(),
     )
     .iter()
     .filter(|found| {

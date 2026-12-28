@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a9a9691482e9facd UNRESOLVED_REFERENCE@6:22
+//! tests: K15001 unresolved-call
+@RequiresOptIn
+annotation class Unstable
+
+fun compute(): Int = missingHelper()
+                  // ^^^^^^^^^^^^^^^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missingHelper'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:22..6:37    "missingHelper()"

@@ -23,6 +23,7 @@ use crate::bootstrap::{
 };
 use crate::delta::UnchangedFileStats;
 use crate::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
+use crate::working_set::{RootModules, WorkingSet};
 
 pub(super) struct FastAttachFile {
     pub(super) file_id: FileId,
@@ -49,6 +50,7 @@ pub(super) struct FastAttach {
     pub(super) module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
     pub(super) synced: bool,
     pub(super) model_warning: Option<String>,
+    pub(super) working_set: WorkingSet,
     pub(super) base_root: PathBuf,
     pub(super) layout_header: SourceLayout,
     pub(super) source_root_rels: Vec<PathBuf>,
@@ -195,6 +197,7 @@ pub(super) fn try_fast_rebase_attach(
             module_dependencies: template.module_dependencies.clone(),
             synced: template.synced,
             model_warning: resolved.model_warning,
+            working_set: resolved.working_set,
             base_root: base.root.clone(),
             layout_header: template.layout_header.clone(),
             source_root_rels: target_source_root_rels,
@@ -233,6 +236,7 @@ pub(super) fn apply_fast_attach<D: Db>(
         module_dependencies,
         synced,
         model_warning,
+        working_set,
         base_root,
         layout_header,
         source_root_rels,
@@ -264,6 +268,8 @@ pub(super) fn apply_fast_attach<D: Db>(
         .module_assignments()
         .map(|ma| ma.by_file(db).clone())
         .unwrap_or_default();
+    let mut root_modules: FxHashMap<FileId, Option<smol_str::SmolStr>> =
+        FxHashMap::with_capacity_and_hasher(files.len(), Default::default());
     let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
         .file_compilations()
         .map(|fc| fc.by_file(db).clone())
@@ -328,6 +334,7 @@ pub(super) fn apply_fast_attach<D: Db>(
         if let Some(module) = &file.module {
             assignments.insert(file_id, module.clone());
         }
+        root_modules.insert(file_id, file.module.clone());
         if let Some(compilation) = &file.compilation {
             by_file.insert(file_id, compilation.clone());
         }
@@ -411,6 +418,8 @@ pub(super) fn apply_fast_attach<D: Db>(
             files_indexed: file_ids,
             model_warning,
             layout,
+            working_set,
+            file_modules: RootModules::from_map(root_modules),
         },
         sibling_base,
         retention,

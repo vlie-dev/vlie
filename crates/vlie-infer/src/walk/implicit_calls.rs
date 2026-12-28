@@ -297,7 +297,7 @@ fn local_uses<'db>(
         .filter_map(|(id, expr)| {
             let used = match expr {
                 Expr::Path(_) if !compound_targets.contains(&id) => {
-                    let binding = crate::refinements::resolve_local(id, body, ctx.scopes())?;
+                    let binding = ctx.resolve_local(id)?;
                     locals
                         .contains_key(&binding)
                         .then_some(Use::Read(binding))?
@@ -327,7 +327,7 @@ fn local_uses<'db>(
                         scope,
                         method_name,
                         Namespace::Value,
-                        &crate::InferredSupertypes,
+                        &ctx.resolution_facts(),
                     );
                     Use::Call(local(&found)?)
                 }

@@ -20,9 +20,9 @@ use vlie_common::{Diagnostic, DiagnosticKind, JavacStage};
 use vlie_salsa::{Db, Language, SourceFile};
 
 use crate::analysis::{ParentMap, builtin_syntax_checks, run_enabled_checks};
-use crate::{
-    ParseMode, SyntaxNode as ParserSyntaxNode, parse_java_at, parse_kotlin, parse_kotlin_script,
-};
+use crate::lexer::Lexed;
+use crate::parser::{parse_java_at_lexed, parse_kotlin_lexed, parse_kotlin_script_lexed};
+use crate::{ParseMode, SyntaxNode as ParserSyntaxNode};
 
 /// Result of a parse query: a green tree plus parser diagnostics.
 ///
@@ -65,13 +65,42 @@ impl ParseResult {
     }
 }
 
-fn run_parser(path: &str, content: &str, language: Language, mode: ParseMode) -> ParseResult {
+/// The one lex of a file's current text, which [`lexer_diagnostics`],
+/// [`diet_cst`] and [`full_cst`] share (REQ-6215). A body reparse lexes only
+/// its own slice and doesn't read it.
+#[salsa::tracked(lru = 128, returns(clone))]
+fn lexed(db: &dyn Db, file: SourceFile) -> Lexed {
+    lex_text(file.content(db), file.language(db))
+}
+
+fn lex_text(content: &str, language: Language) -> Lexed {
+    match language {
+        Language::Java => crate::lexer::java::token_stream(content).into(),
+        Language::Kotlin | Language::KotlinScript => {
+            crate::lexer::kotlin::token_stream(content).into()
+        }
+        Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => {
+            Lexed::empty()
+        }
+    }
+}
+
+/// Parse `file`'s current text in `mode` from its shared lex.
+fn run_parser(db: &dyn Db, file: SourceFile, mode: ParseMode) -> ParseResult {
+    // Read the lex outside the parsing span, which times the parser alone.
+    let lexed = lexed(db, file);
     match mode {
         ParseMode::Full => crate::counters::FULL_PARSES.incr(),
         ParseMode::Diet => crate::counters::DIET_PARSES.incr(),
     }
     vlie_common::phase_spans::phase_span(AnalysisPhase::Parsing, || {
-        parse_text(path, content, language, mode)
+        parse_lexed(
+            file.path(db),
+            file.content(db),
+            &lexed,
+            file.language(db),
+            mode,
+        )
     })
 }
 
@@ -79,17 +108,28 @@ fn run_parser(path: &str, content: &str, language: Language, mode: ParseMode) ->
 /// named `module-info.java` takes the module entry point, in either mode
 /// (REQ-9002). A language Vlie has no parser for gives [`ParseResult::empty`].
 pub fn parse_text(path: &str, content: &str, language: Language, mode: ParseMode) -> ParseResult {
+    parse_lexed(path, content, &lex_text(content, language), language, mode)
+}
+
+/// [`parse_text`] over `lexed`, the lex of `content` in `language`.
+fn parse_lexed(
+    path: &str,
+    content: &str,
+    lexed: &Lexed,
+    language: Language,
+    mode: ParseMode,
+) -> ParseResult {
     match language {
         Language::Java => {
-            let parse = parse_java_at(path, content, mode);
+            let parse = parse_java_at_lexed(path, content, lexed, mode);
             ParseResult::new(parse.green().clone(), parse.errors().into())
         }
         Language::Kotlin => {
-            let parse = parse_kotlin(content, mode);
+            let parse = parse_kotlin_lexed(content, lexed, mode);
             ParseResult::new(parse.green().clone(), parse.errors().into())
         }
         Language::KotlinScript => {
-            let parse = parse_kotlin_script(content, mode);
+            let parse = parse_kotlin_script_lexed(content, lexed, mode);
             ParseResult::new(parse.green().clone(), parse.errors().into())
         }
         Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => {
@@ -107,9 +147,9 @@ fn sorted(mut diagnostics: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
 
 /// Lexer-emitted diagnostics for a file.
 ///
-/// Lexing is identical for diet and full parse modes, so this query re-lexes
-/// independently rather than reading either parse query's output. It is the
-/// cheapest diagnostic phase and is safe to run for every file, including
+/// Lexing is identical for diet and full parse modes, so this query reads the
+/// lex both of them parse from rather than either parse query's output. It is
+/// the cheapest diagnostic phase and is safe to run for every file, including
 /// background indexing.
 ///
 /// A Java file's byte sequences its encoding couldn't map come first, as
@@ -119,28 +159,20 @@ fn sorted(mut diagnostics: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
 /// the U+FFFD in code, isn't reported (REQ-4076).
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn lexer_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
-    let content = file.content(db);
-    let diagnostics = match file.language(db) {
-        Language::Java => {
-            let lexed = crate::lexer::java::token_stream(content).diagnostics;
-            match file.undecodable(db) {
-                Some(undecodable) => with_undecodable(&undecodable, lexed),
-                None => lexed,
-            }
-        }
-        Language::Kotlin | Language::KotlinScript => {
-            crate::lexer::kotlin::token_stream(content).diagnostics
-        }
-        Language::Unknown | Language::Scala | Language::Groovy | Language::Clojure => Vec::new(),
-    };
-    Arc::from(diagnostics)
+    let diagnostics = lexed(db, file).diagnostics;
+    if file.language(db) == Language::Java
+        && let Some(undecodable) = file.undecodable(db)
+    {
+        return Arc::from(with_undecodable(&undecodable, &diagnostics));
+    }
+    diagnostics
 }
 
 /// `J00033` for each of `undecodable`'s sequences, then each of `lexed`
 /// except an error at a position a sequence is reported at.
 fn with_undecodable(
     undecodable: &vlie_common::Undecodable,
-    lexed: Vec<Diagnostic>,
+    lexed: &[Diagnostic],
 ) -> Vec<Diagnostic> {
     let replacement = TextSize::of('\u{FFFD}');
     let mut diagnostics: Vec<Diagnostic> = undecodable
@@ -157,10 +189,15 @@ fn with_undecodable(
         .collect();
     // The sequences are in text order, so their starts are sorted.
     let reported: Vec<TextSize> = diagnostics.iter().map(|d| d.range.start()).collect();
-    diagnostics.extend(lexed.into_iter().filter(|d| {
-        d.kind.default_severity() != vlie_common::Severity::Error
-            || reported.binary_search(&d.range.start()).is_err()
-    }));
+    diagnostics.extend(
+        lexed
+            .iter()
+            .filter(|d| {
+                d.kind.default_severity() != vlie_common::Severity::Error
+                    || reported.binary_search(&d.range.start()).is_err()
+            })
+            .cloned(),
+    );
     diagnostics
 }
 
@@ -324,7 +361,7 @@ pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     {
         return parse;
     }
-    run_parser(path, content, language, ParseMode::Diet)
+    run_parser(db, file, ParseMode::Diet)
 }
 
 /// Full-parse a source file (complete CST with all method bodies).
@@ -351,7 +388,7 @@ pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
                 {
                     return parse;
                 }
-                run_parser(path, content, language, ParseMode::Full)
+                run_parser(db, file, ParseMode::Full)
             })
         })
 }
@@ -520,6 +557,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     let Some(others) = budget.capacity(128, 8) else {
         return;
     };
+    lexed::set_lru_capacity(db, others);
     lexer_diagnostics::set_lru_capacity(db, others);
     parser_diagnostics::set_lru_capacity(db, others);
     full_parser_diagnostics::set_lru_capacity(db, others);
@@ -606,6 +644,46 @@ mod tests {
         assert!(result.cst().text().to_string().contains("bar"));
     }
 
+    /// REQ-6215: the lexer diagnostics and both parse modes share one lex of
+    /// each revision of a file.
+    #[test]
+    fn a_revision_is_lexed_once_for_diagnostics_and_both_parses() {
+        let logs = Arc::default();
+        let mut db = VlieDatabase::with_logs(Arc::clone(&logs));
+        db.set_availability(AvailabilityLevel::FullyParsed);
+        for (index, (language, first, second)) in [
+            (Language::Java, "class A {}", "class A { '' }"),
+            (Language::Kotlin, "class A", "class A { val c = '' }"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let file_id = vlie_common::FileId::new(index as u32);
+            let file = SourceFile::new(
+                &db,
+                file_id,
+                Arc::from(first),
+                ContentHash::of(first),
+                language,
+                smol_str::SmolStr::default(),
+            );
+            db.insert_file(file_id, file);
+            for text in [first, second] {
+                file.set_content(&mut db).to(Arc::from(text));
+                *logs.lock() = Some(Vec::new());
+
+                let lexer = lexer_diagnostics(&db, file);
+                diet_cst(&db, file);
+                full_cst(&db, file);
+
+                let events = logs.lock().take().unwrap_or_default();
+                let lexes = events.iter().filter(|e| e.contains("lexed(")).count();
+                assert_eq!(lexes, 1, "input: {language:?} {text:?}: {events:?}");
+                assert_eq!(lexer.is_empty(), text == first, "input: {text:?}");
+            }
+        }
+    }
+
     #[test]
     fn expand_macros_passthrough() {
         let mut db = setup_db();
@@ -681,8 +759,8 @@ mod tests {
     #[test]
     fn parse_result_equality_is_structural() {
         let source = "package com.example; public class Foo {}";
-        let result1 = run_parser("A.java", source, Language::Java, ParseMode::Diet);
-        let result2 = run_parser("A.java", source, Language::Java, ParseMode::Diet);
+        let result1 = parse_text("A.java", source, Language::Java, ParseMode::Diet);
+        let result2 = parse_text("A.java", source, Language::Java, ParseMode::Diet);
 
         // Two independent parses of identical source must compare equal so that
         // Salsa can backdate the memoized value without propagating invalidation.
@@ -693,9 +771,9 @@ mod tests {
 
         // A whitespace-only change must also compare equal (diet parse elides bodies).
         let source_ws = "package com.example; public class Foo {   }";
-        let result3 = run_parser("A.java", source_ws, Language::Java, ParseMode::Diet);
+        let result3 = parse_text("A.java", source_ws, Language::Java, ParseMode::Diet);
         // Diet parse may or may not consider whitespace — at minimum, same source = same tree.
-        let result4 = run_parser("A.java", source_ws, Language::Java, ParseMode::Diet);
+        let result4 = parse_text("A.java", source_ws, Language::Java, ParseMode::Diet);
         assert_eq!(
             result3, result4,
             "same whitespace source must produce equal ParseResult"

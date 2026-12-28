@@ -14,14 +14,14 @@ use super::{Nullability, TypeRef};
 
 pub(super) struct ValueClasses<'a> {
     db: &'a dyn Db,
-    header: std::sync::Arc<crate::item_tree::FileHeader>,
+    file: vlie_salsa::FileId,
 }
 
 impl<'a> ValueClasses<'a> {
     pub(super) fn new(db: &'a dyn Db, file: SourceFile) -> Self {
         Self {
             db,
-            header: crate::queries::file_header(db, file),
+            file: file.file_id(db),
         }
     }
 
@@ -30,8 +30,8 @@ impl<'a> ValueClasses<'a> {
         let TypeRef::Named { nullable, .. } = ty else {
             return None;
         };
-        let tid = crate::decl_provider::resolve_type_ref_to_id(self.db, &self.header, ty, &[])?;
-        let view = crate::ClassViewKey::of_file(self.db, self.header.file).declared();
+        let tid = crate::declaration_resolver::class_named(self.db, self.file, &[], ty)?;
+        let view = crate::ClassViewKey::of_file(self.db, self.file).declared();
         let inner = crate::type_decl_in(self.db, view, tid).value_class_representation(self.db)?;
         let fqn = tid.fqn(self.db);
         let name = if fqn.package.is_empty() {

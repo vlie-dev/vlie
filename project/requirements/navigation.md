@@ -658,7 +658,7 @@ up to 2), and camel-case subsequence matching, ranked by relevance.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/workspace_symbols.rs,
-  crates/vlie-def/src/source_callables.rs]
+  crates/vlie-resolve/tests/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be
 rebuilt, leaving library symbol indexes untouched.

@@ -245,7 +245,11 @@ fn early_instance_member_uses<'db>(
             } else {
                 matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
             };
-            kind_matches && !m.modifiers.contains(vlie_def::Modifiers::STATIC)
+            kind_matches
+                && !m.modifiers.contains(vlie_def::Modifiers::STATIC)
+                // Private members are not inherited (JLS 8.2); a private
+                // member selected in an enclosing class uses that instance.
+                && (owner == class || m.visibility != vlie_def::Visibility::Private)
         })
     };
     for (expr_id, expr) in bwsm.body.exprs.iter() {
@@ -336,7 +340,7 @@ fn early_instance_member_uses<'db>(
             };
             (member.owner, member.index)
         } else {
-            let resolved = vlie_resolve::resolve_name_in_body(
+            let resolved = vlie_infer::resolve_name_in_body(
                 db,
                 &fim,
                 func,
@@ -344,7 +348,7 @@ fn early_instance_member_uses<'db>(
                 scope,
                 name.as_str(),
                 vlie_resolve::Namespace::Value,
-                &vlie_infer::InferredSupertypes,
+                &vlie_infer::InferredFacts,
             );
             let Some(&vlie_resolve::ResolvedName::Member {
                 owner,

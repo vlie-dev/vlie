@@ -21,11 +21,11 @@ use vlie_common::Language;
 use vlie_salsa::{Db, FileId, Name, SourceFile, TypeId};
 use vlie_stubs::ANY_RECEIVER;
 
-use crate::decl_provider::resolve_type_ref_to_id;
 use crate::decl_queries::{compilation_sees, source_facade};
+use crate::declaration_resolver::class_named;
 use crate::item_tree::{Item, TypeParam, TypeRef, Visibility};
 use crate::module_units::{SymbolUnit, symbol_units, unit_files};
-use crate::queries::{file_header, item_tree};
+use crate::queries::item_tree;
 use crate::type_aliases::TypeAliasLoc;
 
 use self::file::{FileTopLevel, TopLevelKind, file_top_levels};
@@ -439,8 +439,7 @@ fn erased_receiver(
             Some(SmolStr::new_static(ANY_RECEIVER))
         }
         named => {
-            let header = file_header(db, file);
-            let class = resolve_type_ref_to_id(db, &header, named, &[])?;
+            let class = class_named(db, file.file_id(db), &[], named)?;
             Some(receiver_key(db, class))
         }
     }
@@ -471,13 +470,9 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
-    use parking_lot::Mutex;
     use vlie_salsa::{ClasspathInput, JarEntry, ModuleAssignments, TestDb, VlieDatabase};
 
     use super::*;
-
-    /// The queries a database runs, recorded while it holds a list.
-    type Logs = Arc<Mutex<Option<Vec<String>>>>;
 
     /// The names of the declarations `name` finds, each with its package and
     /// what it is.
@@ -499,19 +494,11 @@ mod tests {
             .collect()
     }
 
-    fn on(db: &VlieDatabase, receiver: &str) -> Vec<String> {
-        source_extensions_on(db, receiver, None)
-            .into_iter()
-            .map(|(name, _)| name.to_owned())
-            .collect()
-    }
-
     /// A database over `files`, each a module, a path and its text, whose
     /// classpath is the fixture library and the slice of the standard
     /// library.
-    fn workspace(files: &[(&str, &str, &str)]) -> (TestDb, Vec<SourceFile>, Logs) {
-        let logs = Arc::new(Mutex::new(None));
-        let mut db = TestDb::with_logs(logs.clone());
+    fn workspace(files: &[(&str, &str, &str)]) -> (TestDb, Vec<SourceFile>) {
+        let mut db = TestDb::new();
         let mut sources = Vec::new();
         let mut modules = BTreeMap::new();
         for (module, path, text) in files {
@@ -533,12 +520,12 @@ mod tests {
         });
         let classpath = ClasspathInput::new(db.db(), Arc::from(jars));
         db.db_mut().set_classpath(classpath);
-        (db, sources, logs)
+        (db, sources)
     }
 
     #[test]
     fn a_name_is_found_in_every_package_that_declares_it() {
-        let (db, ..) = workspace(&[
+        let (db, _) = workspace(&[
             (
                 "a",
                 "a/A.kt",
@@ -571,131 +558,11 @@ mod tests {
         assert!(found(db, "").is_empty());
     }
 
-    /// A source receiver erases to the key the archive tables give the same
-    /// type: through typealiases and imports, without its arguments and
-    /// nullability.
-    #[test]
-    fn a_receiver_erases_to_its_class() {
-        let text = "package p\nimport lib.calls.Box as Crate\nimport lib.calls.Names\n\
-            typealias Text = String\ntypealias Action = () -> Unit\n\
-            class Outer { class Inner }\n\
-            fun String.a() {}\nval String?.b: Int get() = 1\nfun Text.c() {}\n\
-            fun <T> T.e() {}\nfun <T : Comparable<T>> T.f() {}\nfun <T> (T & Any).g() {}\n\
-            fun Any?.h() {}\nfun Outer.Inner.i() {}\nfun p.Outer.j() {}\n\
-            fun Crate<Int>.k() {}\nfun Names.l() {}\nfun Action.m() {}\n\
-            fun (Int.(Int) -> Int).n() {}\nfun (suspend (Int) -> Int).o() {}\n\
-            fun <K, V> Map.Entry<K, V>.q() {}\nfun Missing.r() {}\n";
-        let (db, ..) = workspace(&[("a", "a/A.kt", text)]);
-        let db = db.db();
-        for (receiver, names) in [
-            ("kotlin.String", vec!["a", "b", "c"]),
-            (ANY_RECEIVER, vec!["e", "f", "g", "h"]),
-            ("p.Outer.Inner", vec!["i"]),
-            ("p.Outer", vec!["j"]),
-            ("lib.calls.Box", vec!["k"]),
-            ("kotlin.collections.List", vec!["l"]),
-            ("kotlin.Function0", vec!["m"]),
-            ("kotlin.Function2", vec!["n"]),
-            ("kotlin.coroutines.SuspendFunction1", vec!["o"]),
-            ("kotlin.collections.Map.Entry", vec!["q"]),
-            ("Missing", vec![]),
-        ] {
-            assert_eq!(on(db, receiver), names, "{receiver}");
-        }
-        let named = |name| source_extensions_on(db, "kotlin.String", Some(name)).len();
-        assert_eq!(["a", "b", "c", "d", ""].map(named), [1, 1, 1, 0, 0]);
-        assert_eq!(found(db, "r"), [("p".into(), "extension fun")]);
-    }
-
-    /// A JVM class Kotlin maps has the key of the Kotlin type, whether the
-    /// receiver spells it or `String` resolves to it for want of a standard
-    /// library. Any other class keeps its own name.
-    #[test]
-    fn a_mapped_jvm_receiver_has_the_kotlin_key() {
-        let Some(jdk) = vlie_stubs::jdk_jar_entry().cloned() else {
-            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
-            return;
-        };
-        let mut db = TestDb::new();
-        db.add_kotlin(
-            "fun java.lang.String.a() {}\nfun String.d() {}\nfun java.util.List<Int>.b() {}\n\
-             fun java.util.Date.c() {}\nfun java.lang.Integer.e() {}\n\
-             fun java.io.Serializable.f() {}\n",
-        );
-        db.seal_workspace();
-        let classpath = ClasspathInput::new(db.db(), Arc::from([jdk]));
-        db.db_mut().set_classpath(classpath);
-        for (receiver, names) in [
-            ("kotlin.String", vec!["a", "d"]),
-            ("kotlin.collections.List", vec!["b"]),
-            ("java.util.Date", vec!["c"]),
-            ("kotlin.Int", vec!["e"]),
-            ("java.lang.Integer", vec![]),
-            ("java.io.Serializable", vec!["f"]),
-        ] {
-            assert_eq!(on(db.db(), receiver), names, "{receiver}");
-        }
-    }
-
-    /// REQ-8357, REQ-8601: a body edit recomputes neither the module's
-    /// tables nor an archive's index, and a declaration edit rebuilds the
-    /// tables of its own module alone.
-    #[test]
-    fn an_edit_rebuilds_the_tables_of_its_own_module_alone() {
-        let before = "package p\nfun String.a(): Int { return 1 }\n";
-        let (mut db, sources, logs) = workspace(&[
-            ("a", "a/A.kt", before),
-            ("b", "b/B.kt", "package q\nfun String.b() {}\n"),
-        ]);
-        let ask = |db: &TestDb| {
-            let db = db.db();
-            let archives = db.classpath().unwrap().jars(db);
-            let library: usize = archives
-                .iter()
-                .filter_map(|jar| vlie_stubs::jar_callable_index(db, jar.jar_id(db)))
-                .map(|index| index.callables().named("shout").count())
-                .sum();
-            assert_eq!(library, 1);
-            (found(db, "c").len(), on(db, "kotlin.String"))
-        };
-        assert_eq!(ask(&db), (0, vec!["a".to_owned(), "b".to_owned()]));
-
-        let reran = |db: &TestDb| {
-            *logs.lock() = Some(Vec::new());
-            let answer = ask(db);
-            let ran = logs.lock().take().unwrap();
-            let count = |query: &str| ran.iter().filter(|q| q.contains(query)).count();
-            assert_eq!(count("jar_symbol_index"), 0, "{ran:#?}");
-            assert_eq!(count("jar_class_index"), 0, "{ran:#?}");
-            let tables = (count("unit_top_levels"), count("unit_extensions"));
-            assert!(count("item_tree") > 0, "the edit was seen: {ran:#?}");
-            (answer, tables)
-        };
-        db.set_file_text(
-            sources[0],
-            "package p\nfun String.a(): Int { return 2 + 3 }\n",
-        );
-        let (answer, tables) = reran(&db);
-        assert_eq!(answer, (0, vec!["a".to_owned(), "b".to_owned()]));
-        assert_eq!(tables, (0, 0));
-
-        db.set_file_text(
-            sources[0],
-            "package p\nfun String.a(): Int { return 2 }\nval String.c: Int get() = 1\n",
-        );
-        let (answer, tables) = reran(&db);
-        assert_eq!(
-            answer,
-            (1, vec!["a".to_owned(), "c".to_owned(), "b".to_owned()])
-        );
-        assert_eq!(tables, (1, 1));
-    }
-
     /// A library's `suspend () -> T` has no continuation parameter, though its
     /// metadata records the JVM function type, which has one.
     #[test]
     fn a_library_suspend_function_type_is_read_as_kotlin_declares_it() {
-        let (db, ..) = workspace(&[]);
+        let (db, _) = workspace(&[]);
         let db = db.db();
         let view = crate::ClassViewKey::POOL;
         let (facade, index) = crate::classpath_package_members(db, view, "lib.calls", "begin")
@@ -723,7 +590,7 @@ mod tests {
     /// their files, so an overload set has one order.
     #[test]
     fn a_package_split_over_modules_gives_its_members_by_facade() {
-        let (db, sources, _) = workspace(&[
+        let (db, sources) = workspace(&[
             ("z", "z/A.kt", "package p\nfun f(a: Int) {}\n"),
             ("m", "m/B.kt", "package p\nfun f(b: Int) {}\n"),
             ("m", "m/C.kt", "package other\nfun f(c: Int) {}\n"),

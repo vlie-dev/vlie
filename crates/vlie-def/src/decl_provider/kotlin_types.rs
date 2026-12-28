@@ -272,6 +272,7 @@ pub(super) fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {
         name: Name::new(p.name.clone()),
         bounds: p.upper_bounds.iter().map(declared).collect(),
         variance: map_kotlin_variance(p.variance),
+        is_reified: p.reified,
     }
 }
 
@@ -373,9 +374,12 @@ pub(super) fn declared_supertype<'a>(
         .filter(|arguments| arguments.len() == count)
 }
 
-/// `argument`, read from a class file's signature, with the nullness the
-/// Kotlin type `written` states at every depth. A platform type states none.
+/// `argument`, read from a class file's signature, with the nullness and
+/// Kotlin function-type shape (`suspend`, `ExtensionFunctionType`) the
+/// Kotlin type `written` states at every depth. A platform type states no
+/// nullness.
 pub(super) fn state_nullness<'db>(
+    db: &'db dyn Db,
     argument: SupertypeTypeArg<'db>,
     written: &KotlinTypeProjection,
 ) -> SupertypeTypeArg<'db> {
@@ -385,28 +389,37 @@ pub(super) fn state_nullness<'db>(
     let stated = match argument {
         SupertypeTypeArg::Extends(bound) => {
             return SupertypeTypeArg::Extends(Arc::new(state_nullness(
+                db,
                 Arc::unwrap_or_clone(bound),
                 written,
             )));
         }
         SupertypeTypeArg::Super(bound) => {
             return SupertypeTypeArg::Super(Arc::new(state_nullness(
+                db,
                 Arc::unwrap_or_clone(bound),
                 written,
             )));
         }
-        SupertypeTypeArg::Concrete(class, arguments, enclosing)
-            if arguments.len() == ty.arguments.len() =>
-        {
-            let arguments = arguments
-                .iter()
-                .zip(&ty.arguments)
-                .map(|(argument, written)| state_nullness(argument.clone(), written))
-                .collect();
-            SupertypeTypeArg::Concrete(class, arguments, enclosing)
+        SupertypeTypeArg::Concrete(class, arguments, enclosing) => {
+            if ty.is_function_type()
+                && let Some(function) = supertype_function_arg(db, &arguments, ty)
+            {
+                function
+            } else if arguments.len() == ty.arguments.len() {
+                let arguments = arguments
+                    .iter()
+                    .zip(&ty.arguments)
+                    .map(|(argument, written)| state_nullness(db, argument.clone(), written))
+                    .collect();
+                SupertypeTypeArg::Concrete(class, arguments, enclosing)
+            } else {
+                SupertypeTypeArg::Concrete(class, arguments, enclosing)
+            }
         }
         SupertypeTypeArg::Array(element) => match ty.arguments.as_slice() {
             [written] => SupertypeTypeArg::Array(Arc::new(state_nullness(
+                db,
                 Arc::unwrap_or_clone(element),
                 written,
             ))),
@@ -418,6 +431,73 @@ pub(super) fn state_nullness<'db>(
         return stated;
     }
     stated.stated(ty.nullable)
+}
+
+/// Lowers a JVM `kotlin.jvm.functions.FunctionN` supertype argument paired
+/// with its `@kotlin.Metadata` function type into `SupertypeTypeArg::Function`,
+/// unwrapping CPS `Continuation<? super R>` and `Object` tails for `suspend`
+/// function types and keeping extension receivers separate from positional
+/// parameters.
+fn supertype_function_arg<'db>(
+    db: &'db dyn Db,
+    jvm_arguments: &[SupertypeTypeArg<'db>],
+    ty: &KotlinType,
+) -> Option<SupertypeTypeArg<'db>> {
+    let suspend = ty.suspend
+        || ty
+            .class_name()
+            .is_some_and(|name| name.starts_with("kotlin.coroutines.SuspendFunction"));
+    let written_args = ty.function_arguments();
+    let unwrapped_jvm: Vec<SupertypeTypeArg<'db>> = if suspend
+        && let [leading @ .., penultimate, _] = jvm_arguments
+        && let SupertypeTypeArg::Concrete(cont, cont_args, _) = unwrap_variance(penultimate)
+        && is_kotlin_continuation(db, *cont)
+        && let Some(cont_ret) = cont_args.first()
+    {
+        leading
+            .iter()
+            .map(unwrap_variance)
+            .chain(std::iter::once(unwrap_variance(cont_ret)))
+            .cloned()
+            .collect()
+    } else {
+        jvm_arguments.iter().map(unwrap_variance).cloned().collect()
+    };
+    if unwrapped_jvm.len() != written_args.len() || unwrapped_jvm.is_empty() {
+        return None;
+    }
+    let mut values: Vec<SupertypeTypeArg<'db>> = unwrapped_jvm
+        .into_iter()
+        .zip(written_args)
+        .map(|(arg, written)| state_nullness(db, arg, written))
+        .collect();
+    let ret = Arc::new(values.pop()?);
+    let mut values = values.into_iter();
+    let receiver = if ty.is_extension_function_type() {
+        values.next().map(Arc::new)
+    } else {
+        None
+    };
+    Some(SupertypeTypeArg::Function {
+        receiver,
+        params: values.collect(),
+        ret,
+        suspend,
+    })
+}
+
+fn unwrap_variance<'a, 'db>(arg: &'a SupertypeTypeArg<'db>) -> &'a SupertypeTypeArg<'db> {
+    match arg {
+        SupertypeTypeArg::Extends(inner) | SupertypeTypeArg::Super(inner) => inner,
+        other => other,
+    }
+}
+
+fn is_kotlin_continuation(db: &dyn Db, class: TypeId<'_>) -> bool {
+    let fqn = class.fqn(db);
+    fqn.package.as_str() == "kotlin.coroutines"
+        && fqn.class_path.len() == 1
+        && fqn.class_path[0].as_str() == "Continuation"
 }
 
 #[cfg(test)]
@@ -537,14 +617,73 @@ mod tests {
         written.arguments = vec![invariant(nullable.clone())];
 
         assert_eq!(
-            state_nullness(list(string.clone()), &invariant(written)),
+            state_nullness(db, list(string.clone()), &invariant(written)),
             list(string.clone().stated(true)).stated(false)
         );
         nullable.flexible_upper_bound = Some(Box::new(nullable.clone()));
         assert_eq!(
-            state_nullness(string.clone(), &invariant(nullable)),
+            state_nullness(db, string.clone(), &invariant(nullable)),
             string,
             "a platform type states no nullness"
+        );
+    }
+
+    #[test]
+    fn metadata_recovers_suspend_extension_function_in_supertype_argument() {
+        let db = TestDb::new();
+        let db = db.db();
+        let class = |package: &str, name: &str| {
+            let fqn = FqName::new(package.into(), Box::new([name.into()]));
+            TypeId::new(db, DeclOrigin::Bytecode, fqn)
+        };
+        let box_arg = SupertypeTypeArg::Concrete(class("p", "Box"), Arc::from([]), None);
+        let int_arg =
+            SupertypeTypeArg::Concrete(class("java.lang", "Integer"), Arc::from([]), None);
+        let str_arg = SupertypeTypeArg::Concrete(class("java.lang", "String"), Arc::from([]), None);
+        let obj_arg = SupertypeTypeArg::Concrete(class("java.lang", "Object"), Arc::from([]), None);
+        let cont_arg = SupertypeTypeArg::Concrete(
+            class("kotlin.coroutines", "Continuation"),
+            Arc::from([SupertypeTypeArg::Super(Arc::new(str_arg.clone()))]),
+            None,
+        );
+        let jvm_fn = SupertypeTypeArg::Concrete(
+            class("kotlin.jvm.functions", "Function3"),
+            Arc::from([
+                SupertypeTypeArg::Super(Arc::new(box_arg.clone())),
+                SupertypeTypeArg::Super(Arc::new(int_arg.clone())),
+                SupertypeTypeArg::Super(Arc::new(cont_arg)),
+                SupertypeTypeArg::Extends(Arc::new(obj_arg)),
+            ]),
+            None,
+        );
+
+        let invariant = |ty| KotlinTypeProjection::Type {
+            variance: KotlinVariance::Invariant,
+            ty,
+        };
+        let mut written = KotlinType::class("kotlin.Function2");
+        written.suspend = true;
+        written
+            .annotations
+            .push(vlie_stubs::kotlin_model::KotlinAnnotation {
+                class: "kotlin.ExtensionFunctionType".into(),
+                arguments: Vec::new(),
+            });
+        written.arguments = vec![
+            invariant(KotlinType::class("p.Box")),
+            invariant(KotlinType::class("kotlin.Int")),
+            invariant(KotlinType::class("kotlin.String")),
+        ];
+
+        assert_eq!(
+            state_nullness(db, jvm_fn, &invariant(written)),
+            SupertypeTypeArg::Function {
+                receiver: Some(Arc::new(box_arg.stated(false))),
+                params: Arc::from([int_arg.stated(false)]),
+                ret: Arc::new(str_arg.stated(false)),
+                suspend: true,
+            }
+            .stated(false)
         );
     }
 }

@@ -10,7 +10,7 @@ use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::{InferenceContext, LambdaReceiver};
-use crate::refinements::{NarrowTarget, resolve_local};
+use crate::refinements::{NarrowTarget, place_read};
 
 use super::resolve::{
     declared_enclosing_classes, enclosing_class_type_with_identity_args,
@@ -127,7 +127,7 @@ fn enclosing_receivers<'db>(
     if ctx.lambda_receiver_scopes.is_empty() {
         return Vec::new();
     }
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     let at = scopes.expr_scopes.get(&expr).copied();
     at.into_iter()
         .flat_map(|at| scopes.lambda_scopes(at))
@@ -679,7 +679,7 @@ pub(crate) fn resolve_narrow_target<'db>(
 ) -> Option<NarrowTarget<'db>> {
     let body = &ctx.bwsm.body;
     if super::flow::is_java(ctx) {
-        return resolve_local(expr, body, ctx.scopes()).map(NarrowTarget::Local);
+        return ctx.resolve_local(expr).map(NarrowTarget::Local);
     }
     let (receiver, name) = match &body.exprs[expr] {
         Expr::LocalRef(local) => return Some(NarrowTarget::Local(*local)),
@@ -694,7 +694,7 @@ pub(crate) fn resolve_narrow_target<'db>(
                 None => {
                     // A prepass can identify local writes directly in the
                     // scope tree. Only a member needs the receiver tower.
-                    if let Some(local) = resolve_local(expr, body, ctx.scopes()) {
+                    if let Some(local) = ctx.resolve_local(expr) {
                         return Some(NarrowTarget::Local(local));
                     }
                     let candidates = path_candidates(ctx, path_scope(ctx, expr), name);
@@ -769,7 +769,8 @@ pub(crate) fn resolve_narrow_target<'db>(
 /// property is judged by [`receiver_chain_stability`] once the receivers have
 /// been typed, so the write prepass can also resolve chains before typing and
 /// unstable intermediate receivers report `K17001`–`K17007` rather than going
-/// silent. A chain is walked with a loop, however long.
+/// silent. A link `a?.b` reads the same place as `a.b`. A chain is walked
+/// with a loop, however long.
 fn qualified_target<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -783,7 +784,7 @@ fn qualified_target<'db>(
             break;
         }
         names.push(name.clone());
-        innermost = *receiver;
+        innermost = place_read(body, *receiver);
     }
     // The chain starts at a name, `it`, or a `this.x` read, none of which
     // leads back here.
@@ -839,14 +840,14 @@ pub(super) fn receiver_chain_stability<'db>(
     // Collect intermediate receivers from innermost to outermost so an earlier
     // unstable property along the chain reports first with its own name.
     let mut chain = Vec::new();
-    let mut cur = receiver;
+    let mut cur = place_read(body, receiver);
     loop {
         chain.push(cur);
         match &body.exprs[cur] {
             Expr::FieldAccess {
                 receiver: inner, ..
             } if !matches!(body.exprs[*inner], Expr::This { .. }) => {
-                cur = *inner;
+                cur = place_read(body, *inner);
             }
             _ => break,
         }
@@ -952,7 +953,7 @@ pub(super) fn callee_narrow_target<'db>(
         None => PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner)),
         Some(recv) => {
             let Expr::This { qualifier } = &body.exprs[recv] else {
-                let base = resolve_narrow_target(ctx, recv)?;
+                let base = resolve_narrow_target(ctx, place_read(body, recv))?;
                 return Some(NarrowTarget::qualified(base, [method_name.clone()]));
             };
             kotlin_this(ctx, recv, qualifier.as_deref())?.0

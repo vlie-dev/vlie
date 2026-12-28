@@ -25,7 +25,7 @@ use crate::diagnostics::{
 };
 use crate::executor::Snapshots;
 use crate::priority::{Budget, Workers};
-use crate::server::ServerState;
+use crate::server::{ServerState, UriMapper};
 
 /// One file a batch reports on, with the views it analyzes.
 pub(super) struct Target {
@@ -46,6 +46,7 @@ pub(super) struct Batch {
     jobs: Jobs,
     budget: Option<Budget>,
     pub(super) rendering: Rendering,
+    uris: UriMapper,
     stale: Arc<BTreeSet<PathBuf>>,
 }
 
@@ -89,6 +90,7 @@ impl Batch {
             jobs: analysis_jobs(state),
             budget: state.background.clone(),
             rendering: state.delivery.rendering,
+            uris: state.uri_mapper(),
             stale: state.delivery.stale.clone(),
         }
     }
@@ -170,7 +172,7 @@ impl Batch {
     }
 
     pub(super) fn render(&self, db: &VlieDatabase, reports: &[UnitReport]) -> FileReport {
-        file_diagnostics_from_reports(db, reports, self.rendering)
+        file_diagnostics_from_reports(db, reports, self.rendering, &self.uris)
     }
 }
 #[cfg(test)]

@@ -374,15 +374,47 @@ it against the other sources needs one.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_string_compound_assignment_reference_left_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_transitive_type_variable_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_intersection_bound_covariant_return_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_capture_dependent_upper_bound_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_nested_call_inner_class_outer_type_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_unchecked_nested_argument_erases_return_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_same_wildcard_argument_inference_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_inner_class_comparator_chain_negative.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_capture_dependent_bound_negative.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_array_constructor_varargs_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_wildcard_receiver_method_reference_bound_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_inapplicable_generic_overload_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_varargs_method_reference_arity_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_diamond_subclass_constructor_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_intersection_bound_specificity_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_nested_generic_applicability_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaParameterTypesMismatch_trailing_array_dimensions_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/AbstractMethodNotImplemented_substituted_superclass_implementation_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_reordered_interface_bounds_negative.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_reordered_class_bounds_negative.java,
+  tests/diagnostics/java/15-annotations/InvalidFunctionalInterfaceAnnotation_multiple_methods_same_substituted_signature_negative.java,
+  tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_private_enclosing_method_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_receiver_shadowing_method_type_param.java,
   tests/diagnostics/java/08-type-compatibility/TypeMismatch_method_ref_explicit_type_args_shadowing_negative.java,
   tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
-  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java]
+  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_method_reference.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_generic_method_reference.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_stream_map_lambda.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_supplier_lambda.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_flat_map.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_collector_bound.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_dependent_bound.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_wrapped_lambda.java,
+  tests/diagnostics/java/10-type-inference/CaptureResultProjection_structured_target.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
 javac 25 compiles without an error at the project's language level.
@@ -425,10 +457,25 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ReceiverFunctionTypeInterchange.kt,
   tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
+  tests/diagnostics/kotlin/11-call-application/NamedAfterDefaultAndTrailingLambdaIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/NonTrailingVarargAndSpreadIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/LocalAndInvokeMappingIsClean.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -444,7 +491,8 @@ features.
   [tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
   tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt]
+  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file
 at the project's language version and enabled features, Vlie MUST report
@@ -1927,10 +1975,11 @@ although the build compiles it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/nested/wire.rs]

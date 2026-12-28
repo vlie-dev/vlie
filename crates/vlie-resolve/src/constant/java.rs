@@ -13,6 +13,7 @@ use vlie_types::constant::{
 };
 
 use crate::import_map::FileImportMap;
+use crate::resolve::ResolutionFacts;
 use crate::types::{Namespace, ResolvedName};
 
 use super::{
@@ -81,12 +82,43 @@ fn conditional_type(a: &Constant, b: &Constant) -> Option<ConstType> {
     Some(ConstType::Primitive(ty))
 }
 
+/// Resolution facts carried by [`Evaluator`], allowing both full
+/// [`ResolutionFacts`] and a single-body switch predicate without allocation.
+#[derive(Copy, Clone)]
+pub(super) enum ConstantFacts<'a, 'db> {
+    Written,
+    Facts(&'a dyn ResolutionFacts<'db>),
+    Switches {
+        func: FunctionLoc<'db>,
+        is_enhanced: &'a dyn Fn(ExprId<'db>) -> bool,
+    },
+}
+
+impl<'db> ResolutionFacts<'db> for ConstantFacts<'_, 'db> {
+    fn switch_is_enhanced(
+        &self,
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        switch: ExprId<'db>,
+    ) -> bool {
+        match *self {
+            Self::Written => false,
+            Self::Facts(facts) => facts.switch_is_enhanced(db, func, switch),
+            Self::Switches {
+                func: own,
+                is_enhanced,
+            } => func == own && is_enhanced(switch),
+        }
+    }
+}
+
 /// Shares constant results across evaluations in one Java HIR body.
 pub(super) struct Evaluator<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
     bwsm: &'a BodyWithSourceMap<'db>,
     fim: &'a FileImportMap<'db>,
+    facts: ConstantFacts<'a, 'db>,
     /// Each visited expression. Both pending and non-constant expressions
     /// have `None` entries so cyclic dependencies evaluate as non-constant.
     memo: FxHashMap<ExprId<'db>, Option<Constant>>,
@@ -94,18 +126,30 @@ pub(super) struct Evaluator<'a, 'db> {
 }
 
 impl<'a, 'db> Evaluator<'a, 'db> {
-    /// Creates an empty evaluation memo.
+    /// Creates an empty evaluation memo using [`crate::WrittenFacts`].
     pub(super) fn new(
         db: &'db dyn Db,
         func: FunctionLoc<'db>,
         bwsm: &'a BodyWithSourceMap<'db>,
         fim: &'a FileImportMap<'db>,
     ) -> Self {
+        Self::with_facts(db, func, bwsm, fim, ConstantFacts::Written)
+    }
+
+    /// Creates an empty evaluation memo that resolves names under `facts`.
+    pub(super) fn with_facts(
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        bwsm: &'a BodyWithSourceMap<'db>,
+        fim: &'a FileImportMap<'db>,
+        facts: ConstantFacts<'a, 'db>,
+    ) -> Self {
         Self {
             db,
             func,
             bwsm,
             fim,
+            facts,
             memo: FxHashMap::default(),
             worklist: Vec::new(),
         }
@@ -343,8 +387,6 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             .copied()
             .unwrap_or(self.bwsm.scopes.root);
         if let [name] = segments {
-            // Constant folding runs below inference, so a qualified anonymous
-            // class's inherited members are unseen here (`WrittenSupertypes`).
             let candidates = crate::resolve_name_in_body(
                 self.db,
                 self.fim,
@@ -353,16 +395,24 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 scope,
                 name.as_str(),
                 Namespace::Value,
-                &crate::WrittenSupertypes,
+                &self.facts,
             );
             return match candidates.first()? {
                 ResolvedName::Local(binding) => self.local_operand(*binding),
                 // A constant variable of the body that declares this local or
                 // anonymous class stays a constant inside it (JLS 4.12.4).
-                ResolvedName::Captured { owner, binding } => body_constants(self.db, *owner)
-                    .local(*binding)
-                    .cloned()
-                    .map(Evaluation::Value),
+                ResolvedName::Captured { owner, binding } => {
+                    let constants = match self.facts {
+                        ConstantFacts::Facts(facts) => {
+                            let owner_body = vlie_hir::function_body(self.db, *owner);
+                            super::body_constants_with(self.db, *owner, &owner_body, facts)
+                        }
+                        ConstantFacts::Written | ConstantFacts::Switches { .. } => {
+                            body_constants(self.db, *owner)
+                        }
+                    };
+                    constants.local(*binding).cloned().map(Evaluation::Value)
+                }
                 ResolvedName::Member {
                     owner,
                     member_index,

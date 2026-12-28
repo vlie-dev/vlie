@@ -1,0 +1,3750 @@
+{
+  "entries": [
+    {
+      "file": "modules/jooby-apt/src/main/java/io/jooby/internal/apt/AnnotationSupport.java",
+      "line": 47,
+      "code": "J08001"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/main/kotlin/io/jooby/kt/Kooby.kt",
+      "line": 239,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/main/kotlin/io/jooby/kt/Kooby.kt",
+      "line": 244,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/main/kotlin/io/jooby/kt/Kooby.kt",
+      "line": 244,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Apps.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Apps.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Apps.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Apps.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Apps.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Apps.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/CoroutineRouterTest.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/CoroutineRouterTest.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/CoroutineRouterTest.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/CoroutineRouterTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/CoroutineRouterTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 57,
+      "code": "K10003"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 57,
+      "code": "K11002"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 63,
+      "code": "K10004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 73,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 76,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 78,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 79,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 80,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-kotlin/src/test/kotlin/io/jooby/kt/Idioms.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KkMinApp.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KkMinApp.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtNoAppClass.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtNoAppClass.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteIdioms.kt",
+      "line": 14,
+      "code": "K10006"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteIdioms.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 73,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 86,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 106,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/KtRouteReturnType.kt",
+      "line": 114,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i2598/App2598.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i2598/App2598.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i3230/App3230.kt",
+      "line": 21,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i3746/App3746.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i3746/RunAppInlineWithServer.kt",
+      "line": 11,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i3746/RunAppInlineWithServer.kt",
+      "line": 11,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i3746/RunAppInlineWithServerMode.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-openapi/src/test/kotlin/kt/i3746/RunAppInlineWithServerMode.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "modules/jooby-test/src/test/kotlin/io/jooby/test/CoroutineUnitTest.kt",
+      "line": 45,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 9,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 10,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 25,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 26,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 27,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 28,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 29,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1570/Issue1570.java",
+      "line": 30,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1786/Issue1786.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1792/Issue1792.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1805/Issue1805.java",
+      "line": 19,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1806/Issue1806.java",
+      "line": 19,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i1859/Issue1859.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2031/Issue2031.java",
+      "line": 19,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2031/Issue2031.java",
+      "line": 34,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2031/Issue2031.java",
+      "line": 47,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2031/Issue2031.java",
+      "line": 60,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2325/Issue2325.java",
+      "line": 24,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2325/Issue2325.java",
+      "line": 49,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2325/Issue2325.java",
+      "line": 72,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 12,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 31,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 32,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 42,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 43,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 52,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2352/Issue2352.java",
+      "line": 53,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2363/Issue2363.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2363/Issue2363.java",
+      "line": 19,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2363/Issue2363.java",
+      "line": 20,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2363/Issue2363.java",
+      "line": 45,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2363/Issue2363.java",
+      "line": 46,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2363/Issue2363.java",
+      "line": 50,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2363/Issue2363.java",
+      "line": 53,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2408/Issue2408.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2413/Issue2413.java",
+      "line": 11,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2413/Issue2413.java",
+      "line": 26,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2413/Issue2413.java",
+      "line": 95,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2457/ControllersAppV12457.java",
+      "line": 13,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2457/ControllersAppV22457.java",
+      "line": 13,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2457/Issue2457.java",
+      "line": 23,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2477/Issue2477.java",
+      "line": 28,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2529/Issue2529.java",
+      "line": 19,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2557/Issue2557.java",
+      "line": 17,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2557/Issue2557.java",
+      "line": 54,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2557/Issue2557.java",
+      "line": 65,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2557/Issue2557.java",
+      "line": 71,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 9,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 15,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 23,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 29,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 30,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 35,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2570/Issue2570.java",
+      "line": 38,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2806/Issue2806.java",
+      "line": 19,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2806/Issue2806.java",
+      "line": 20,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2806/Issue2806.java",
+      "line": 54,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2806/Issue2806.java",
+      "line": 55,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i2806/Issue2806.java",
+      "line": 55,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3400/Issue3400.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3400/Issue3400.java",
+      "line": 15,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3400/Issue3400.java",
+      "line": 37,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3400/Issue3400.java",
+      "line": 38,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3400/Issue3400.java",
+      "line": 58,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3400/Issue3400.java",
+      "line": 59,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 9,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 16,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 17,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 46,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 47,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 55,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 56,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 58,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3464/Issue3464.java",
+      "line": 58,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3500/Issue3500.java",
+      "line": 12,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3500/Issue3500.java",
+      "line": 13,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3500/Issue3500.java",
+      "line": 25,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3500/Issue3500.java",
+      "line": 25,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3500/Issue3500.java",
+      "line": 31,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3500/Issue3500.java",
+      "line": 31,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/App3508.java",
+      "line": 30,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 10,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 16,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 32,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 33,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 68,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 68,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 106,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 108,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 127,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 132,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 152,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 157,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 176,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 181,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 204,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508.java",
+      "line": 205,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508ProblemDetails.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3508/Issue3508ProblemDetails.java",
+      "line": 99,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3530/Issue3530.java",
+      "line": 17,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3530/Issue3530.java",
+      "line": 18,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3530/Issue3530.java",
+      "line": 46,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3530/Issue3530.java",
+      "line": 52,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3530/Issue3530.java",
+      "line": 52,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3530/Issue3530.java",
+      "line": 58,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3530/Issue3530.java",
+      "line": 58,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3633/Issue3633.java",
+      "line": 21,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3633/Issue3633.java",
+      "line": 22,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3633/Issue3633.java",
+      "line": 65,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3633/Issue3633.java",
+      "line": 122,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3751/Issue3751.java",
+      "line": 18,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3751/Issue3751.java",
+      "line": 19,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3751/Issue3751.java",
+      "line": 47,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3751/Issue3751.java",
+      "line": 48,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3756/Issue3756.java",
+      "line": 19,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3764/Issue3764.java",
+      "line": 25,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3783/Issue3783.java",
+      "line": 13,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3783/Issue3783.java",
+      "line": 33,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 12,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 13,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 15,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 37,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 39,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 39,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 42,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 43,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 47,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 47,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 48,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 52,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 53,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 57,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 58,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 63,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 63,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3813/Issue3813.java",
+      "line": 64,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 15,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 16,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 17,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 41,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 43,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 43,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 50,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 51,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 55,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 55,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 56,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 60,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 61,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 65,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 66,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 71,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 71,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3814/Issue3814.java",
+      "line": 72,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpArgumentModifierTest.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpArgumentModifierTest.java",
+      "line": 37,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 42,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 180,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 228,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 229,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 234,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 235,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 342,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 343,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 372,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpCalculatorToolsTest.java",
+      "line": 375,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpTestExchangeInjectionTest.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpTestExchangeInjectionTest.java",
+      "line": 31,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpTestUserToolsTest.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpTestUserToolsTest.java",
+      "line": 10,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3830/McpTestUserToolsTest.java",
+      "line": 31,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3853/Issue3853.java",
+      "line": 9,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3853/Issue3853Mvc.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3853/Issue3853Mvc.java",
+      "line": 40,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3863/AbstractTrpcProtocolTest.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3863/AbstractTrpcProtocolTest.java",
+      "line": 12,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3863/AbstractTrpcProtocolTest.java",
+      "line": 29,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3868/AbstractJsonRpcProtocolTest.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3868/AbstractJsonRpcProtocolTest.java",
+      "line": 13,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3868/AbstractJsonRpcProtocolTest.java",
+      "line": 29,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3868/AbstractJsonRpcProtocolTest.java",
+      "line": 31,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoChatService.java",
+      "line": 10,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoChatService.java",
+      "line": 13,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoChatService.java",
+      "line": 13,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoChatService.java",
+      "line": 14,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoChatService.java",
+      "line": 16,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoGreeterService.java",
+      "line": 10,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoGreeterService.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoGreeterService.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/EchoGreeterService.java",
+      "line": 21,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 36,
+      "code": "J11002"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 37,
+      "code": "J11004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 53,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 55,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 57,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 79,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 87,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 90,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 111,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 115,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 118,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 136,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 143,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 153,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 154,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 177,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 181,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 184,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 263,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 264,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 301,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 305,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 340,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 340,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 345,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 347,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 359,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3875/GrpcTest.java",
+      "line": 363,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 22,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 47,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 62,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 78,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 106,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 148,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i3936/Issue3936.java",
+      "line": 178,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 17,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 18,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 19,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 20,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 62,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 93,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 95,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 105,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 116,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 116,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 152,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 169,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4031/Issue4031.java",
+      "line": 171,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 17,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 18,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 19,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 47,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 48,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 50,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 51,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4053/Issue4053.java",
+      "line": 60,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4056/Issue4056.java",
+      "line": 15,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4056/Issue4056.java",
+      "line": 16,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4056/Issue4056.java",
+      "line": 28,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/i4056/Issue4056.java",
+      "line": 29,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 15,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 16,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 17,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 18,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 18,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 19,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 20,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 20,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 25,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 37,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/internal/ChiBench.java",
+      "line": 42,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 14,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 77,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 78,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 79,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 80,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 81,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 85,
+      "code": "J08001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 87,
+      "code": "J08001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 394,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 418,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 682,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 752,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 753,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 755,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 763,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 764,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 769,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 782,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 783,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 786,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 788,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 796,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 797,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 800,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 802,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 810,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 811,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 816,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 827,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 828,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 831,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 833,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 946,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 954,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 961,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 968,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1538,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1538,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1545,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1545,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1553,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1553,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1560,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1560,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1568,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 1568,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 3387,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 3394,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 3401,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 3402,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 3405,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4023,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4104,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4111,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4118,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4126,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4134,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4224,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4232,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4240,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4241,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4251,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/FeaturedTest.java",
+      "line": 4252,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 9,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 38,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 71,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 72,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 74,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 82,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 159,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 176,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 176,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 206,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 221,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Http2Test.java",
+      "line": 222,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1292.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1292.java",
+      "line": 46,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1391.java",
+      "line": 13,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1391.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1391.java",
+      "line": 24,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1391.java",
+      "line": 30,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1391.java",
+      "line": 30,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1548.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1548.java",
+      "line": 13,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1548.java",
+      "line": 28,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1548.java",
+      "line": 28,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1573.java",
+      "line": 10,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1573.java",
+      "line": 22,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1656.java",
+      "line": 20,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1656.java",
+      "line": 42,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1676.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1676.java",
+      "line": 16,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1676.java",
+      "line": 38,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1676.java",
+      "line": 39,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1676.java",
+      "line": 43,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1676.java",
+      "line": 43,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1687.java",
+      "line": 14,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1687.java",
+      "line": 30,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1737.java",
+      "line": 23,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1737.java",
+      "line": 24,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1737.java",
+      "line": 79,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1737.java",
+      "line": 88,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1815.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1815.java",
+      "line": 18,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1815.java",
+      "line": 19,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1815.java",
+      "line": 36,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1815.java",
+      "line": 37,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1815.java",
+      "line": 41,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/Issue1815.java",
+      "line": 44,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 24,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 25,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 26,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 27,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 36,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 80,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 153,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 212,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 229,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 252,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 361,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 368,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 375,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 382,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 383,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 392,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 393,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 414,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 472,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 487,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 487,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 495,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 495,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 502,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 502,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 508,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 508,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 516,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 516,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 524,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 524,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 538,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 558,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/MvcTest.java",
+      "line": 585,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/RouteAttributeTest.java",
+      "line": 10,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/RouteAttributeTest.java",
+      "line": 42,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/SessionTest.java",
+      "line": 24,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/SessionTest.java",
+      "line": 440,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 8,
+      "code": "J03006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 36,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 37,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 38,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 39,
+      "code": "J03001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 43,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 58,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 58,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 63,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 68,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 68,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 76,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 81,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 81,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 94,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 100,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 104,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 120,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 136,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 137,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 139,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 143,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 148,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 152,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 176,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 177,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 178,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 190,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 190,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 193,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 194,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 200,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 201,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 217,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 229,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 233,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 234,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 237,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 243,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 264,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 264,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 267,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 267,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 267,
+      "code": "J11006"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 269,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 272,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 274,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 280,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 291,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 291,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 292,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 296,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 296,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 297,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 303,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 308,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 313,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 313,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 316,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 323,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 329,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 329,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 330,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 330,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 333,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 341,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 349,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 357,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 362,
+      "code": "J08001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 365,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 369,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 375,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 377,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 381,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 385,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 385,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 386,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 389,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 390,
+      "code": "J06004"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 390,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 390,
+      "code": "J06005"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 397,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 405,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 413,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 426,
+      "code": "J06001"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 452,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 453,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 458,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/java/io/jooby/test/WebClient.java",
+      "line": 467,
+      "code": "J06007"
+    },
+    {
+      "file": "tests/src/test/kotlin/KtMultiApp.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/KtMultiApp.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/KtMultiApp.kt",
+      "line": 15,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/NoPckg.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/boot/RunApp.kt",
+      "line": 26,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/boot/RunApp.kt",
+      "line": 27,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/boot/RunApp.kt",
+      "line": 28,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/boot/RunApp.kt",
+      "line": 29,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/boot/RunApp.kt",
+      "line": 32,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2465/Issue2465.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2465/Issue2465.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2465/Issue2465.kt",
+      "line": 21,
+      "code": "K12004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2465/Issue2465.kt",
+      "line": 25,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2465/Issue2465.kt",
+      "line": 35,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2598/App2598.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2598/App2598.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2710/Issue2710.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i2710/Issue2710.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3228/Issue3228.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3228/Issue3228.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3228/Issue3228.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3228/Issue3228.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3228/Issue3228.kt",
+      "line": 61,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3228/Issue3228.kt",
+      "line": 64,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3405/Issue3405.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3405/Issue3405.kt",
+      "line": 11,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3405/Issue3405.kt",
+      "line": 75,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3476/Issue3476.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3476/Issue3476.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3476/Issue3476.kt",
+      "line": 21,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3477/Issue3477.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3477/Issue3477.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3477/Issue3477.kt",
+      "line": 21,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3490/Issue3490.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3490/Issue3490.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3490/Issue3490.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3863/KMovieService.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3863/KMovieService.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3863/KMovieService.kt",
+      "line": 29,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3863/KMovieService.kt",
+      "line": 41,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3863/KMovieService.kt",
+      "line": 49,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3863/KMovieService.kt",
+      "line": 49,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3868/KtMovieServiceRpc.kt",
+      "line": 11,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3868/KtMovieServiceRpc.kt",
+      "line": 31,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3868/KtMovieServiceRpc.kt",
+      "line": 37,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3868/KtMovieServiceRpc.kt",
+      "line": 37,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3936/KtTaskUI.kt",
+      "line": 41,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3936/KtTaskUI.kt",
+      "line": 42,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i3936/KtTaskUI.kt",
+      "line": 43,
+      "code": "K04002"
+    },
+    {
+      "file": "tests/src/test/kotlin/i4066/KtUnwrappedTools.kt",
+      "line": 11,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/App.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/App.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 11,
+      "code": "K03007"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 89,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 91,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 93,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 95,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 99,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 108,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 123,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 132,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 134,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 136,
+      "code": "K10006"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 154,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/FeaturedKotlinTest.kt",
+      "line": 154,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 13,
+      "code": "K03001"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 34,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 41,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 43,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/KotlinSseTest.kt",
+      "line": 44,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 24,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 25,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 25,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 26,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 40,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 41,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 42,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 56,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 57,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 58,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 59,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 64,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 65,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 66,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 67,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 76,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 83,
+      "code": "K10003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 83,
+      "code": "K11003"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 84,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 84,
+      "code": "K10004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 97,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 98,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 98,
+      "code": "K10004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 99,
+      "code": "K10004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 100,
+      "code": "K10004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 114,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 115,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 118,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 119,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 135,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 136,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 137,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 138,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 140,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 141,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 142,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 143,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 144,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 145,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 157,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 158,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 161,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 162,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 162,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 168,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 173,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 174,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 174,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 181,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 182,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 182,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 217,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 226,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 227,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 229,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 230,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 230,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 230,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 230,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 236,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 239,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 240,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 240,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 240,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 240,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 246,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 247,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 296,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 298,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 299,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 300,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 301,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 304,
+      "code": "K06004"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 306,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 307,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 308,
+      "code": "K06011"
+    },
+    {
+      "file": "tests/src/test/kotlin/io/jooby/kt/KoobyTest.kt",
+      "line": 309,
+      "code": "K06011"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "79d255d9578e446be8406b64a40eb654",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}

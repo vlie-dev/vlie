@@ -997,3 +997,141 @@ fn a_signature_change_that_cannot_be_made_refuses_the_script() {
         assert!(error.contains(reason), "{call}: {error}");
     }
 }
+
+#[test]
+fn staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin() {
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    use vlie_common::FileId;
+    use vlie_common::evaluation::{EvalMode, Verify};
+    use vlie_salsa::{TestDb, VlieDatabase};
+    use vlie_script::{
+        Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayError, Script, Snapshot,
+        StagedChange, StagedSnapshot, TransactionHostError,
+    };
+
+    struct CanonicalRootAnalysis {
+        root: std::path::PathBuf,
+    }
+
+    impl Analysis for CanonicalRootAnalysis {
+        fn transaction_path(&self, _: &str, path: &str) -> Result<String, TransactionHostError> {
+            let joined = vlie_common::join_path(&self.root, Path::new(path));
+            Ok(vlie_common::logical_path(&joined).to_string())
+        }
+
+        fn diagnostics(
+            &self,
+            _: &VlieDatabase,
+            _: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            Some(Vec::new())
+        }
+
+        fn staged_snapshot(
+            &self,
+            base: &VlieDatabase,
+            changes: &[StagedChange],
+            cancellation: Arc<vlie_salsa::CallCancellation>,
+        ) -> Result<StagedSnapshot, OverlayError> {
+            // Every staged OS path must parse cleanly (extension + file_name),
+            // including under Windows verbatim roots.
+            for change in changes {
+                match change {
+                    StagedChange::Create { path, .. } => {
+                        assert!(path.extension().is_some(), "missing ext on {path:?}");
+                    }
+                    StagedChange::Edit { path, new_path, .. } => {
+                        assert!(path.extension().is_some(), "missing ext on {path:?}");
+                        assert!(
+                            new_path.extension().is_some(),
+                            "missing ext on {new_path:?}"
+                        );
+                    }
+                    StagedChange::Delete(path) => {
+                        assert!(path.extension().is_some(), "missing ext on {path:?}");
+                    }
+                }
+            }
+            super::support::test_staged_snapshot(base, changes, cancellation)
+        }
+    }
+
+    let canonical_root = std::env::temp_dir()
+        .canonicalize()
+        .unwrap()
+        .join("vlie-canonical-staged-ops");
+    let logical_root = vlie_common::logical_path(&canonical_root).to_string();
+    let mut db = TestDb::new();
+    let java_old = vlie_common::logical_path(&vlie_common::join_path(
+        &canonical_root,
+        Path::new("p/OldJ.java"),
+    ));
+    let kt_old = vlie_common::logical_path(&vlie_common::join_path(
+        &canonical_root,
+        Path::new("p/OldK.kt"),
+    ));
+    db.add_file_at(
+        java_old.as_str(),
+        "package p;\npublic class OldJ {}\n",
+        vlie_common::Language::Java,
+    );
+    db.add_file_at(
+        kt_old.as_str(),
+        "package p\nclass OldK\n",
+        vlie_common::Language::Kotlin,
+    );
+    db.seal_workspace();
+    db.db_mut()
+        .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+    let script = Script::text(
+        "canonical_staged_ops",
+        r#"
+tx.create_file('p/AddedJ.java', 'package p;\npublic class AddedJ {}\n')
+tx.create_file('p/AddedK.kt', 'package p\nclass AddedK\n')
+tx.rename_file('p/OldJ.java', 'NewJ.java')
+tx.rename_file('p/OldK.kt', 'p/NewK.kt')
+{
+    'added_j': [d.name for d in ws.file('p/AddedJ.java').declarations()],
+    'added_k': [d.name for d in ws.file('p/AddedK.kt').declarations()],
+    'new_j': [d.name for d in ws.file('p/NewJ.java').declarations()],
+    'new_k': [d.name for d in ws.file('p/NewK.kt').declarations()],
+}
+"#,
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+
+    let analysis: Arc<dyn Analysis> = Arc::new(CanonicalRootAnalysis {
+        root: canonical_root,
+    });
+    let output = vlie_script::run(
+        Invocation {
+            script: &script,
+            arguments: Arguments::Text(&[]),
+            limits: Limits::default(),
+            attached: Attached::Nothing,
+        },
+        &AtomicBool::new(false),
+        &mut || Snapshot {
+            db: db.db().clone(),
+            root: logical_root.clone().into(),
+            analysis: Arc::clone(&analysis),
+            scripts: vlie_script::packaged_scripts(Vec::new),
+        },
+    );
+    let value: serde_json::Value = serde_json::from_str(&output.result.unwrap().text).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "added_j": ["AddedJ"],
+            "added_k": ["AddedK"],
+            "new_j": ["NewJ"],
+            "new_k": ["NewK"],
+        }),
+        "{value}"
+    );
+}

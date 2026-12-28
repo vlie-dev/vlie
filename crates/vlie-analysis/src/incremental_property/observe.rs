@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use vlie_common::{FileId, Language};
 use vlie_hir::{BindingId, Expr, FunctionLoc, ItemLoc};
-use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName, WrittenSupertypes};
+use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName};
 use vlie_salsa::{Db, SourceFile, TestDb, TypeId};
 
 use super::Observed;
@@ -176,7 +176,7 @@ fn observe_names<'db>(
                         &body,
                         scope,
                         method_name,
-                        &WrittenSupertypes,
+                        &vlie_infer::InferredFacts,
                     );
                     out.push(format!("call {method_name} {}", render(&calls)));
                 }
@@ -185,7 +185,14 @@ fn observe_names<'db>(
         }
         for ns in [Namespace::Value, Namespace::Type, Namespace::Both] {
             let mut names = uses.clone();
-            for candidate in vlie_resolve::visible_names_at(db, func, scope, ns, None) {
+            for candidate in vlie_resolve::visible_names_at(
+                db,
+                func,
+                scope,
+                ns,
+                None,
+                &vlie_infer::InferredFacts,
+            ) {
                 let site = candidate_site(db, func, &candidate.kind);
                 out.push(format!("visible {ns:?} {} {site}", candidate.name));
                 names.insert(candidate.name);
@@ -199,7 +206,7 @@ fn observe_names<'db>(
                     scope,
                     &name,
                     ns,
-                    &WrittenSupertypes,
+                    &vlie_infer::InferredFacts,
                 );
                 let any = vlie_resolve::resolve_name_in_body_any(
                     db,
@@ -209,7 +216,7 @@ fn observe_names<'db>(
                     scope,
                     &name,
                     ns,
-                    &WrittenSupertypes,
+                    &vlie_infer::InferredFacts,
                 );
                 out.push(format!(
                     "lookup {ns:?} {name} {} / {}",
@@ -316,9 +323,7 @@ fn observe_supertypes<'db>(
         let Some(name) = nested.name.as_ref() else {
             continue;
         };
-        if let vlie_def::NestedLookup::Declared(tid) =
-            vlie_def::resolve_nested_type(db, tid, name.as_str())
-        {
+        if let Some(tid) = vlie_def::declared_nested_type_id(db, tid, name.as_str()) {
             observe_supertypes(db, nested, tid, out);
         }
     }

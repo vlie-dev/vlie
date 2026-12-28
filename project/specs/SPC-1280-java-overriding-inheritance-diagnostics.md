@@ -316,7 +316,10 @@ last declared first, visiting only abstract classes and interfaces):
   chain or by a subinterface of its owner, comparing parameter erasures
   as members of both the checked class and the overriding method's own
   class (JLS 8.4.8) so a raw subclass of `Enum` still inherits
-  `compareTo` implemented.
+  `compareTo` implemented. A concrete overload declared beside the
+  abstract method also implements it when its substituted signature in
+  the checked class is a subsignature of the abstract method. Equal
+  erasures alone do not establish this relation.
 - `first_unimplemented_abstract` is a plain function over memoized
   member-reading queries rather than a per-class Salsa query because
   only `J13008` and `J14008` consult it once per class. This design is
@@ -628,10 +631,12 @@ method of the same name from a source or class-file supertype, but its
 signature—read as a member of the class with supertype type arguments
 substituted—is not a subsignature of that inherited member (`REQ-5450`,
 JLS 8.4.2, 8.4.8.3). Generic declarations must agree in parameter count,
-bounds and parameter types after renaming. A non-generic method can also
-match the erased signature. An unresolved overload leaves the remaining
-candidates checkable. Under identical declared erasures, a resolved
-difference suffices even if another argument is unknown.
+bounds and parameter types after renaming. Each type parameter's bounds
+are compared as a set; interface-bound order does not change signature
+equality. A non-generic method can also match the erased signature. An
+unresolved overload leaves the remaining candidates checkable. Under
+identical declared erasures, a resolved difference suffices even if
+another argument is unknown.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)

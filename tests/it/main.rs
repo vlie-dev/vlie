@@ -15,6 +15,7 @@ mod agent_setup_patch;
 mod agent_setup_skills;
 mod api_change;
 mod base_overlay;
+mod baseline_cli;
 mod build_id;
 mod check_cli;
 mod check_limit;

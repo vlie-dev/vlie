@@ -663,7 +663,7 @@ project.
 - verification: behavioural
 - tests: [crates/vlie-service/src/text_search.rs,
   crates/vlie-service/src/workspace_symbols.rs,
-  crates/vlie-def/src/source_callables.rs]
+  crates/vlie-resolve/tests/source_callables.rs]
 
 When a file changes, the symbol index MUST update only the entries of
 the changed file.
@@ -764,13 +764,19 @@ Kotlin references to Java declarations.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
-  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt]
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
+  tests/layers/types/kotlin/PostponedCallAtoms.kt,
+  tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt]
 
 Kotlin name resolution MUST resolve `this` and unqualified member access
 through a priority tower of nested dispatch and extension receivers,
@@ -1313,13 +1319,18 @@ capability.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
   tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
-  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt]
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
+  tests/layers/types/kotlin/PostponedCallAtoms.kt,
+  tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt]
 
 Inside the lambda of `obj.let { }` or `obj.also { }`, `it` MUST have the
 type of `obj`, and inside `list.map { }` the element type of `list`, at

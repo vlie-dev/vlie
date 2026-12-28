@@ -1,0 +1,77 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class Subject
+interface Box<T> {
+    val Subject.action: () -> T
+    val Subject.value: T
+    val T.checked: T
+}
+interface IntBox : Box<Int>
+fun direct(b: Box<Int>, s: Subject) = with(b) {
+    val a: Int = s.action()
+    val v: Int = s.value
+    val checked: Int = 1.checked
+    with(1) { val check: Int = checked }
+    with(s) {
+        val a: Int = action()
+        val v: Int = value
+    }
+}
+fun inherited(b: IntBox, s: Subject) = with(b) {
+    val a: Int = s.action()
+    val v: Int = s.value
+    val checked: Int = 1.checked
+    with(1) { val check: Int = checked }
+    with(s) {
+        val a: Int = action()
+        val v: Int = value
+    }
+}
+
+## Inference: direct
+  278..279    "b"                   Path                Box<Int>
+  299..301    " s"                  Path                Subject
+  299..310    " s.action()"         Call                Int
+  327..329    " s"                  Path                Subject
+  327..335    " s.value"            FieldAccess         Int
+  358..360    " 1"                  Literal             Int
+  358..368    " 1.checked"          FieldAccess         Int
+  378..379    "1"                   Literal             Int
+  399..407    " checked"            Path                Int
+  382..407    " val check: Int = checked"  Block               Unit
+  380..409    " { val check: Int = checked }"  Lambda              () -> Unit
+  368..409    ""                    Call                Unit
+  419..420    "s"                   Path                Subject
+  444..453    " action()"           Call                Int
+  474..480    " value"              Path                Int
+  423..480    ""                    Block               Unit
+  421..486    " {"                  Lambda              () -> Unit
+  409..486    ""                    Call                Unit
+  282..486    ""                    Block               Unit
+  280..488    " {"                  Lambda              () -> Unit
+  272..488    " with(b) {"          Call                Unit
+
+## Inference: inherited
+  533..534    "b"                   Path                IntBox
+  554..556    " s"                  Path                Subject
+  554..565    " s.action()"         Call                Int
+  582..584    " s"                  Path                Subject
+  582..590    " s.value"            FieldAccess         Int
+  613..615    " 1"                  Literal             Int
+  613..623    " 1.checked"          FieldAccess         Int
+  633..634    "1"                   Literal             Int
+  654..662    " checked"            Path                Int
+  637..662    " val check: Int = checked"  Block               Unit
+  635..664    " { val check: Int = checked }"  Lambda              () -> Unit
+  623..664    ""                    Call                Unit
+  674..675    "s"                   Path                Subject
+  699..708    " action()"           Call                Int
+  729..735    " value"              Path                Int
+  678..735    ""                    Block               Unit
+  676..741    " {"                  Lambda              () -> Unit
+  664..741    ""                    Call                Unit
+  537..741    ""                    Block               Unit
+  535..743    " {"                  Lambda              () -> Unit
+  527..743    " with(b) {"          Call                Unit

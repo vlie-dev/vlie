@@ -35,6 +35,7 @@
 //!   convention.rs — ConventionName, the method names constructs call by convention
 //!   declaration_tokens.rs — the tokens of a file's declarations
 //!   hierarchy.rs — tracked direct hierarchy and member-type resolution
+//!   type_imports.rs — the class a written type names through its file's imports
 //!   subtype_edges.rs — the stored per-file supertype names
 //!   word_filter.rs — the stored per-file identifier Bloom filter
 //!   unresolved_type.rs — the diagnostic for a signature type that names nothing
@@ -47,8 +48,11 @@
 //! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
 //! | A recursive hierarchy lookup recovers and an edit replaces the provisional answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::qualified_supertype_cycle_recovers_and_revalidates` |
 //! | Editing an import changes the superclass answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::editing_imports_revalidates_resolved_superclass` |
+//! | Editing body-class imports, inherited members, completeness, and ambiguity revalidates the hierarchy and body lookups. | incremental recomputation | REQ-6216 | `tests/body_hierarchy.rs::resolved_nested_types_and_completeness_revalidate_across_salsa_edits` |
+//! | Files that import each other's static members keep the supertypes their headers name. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::files_importing_static_members_of_each_other_keep_their_superclasses` |
 //! | The hierarchy reads the superclass and nested member types of binary declarations. | bytecode decoding | REQ-6216 | `import_map::tests::hierarchy_queries_read_bytecode_superclass_and_member_types` |
 //! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
+//! | Kotlin compiler module names invalidate Java-view member names without a source edit. | incremental recomputation | REQ-3005 | `tests/internal_names.rs::internal_names_follow_the_owning_compilation` |
 
 pub mod completion;
 pub mod constant;
@@ -63,37 +67,46 @@ pub mod scopes;
 pub mod sealed;
 pub mod source_path;
 pub mod subtype_edges;
+mod type_imports;
 pub mod types;
 mod unresolved_type;
 pub mod word_filter;
 
 pub use convention::{ConventionName, is_component_name, operator_functions, operator_tokens};
 pub use declaration_tokens::{DeclarationPart, for_each_declaration_token, walk_declarations};
-pub use hierarchy::{resolved_interfaces, resolved_nested_type, resolved_superclass};
+pub use hierarchy::{
+    direct_supertypes_in, inherited_nested_types_in, inherited_nested_types_through,
+    resolve_nested_type_in, resolved_interfaces, resolved_interfaces_in, resolved_nested_type,
+    resolved_nested_types, resolved_superclass, resolved_superclass_in,
+    resolved_supertypes_complete,
+};
 pub use import_map::{
     FileImportMap, declaring_file_name, file_import_map, import_map_with, resolution_diagnostics,
     set_memo_capacity,
 };
 pub use receivers::{
     MemberUse, bound_offers_member, class_inherits_member_type, class_on_path,
-    compute_static_receivers, dsl_markers_of, enclosing_member_type_is_ambiguous, on_demand_types,
+    compute_static_receivers, dsl_markers_of, enclosing_member_type_is_ambiguous,
     resolve_supertype_ref, resolve_supertype_ref_in, resolve_type_ref_in_class,
-    resolve_type_ref_in_class_in, resolve_type_ref_to_id, resolve_type_ref_to_id_in_class_scope,
-    type_var_member_type, type_var_offers_member,
+    resolve_type_ref_in_class_in, resolve_type_ref_to_id_in_class_scope, type_var_member_type,
+    type_var_offers_member,
 };
 pub use resolve::{
-    CapturedLocal, InnerClassSupertypes, UseSite, WrittenSupertypes, capture_scope, capture_site,
-    captured_local, enclosing_type_ids, inner_class_supertype_ids, is_inherited, is_inherited_by,
-    is_visible, java_file_scope, members_over_type_closure, package_class, resolve_callee_in_body,
-    resolve_extension_in_body, resolve_extension_in_body_any, resolve_extension_in_written_scopes,
-    resolve_extension_property_in_body, resolve_kotlin_call_in_body,
-    resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_body_any,
-    resolve_name_in_class, resolve_path, visible_by_origin, visible_names_at,
+    CapturedLocal, ResolutionFacts, SwitchFacts, UseSite, WrittenFacts, capture_scope,
+    capture_site, captured_local, class_layers, enclosing_type_ids,
+    extension_properties_of_dispatch, is_inherited, is_inherited_by, is_visible, java_file_scope,
+    members_over_type_closure, members_over_type_closure_any, package_class,
+    resolve_callee_in_body, resolve_extension_in_body, resolve_extension_in_body_any,
+    resolve_extension_in_written_scopes, resolve_extension_property_in_body,
+    resolve_kotlin_call_in_body, resolve_matching_value_in_body, resolve_name_in_body,
+    resolve_name_in_body_any, resolve_name_in_class, resolve_path, visible_by_origin,
+    visible_names_at,
 };
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, ScopeData, ScopeIdx, ScopeKind,
 };
 pub use sealed::permitted_subtypes;
+pub use type_imports::{on_demand_types, resolve_type_ref_to_id};
 pub use unresolved_type::{WrittenTypeName, unresolved_type_name};
 // ScopeIdx is a type alias with a lifetime from vlie-hir — re-exported via scopes module.
 pub use types::{

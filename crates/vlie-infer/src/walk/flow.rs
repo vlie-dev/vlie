@@ -621,7 +621,7 @@ fn narrowing_literal_fits<'db>(
     init: ExprId<'db>,
     target: PrimitiveType,
 ) -> bool {
-    vlie_resolve::constant::constant_value(ctx.db, ctx.func, init).is_none_or(|c| c.fits(target))
+    ctx.constant_value(init).is_none_or(|c| c.fits(target))
 }
 
 /// How Java's operator table sees an operand type, after unboxing (JLS 5.1.8),
@@ -966,6 +966,15 @@ pub(super) fn post_match_scrutinee<'db>(
     scrutinee: ExprId<'db>,
     arms: &[MatchArm<'db>],
 ) {
+    if !is_java(ctx) {
+        // A Kotlin when subject is evaluated once and may be nullable. An
+        // unstable property read needs no smart cast merely to be that value.
+        if let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&scrutinee) {
+            ctx.in_progress
+                .record_expr(scrutinee, InferTy::Resolved(settled.declared));
+        }
+        settle_unstable_in_nullable_value(ctx, scrutinee);
+    }
     if arms.is_empty() {
         // An empty when or switch falls through without taking any arm.
         ctx.in_progress
@@ -1279,6 +1288,12 @@ pub(super) fn post_if_condition<'db>(
     ctx.refinements.save_top();
     for (b, n) in &pos_narrowings {
         ctx.refinements.narrow_target(b.clone(), n.clone());
+    }
+    if ctx.refinements.has_active_loop()
+        && ctx.bwsm.body.loop_condition_tests.contains(&expr_id)
+        && super::loops::constant_true_test(&ctx.bwsm.body, condition)
+    {
+        ctx.refinements.mark_unreachable();
     }
     push_post(
         stack,
@@ -1811,10 +1826,8 @@ pub(super) fn check_java_conversion<'db>(
                 }
                 _ => None,
             };
-            let constant_fits = narrow_target.is_some_and(|target| {
-                vlie_resolve::constant::constant_value(ctx.db, ctx.func, value)
-                    .is_some_and(|c| c.fits(target))
-            });
+            let constant_fits = narrow_target
+                .is_some_and(|target| ctx.constant_value(value).is_some_and(|c| c.fits(target)));
             if constant_fits {
                 return;
             }
@@ -1935,7 +1948,7 @@ fn var_initializer_reads_itself<'db>(
             ) {
                 continue;
             }
-            if crate::refinements::resolve_local(e, &ctx.bwsm.body, ctx.scopes()) == Some(binding) {
+            if ctx.resolve_local(e) == Some(binding) {
                 return true;
             }
         }
@@ -2393,12 +2406,32 @@ pub(super) fn check_unsafe_call<'db>(
         return;
     }
     let range = ctx.expr_diagnostic_range(receiver);
+    report_unsafe_receiver(ctx, range, &display);
+}
+
+/// K12004 on a selected member extension property whose implicit dispatch
+/// receiver may be null. The receiver has no expression at the use site,
+/// so the diagnostic marks the access itself.
+pub(super) fn check_unsafe_dispatch<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    dispatch: Type<'db>,
+) {
+    if let Some(display) = nullable_receiver_display(ctx, &InferTy::Resolved(dispatch)) {
+        let range = ctx.expr_diagnostic_range(expr);
+        if !range.is_empty() {
+            report_unsafe_receiver(ctx, range, &display);
+        }
+    }
+}
+
+fn report_unsafe_receiver(ctx: &mut InferenceContext<'_>, range: rowan::TextRange, display: &str) {
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
             vlie_common::DiagnosticKind::KUnsafeCall,
             range,
-            [smol_str::SmolStr::new(&display)],
+            [smol_str::SmolStr::new(display)],
         ));
 }
 
@@ -2622,7 +2655,7 @@ pub(super) fn check_unsafe_callable_reference<'db>(
 
 /// Whether `receiver` resolves to a parameter or local variable.
 fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) -> bool {
-    crate::refinements::resolve_local(receiver, &ctx.bwsm.body, ctx.scopes()).is_some()
+    ctx.resolve_local(receiver).is_some()
 }
 
 /// Whether an extension visible at this access accepts the nullable receiver:
@@ -3087,7 +3120,7 @@ fn check_case_constant<'db>(
 ) {
     use smol_str::SmolStr;
     use vlie_types::constant::Constant;
-    let Some(value) = vlie_resolve::constant::constant_value(ctx.db, ctx.func, label) else {
+    let Some(value) = ctx.constant_value(label) else {
         return;
     };
     let Some(selector_operand) = java_operand(ctx.db, selector) else {
@@ -3385,8 +3418,7 @@ fn java_conditional_type<'db>(
             pa,
             PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char
         ) && is_int_expr(&b)
-            && vlie_resolve::constant::constant_value(ctx.db, ctx.func, else_expr)
-                .is_some_and(|c| c.fits(pa))
+            && ctx.constant_value(else_expr).is_some_and(|c| c.fits(pa))
         {
             return InferTy::Resolved(ctx.value_type(pa));
         }
@@ -3394,8 +3426,7 @@ fn java_conditional_type<'db>(
             pb,
             PrimitiveType::Byte | PrimitiveType::Short | PrimitiveType::Char
         ) && is_int_expr(&a)
-            && vlie_resolve::constant::constant_value(ctx.db, ctx.func, then_expr)
-                .is_some_and(|c| c.fits(pb))
+            && ctx.constant_value(then_expr).is_some_and(|c| c.fits(pb))
         {
             return InferTy::Resolved(ctx.value_type(pb));
         }

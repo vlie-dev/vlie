@@ -2,7 +2,7 @@
 id: SPC-0570
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2401,
@@ -48,14 +48,14 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                          |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                              |
-| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs` |
+| Property                 | Value                                                                                                                                                                                                                                        |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                            |
+| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
-Kotlin phase-1 callback targets—solve through this engine.
+Kotlin postponed-atom targets—solve through this engine.
 
 ## Scope
 
@@ -75,26 +75,26 @@ relation.
 
 The core engine lives in `crates/vlie-infer/src/infer/` (`mod.rs`,
 `bounds.rs`, `constraints/mod.rs`, `java.rs`, `kotlin.rs`,
-`substitution.rs`) and is entered from body inference exclusively
-through `crates/vlie-infer/src/walk/solve.rs` (with Java's multi-round
-check phase orchestrated by `walk/java_call.rs`). Vlie uses a custom
-bound-set engine rather than an external unification solver (such as
-Chalk) because JLS §18 requires bound sets with capture conversion and
-three applicability phases rather than trait or goal unification, and a
-custom engine avoids pulling a large solver dependency into the hottest
-analysis path.
+`kotlin/readiness.rs`, `substitution.rs`) and is entered from body
+inference exclusively through `crates/vlie-infer/src/walk/solve.rs`
+(with Java's multi-round check phase orchestrated by
+`walk/java_call.rs`). Vlie uses a custom bound-set engine rather than an
+external unification solver (such as Chalk) because JLS §18 requires
+bound sets with capture conversion and three applicability phases rather
+than trait or goal unification, and a custom engine avoids pulling a
+large solver dependency into the hottest analysis path.
 
 ### Consumers
 
-| Consumer                                                                       | What it reads                                                                                         |
-| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
-| `walk::call` / `walk::java_call`                                               | Invocation type, joint nested-call resolutions, and check-phase callback inputs                       |
-| `schedule_call` / `generic_param_types`                                        | Per-argument expected types for Kotlin phase-1 callback scheduling                                    |
-| `walk::overload`                                                               | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
-| `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001` | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
-| `K10003`, `K10004`, `K10005`, `K10007`, `K10008`, `K10009`                     | Kotlin inference and builder-inference diagnostics                                                    |
-| `flow_diagnostics`, `vlie-analysis`                                            | Final expression types in `InferenceResult`                                                           |
-| Salsa (`inference(db, FunctionLoc)`)                                           | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
+| Consumer                                                                         | What it reads                                                                                         |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `walk::call` / `walk::java_call`                                                 | Invocation type, joint nested-call resolutions, and check-phase callback inputs                       |
+| `walk/kotlin_call/postponed.rs` (`complete_kotlin_call`) / `generic_param_types` | Partial expected types for Kotlin postponed-atom completion                                           |
+| `walk::overload`                                                                 | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
+| `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001`   | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
+| `K10003`, `K10004`, `K10005`, `K10007`, `K10008`, `K10009`, `K90001`             | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
+| `flow_diagnostics`, `vlie-analysis`                                              | Final expression types in `InferenceResult`                                                           |
+| Salsa (`inference(db, FunctionLoc)`)                                             | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
 
 ### `Problem` and `Solution` contract (`walk/solve.rs`)
 
@@ -182,10 +182,10 @@ flowchart LR
   `view: ClassViewKey<'db>`, and failure flags (`inconsistent`,
   `failure`, `stuck_failure`, `capture_failed`, `unsettled`). In Java,
   nested invocations join the enclosing session via `solve_joint` and
-  `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); in Kotlin,
-  nested calls solve independently under
-  `CompletionMode::Applicability`. Sessions never outlive one
-  `inference` query run (`REQ-2410`).
+  `InferenceSession::minimize` (`REQ-2409`, `SPC-0580`); Kotlin nested
+  invocations join the enclosing session through `solve_joint` during
+  postponed-atom completion. Sessions never outlive one `inference`
+  query run (`REQ-2410`).
 - **Structural variable operations (`infer/substitution.rs`)**:
   `mentions` supplies the occurs check and ground-bound test. It
   examines all compound type children, including enclosing types, both
@@ -198,12 +198,21 @@ flowchart LR
 - `Bound<'db>` holds
   `{ kind: BoundKind, ty: Type<'db>, source: BoundSource }` with
   `BoundKind::{Lower, Upper, Equal}` and
-  `BoundSource::{DeclaredBound, Argument(u16), ExpectedType, Receiver, Explicit, Incorporated}`
-  (`REQ-2405`). `BoundSource::Incorporated` is a unit variant;
-  attribution preserves `DeclaredBound` versus call-level `Incorporated`
-  via `pair_source`, plus `Argument(u16)` on `stuck_failure`.
-- `throws: bool` and `capture: Option<CaptureOf<'db>>` are stored
-  directly on `InferVar<'db>`.
+  `BoundSource::{DeclaredBound, Argument(u16), ExpectedType, Receiver, Explicit, Incorporated, IncorporatedFromDeclaredBound}`
+  (`REQ-2405`). `DeclaredBound` holds initial declared upper bounds and
+  pure declared-bound transitivity; `IncorporatedFromDeclaredBound`
+  records bounds derived by crossing a concrete non-variable or compound
+  declared bound with call-site information, or by rewriting a compound
+  declared bound when an informed variable fixes, keeping declared-bound
+  attribution for `J10003`/`K10005` while informing the variable and
+  remaining distinct from direct call-site bounds in K2 fixation
+  readiness. `BoundSource::Incorporated` tracks call-level
+  incorporation, including variable-to-variable declared bounds
+  (`U extends T`, `U : T`, `U : T?`) crossed with call-site information
+  or rewritten when an informed variable fixes, plus `Argument(u16)` on
+  `stuck_failure`.
+- `throws: bool`, `reified: bool`, and `capture: Option<CaptureOf<'db>>`
+  are stored directly on `InferVar<'db>`.
 - Unsatisfiability sets `sess.inconsistent = true` and records the first
   failing `Constraint` in `sess.failure`.
 - When a `Stuck` atom (a joined inexact method reference or implicitly
@@ -214,36 +223,45 @@ flowchart LR
   `walk/java_call.rs` emits `J11003` (`ArgumentTypeMismatch`) and types
   the invocation `Error` rather than reporting a generic `J10002`
   inference error.
-- **`incorporate`**: Runs to an order-independent fixpoint over one LIFO
-  queue, draining `(InferVarId, Bound<'db>)` items up to
-  `MAX_STEPS = 10_000` (`REQ-2406`), memoized via `seen`. For each bound
-  it checks `policy.upper_bounds_compatible`, applies JLS §18.3.2
-  capture implications (`bounds::capture_implied`), and crosses
+- **`incorporate`**: Runs complete incorporation to an order-independent
+  fixpoint over one LIFO queue for both `JavaPolicy` and `KotlinPolicy`,
+  draining `(InferVarId, Bound<'db>)` items up to `MAX_STEPS = 100_000`
+  (`REQ-2406`), memoized via `seen`. For each bound it drops self-bounds
+  (`α REL α`), checks `policy.upper_bounds_compatible`, applies JLS
+  §18.3.2 capture implications (`bounds::capture_implied`), crosses
   complementary bound pairs via `bounds::implied_constraint` (plus
-  `policy.upper_bounds_imply` for upper/upper pairs).
-- Under `Incorporation::Complete` (`JavaPolicy`), incorporation
-  additionally drops self-bounds, propagates inter-variable bounds to
-  both sides (`keep_on_both_sides`, excluding capture variables because
-  JLS §18.3.2 relates captures to proper types rather than variables),
-  substitutes proper equalities (`substitute_equalities`, adding
-  rewritten bounds rather than replacing them while the variable is
-  unfixed), and attributes conflicts through variable-to-variable
-  declared bounds (`U extends T`) to the call (`J10002`, `REQ-5849`).
-  Where javac's incorporation is lazier than the JLS letter, Vlie
-  follows javac, so any contradiction on a javac-accepted program is an
-  engine defect traced to the producing action. If `MAX_STEPS` is
-  exceeded under `Incorporation::Complete`, the solver clears the queue
-  and returns no contradiction with all variables unresolved
-  (`Solution::unsettled`), and `walk/call.rs`
-  (`report_unsettled_inference`) emits `J90001` (`JInternalError`) once
-  per invocation because non-termination over a finite bound set is an
-  engine defect, not an answer.
-- Under `Incorporation::PerVariable` (`KotlinPolicy`), exceeding
-  `MAX_STEPS` stops incorporation and keeps current bounds.
+  `policy.upper_bounds_imply` for upper/upper pairs), propagates
+  inter-variable bounds to both sides (`keep_on_both_sides`, excluding
+  capture variables because JLS §18.3.2 relates captures to proper types
+  rather than variables), substitutes proper equalities
+  (`substitute_equalities`, adding rewritten bounds rather than
+  replacing them while the variable is unfixed), and attributes
+  conflicts through variable-to-variable declared bounds (`U extends T`,
+  `U : T`, and nullable `U : T?`) to the call (`J10002` / `K10004`,
+  `REQ-5849`). Where javac's incorporation is lazier than the JLS
+  letter, Vlie follows javac, so any contradiction on a javac-accepted
+  program is an engine defect traced to the producing action. If
+  `MAX_STEPS` is exceeded, the solver clears the queue and returns no
+  contradiction with all variables unresolved (`Solution::unsettled`),
+  and both Java (`J90001` / `JInternalError`) and Kotlin (`K90001` /
+  `KInternalError`) calls emit their internal error once per unsettled
+  invocation (for both inferred and explicit-type-argument calls) via
+  `report_unsettled_inference`.
 - **`fix`**: In `InferenceSession::fix`, rewritten bounds replace stale
-  bounds and check whether `v.bounds` already holds the rewritten bound
-  rather than skipping on `self.seen`, so a bound rewritten across
-  multiple fixations is never dropped.
+  bounds and check whether `v.bounds` already holds the rewritten
+  `(kind, ty)` within the same attribution class (`DeclaredBound`,
+  `IncorporatedFromDeclaredBound`, or call-site bounds) rather than
+  skipping on `self.seen`, so a bound rewritten across multiple
+  fixations is never dropped and a direct `Incorporated` rewrite is
+  never discarded by an existing `IncorporatedFromDeclaredBound` or
+  `DeclaredBound` of the same kind and type. When fixing an informed
+  variable (one holding a non-error instantiation and at least one
+  non-declared bound), rewriting another variable's `DeclaredBound`
+  upgrades its source to `BoundSource::Incorporated` (for bare or
+  nullable variable-to-variable bounds) or
+  `BoundSource::IncorporatedFromDeclaredBound` (for compound declared
+  bounds), whereas fixing an uninformed variable keeps `DeclaredBound`
+  so pure declared-bound chains stay uninformed.
 - **`solve` and `CompletionMode`**:
   `CompletionMode::{Full, Applicability}` is passed per `solve`
   invocation rather than living on `InferencePolicy`, because both
@@ -264,7 +282,11 @@ flowchart LR
   (`add_stuck`/`release_stuck`) models JLS §18.5.2.2 callback
   dependencies, while `walk/java_call.rs` drives multi-round attribution
   using `Solution::influence` (`InferenceSession::reach`). In Kotlin,
-  `schedule_call` runs a two-phase plain-then-callback walk.
+  `KotlinCandidate` owns the remaining lambda and callable-reference
+  atoms. The walk joins unresolved nested invocation problems and
+  partially solves the bound set again after attributing each ready
+  atom. The completed solution supplies the enclosing and nested call
+  instantiations.
 - A deferred lambda result can itself be a generic invocation or diamond
   creation. The check phase retains variables named by its pending
   constraints until the input types are known. For an equality
@@ -304,12 +326,20 @@ flowchart LR
   variance, and javac reads a Kotlin `Producer<out T>` or the standard
   library's `Pair<out A, out B>` as invariant, so a Java call over them
   infers and reports `J10002` as javac does.
-- Java ground equality checks mutual subtyping with the type parameters
-  of both operands held rigid and distinct, including parameters nested
-  inside invariant arguments: two type variables are one type only when
-  they have the same owner and index. Thus neither `Cursor<X>` and
-  `Cursor<Cursor<X>>` nor `Cursor<X>` and `Cursor<Y>` can both solve one
-  inference variable.
+- Java ground constraints check subtyping, equality, or assignment
+  compatibility with the type parameters of both operands held rigid and
+  distinct, including parameters nested inside invariant arguments: two
+  type variables are one type only when they have the same owner and
+  index. Thus neither `Cursor<X>` and `Cursor<Cursor<X>>` nor
+  `Cursor<X>` and `Cursor<Y>` can both solve one inference variable.
+  When `ReductionOptions::strict_wildcard_containment` is enabled
+  (`JavaPolicy`), type-argument equality also distinguishes invariant
+  arguments from wildcard arguments; `?` equals `? extends Object`.
+  Applicability rejects an uncaptured wildcard in an invariant argument
+  position (JLS 18.2.3–4).
+- `InferenceSession::mentions` and therefore groundness, dependency
+  scheduling, and context minimization include inference variables in
+  the enclosing type of a member class.
 
 ### `InferencePolicy` and language policies
 
@@ -330,40 +360,39 @@ shared policy boundary holds while both languages can express their
 readiness ordering without distorting the shared engine for the other.
 
 `InferencePolicy<'db>` (`infer/mod.rs`) defines five required hooks and
-five defaulted hooks (overridden only by `JavaPolicy`):
+four defaulted hooks (overridden only by `JavaPolicy`):
 
-| Hook                                | Required / Default      | Role                                                                                                     |
-| ----------------------------------- | ----------------------- | -------------------------------------------------------------------------------------------------------- |
-| `initial_bounds(db, var, declared)` | Required                | Builds initial `BoundSource::DeclaredBound` upper bounds (filtering `java.lang.Object`)                  |
-| `reduce(db, sess, c, out) -> bool`  | Required                | Decomposes `Constraint` (`Subtype`, `Equal`, `Compatible`) into bounds; returns `false` on contradiction |
-| `next_to_fix(db, sess)`             | Required                | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                        |
-| `resolve(db, sess, var, steps)`     | Required                | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                       |
-| `approximate(db, t)`                | Required                | Post-resolution type approximation (identity in both policies)                                           |
-| `upper_bounds_compatible`           | Default (`true`)        | Java `CheckUpperBounds` class-hierarchy compatibility check                                              |
-| `upper_bounds_imply`                | Default (empty)         | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                              |
-| `on_unresolved`                     | Default (`Error`)       | Fallback type when `Full` completion finds no bound or fails                                             |
-| `incorporation`                     | Default (`PerVariable`) | `Incorporation::PerVariable` (Kotlin) vs. `Incorporation::Complete` (Java)                               |
-| `fresh_type_variable`               | Default (`None`)        | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                           |
+| Hook                                | Required / Default | Role                                                                                                                                                |
+| ----------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initial_bounds(db, var, declared)` | Required           | Builds initial `BoundSource::DeclaredBound` upper bounds (filtering `java.lang.Object` for Java; `kotlin.Any?`, `kotlin.Any!`, `Object` for Kotlin) |
+| `reduce(db, sess, c, out) -> bool`  | Required           | Decomposes `Constraint` (`Subtype`, `Equal`, `Compatible`) into bounds; returns `false` on contradiction                                            |
+| `next_to_fix(db, sess)`             | Required           | Chooses the next open variable and initial `StepSet` (`REQ-2408`)                                                                                   |
+| `resolve(db, sess, var, steps)`     | Required           | Returns `Resolution::{Solved(Type), NoBound, Failed}` (`REQ-2407`)                                                                                  |
+| `approximate(db, t)`                | Required           | Post-resolution type approximation (identity in both policies)                                                                                      |
+| `upper_bounds_compatible`           | Default (`true`)   | Java `CheckUpperBounds` class-hierarchy compatibility check                                                                                         |
+| `upper_bounds_imply`                | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                         |
+| `on_unresolved`                     | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                        |
+| `fresh_type_variable`               | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                      |
 
 Both policies reduce two function types with the same number of inputs
-part by part (`reduce_with`). A Kotlin extension function type's
-receiver is its first input, so `A.(B) -> C` and `(A, B) -> C` bound
-each other's variables. Under equality, as between two invariant type
-arguments, the inputs and the results are equal. Under subtyping the
-inputs relate contravariantly and the results covariantly, both by
-compatibility, and a `Unit` or `void` result on the supertype side asks
-nothing of the other result. A `suspend` function type and a plain one
-contradict each other. Kotlin converts a plain function value passed as
-an argument to a `suspend` parameter before it is constrained
-(`suspend_converted` in `walk/solve.rs`), which leaves function types
-nested in either side unchanged.
+part by part (`constraints::reduce_structural`). A Kotlin extension
+function type's receiver is its first input, so `A.(B) -> C` and
+`(A, B) -> C` bound each other's variables. Under equality, as between
+two invariant type arguments, the inputs and the results are equal.
+Under subtyping the inputs relate contravariantly and the results
+covariantly, both by compatibility, and a `Unit` or `void` result on the
+supertype side asks nothing of the other result. A `suspend` function
+type and a plain one contradict each other. Kotlin converts a plain
+function value passed as an argument to a `suspend` parameter before it
+is constrained (`suspend_converted` in `walk/solve.rs`), which leaves
+function types nested in either side unchanged.
 
 - **Neutral constraint module (`infer/constraints/mod.rs`)**: Owns the
   language-neutral bound algebra shared by both policies, with no
   imports from `infer/java.rs` or `infer/kotlin.rs`: variable-bound
   recording (`reduce_var_bound`), structural constraint decomposition
   (`reduce_structural`, parameterized by
-  `ReductionOptions { declaration_site_variance, skip_nested_functional_return }`),
+  `ReductionOptions { declaration_site_variance, strict_wildcard_containment, skip_nested_functional_return }`),
   type-argument containment (`reduce_type_argument`), declared
   type-variable reduction (`reduce_type_variable`), proper-bound
   selection (`preferring_proper`), lower-bound least upper bound
@@ -458,25 +487,62 @@ nested in either side unchanged.
   variable counts as informed only once that dependency is informed
   (`REQ-5784`); uninformed target-less calls resolve via declared bounds
   or `Object` (`REQ-2414`, `REQ-9764`).
-- **`KotlinPolicy` (`infer/kotlin.rs`)**:
+- **`KotlinPolicy` (`infer/kotlin.rs`, `infer/kotlin/readiness.rs`)**:
 - Imports nothing from `infer/java.rs`, relying only on `infer/mod.rs`,
   `infer/bounds.rs`, and `infer/constraints/mod.rs`. Builds its own
-  declared-bound `initial_bounds`, keeps nullability significant
-  (`reduce_ground_kotlin`, `reduce_nullable_variable`), treats `Array`
-  as a subtype of `kotlin.Any`, omits Java boxing rewrites, enables
+  declared-bound `initial_bounds` filtering out Kotlin's implicit
+  default upper bound `kotlin.Any?` (as well as platform `kotlin.Any!`
+  and `java.lang.Object`) while keeping explicit non-null `kotlin.Any`
+  (`<T : Any>`). Keeps nullability significant (`reduce_ground_kotlin`,
+  `reduce_nullable_variable`), treats `Array` as a subtype of
+  `kotlin.Any`, omits Java boxing rewrites, enables
   `declaration_site_variance: true` in `constraints::reduce_structural`,
   and permits primitive instantiations (`REQ-2412`). A Kotlin `null`
   argument (`Nothing?`) is a lower bound like any other, so a variable
   whose lower bounds hold it resolves through `kotlin_nullable` to the
   nullable form of their least upper bound: `listOf(1, null)` has `Int?`
   elements.
-- Fixes variables by a 5-level readiness order (proper equal > proper
-  lower > non-declared proper upper > declared proper upper > none, ties
-  by declaration order) and resolves through `resolve_kotlin` (using
+- Runs complete incorporation through `InferenceSession::incorporate`
+  (inter-variable propagation on both sides, proper-equality
+  substitution into nested bounds, and self-bound dropping, with no
+  Java-only `upper_bounds_imply` or `fresh_type_variable`).
+- Fixes variables by K2's lexicographic `FixationReadiness` order
+  (`infer/kotlin/readiness.rs`), prioritizing highest-to-lowest:
+  1. a proper non-declared constraint or self-type-based declared upper
+     bound whose base class declares a recursive type parameter (such as
+     `Enum<E : Enum<E>>` or `Self<S : Self<S>>`, not non-recursive
+     `Comparable<T>`) (`HAS_PROPER_CONSTRAINTS`);
+  2. a proper non-declared constraint rather than only a self-type
+     declared upper bound (`HAS_PROPER_NON_SELF_TYPE_BASED_CONSTRAINT`);
+  3. no compound dependency on another open variable
+     (`HAS_NO_DEPENDENCIES_TO_OTHER_VARIABLES`);
+  4. a proper non-declared constraint other than lower `Nothing` or
+     `Nothing?` (`HAS_PROPER_NON_TRIVIAL_CONSTRAINTS`);
+  5. a proper non-trivial constraint not incorporated from a declared
+     upper bound
+     (`HAS_PROPER_NON_TRIVIAL_CONSTRAINTS_OTHER_THAN_INCORPORATED_FROM_DECLARED_UPPER_BOUND`);
+  6. a `reified` type parameter (`REIFIED`);
+  7. a proper flexible (platform) lower constraint
+     (`HAS_PROPER_FLEXIBLE_LOWER_CONSTRAINT`);
+  8. a proper non-declared constraint containing no integer literal type
+     (`HAS_PROPER_NON_ILT_CONSTRAINT`);
+  9. no explicit lower `Nothing` or `Nothing?` constraint
+     (`HAS_NO_EXPLICIT_LOWER_NOTHING_CONSTRAINT`);
+  10. a proper non-declared equality constraint
+      (`HAS_PROPER_EQUALITY_CONSTRAINT`);
+  11. a proper non-declared non-`Nothing` lower or equality constraint
+      (`HAS_PROPER_NON_NOTHING_NON_UPPER_CONSTRAINT`).
+
+  Only when no open variable has any proper non-declared constraint (all
+  open variables lack `HAS_PROPER_CONSTRAINTS`), a fallback prefers
+  variables carrying a proper declared upper bound so declared bounds
+  never override declaration-order tie-breaking once call-site
+  constraints exist. Ties break in declaration order (earliest open
+  variable wins). Resolution runs through `resolve_kotlin` (using
   `constraints::preferring_proper`, `constraints::resolve_lower_lub`,
-  and `constraints::captured_type`), taking lower bounds before the
-  first upper bound (`Incorporation::PerVariable`, no
-  `upper_bounds_imply`, no `fresh_type_variable`).
+  and `constraints::captured_type`), taking equality, then lower-bound
+  least upper bound, then the first upper bound.
+
 - Reads an integer constant without a type of its own as an integer
   literal type: `Comparable<α>` compares it with whatever `α` becomes, a
   bare variable takes it as a bound, and against any other class or
@@ -491,9 +557,9 @@ nested in either side unchanged.
   `Long`, `Float`, or `Double` class type.
 - A static test
   (`no_java_only_rule_is_reachable_from_the_kotlin_policy`) enforces
-  that `infer/kotlin.rs` imports nothing from `infer/java.rs` and that
-  `infer/constraints/mod.rs` imports neither language policy
-  (`REQ-9766`).
+  that `infer/kotlin.rs` and `infer/kotlin/readiness.rs` import nothing
+  from `infer/java.rs` and that `infer/constraints/mod.rs` imports
+  neither language policy (`REQ-9766`).
 
 ### Capture conversion
 
@@ -521,6 +587,23 @@ expressions unequal.
   capture variables (`CaptureOf`) whose proper bounds follow JLS §18.3.2
   (`bounds::capture_implied`) and resolve in the `CAPTURED` step
   (`REQ-9765`).
+- Joined Java lambda results and inexact method references contribute
+  captured return types to the bound set, including when a result target
+  is a bare inference variable. These captures participate in dependent
+  declared bounds and type-argument containment before resolution.
+- `type_method_ref` and `finish_lambda` (`walk/java_call.rs`) project
+  invocation-local captures when recording callback types in the Java
+  check phase, regardless of the shape of the result target. The
+  recorded SAM retains the variance of its argument slots, with each
+  instantiation projected. `finish_lambda` also upward-projects the
+  function type's result (JLS §4.10.5) before retyping and checking the
+  body's results. Expression-local captures retain their identity. Split
+  conditional and switch arguments record projected instantiated
+  formals, and method type arguments are projected before recording even
+  when a nested solve keeps the enclosing target's captures. Selected
+  poly argument retyping records the projected check-phase type.
+  Explicit and zero-parameter lambdas record the final projected result
+  in their native function type while retaining the parameter types.
 - Full solves preserve `CaptureSite::Expression` captures
   (`outlives_invocation`), while nested-call
   `CompletionMode::Applicability` solves close them to their bounds

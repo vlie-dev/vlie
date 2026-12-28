@@ -2,13 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smallvec::SmallVec;
-use vlie_hir::{BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, Stmt, StmtId};
+use vlie_hir::{
+    BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, SafeSelector, Stmt, StmtId,
+};
 
 use super::{CfgBuilder, Jump, Task};
 use crate::{BasicBlockId, CfgOp};
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
-    pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+    /// Record that `expr` is evaluated from `current`.
+    pub(super) fn record_block(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
         match self.expr_block_map.entry(expr) {
             std::collections::hash_map::Entry::Vacant(slot) => {
                 slot.insert(current);
@@ -17,6 +20,53 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.expr_copy_blocks.entry(expr).or_default().push(current);
             }
         }
+    }
+
+    /// Schedule the arguments of the call `expr` and then the call.
+    fn schedule_call(&mut self, expr: ExprId<'db>, args: &'a [ExprId<'db>]) {
+        // A call of non-null Nothing cannot complete normally (Kotlin
+        // specification, control-flow graph and kotlin.Nothing).
+        if self
+            .kotlin
+            .as_ref()
+            .is_some_and(|flow| flow.nothing_calls.contains(&expr))
+        {
+            self.tasks.push(Task::Jump(Jump::Throw));
+        }
+        self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+        self.schedule_exprs(args);
+    }
+
+    /// Lower the selector of a safe call on `receiver`, which the null test
+    /// has evaluated: everything the selector evaluates except `receiver`.
+    pub(super) fn lower_selector(
+        &mut self,
+        receiver: ExprId<'db>,
+        selector: ExprId<'db>,
+        current: BasicBlockId<'db>,
+    ) {
+        let Some(shape) = self.body.safe_selector(receiver, selector) else {
+            self.lower_expr(selector, current);
+            return;
+        };
+        self.record_block(selector, current);
+        match shape {
+            SafeSelector::Property => self.emit(current, CfgOp::Expr(selector)),
+            SafeSelector::Method { args } => self.schedule_call(selector, args),
+            SafeSelector::Invoke {
+                function,
+                receiver: passed,
+                args,
+            } => {
+                self.schedule_call(selector, args);
+                self.tasks.push(Task::Evaluated(passed));
+                self.tasks.push(Task::Expr(function));
+            }
+        }
+    }
+
+    pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+        self.record_block(expr, current);
 
         // Arena entries outlive the worklist, so a sequence can borrow its
         // operands directly while the builder allocates blocks and edges.
@@ -68,17 +118,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 method_name,
                 ..
             } => {
-                // A call of non-null Nothing cannot complete normally (Kotlin
-                // specification, control-flow graph and kotlin.Nothing).
-                if self
-                    .kotlin
-                    .as_ref()
-                    .is_some_and(|flow| flow.nothing_calls.contains(&expr))
-                {
-                    self.tasks.push(Task::Jump(Jump::Throw));
-                }
-                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
-                self.schedule_exprs(args);
+                self.schedule_call(expr, args);
                 if let Some(receiver) = receiver {
                     self.tasks.push(Task::Expr(*receiver));
                 } else if self.kotlin.is_some()
@@ -146,6 +186,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     self.tasks.push(Task::Emit(CfgOp::Write(binding, expr)));
                     self.tasks.push(Task::Expr(*value));
                 } else {
+                    self.tasks.push(Task::Emit(CfgOp::Store(expr)));
                     self.tasks.push(Task::Expr(*value));
                     self.tasks.push(Task::Expr(*target));
                 }
@@ -166,6 +207,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                     self.emit(current, CfgOp::Read(b, *target));
                     self.emit(current, CfgOp::Write(b, expr));
                 } else {
+                    self.tasks.push(Task::Emit(CfgOp::Store(expr)));
                     self.tasks.push(Task::Expr(*target));
                 }
             }
@@ -214,7 +256,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             } => {
                 self.lower_if(expr, *condition, *then_branch, *else_branch, current);
             }
-            Expr::Loop { body, step, label } => self.lower_loop(*body, *step, *label, current),
+            Expr::Loop { body, step, label } => {
+                self.lower_loop(expr, *body, *step, *label, current);
+            }
             Expr::Assert { condition, message } => self.lower_assert(*condition, *message, current),
             Expr::Match { scrutinee, .. } => {
                 self.tasks.push(Task::Match(expr));
@@ -234,8 +278,16 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.schedule_jump(Jump::Return { nonlocal }, *value);
             }
             Expr::Throw(operand) => self.schedule_jump(Jump::Throw, Some(*operand)),
-            Expr::Break { label, value } => self.schedule_jump(Jump::Break(*label), *value),
-            Expr::Continue { label } => self.schedule_jump(Jump::Continue(*label), None),
+            Expr::Break { label, value } => {
+                let jump = self.external_loop_jump(expr).unwrap_or(Jump::Break(*label));
+                self.schedule_jump(jump, *value);
+            }
+            Expr::Continue { label } => {
+                let jump = self
+                    .external_loop_jump(expr)
+                    .unwrap_or(Jump::Continue(*label));
+                self.schedule_jump(jump, None);
+            }
         }
     }
 
@@ -245,7 +297,17 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    fn schedule_jump(&mut self, jump: Jump, value: Option<ExprId<'db>>) {
+    /// A resolved jump out of the graph currently being lowered.
+    fn external_loop_jump(&self, expr: ExprId<'db>) -> Option<Jump<'db>> {
+        let lambda = self.enclosing_lambda?;
+        let flow = self.kotlin.as_ref()?;
+        (flow.nonlocal_loop_jumps)(lambda)
+            .iter()
+            .any(|jump| jump.source == expr)
+            .then_some(Jump::ExternalLoop(expr))
+    }
+
+    fn schedule_jump(&mut self, jump: Jump<'db>, value: Option<ExprId<'db>>) {
         self.tasks.push(Task::Jump(jump));
         self.tasks.extend(value.map(Task::Expr));
     }
@@ -351,14 +413,18 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     }
 
     pub(super) fn finish_compound_write(&mut self, expr: ExprId<'db>, target: ExprId<'db>) {
-        if let Some(block) = self.current
-            && let Some(b) = self.local_of(target)
-            && self
-                .kotlin
-                .as_ref()
-                .is_none_or(|flow| (flow.compound_assign_rebinds)(expr, b))
-        {
-            self.emit(block, CfgOp::Write(b, expr));
+        if let Some(block) = self.current {
+            if let Some(b) = self.local_of(target) {
+                if self
+                    .kotlin
+                    .as_ref()
+                    .is_none_or(|flow| (flow.compound_assign_rebinds)(expr, b))
+                {
+                    self.emit(block, CfgOp::Write(b, expr));
+                }
+            } else {
+                self.emit(block, CfgOp::Store(expr));
+            }
         }
     }
 

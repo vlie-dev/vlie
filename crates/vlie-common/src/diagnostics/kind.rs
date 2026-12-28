@@ -32,7 +32,13 @@
 //! - `, stage = Lexer`, `, stage = Parser`, `, stage = Syntax`,
 //!   `, stage = Attribution`, `, stage = Flow` or `, stage = Modules`, the
 //!   javac stage that reports a code of the Java syntax stage, where it differs
-//!   from the stage the emitting query implies (the default is none).
+//!   from the stage the emitting query implies (the default is none);
+//! - `, suppress = [Tool: "name", ...]`, declared Vlie and foreign-tool
+//!   suppression names accepted by `@SuppressWarnings`, `@Suppress`,
+//!   `@SuppressLint`, and `// noinspection` (the default is none).
+//! - `, params = ["name": Type, ...]`, the per-rule parameter schema accepted
+//!   in `[lint.rules."<code>"]`, where each `Type` is `Bool`, `Int`, `String`,
+//!   or `List` (the default is empty).
 
 use super::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
 use super::severity::Severity;
@@ -40,10 +46,26 @@ use super::severity::Severity;
 /// Generates [`DiagnosticKind`] and its per-variant tables from one list of
 /// `Variant = "code" => counterpart, "message" [, theme = C] [, level = L [=> L2 @ "F"]]
 /// [, tag = T] [, lint = "category" [mandatory]] [, default = off]
-/// [, doclint = "group"] [, stage = S];` entries.
+/// [, doclint = "group"] [, stage = S] [, suppress = [Tool: "name", ...]] [, params = ["name": Type, ...]];` entries.
 macro_rules! diagnostics {
     (@stage) => { None };
     (@stage $stage:ident) => { Some(JavacStage::$stage) };
+    (@suppress) => { &[] };
+    (@suppress $( $tool:ident : $name:literal ),+ $(,)?) => {
+        &[ $( $crate::diagnostics::SuppressionName {
+            tool: $crate::diagnostics::SuppressionTool::$tool,
+            name: $name,
+        } ),+ ]
+    };
+    (@params) => { &[] };
+    (@params $( $param_name:literal : $param_type:ident ),* $(,)?) => {
+        &[
+            $( $crate::RuleParamSpec {
+                name: $param_name,
+                param_type: $crate::RuleParamType::$param_type,
+            } ),*
+        ]
+    };
     (@level) => { LevelRule::Fixed(Severity::Error) };
     (@level $level:ident) => { LevelRule::Fixed(Severity::$level) };
     (@level $before:ident $after:ident $feature:literal) => {
@@ -75,7 +97,9 @@ macro_rules! diagnostics {
          $(, lint = $lint:literal $($mandatory:ident)?)?
          $(, default = $default:ident)?
          $(, doclint = $doclint:literal)?
-         $(, stage = $stage:ident)? ; )* ) => {
+         $(, stage = $stage:ident)?
+         $(, suppress = [ $($sup_tool:ident : $sup_name:literal),+ $(,)? ])?
+         $(, params = [ $( $param_name:literal : $param_type:ident ),* $(,)? ] )? ; )* ) => {
         /// A flat enum of every diagnostic kind across all pipeline stages.
         ///
         /// All variants are [`Copy`]. The only variant that requires extra context
@@ -97,6 +121,16 @@ macro_rules! diagnostics {
             /// Returns the machine-readable code string (e.g., `"J01065"`).
             pub fn code(self) -> &'static str {
                 match self { $( DiagnosticKind::$variant => $code, )* }
+            }
+
+            /// Looks up a built-in diagnostic kind by its machine-readable code
+            /// string (e.g., `"J50001"`), returning `None` for unknown or
+            /// extension codes.
+            pub fn from_code(code: &str) -> Option<Self> {
+                match code {
+                    $( $code => Some(DiagnosticKind::$variant), )*
+                    _ => None,
+                }
             }
 
             /// The theme used by configuration, defaulting to the theme at assignment.
@@ -199,6 +233,35 @@ macro_rules! diagnostics {
             /// name another stage, through [`crate::Diagnostic::javac_stage`].
             pub fn javac_stage(self) -> Option<JavacStage> {
                 match self { $( DiagnosticKind::$variant => diagnostics!(@stage $($stage)?), )* }
+            }
+
+            /// Returns the declared Vlie and foreign-tool suppression names for
+            /// this diagnostic, in declaration order (REQ-3415, REQ-7140).
+            pub fn suppression_names(self) -> &'static [$crate::diagnostics::SuppressionName] {
+                match self {
+                    $( DiagnosticKind::$variant =>
+                        diagnostics!(@suppress $($($sup_tool : $sup_name),+)?), )*
+                }
+            }
+
+            /// Returns the preferred Vlie suppression name (the first
+            /// `SuppressionTool::Vlie` entry), if the descriptor declares one
+            /// (`SPC-0250`).
+            pub fn vlie_suppression_name(self) -> Option<&'static str> {
+                self.suppression_names()
+                    .iter()
+                    .find(|entry| entry.tool == $crate::diagnostics::SuppressionTool::Vlie)
+                    .map(|entry| entry.name)
+            }
+
+            /// Returns the per-rule parameter schema accepted by this diagnostic
+            /// in `[lint.rules."<code>"]`. Empty for diagnostics without
+            /// parameters.
+            pub fn params(self) -> &'static [$crate::RuleParamSpec] {
+                match self {
+                    $( DiagnosticKind::$variant =>
+                        diagnostics!(@params $($($param_name : $param_type),*)?), )*
+                }
             }
 
         }
@@ -526,7 +589,14 @@ diagnostics! {
     /// A Java platform type (`T!`) is coerced to a non-null Kotlin type without
     /// a guard.
     KPlatformTypeCoercion = "K46001" => vlie_only, "Java platform type '{0}' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.",
-        level = Warning;
+        level = Warning,
+        suppress = [
+            Vlie: "nullness",
+            NullAway: "NullAway",
+            CheckerFramework: "nullness",
+            Detekt: "detekt:potential-bugs:HasPlatformType",
+            AndroidLint: "UnknownNullness",
+        ];
     /// An infix function call targets a nullable receiver.
     KUnsafeInfixCall = "K12008" => kotlinc["UNSAFE_INFIX_CALL"], "Infix call on a nullable receiver of type '{0}'. Use a safe call or a null check.";
     /// A `for`-loop iterates a nullable expression.
@@ -621,7 +691,7 @@ diagnostics! {
 
     // Kotlin Call application — inference by-product
     KRecursionInInline = "K11001" => kotlinc["RECURSION_IN_INLINE"], "An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion.";
-    KInvalidArgumentCount = "K11002" => kotlinc["TOO_MANY_ARGUMENTS", "NO_VALUE_FOR_PARAMETER"], "'{0}' expects {1} argument(s), but {2} were supplied. Correct the number of arguments.";
+    KInvalidArgumentCount = "K11002" => kotlinc["TOO_MANY_ARGUMENTS", "NO_VALUE_FOR_PARAMETER"], "'{0}' expects {1}, but {2} supplied. Add or remove arguments to match '{0}'.";
     /// None of a call's candidates is applicable to the argument types.
     KInapplicableCandidate = "K11003" => kotlinc["INAPPLICABLE_CANDIDATE", "NONE_APPLICABLE"], "None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload.";
     /// A named argument's name has no matching parameter on the callee.
@@ -640,6 +710,8 @@ diagnostics! {
     /// A `tailrec` self-call sits inside a `try` block, so it cannot be a tail call
     /// (flow analysis).
     KTailRecursionInTry = "K11010" => kotlinc["TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED"], "Tail recursion is not supported inside a 'try' block. Move the recursive call out of 'try', or drop 'tailrec'.", level = Warning;
+    /// A trailing lambda outside parentheses targets a `vararg` parameter.
+    KVarargOutsideParentheses = "K11011" => kotlinc["VARARG_OUTSIDE_PARENTHESES"], "Vararg parameter '{0}' of '{1}' cannot receive a trailing lambda outside parentheses. Move the lambda inside '(...)'.";
 
     // Kotlin Visibility & access — semantic-analysis
     KExposedVisibility = "K04001" => kotlinc["EXPOSED_FUNCTION_RETURN_TYPE", "EXPOSED_PROPERTY_TYPE", "EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR", "EXPOSED_PARAMETER_TYPE", "EXPOSED_RECEIVER_TYPE", "EXPOSED_SUPER_CLASS", "EXPOSED_SUPER_INTERFACE", "EXPOSED_TYPEALIAS_EXPANDED_TYPE", "EXPOSED_TYPE_PARAMETER_BOUND"], "'{0}' exposes the {1} type '{2}', which is less visible than '{0}' itself. Widen '{2}', or reduce the visibility of '{0}'.";
@@ -1194,7 +1266,7 @@ diagnostics! {
         level = Warning, tag = Unnecessary;
     /// A Kotlin local variable that is never read nor assigned after its
     /// declaration, which kotlinc reports under `-Wextra` (SPC-1929).
-    KUnusedVariable = "K29001" => kotlinc["UNUSED_VARIABLE"], "Variable '{0}' is never used. Remove it.", level = Warning, tag = Unnecessary, default = off;
+    KUnusedVariable = "K29001" => kotlinc["UNUSED_VARIABLE"], "Variable '{0}' is never used. Remove it.", level = Warning, tag = Unnecessary, default = off, suppress = [Detekt: "detekt:style:UnusedVariable", Detekt: "detekt:style:unused"];
     /// A Kotlin local variable that is assigned but never read (SPC-1929).
     KVariableNeverRead = "K29002" => kotlinc["VARIABLE_NEVER_READ"], "Variable '{0}' is assigned but never read. Remove it and its assignments.", level = Warning, tag = Unnecessary, default = off;
     /// An assignment to a Kotlin local whose value no read observes
@@ -1422,7 +1494,7 @@ diagnostics! {
     NoEnclosingInstanceInScope = "J07015" => javac["no.encl.instance.of.type.in.scope"], "This class extends an inner class of '{0}', but no instance of '{0}' encloses it, because the class is static. Make the class inner, or pass an instance with 'outer.super()'.";
     /// A static method of an anonymous or local class is called through an
     /// expression.
-    StaticMemberOfUnnamedClassThroughInstance = "J07016" => javac["static.not.qualified.by.type2"], "This static method of an anonymous or local class is called through an expression, though the method is static. Make it an instance method, or move it to a named class.", level = Warning, lint = "static", default = off;
+    StaticMemberOfUnnamedClassThroughInstance = "J07016" => javac["static.not.qualified.by.type2"], "This static method of an anonymous or local class is called through an expression, though the method is static. Make it an instance method, or move it to a named class.", level = Warning, lint = "static", default = off, suppress = [Eclipse: "static-access"];
     /// An interface's static method is called through an expression.
     StaticInterfaceMethodThroughInstance = "J07017" => javac["illegal.static.intf.meth.call"], "A static method of the interface '{0}' is called only through the interface's name. Write '{0}.' before the method instead of the expression.";
     /// An anonymous class's qualifying instance has a captured type.
@@ -2028,8 +2100,8 @@ diagnostics! {
     /// An override's return type is return-type-substitutable for the
     /// overridden method's only through an unchecked conversion (JLS 8.4.8.3).
     UncheckedOverrideReturn = "J13018" => javac["override.unchecked.ret"], "'{0}' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters.", level = Warning, lint = "unchecked" mandatory, default = off;
-    ExplicitCloseOfTryResource = "J32003" => javac["try.explicit.close.call"], "This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call.", level = Warning, lint = "try", default = off;
-    UnusedTryResource = "J32004" => javac["try.resource.not.referenced"], "Resource '{0}' is never referenced in its try-with-resources. Use it, or name it '_'.", level = Warning, lint = "try", default = off;
+    ExplicitCloseOfTryResource = "J32003" => javac["try.explicit.close.call"], "This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call.", level = Warning, lint = "try", default = off, suppress = [Eclipse: "resource"];
+    UnusedTryResource = "J32004" => javac["try.resource.not.referenced"], "Resource '{0}' is never referenced in its try-with-resources. Use it, or name it '_'.", level = Warning, lint = "try", default = off, suppress = [Eclipse: "resource"];
     DanglingDocComment = "J32005" => javac["dangling.doc.comment"], "This documentation comment documents no declaration. Move it before one, or make it a plain comment.", level = Warning, lint = "dangling-doc-comments", default = off;
     // Java documentation comment syntax (J28xxx, theme 28): javac reports
     // each one only under `-Xdoclint` (SPC-1828).
@@ -2055,7 +2127,7 @@ diagnostics! {
     DocDefaultConstructor = "J28020" => javac["dc.default.constructor"], "This class's default constructor has no documentation comment. Declare the constructor and document it.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
     DocEmptyMainDescription = "J28021" => javac["dc.empty.main.description"], "This documentation comment has tags but no main description. Describe the declaration before the first tag.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
     DocMissingParam = "J28022" => javac["dc.missing.param"], "No '@param' documents '{0}'. Add one.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
-    StaticAccessThroughInstance = "J07007" => javac["static.not.qualified.by.type"], "This static member is reached through an expression. Qualify it by its type instead.", level = Warning, lint = "static", default = off;
+    StaticAccessThroughInstance = "J07007" => javac["static.not.qualified.by.type"], "This static member is reached through an expression. Qualify it by its type instead.", level = Warning, lint = "static", default = off, suppress = [Eclipse: "static-access"];
     CompoundAssignmentNarrowing = "J08012" => javac["possible.loss.of.precision"], "This compound assignment converts '{0}' to '{1}', which can lose precision. Cast explicitly, or widen the variable.", level = Warning, lint = "lossy-conversions", default = off;
     RedundantCast = "J29002" => javac["redundant.cast"], "This cast to '{0}' is redundant: the expression already has that type. Remove it.", level = Warning, tag = Unnecessary, lint = "cast", default = off;
     /// A class instance creation whose explicit type arguments a diamond
@@ -2111,9 +2183,9 @@ diagnostics! {
     ExternalizableWithoutPublicNoArgConstructor = "J31014" => javac["externalizable.missing.public.no.arg.ctor"], "Deserializing the Externalizable class '{0}' needs a public no-argument constructor, and it has none. Add one.", level = Warning, lint = "serial", default = off;
     NonSerializableInstanceField = "J31009" => javac["non.serializable.instance.field", "non.serializable.instance.field.array"], "This field of a serializable class has the type '{0}', which isn't serializable, so writing the object fails. Mark the field 'transient', or give it a serializable type.", level = Warning, lint = "serial", default = off;
     /// A type of the JDK's `jdk.unsupported` module named in a type position.
-    InternalProprietaryApiUse = "J30003" => javac["sun.proprietary"], "'{0}' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API.", level = Warning, lint = "always" mandatory;
+    InternalProprietaryApiUse = "J30003" => javac["sun.proprietary"], "'{0}' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API.", level = Warning, lint = "always" mandatory, suppress = [Eclipse: "restriction"];
     /// A call or method reference of a method the JDK marks restricted.
-    RestrictedMethodUse = "J30004" => javac["restricted.method"], "'{0}.{1}' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.", level = Warning, lint = "restricted", default = off;
+    RestrictedMethodUse = "J30004" => javac["restricted.method"], "'{0}.{1}' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.", level = Warning, lint = "restricted", default = off, suppress = [Eclipse: "restriction"];
     /// A use of a class the compilation's `-profile` leaves out.
     NotInProfile = "J30005" => javac["not.in.profile"], "'{0}' is not in profile '{1}', which this compilation is limited to. Use a class of that profile, or compile for a larger one.";
     DeprecatedApiUse = "J30002" => javac["has.been.deprecated"], "'{0}' in '{1}' is deprecated. Move to its replacement.", level = Warning, tag = Deprecated, lint = "deprecation" mandatory, default = off;
@@ -2121,47 +2193,96 @@ diagnostics! {
     ValueBasedWhereIdentityExpected = "J32006" => javac["attempt.to.use.value.based.where.identity.expected"], "Value-based class '{0}' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here.", level = Warning, lint = "identity";
     /// A single-type or single-static import whose name nothing in the file
     /// spells (SPC-1850, REQ-9918).
-    UnusedImport = "J50001" => vlie_only, "Import '{0}' is never used. Remove it.", level = Information, tag = Unnecessary;
+    UnusedImport = "J50001" => vlie_only, "Import '{0}' is never used. Remove it.", level = Information, tag = Unnecessary,
+        suppress = [Vlie: "unused", Pmd: "UnnecessaryImport", Pmd: "UnusedImports", Sonar: "java:S1128"];
     /// A Kotlin named import whose name the file spells nowhere and whose
     /// function no construct calls by convention (SPC-1950, REQ-9930).
-    KUnusedImport = "K50001" => vlie_only, "Import '{0}' is never used. Remove it.", level = Information, tag = Unnecessary;
+    KUnusedImport = "K50001" => vlie_only, "Import '{0}' is never used. Remove it.", level = Information, tag = Unnecessary,
+        suppress = [
+            Vlie: "unused",
+            Sonar: "kotlin:S1128",
+            Detekt: "detekt:style:UnusedImport",
+            Detekt: "detekt:style:UnusedImports",
+            Ktlint: "ktlint:standard:no-unused-imports",
+            Diktat: "UNUSED_IMPORT",
+        ];
     /// A local variable no operation of its method reads (SPC-1850,
     /// REQ-8583).
-    UnusedLocalVariable = "J50002" => vlie_only, "Local variable '{0}' is never read. Remove it, or use its value.", level = Warning, tag = Unnecessary, default = off;
+    UnusedLocalVariable = "J50002" => vlie_only, "Local variable '{0}' is never read. Remove it, or use its value.", level = Warning, tag = Unnecessary, default = off,
+        suppress = [Vlie: "unused", ErrorProne: "UnusedVariable", Pmd: "UnusedLocalVariable", Sonar: "java:S1481"];
     /// A write to a local variable whose value no read observes (SPC-1850,
     /// REQ-8583).
-    DeadStore = "J50003" => vlie_only, "The value assigned to '{0}' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.", level = Warning, tag = Unnecessary, default = off;
+    DeadStore = "J50003" => vlie_only, "The value assigned to '{0}' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.", level = Warning, tag = Unnecessary, default = off,
+        suppress = [
+            Vlie: "unused",
+            ErrorProne: "UnusedVariable",
+            Pmd: "UnusedAssignment",
+            SpotBugs: "DLS_DEAD_LOCAL_STORE",
+            SpotBugs: "DLS",
+            Sonar: "java:S1854",
+        ];
     /// A field or parameter declared `Optional`, which is meant as a return
     /// type only (SPC-1843, REQ-8962).
-    OptionalAsFieldOrParameterType = "J43001" => vlie_only, "This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.", level = Warning, default = off;
+    OptionalAsFieldOrParameterType = "J43001" => vlie_only, "This declaration has type 'Optional', which is meant for return types only. Declare the contained type and handle absence at the boundary.", level = Warning, default = off,
+        suppress = [Vlie: "optional", Sonar: "java:S3553"];
     /// A method returning an array, collection or map that returns `null`
     /// (SPC-1843, REQ-8963).
-    ReturnsNullInsteadOfEmpty = "J43002" => vlie_only, "Returning null here makes callers of this {0}-returning method check for it. Return an empty {0} instead.", level = Warning, default = off;
+    ReturnsNullInsteadOfEmpty = "J43002" => vlie_only, "Returning null here makes callers of this {0}-returning method check for it. Return an empty {0} instead.", level = Warning, default = off,
+        suppress = [
+            Vlie: "return-empty-collection",
+            SpotBugs: "PZLA_PREFER_ZERO_LENGTH_ARRAYS",
+            SpotBugs: "PZLA",
+            Pmd: "ReturnEmptyCollectionRatherThanNull",
+            Sonar: "java:S1168",
+        ];
     /// An `Optional` of an array, collection or map (SPC-1843, REQ-8964).
-    OptionalOfCollection = "J43003" => vlie_only, "An 'Optional' of {0} adds a second way to say nothing, because the {0} can be empty. Drop the 'Optional'.", level = Warning, default = off;
+    OptionalOfCollection = "J43003" => vlie_only, "An 'Optional' of {0} adds a second way to say nothing, because the {0} can be empty. Drop the 'Optional'.", level = Warning, default = off,
+        suppress = [Vlie: "optional"];
     /// An `Optional` of an `Optional` (SPC-1843, REQ-8965).
-    NestedOptionalType = "J43004" => vlie_only, "This 'Optional' holds another 'Optional', which is hard to reason about. Flatten it to one 'Optional'.", level = Warning, default = off;
+    NestedOptionalType = "J43004" => vlie_only, "This 'Optional' holds another 'Optional', which is hard to reason about. Flatten it to one 'Optional'.", level = Warning, default = off,
+        suppress = [Vlie: "optional"];
     /// An `Optional` as the element, key or value type of a collection or map
     /// (SPC-1843, REQ-8966).
-    OptionalAsCollectionElement = "J43005" => vlie_only, "'Optional' is a type argument of '{0}', where filtering absent values or a missing key expresses absence. Store the contained type.", level = Warning, default = off;
+    OptionalAsCollectionElement = "J43005" => vlie_only, "'Optional' is a type argument of '{0}', where filtering absent values or a missing key expresses absence. Store the contained type.", level = Warning, default = off,
+        suppress = [Vlie: "optional"];
     /// A `static final` collection field initialized with a mutable
     /// collection nothing in the file mutates (SPC-1843, REQ-8967).
-    MutableStaticFinalCollection = "J43006" => vlie_only, "The collection in '{0}' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory.", level = Hint, default = off;
+    MutableStaticFinalCollection = "J43006" => vlie_only, "The collection in '{0}' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory.", level = Hint, default = off,
+        suppress = [Vlie: "mutable-collection", Sonar: "java:S2386"];
     /// A wrapper built from a string only to unbox it (SPC-1854, REQ-8975).
-    TemporaryObjectOnStringParse = "J54001" => vlie_only, "A temporary '{0}' is created from a string only to call '{1}'.", level = Warning, default = off;
+    TemporaryObjectOnStringParse = "J54001" => vlie_only, "A temporary '{0}' is created from a string only to call '{1}'.", level = Warning, default = off,
+        suppress = [
+            Vlie: "unnecessary-boxing",
+            ErrorProne: "BoxedPrimitiveConstructor",
+            Pmd: "UnnecessaryBoxing",
+            SpotBugs: "DM_BOXED_PRIMITIVE_FOR_PARSING",
+            Sonar: "java:S2130",
+        ];
     /// A primitive boxed only to call `toString` or `compareTo` (SPC-1854,
     /// REQ-8976).
-    TemporaryObjectOnToString = "J54002" => vlie_only, "A temporary '{0}' is created from a primitive only to call '{1}'.", level = Warning, default = off;
+    TemporaryObjectOnToString = "J54002" => vlie_only, "A temporary '{0}' is created from a primitive only to call '{1}'.", level = Warning, default = off,
+        suppress = [
+            Vlie: "unnecessary-boxing",
+            ErrorProne: "BoxedPrimitiveConstructor",
+            Pmd: "UnnecessaryBoxing",
+            SpotBugs: "DM_BOXED_PRIMITIVE_TOSTRING",
+            SpotBugs: "DM_BOXED_PRIMITIVE_FOR_COMPARE",
+            Sonar: "java:S1158",
+        ];
     /// A `long` hash folded by hand (SPC-1854, REQ-8977).
-    ManualPrimitiveHashCode = "J54003" => vlie_only, "This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.", level = Warning, default = off;
+    ManualPrimitiveHashCode = "J54003" => vlie_only, "This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.", level = Warning, default = off,
+        suppress = [Vlie: "simplifiable-library-call"];
     /// `Objects.hash` applied to one `hashCode()` result (SPC-1854,
     /// REQ-8978).
-    HashOfHashCode = "J54004" => vlie_only, "'Objects.hash' hashes the result of 'hashCode()', which it computes itself.", level = Warning, default = off;
+    HashOfHashCode = "J54004" => vlie_only, "'Objects.hash' hashes the result of 'hashCode()', which it computes itself.", level = Warning, default = off,
+        suppress = [Vlie: "simplifiable-library-call"];
     /// A date compared with `before` and `equals` where `after` decides it
     /// (SPC-1854, REQ-8979).
-    DoubleDateComparison = "J54005" => vlie_only, "This comparison calls '{0}' and 'equals' on the same date, which '{1}' answers alone.", level = Warning, default = off;
+    DoubleDateComparison = "J54005" => vlie_only, "This comparison calls '{0}' and 'equals' on the same date, which '{1}' answers alone.", level = Warning, default = off,
+        suppress = [Vlie: "simplifiable-library-call"];
     /// A `hashCode` that folds field hashes by hand (SPC-1854, REQ-8980).
-    ManualHashCombination = "J54006" => vlie_only, "This 'hashCode' folds the hashes of {0} fields by hand, as 'Objects.hash' does.", level = Hint, default = off;
+    ManualHashCombination = "J54006" => vlie_only, "This 'hashCode' folds the hashes of {0} fields by hand, as 'Objects.hash' does.", level = Hint, default = off,
+        suppress = [Vlie: "simplifiable-library-call"];
     /// A method reference's method throws a checked exception its function type doesn't declare.
     MethodReferenceThrowsIncompatible = "J23007" => javac["incompatible.thrown.types.in.mref"], "The method this reference names throws '{0}', which the function type's 'throws' doesn't allow. Catch it in a lambda, or target an interface that declares it.", stage = Flow;
     /// Two alternatives of a multi-catch where one is a subclass of the other.

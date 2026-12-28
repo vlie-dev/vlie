@@ -298,13 +298,12 @@ fn effectively_non_public(ctx: &InferenceContext<'_>, owner: TypeId<'_>, index: 
     };
     classes.push(current);
     for segment in &fqn.class_path[1..] {
-        match vlie_def::resolve_nested_type_in(ctx.db, ctx.view, current, segment) {
-            vlie_def::NestedLookup::Declared(next) => {
-                current = next;
-                classes.push(next);
-            }
-            _ => break,
-        }
+        let Some(next) = vlie_def::declared_nested_type_id_in(ctx.db, ctx.view, current, segment)
+        else {
+            break;
+        };
+        current = next;
+        classes.push(next);
     }
     classes
         .iter()

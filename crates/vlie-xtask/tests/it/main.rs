@@ -3,8 +3,13 @@
 
 //! Tests of the `xtask` executable.
 
+mod installers;
 mod license_headers;
 mod release;
+mod release_archives;
+mod release_smoke;
+mod release_workflow;
+mod support;
 
 /// The `xtask` binary. A `cargo nextest` archive replayed on another runner
 /// names it at run time, where the compile-time path doesn't exist.

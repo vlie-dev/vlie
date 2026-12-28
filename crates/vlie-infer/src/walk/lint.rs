@@ -1703,8 +1703,9 @@ fn lossy_conversion<'db>(
     }
     let constant_fits = matches!(from, P::Int | P::Short | P::Char | P::Byte)
         && matches!(to, P::Byte | P::Short | P::Char)
-        && vlie_resolve::constant::body_constants(ctx.db, ctx.func)
-            .get(value)
+        && ctx
+            .constant_value(value)
+            .as_ref()
             .and_then(constant_int)
             .is_some_and(|v| match to {
                 P::Byte => i8::try_from(v).is_ok(),

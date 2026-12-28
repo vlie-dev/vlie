@@ -7,6 +7,6 @@ class Api {
 
     fun caller() {
         unstableMethod()
-     // ^^^^^^^^^^^^^^^^ K15001
+     // ^^^^^^^^^^^^^^^^ K15001 implicit-member-call
     }
 }

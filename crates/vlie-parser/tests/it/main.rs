@@ -15,5 +15,6 @@ mod kotlin_make;
 mod operator_precedence;
 mod parser_properties;
 mod parser_recovery_budgets;
+mod token_cache;
 mod type_argument_continuations;
 mod type_param_owners;

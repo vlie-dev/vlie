@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use super::{CfgBuilder, FinallyRoute, MatchState, TryState, WhenTest};
-use crate::{BasicBlockId, Cfg, CfgOp, NestedGraph};
+use crate::{BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator};
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 use std::sync::Arc;
@@ -14,6 +14,15 @@ use vlie_hir::{BindingId, ExprId, LabelId, PatId, StmtId};
 pub(super) enum Task<'a, 'db> {
     Expr(ExprId<'db>),
     ExprAt(Option<ExprId<'db>>, BasicBlockId<'db>),
+    /// The selector of a safe call, which runs in `block` when `receiver`,
+    /// which has been evaluated, isn't null.
+    SelectorAt {
+        receiver: ExprId<'db>,
+        selector: ExprId<'db>,
+        block: BasicBlockId<'db>,
+    },
+    /// An expression whose operands have been evaluated.
+    Evaluated(ExprId<'db>),
     Exprs(&'a [ExprId<'db>]),
     Block {
         stmts: &'a [StmtId<'db>],
@@ -45,7 +54,7 @@ pub(super) enum Task<'a, 'db> {
         target: ExprId<'db>,
     },
     Yield(ExprId<'db>),
-    Jump(Jump),
+    Jump(Jump<'db>),
     RouteFinally(Box<FinallyRoute<'db>>),
     Condition {
         current: BasicBlockId<'db>,
@@ -91,7 +100,7 @@ pub(super) enum Task<'a, 'db> {
 const _: () = assert!(size_of::<Task<'static, 'static>>() <= 64);
 
 #[derive(Clone, Copy)]
-pub(super) enum Jump {
+pub(super) enum Jump<'db> {
     Return {
         /// An unlabeled `return` in a Kotlin lambda, which an inline one
         /// allows, returns from the enclosing function
@@ -101,6 +110,8 @@ pub(super) enum Jump {
     Throw,
     Break(Option<LabelId>),
     Continue(Option<LabelId>),
+    /// An inline lambda jumps to a loop in a different graph.
+    ExternalLoop(ExprId<'db>),
 }
 
 #[derive(Clone, Copy)]
@@ -153,6 +164,20 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Task::ExprAt(expr, block) => {
                 self.current = Some(block);
                 self.tasks.extend(expr.map(Task::Expr));
+            }
+            Task::SelectorAt {
+                receiver,
+                selector,
+                block,
+            } => {
+                self.current = Some(block);
+                self.lower_selector(receiver, selector, block);
+            }
+            Task::Evaluated(expr) => {
+                if let Some(block) = self.current {
+                    self.record_block(expr, block);
+                    self.emit(block, CfgOp::Expr(expr));
+                }
             }
             Task::Exprs(exprs) => {
                 if self.current.is_some()
@@ -307,6 +332,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             finallys: Vec::new(),
             compound_assign_rebinds: flow.compound_assign_rebinds,
             called_in_place: flow.called_in_place,
+            nonlocal_loop_jumps: flow.nonlocal_loop_jumps,
             nothing_calls: flow.nothing_calls,
         });
         // A local declared outside the lambda keeps how its declaration
@@ -346,7 +372,55 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             graph,
             called_in_place,
         });
-        self.emit(block, CfgOp::Nested(index));
-        self.current = Some(block);
+        self.schedule_nonlocal_loop_jumps(lambda, index, block);
+    }
+
+    /// Split the callback's normal completion from each validated non-local
+    /// jump. A jump to a further enclosing graph propagates its identity;
+    /// a jump to this graph routes to the exact loop through local finallys.
+    fn schedule_nonlocal_loop_jumps(
+        &mut self,
+        lambda: ExprId<'db>,
+        index: u32,
+        block: BasicBlockId<'db>,
+    ) {
+        let jumps = self
+            .kotlin
+            .as_ref()
+            .map(|flow| (flow.nonlocal_loop_jumps)(lambda))
+            .unwrap_or_default();
+        if jumps.is_empty() {
+            self.emit(block, CfgOp::Nested(index));
+            self.current = Some(block);
+            return;
+        }
+        let normal = self.new_block();
+        self.emit(normal, CfgOp::Nested(index));
+        let mut arms = Vec::new();
+        self.tasks.push(Task::SetCurrent(normal));
+        for jump in jumps {
+            let route = self
+                .loop_stack
+                .iter()
+                .rev()
+                .find(|frame| frame.expr == jump.target)
+                .map_or(Jump::ExternalLoop(jump.source), |frame| match jump.kind {
+                    vlie_hir::LoopJump::Break => Jump::Break(frame.label),
+                    vlie_hir::LoopJump::Continue => Jump::Continue(frame.label),
+                });
+            let target = self.new_block();
+            self.emit(target, CfgOp::NestedLoopExit(index, jump.source));
+            arms.push((None, target));
+            self.tasks.push(Task::Jump(route));
+            self.tasks.push(Task::SetCurrent(target));
+        }
+        self.set_terminator(
+            block,
+            Terminator::Switch {
+                scrutinee: lambda,
+                arms: arms.into_boxed_slice(),
+                default: Some(normal),
+            },
+        );
     }
 }

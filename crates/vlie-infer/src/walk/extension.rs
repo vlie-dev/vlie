@@ -230,6 +230,17 @@ pub(super) fn call_names<'db>(
     receiver: Type<'db>,
     fallback: ArityFallback,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    call_names_with_applicability(ctx, call, receiver, fallback).0
+}
+
+/// The selected extension level and whether it is applicable rather than a
+/// recovery level.
+pub(super) fn call_names_with_applicability<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    fallback: ArityFallback,
+) -> (smallvec::SmallVec<[ResolvedName<'db>; 1]>, bool) {
     let receiver_matched = Cell::new(false);
     let mut names = super::call::extensions_in_scope_matching(
         ctx,
@@ -239,13 +250,7 @@ pub(super) fn call_names<'db>(
         &|name| {
             receiver_matched.set(true);
             if let ResolvedName::Local(binding) = *name {
-                return super::call::local_extension_result(
-                    ctx,
-                    binding,
-                    call.expr_id,
-                    call.arg_tys,
-                )
-                .is_some();
+                return super::call::local_extension_result(ctx, binding, call).is_some();
             }
             if let Some(candidate) = candidate(ctx, call.expr_id, name) {
                 return super::bare_call::takes_arguments(ctx, call, candidate);
@@ -254,14 +259,18 @@ pub(super) fn call_names<'db>(
         },
     );
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
-        return super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver);
+        return (
+            super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver),
+            false,
+        );
     }
     let local_function =
         |name: &ResolvedName<'db>| super::call::is_local_function_declaration(ctx, name);
     if names.iter().any(local_function) {
         names.retain(|name| local_function(name));
     }
-    names
+    let applicable = !names.is_empty();
+    (names, applicable)
 }
 
 /// The function that the Kotlin call `call` on a value of type `receiver`
@@ -275,8 +284,7 @@ pub(super) fn type_extension_call<'db>(
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
     let names = call_names(ctx, call, receiver, ArityFallback::Refused);
     if let [name @ ResolvedName::Local(binding)] = &names[..] {
-        let result =
-            super::call::local_extension_result(ctx, *binding, call.expr_id, call.arg_tys)?;
+        let result = super::call::local_extension_result(ctx, *binding, call)?;
         return Some((name.clone(), InferTy::Resolved(result)));
     }
     let type_args = super::overload::explicit_type_arg_types(
@@ -286,16 +294,7 @@ pub(super) fn type_extension_call<'db>(
     );
     let candidates = names
         .iter()
-        .filter_map(|name| {
-            let mut candidate = candidate(ctx, call.expr_id, name)?;
-            super::kotlin_call::apply_argument_mapping(
-                ctx,
-                &mut candidate,
-                call.expr_id,
-                call.args,
-            );
-            Some(candidate)
-        })
+        .filter_map(|name| candidate(ctx, call.expr_id, name))
         .collect();
     let selection = KotlinSelection::of_candidates(
         ctx,
@@ -324,7 +323,7 @@ pub(super) fn type_extension_call<'db>(
         super::call::check_self_recursion(ctx, call.expr_id, &function);
     }
     if let ResolvedName::Local(binding) = function {
-        let result = super::call::local_extension_result(ctx, binding, call.expr_id, call.arg_tys)?;
+        let result = super::call::local_extension_result(ctx, binding, call)?;
         return Some((function, InferTy::Resolved(result)));
     }
 
@@ -339,6 +338,7 @@ pub(super) fn type_extension_call<'db>(
         &Some(InferTy::Resolved(receiver)),
         Some(receiver),
         &function,
+        Some(selected.clone()),
         call.arg_tys,
         call.args,
         call.type_args,
@@ -422,7 +422,7 @@ pub fn extensions_accepting<'db>(
             };
             let candidate = match kind {
                 ExtensionKind::Function => Candidate::extension_function(&ctx, &name),
-                ExtensionKind::Property => Candidate::extension_property(&ctx, &name),
+                ExtensionKind::Property => Candidate::extension_property(&ctx, &name, None),
             };
             candidate.is_some_and(|candidate| {
                 super::delegate::receiver_solution(&ctx, &candidate, receiver).is_some()
@@ -590,7 +590,7 @@ fn callable_applicable<'db>(
                     member_index: member.index,
                 },
             };
-            let mut cand = if let Some(recv_ty) = receiver {
+            let cand = if let Some(recv_ty) = receiver {
                 let Some(ext) = Candidate::extension_function(ctx, &fn_name) else {
                     return false;
                 };
@@ -607,7 +607,6 @@ fn callable_applicable<'db>(
                 };
                 cand
             };
-            super::kotlin_call::apply_argument_mapping(ctx, &mut cand, call, args);
             let selection = KotlinSelection::of_candidates(
                 ctx,
                 vec![cand],
@@ -624,7 +623,7 @@ fn callable_applicable<'db>(
                     owner: member.owner,
                     member_index: member.index,
                 };
-                let Some(ext) = Candidate::extension_property(ctx, &name) else {
+                let Some(ext) = Candidate::extension_property(ctx, &name, None) else {
                     return false;
                 };
                 if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {

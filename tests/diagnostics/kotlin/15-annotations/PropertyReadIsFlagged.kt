@@ -6,5 +6,5 @@ class Api {
     val unstableProperty: Int = 1
 
     fun caller(): Int = unstableProperty
-                     // ^^^^^^^^^^^^^^^^ K15001
+                     // ^^^^^^^^^^^^^^^^ K15001 bare-property
 }

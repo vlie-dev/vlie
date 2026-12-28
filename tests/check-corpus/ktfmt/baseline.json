@@ -1,0 +1,180 @@
+{
+  "entries": [
+    {
+      "file": "buildSrc/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/NativeImageSmokeTestTask.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/NativeImageSmokeTestTask.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/cli/EditorConfigResolver.kt",
+      "line": 57,
+      "code": "K08001"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/cli/EditorConfigResolver.kt",
+      "line": 116,
+      "code": "K11003"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/KotlinInput.kt",
+      "line": 122,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/KotlinInput.kt",
+      "line": 126,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/Parser.kt",
+      "line": 57,
+      "code": "K06011"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/RedundantImportDetector.kt",
+      "line": 119,
+      "code": "K06011"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/TrailingCommas.kt",
+      "line": 174,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/AnnotationFormatter.kt",
+      "line": 49,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/CallFormatter.kt",
+      "line": 426,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/CallFormatter.kt",
+      "line": 456,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/DeclarationFormatter.kt",
+      "line": 504,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/DeclarationFormatter.kt",
+      "line": 508,
+      "code": "K11003"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/DeclarationFormatter.kt",
+      "line": 623,
+      "code": "K11003"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/ExpressionFormatter.kt",
+      "line": 108,
+      "code": "K11003"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 364,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 364,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 406,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 430,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 431,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 432,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/PsiUtils.kt",
+      "line": 464,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangAnnotationFormatter.kt",
+      "line": 63,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangControlFlowExpressionFormatter.kt",
+      "line": 57,
+      "code": "K11002"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangControlFlowExpressionFormatter.kt",
+      "line": 96,
+      "code": "K12004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangControlFlowExpressionFormatter.kt",
+      "line": 185,
+      "code": "K11002"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangExpressionFormatter.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangExpressionFormatter.kt",
+      "line": 96,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangExpressionFormatter.kt",
+      "line": 97,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/format/visitor/kotlinlang/KotlinLangListFormatter.kt",
+      "line": 139,
+      "code": "K06004"
+    },
+    {
+      "file": "core/src/test/kotlin/org/jetbrains/kotlinx/ktfmt/cli/MainTest.kt",
+      "line": 182,
+      "code": "K08001"
+    },
+    {
+      "file": "ktfmt_idea_plugin/src/main/kotlin/org/jetbrains/kotlinx/ktfmt/intellij/KtfmtConfigurable.kt",
+      "line": 203,
+      "code": "K10006"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "dbeaef4a0d480cb83d279947c3fd8d8e",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}

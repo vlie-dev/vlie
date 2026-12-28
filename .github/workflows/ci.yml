@@ -48,6 +48,7 @@ jobs:
       deny: ${{ steps.filter.outputs.deny }}
       grammars: ${{ steps.filter.outputs.grammars }}
       editors: ${{ steps.filter.outputs.editors }}
+      guide: ${{ steps.filter.outputs.guide }}
       pr-base: ${{ steps.filter.outputs.pr-base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,6 +75,7 @@ jobs:
           clients=false
           vim=false
           zed=false
+          guide=false
           case "$EVENT" in
             pull_request)
               rust=false
@@ -100,6 +102,7 @@ jobs:
                 clients=true
                 vim=true
                 zed=true
+                guide=true
               fi
               ;;
           esac
@@ -120,6 +123,17 @@ jobs:
               zed=true
             fi
           fi
+          # Guide pages are Markdown, so this list keeps what the one above drops.
+          # The guide job also checks the supported platforms page against the
+          # files its values come from.
+          guide_inputs='^(guide/|\.github/workflows/(guide|release-build|build-and-test)\.yml$|editors/(vscode/package\.json|neovim/plugin/vlie\.lua|vim/coc-vlie/package\.json|[^/]+/README\.md)$|SECURITY\.md$|mise\.toml$)'
+          if [ "$EVENT" = pull_request ]; then
+            if guide_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
+              if grep -Eq "$guide_inputs" <<< "$guide_paths"; then guide=true; fi
+            else
+              guide=true
+            fi
+          fi
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then
             # The first parent of GitHub's test merge commit is the base used
             # for this run. The PR's recorded base SHA can lag behind main.
@@ -131,10 +145,13 @@ jobs:
               if [ "$EVENT" = merge_group ]; then
                 # No Rust test reads these paths. The record under `project/`
                 # is not among them: the `meta` tests parse it.
-                if [ -n "$paths" ] && ! grep -Evq '^(editors/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)' <<< "$paths" && ! grep -Eq '^\.github/workflows/(ci|build-and-test)\.yml$' <<< "$paths"; then rust=false; fi
+                if [ -n "$paths" ] && ! grep -Evq '^(editors/|guide/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)' <<< "$paths" && ! grep -Eq '^\.github/workflows/(ci|build-and-test)\.yml$' <<< "$paths"; then rust=false; fi
                 if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then fuzz=false; fi
                 if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
               fi
+              # The verified commands run the built `vlie`, so a change to it
+              # runs them too.
+              if [ "$rust" = true ] || grep -Eq "$guide_inputs|^(mise\.toml|\.github/workflows/ci\.yml)$" <<< "$paths"; then guide=true; fi
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.hbs|crates/vlie-xtask/src/server_notices(\.rs|/.*)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|policies)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
@@ -149,6 +166,7 @@ jobs:
               clients=true
               vim=true
               zed=true
+              guide=true
             fi
           fi
           editors=
@@ -156,8 +174,8 @@ jobs:
           if [ "$clients" = true ]; then editors+=" neovim emacs helix sublime"; fi
           if [ "$vim" = true ]; then editors+=" vim"; fi
           if [ "$zed" = true ]; then editors+=" zed"; fi
-          printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\n' \
-            "$quick" "$rust" "$fuzz" "$memory" "$deny" "$grammars" "${editors# }" >> "$GITHUB_OUTPUT"
+          printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\nguide=%s\n' \
+            "$quick" "$rust" "$fuzz" "$memory" "$deny" "$grammars" "${editors# }" "$guide" >> "$GITHUB_OUTPUT"
 
   policies:
     name: Policies
@@ -191,6 +209,12 @@ jobs:
     with:
       editors: ${{ needs.changes.outputs.editors }}
 
+  guide:
+    name: User guide
+    needs: changes
+    if: needs.changes.outputs.guide == 'true'
+    uses: ./.github/workflows/guide.yml
+
   # Single required check for branch protection and GitHub Merge Queue: passes
   # when every upstream job succeeded or was intentionally skipped on a
   # docs-only pull request, and fails if any check failed or was cancelled.
@@ -202,6 +226,7 @@ jobs:
       - build-and-test
       - grammars
       - editors
+      - guide
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -213,12 +238,14 @@ jobs:
           RUST: ${{ needs.changes.outputs.rust }}
           GRAMMARS: ${{ needs.changes.outputs.grammars }}
           EDITORS: ${{ needs.changes.outputs.editors }}
+          GUIDE: ${{ needs.changes.outputs.guide }}
         run: |
           expected=(changes)
           if [ "$QUICK" = true ]; then expected+=(policies); fi
           if [ "$RUST" = true ]; then expected+=(build-and-test); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ -n "$EDITORS" ]; then expected+=(editors); fi
+          if [ "$GUIDE" = true ]; then expected+=(guide); fi
           required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)
           jq -e --argjson required "$required" '
             . as $jobs

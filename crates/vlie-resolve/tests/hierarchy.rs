@@ -3,13 +3,15 @@
 
 //! Tracked hierarchy resolution (REQ-6216).
 
-use vlie_resolve::{resolved_interfaces, resolved_nested_type, resolved_superclass};
-use vlie_salsa::{Db, Language, TestDb, TypeId};
+mod common;
 
-fn ty<'db>(db: &'db dyn Db, package: &str, name: &str) -> TypeId<'db> {
-    vlie_def::resolve_type_id(db, package, name)
-        .unwrap_or_else(|| panic!("missing test declaration {package}.{name}"))
-}
+use common::ty;
+use vlie_def::{ClassViewKey, NestedLookup, Visibility};
+use vlie_resolve::{
+    direct_supertypes_in, resolve_nested_type_in, resolved_interfaces, resolved_nested_type,
+    resolved_superclass,
+};
+use vlie_salsa::{Db, Language, TestDb, TypeId};
 
 fn nested<'db>(db: &'db dyn Db, owner: TypeId<'db>, name: &str) -> Option<TypeId<'db>> {
     resolved_nested_type(
@@ -445,4 +447,178 @@ fn inherited_nested_lookup_terminates_on_plain_supertype_cycle() {
     assert_eq!(resolved_superclass(db, b), Some(a));
     assert_eq!(nested(db, a, "Missing"), None);
     assert_eq!(nested(db, b, "Missing"), None);
+}
+
+#[test]
+fn nested_type_inherited_reports_declaring_supertype() {
+    let mut db = TestDb::new();
+    db.add_java("package p; class Base { static class Inner {} }");
+    db.add_java("package p; class Derived extends Base {}");
+    db.seal_workspace();
+    let derived = ty(db.db(), "p", "Derived");
+    match resolve_nested_type_in(db.db(), ClassViewKey::POOL, derived, "Inner") {
+        NestedLookup::Inherited { type_id, declaring } => {
+            // Canonical name is rooted at Base, not Derived.
+            let path: Vec<_> = type_id
+                .fqn(db.db())
+                .class_path
+                .iter()
+                .map(|s| s.as_str().to_string())
+                .collect();
+            assert_eq!(path, ["Base", "Inner"]);
+            assert_eq!(declaring, ty(db.db(), "p", "Base"));
+        }
+        other => panic!("expected Inherited, got {other:?}"),
+    }
+}
+
+#[test]
+fn nested_type_absent_is_none() {
+    let mut db = TestDb::new();
+    db.add_java("package p; class Outer {}");
+    db.seal_workspace();
+    let outer = ty(db.db(), "p", "Outer");
+    assert_eq!(
+        resolve_nested_type_in(db.db(), ClassViewKey::POOL, outer, "Missing"),
+        NestedLookup::Absent
+    );
+}
+
+#[test]
+fn files_importing_static_members_of_each_other_keep_their_superclasses() {
+    // `Base` looks for a member type of the other class first, whose own
+    // superclass is the same question asked of the first class.
+    let mut db = TestDb::new();
+    db.add_java("package c; public class Base { public static class Member {} }");
+    db.add_java("package a; import static b.B.*; import c.*; public class A extends Base {}");
+    db.add_java("package b; import static a.A.*; import c.*; public class B extends Base {}");
+    db.seal_workspace();
+    let db = db.db();
+    let base = ty(db, "c", "Base");
+    for (package, name) in [("a", "A"), ("b", "B")] {
+        let class = ty(db, package, name);
+        assert_eq!(resolved_superclass(db, class), Some(base), "{name}");
+        assert_eq!(
+            nested(db, class, "Member"),
+            nested(db, base, "Member"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_superclass_name_that_resolves_only_while_it_does_not_has_no_answer() {
+    // `Base` is `c.Base` as long as `A` has no member type of the name, and
+    // ambiguous once `A` inherits `Root.Base` from it.
+    let mut db = TestDb::new();
+    db.add_java("package c; public class Root { public static class Base {} }");
+    db.add_java("package c; public class Base extends Root {}");
+    db.add_java("package a; import static a.A.*; import c.*; public class A extends Base {}");
+    db.seal_workspace();
+    let db = db.db();
+    assert_eq!(resolved_superclass(db, ty(db, "a", "A")), None);
+}
+
+/// A Kotlin class `p.K` whose Java superclass `p.J` looks its own superclass
+/// up among the members of `K`, and the file of `J`.
+fn kotlin_class_its_java_parent_reads() -> (TestDb, vlie_salsa::FileId) {
+    let mut db = TestDb::new();
+    db.add_java(
+        "package c; public class Base { public static class Member {} protected void hook() {} }",
+    );
+    let (_, java) =
+        db.add_java("package p; import static p.K.*; import c.*; public class J extends Base {}");
+    db.add_kotlin("package p\ninterface I\nopen class K : I, J() { override fun hook() {} }");
+    db.seal_workspace();
+    (db, java)
+}
+
+#[test]
+fn a_projection_walks_a_java_superclass_that_resolves_through_the_projected_class() {
+    // `hook` has the visibility of the member it overrides, so the
+    // projection of `K` walks to `c.Base` through `J`, whose clause asks for
+    // the members of `K`. Nothing is memoized before the projection starts.
+    let (db, java) = kotlin_class_its_java_parent_reads();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, java);
+    let projected = vlie_def::type_decl_in(db, view, ty(db, "p", "K"));
+    let hook = projected
+        .members_by_name(db, &vlie_def::Name::new("hook"))
+        .first()
+        .cloned()
+        .unwrap();
+    assert_eq!(hook.visibility, Visibility::Protected);
+}
+
+#[test]
+fn a_kotlin_class_read_from_java_has_the_superclass_its_java_parent_resolves_through_it() {
+    for jvm in [true, false] {
+        let (db, java) = kotlin_class_its_java_parent_reads();
+        let db = db.db();
+        let (base, j, k) = (ty(db, "c", "Base"), ty(db, "p", "J"), ty(db, "p", "K"));
+        let view = ClassViewKey::of_file(db, java);
+        let view = if jvm { view } else { view.declared() };
+        let supertypes = direct_supertypes_in(db, view, k);
+        assert_eq!(supertypes.superclass, Some(j));
+        assert_eq!(supertypes.interfaces.as_ref(), [ty(db, "p", "I")]);
+        assert_eq!(direct_supertypes_in(db, view, j).superclass, Some(base));
+        assert_eq!(
+            resolve_nested_type_in(db, view, k, "Member").type_id(),
+            nested(db, base, "Member")
+        );
+    }
+}
+
+#[test]
+fn kotlin_typealiases_are_read_through_the_resolved_hierarchy() {
+    let mut db = TestDb::new();
+    // Only the default imports reach `Defaults`.
+    db.add_kotlin(
+        "package kotlin.collections\nopen class Defaults { open class Target\n typealias Alias = Target }",
+    );
+    db.add_kotlin(
+        "class Inherits : Defaults() { class Child : Alias() }\n\
+         class Middle { open class Between : Defaults()\n class Deep : Between() { class Child : Alias() } }\n\
+         class Qualified : Defaults.Alias()\n\
+         class Shadows : Defaults() { open class Alias\n class Child : Alias() }\n\
+         class Loops { typealias A = B\n typealias B = A\n class Child : A() }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let target = nested(db, ty(db, "kotlin.collections", "Defaults"), "Target");
+    assert!(target.is_some());
+    let child_superclass = |path: &[&str]| {
+        let owner = path[1..].iter().fold(ty(db, "", path[0]), |owner, name| {
+            nested(db, owner, name).unwrap()
+        });
+        resolved_superclass(db, owner)
+    };
+    assert_eq!(child_superclass(&["Inherits", "Child"]), target);
+    assert_eq!(child_superclass(&["Middle", "Deep", "Child"]), target);
+    assert_eq!(child_superclass(&["Qualified"]), target);
+    assert_eq!(
+        child_superclass(&["Shadows", "Child"]),
+        vlie_def::declared_nested_type_id(db, ty(db, "", "Shadows"), "Alias"),
+        "a nested class shadows an inherited typealias"
+    );
+    assert_eq!(child_superclass(&["Loops", "Child"]), None);
+}
+
+#[test]
+fn a_kotlin_star_import_outranks_the_default_imports_but_not_for_a_mapped_class() {
+    let mut db = TestDb::new();
+    db.add_kotlin("package q\ninterface List\nopen class Any");
+    db.add_java("package java.util; public interface List {}");
+    db.add_kotlin("package a\nimport q.*\nclass Own : List");
+    db.add_kotlin("package b\nimport java.util.*\nabstract class Mapped : List<String>");
+    db.seal_workspace();
+    let db = db.db();
+    assert_eq!(
+        resolved_interfaces(db, ty(db, "a", "Own")).as_ref(),
+        [ty(db, "q", "List")]
+    );
+    assert_eq!(
+        resolved_interfaces(db, ty(db, "b", "Mapped")).as_ref(),
+        [vlie_def::kotlin_builtin_type_id(db, "List").unwrap()]
+    );
 }

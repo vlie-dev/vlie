@@ -10,20 +10,25 @@
 //! `project/specs/SPC-0770-vlie-toml-configuration.md`
 //! for the full loading architecture and schema this module implements.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-use vlie_common::{Category, JavaVersion, KotlinVersion, ParseKotlinVersionError, Severity};
+use vlie_common::{
+    DiagnosticKind, JavaVersion, KotlinVersion, ParseKotlinVersionError, RuleParamSpec,
+};
 pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserConfig};
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
+mod lint;
 mod refactor;
+mod rules;
 mod starlark;
 
+use lint::parse_setting;
+pub use lint::{LintSection, RuleSetting};
 pub use refactor::{ExtractLocalSection, RefactorSection, RenameSection};
 pub use starlark::{
     MAX_SCRIPT_DEADLINE_SECONDS, MAX_SCRIPT_HEAP_MB, MAX_SCRIPT_TICKS, StarlarkSection,
@@ -99,28 +104,6 @@ pub struct ProjectSection {
     pub kotlin_version: Option<KotlinVersion>,
 }
 
-/// A per-code or per-category `.vlie.toml` setting: either a [`Severity`] or
-/// `"off"` (disabled entirely). Distinct from `Severity` because "disabled"
-/// is not a runtime severity a diagnostic can carry.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RuleSetting {
-    Severity(Severity),
-    Off,
-}
-
-/// The `[lint]` table, including its `[lint.categories]`/`[lint.rules]`
-/// subtables.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct LintSection {
-    pub enabled: Option<bool>,
-    /// `[lint].generated`: whether configurable diagnostics, lints and compiler
-    /// warnings, also run on generated source. `None` leaves them off there.
-    pub generated: Option<bool>,
-    pub severity: Option<Severity>,
-    pub categories: BTreeMap<Category, RuleSetting>,
-    pub rules: BTreeMap<String, RuleSetting>,
-}
-
 /// A malformed `.vlie.toml`: unreadable file, invalid TOML syntax, or a
 /// `[lint.*]`/`[project.*]` value that doesn't match its expected shape.
 /// Unknown keys are not an error — see the module docs.
@@ -152,6 +135,10 @@ pub enum ConfigError {
         "invalid [lint].severity {raw:?}: expected \"error\", \"warning\", \"information\", or \"hint\""
     )]
     InvalidGlobalSeverity { raw: String },
+    #[error(
+        "invalid [lint.groups] value {raw:?} for {group:?}: expected \"error\", \"warning\", \"information\", \"hint\", or \"off\""
+    )]
+    InvalidGroupSetting { group: String, raw: String },
     #[error("unknown category {slug:?} in [lint.categories]")]
     UnknownCategory { slug: String },
     #[error(
@@ -159,9 +146,19 @@ pub enum ConfigError {
     )]
     InvalidCategorySetting { slug: String, raw: String },
     #[error(
-        "invalid [lint.rules] value {raw:?} for {code:?}: expected \"error\", \"warning\", \"information\", \"hint\", or \"off\""
+        "invalid [lint.rules] value {raw:?} for {code:?}: expected \"error\", \"warning\", \"information\", \"hint\", \"off\", or a table"
     )]
     InvalidRuleSetting { code: String, raw: String },
+    #[error(
+        "invalid [lint.rules.{code:?}].level value {raw:?}: expected \"error\", \"warning\", \"information\", \"hint\", or \"off\""
+    )]
+    InvalidRuleLevel { code: String, raw: String },
+    #[error("invalid [lint.rules.{code:?}] parameter {param:?}: {reason}")]
+    InvalidRuleParam {
+        code: String,
+        param: String,
+        reason: String,
+    },
     #[error(
         "invalid extension id {id:?} in [extensions]: expected lowercase letters, digits, \"-\" and \"_\""
     )]
@@ -190,7 +187,7 @@ struct RawConfig {
     #[serde(default)]
     project: RawProjectSection,
     #[serde(default)]
-    lint: RawLintSection,
+    lint: lint::RawLintSection,
     #[serde(default)]
     analysis: RawAnalysisSection,
     #[serde(default)]
@@ -236,31 +233,19 @@ struct RawProjectSection {
     kotlin_version: Option<String>,
 }
 
-#[derive(Debug, Deserialize, Default)]
-struct RawLintSection {
-    enabled: Option<bool>,
-    generated: Option<bool>,
-    severity: Option<String>,
-    #[serde(default)]
-    categories: BTreeMap<String, String>,
-    #[serde(default)]
-    rules: BTreeMap<String, String>,
-}
-
-fn parse_setting(raw: &str) -> Option<RuleSetting> {
-    Some(match raw {
-        "off" => RuleSetting::Off,
-        "error" => RuleSetting::Severity(Severity::Error),
-        "warning" => RuleSetting::Severity(Severity::Warning),
-        "information" => RuleSetting::Severity(Severity::Information),
-        "hint" => RuleSetting::Severity(Severity::Hint),
-        _ => return None,
-    })
-}
-
 /// Parses and validates the text of a `.vlie.toml` file. `path` is used only
 /// to build error messages.
 pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
+    parse_with_schema(content, path, |code| {
+        DiagnosticKind::from_code(code).map(DiagnosticKind::params)
+    })
+}
+
+fn parse_with_schema(
+    content: &str,
+    path: &Path,
+    schema_lookup: impl Fn(&str) -> Option<&'static [RuleParamSpec]>,
+) -> Result<Config, ConfigError> {
     let toml_error = |source| ConfigError::Toml {
         path: path.to_path_buf(),
         source: Box::new(source),
@@ -287,32 +272,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         })
         .transpose()?;
 
-    let severity = raw
-        .lint
-        .severity
-        .map(|raw| match parse_setting(&raw) {
-            Some(RuleSetting::Severity(severity)) => Ok(severity),
-            _ => Err(ConfigError::InvalidGlobalSeverity { raw }),
-        })
-        .transpose()?;
-
-    let mut categories = BTreeMap::new();
-    for (slug, raw) in raw.lint.categories {
-        let category = Category::from_slug(&slug)
-            .ok_or_else(|| ConfigError::UnknownCategory { slug: slug.clone() })?;
-        let Some(setting) = parse_setting(&raw) else {
-            return Err(ConfigError::InvalidCategorySetting { slug, raw });
-        };
-        categories.insert(category, setting);
-    }
-
-    let mut rules = BTreeMap::new();
-    for (code, raw) in raw.lint.rules {
-        let Some(setting) = parse_setting(&raw) else {
-            return Err(ConfigError::InvalidRuleSetting { code, raw });
-        };
-        rules.insert(code, setting);
-    }
+    let lint = lint::parse_section(raw.lint, &schema_lookup)?;
 
     if let Some(id) = raw
         .extensions
@@ -341,13 +301,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
             java_version: raw.project.java_version.map(JavaVersion),
             kotlin_version,
         },
-        lint: LintSection {
-            enabled: raw.lint.enabled,
-            generated: raw.lint.generated,
-            severity,
-            categories,
-            rules,
-        },
+        lint,
         analysis: AnalysisSection {
             jobs: raw.analysis.jobs,
             memo_scale: raw.analysis.memo_scale,
@@ -474,17 +428,6 @@ mod tests {
         assert_eq!(parse_str("").unwrap(), Config::default());
     }
 
-    /// REQ-3424: the third level is spelled `information`, as the Language
-    /// Server Protocol spells it.
-    #[test]
-    fn rule_setting_accepts_information() {
-        assert_eq!(
-            parse_setting("information"),
-            Some(RuleSetting::Severity(Severity::Information))
-        );
-        assert_eq!(parse_setting("suggestion"), None);
-    }
-
     #[test]
     fn analysis_diet_trees_is_read() {
         let config = parse_str("[analysis]\ndiet_trees = 256\n").unwrap();
@@ -519,120 +462,6 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, ConfigError::InvalidKotlinVersion { .. }));
-    }
-
-    #[test]
-    fn parses_lint_global_tier() {
-        let config = parse_str(
-            r#"
-            [lint]
-            enabled = false
-            severity = "warning"
-            "#,
-        )
-        .unwrap();
-        assert_eq!(config.lint.enabled, Some(false));
-        assert_eq!(config.lint.severity, Some(Severity::Warning));
-    }
-
-    #[test]
-    fn parses_lint_generated_toggle() {
-        let on = parse_str("[lint]\ngenerated = true\n").unwrap();
-        assert_eq!(on.lint.generated, Some(true));
-        let off = parse_str("[lint]\ngenerated = false\n").unwrap();
-        assert_eq!(off.lint.generated, Some(false));
-        assert_eq!(parse_str("[lint]\n").unwrap().lint.generated, None);
-    }
-
-    #[test]
-    fn rejects_a_non_boolean_lint_generated_toggle() {
-        assert!(parse_str("[lint]\ngenerated = \"yes\"\n").is_err());
-        assert!(parse_str("[lint]\ngenerated = 1\n").is_err());
-    }
-
-    #[test]
-    fn rejects_off_as_global_severity() {
-        let err = parse_str(
-            r#"
-            [lint]
-            severity = "off"
-            "#,
-        )
-        .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidGlobalSeverity { .. }));
-    }
-
-    #[test]
-    fn parses_lint_categories() {
-        let config = parse_str(
-            r#"
-            [lint.categories]
-            nullability = "off"
-            exhaustiveness = "warning"
-            "#,
-        )
-        .unwrap();
-        assert_eq!(
-            config.lint.categories.get(&Category::Nullability),
-            Some(&RuleSetting::Off)
-        );
-        assert_eq!(
-            config.lint.categories.get(&Category::Exhaustiveness),
-            Some(&RuleSetting::Severity(Severity::Warning))
-        );
-    }
-
-    #[test]
-    fn rejects_unknown_category_slug() {
-        let err = parse_str(
-            r#"
-            [lint.categories]
-            not-a-real-category = "off"
-            "#,
-        )
-        .unwrap_err();
-        assert!(matches!(err, ConfigError::UnknownCategory { .. }));
-    }
-
-    #[test]
-    fn rejects_invalid_category_setting() {
-        let err = parse_str(
-            r#"
-            [lint.categories]
-            nullability = "extremely-off"
-            "#,
-        )
-        .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidCategorySetting { .. }));
-    }
-
-    #[test]
-    fn parses_lint_rules() {
-        let config = parse_str(
-            r#"
-            [lint.rules]
-            "J08001" = "warning"
-            "K12012" = "off"
-            "#,
-        )
-        .unwrap();
-        assert_eq!(
-            config.lint.rules.get("J08001"),
-            Some(&RuleSetting::Severity(Severity::Warning))
-        );
-        assert_eq!(config.lint.rules.get("K12012"), Some(&RuleSetting::Off));
-    }
-
-    #[test]
-    fn rejects_invalid_rule_setting() {
-        let err = parse_str(
-            r#"
-            [lint.rules]
-            "J08001" = "not-a-severity"
-            "#,
-        )
-        .unwrap_err();
-        assert!(matches!(err, ConfigError::InvalidRuleSetting { .. }));
     }
 
     #[test]

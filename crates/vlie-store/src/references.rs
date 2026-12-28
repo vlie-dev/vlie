@@ -170,17 +170,17 @@ impl Store {
         let prefix = [META_REFERENCE, &checkout.id].concat();
         let mut taken = wanted.clone();
         let mut gone = Vec::new();
-        for entry in self.meta.prefix_iter(txn, &prefix)? {
-            let (key, content) = entry?;
-            let Some(identity) = key.last_chunk() else {
+        let mut iter = self.prefix_cursor(self.meta, txn, &prefix)?;
+        while let Some((key, content)) = self.step_prefix(&mut iter)? {
+            let Some(identity) = self.last_chunk_16(key)? else {
                 continue;
             };
-            match wanted.get(identity) {
-                Some(held) if held == content => {
-                    taken.remove(identity);
+            match wanted.get(&identity) {
+                Some(held) if self.mapped_eq(content, held)? => {
+                    taken.remove(&identity);
                 }
                 Some(_) => {}
-                None => gone.push(*identity),
+                None => gone.push(identity),
             }
         }
         let taken = taken
@@ -203,7 +203,7 @@ impl Store {
         self.read(|txn| {
             for file in files {
                 let key = reference_key(&checkout.id, &file.identity);
-                if self.meta.get(txn, &key)? != Some(&file.content[..]) {
+                if !self.db_get_eq(self.meta, txn, &key, &file.content)? {
                     return Ok(false);
                 }
             }
@@ -214,9 +214,9 @@ impl Store {
     /// The id of every checkout the store records.
     pub(crate) fn checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut checkouts = Vec::new();
-        for entry in self.meta.prefix_iter(txn, META_CHECKOUT)? {
-            let (key, _) = entry?;
-            checkouts.extend(key.last_chunk().copied());
+        let mut iter = self.prefix_cursor(self.meta, txn, META_CHECKOUT)?;
+        while let Some((key, _)) = self.step_prefix(&mut iter)? {
+            checkouts.extend(self.last_chunk_16(key)?);
         }
         Ok(checkouts)
     }
@@ -231,7 +231,7 @@ impl Store {
         let mut holders = FxHashSet::default();
         for checkout in checkouts {
             let key = reference_key(checkout, &file.identity);
-            if self.meta.get(txn, &key)? == Some(&file.content[..]) {
+            if self.db_get_eq(self.meta, txn, &key, &file.content)? {
                 holders.insert(*checkout);
             }
         }
@@ -243,10 +243,7 @@ impl Store {
         txn: &RoTxn<'_>,
         checkout: &Checkout,
     ) -> Result<Option<u64>, StoreError> {
-        Ok(self
-            .meta
-            .get(txn, &checkout_key(&checkout.id))?
-            .and_then(time))
+        self.db_get_u64_le(self.meta, txn, &checkout_key(&checkout.id))
     }
 }
 

@@ -104,11 +104,11 @@ Kotlin language-feature overrides):
   `NestedTypeAliases` (2.3), `ContextParameters` (2.4),
   `ContextReceivers` (never on by default), `TrailingCommas` (1.4),
   `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
-  (2.2), `ExplicitBackingFields` (2.4), and the experimental
-  `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which
-  no released version turns on. `-progressive` turns on only bug fixes,
-  and preserved across `.vlie.toml` `[project]` overrides
-  (`apply_language_versions`).
+  (2.2), `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation`
+  (2.5), and the experimental `LocalTypeAliases`, `CollectionLiterals`
+  and `ContractSyntaxV2`, which no released version turns on.
+  `-progressive` turns on only bug fixes, and preserved across
+  `.vlie.toml` `[project]` overrides (`apply_language_versions`).
   `TargetVersions::kotlin_feature_enabled(feature)` returns `true` when
   the feature is explicitly enabled or on by default from a version at
   most `kotlin` and not explicitly disabled, driving `LevelRule::Gated`

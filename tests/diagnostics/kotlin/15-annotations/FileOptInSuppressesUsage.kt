@@ -1,3 +1,4 @@
+//! tests: K15001 file-opt-in
 //! expect: none
 @file:OptIn(Unstable::class)
 

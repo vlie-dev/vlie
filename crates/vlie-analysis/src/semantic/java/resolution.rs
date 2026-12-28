@@ -170,7 +170,7 @@ fn report_qualified(
                 owner = declared;
                 continue;
             }
-            let inherited = vlie_def::inherited_nested_types_in(cx.db(), cx.view(), owner, key);
+            let inherited = vlie_resolve::inherited_nested_types_in(cx.db(), cx.view(), owner, key);
             match inherited.as_slice() {
                 [] => return,
                 [(ty, _)] => owner = *ty,

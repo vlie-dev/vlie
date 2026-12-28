@@ -1,0 +1,20 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=d4b251b3916275b0 UNSAFE_CALL@14:17
+fun assertedBeforeCondition(value: String?, stop: Boolean, repeat: Boolean): Int {
+    do {
+        value!!
+        if (stop) break
+    } while (repeat)
+    return value.length
+}
+
+fun possiblyEmptyLoop(value: String?, repeat: Boolean): Int {
+    while (repeat) {
+        value!!
+    }
+    return value.length //~ K12004 empty-loop
+}
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  14:12..14:17  "value"

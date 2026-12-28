@@ -299,7 +299,12 @@ fn load_diagnostics_config(
         on_warning(&message);
         warnings.push(message);
     }
-    for message in config.starlark.unknown_key_warnings() {
+    for message in config
+        .lint
+        .unknown_group_warnings()
+        .into_iter()
+        .chain(config.starlark.unknown_key_warnings())
+    {
         on_warning(&message);
         warnings.push(message);
     }
@@ -2054,6 +2059,8 @@ fn ask_daemon(request: &vlie::daemon::Control) -> Result<vlie::daemon::ControlRe
 /// Options for [`run_check_watch`].
 #[derive(Clone, Debug)]
 pub struct WatchOptions<'a> {
+    /// Recorded diagnostic occurrences, restored for each watch report.
+    pub baseline: Option<&'a vlie_workspace::Baseline>,
     /// Parent daemon process, when a watch runs as a worker.
     pub daemon_process: Option<u32>,
     /// Explicit `.vlie.toml` location (`--config`); `None` searches upward from
@@ -2273,6 +2280,10 @@ fn promotes_non_error_to_error(db: &VlieDatabase, config: DiagnosticsConfig) -> 
             .category_overrides(db)
             .values()
             .any(|&s| s == Severity::Error)
+        || config
+            .group_overrides(db)
+            .values()
+            .any(|&s| s == Some(Severity::Error))
 }
 
 /// The Salsa table sizes past which a batch check rebuilds its database
@@ -2814,7 +2825,12 @@ mod tests {
                 let ids = loaded.vfs.ids_of(loaded.vfs.file_of(id));
                 assert_eq!(ids.len(), count);
                 let views: Vec<_> = ids.iter().map(|&id| db.lookup_file(id).unwrap()).collect();
-                let lsp = vlie_lsp::diagnostics::file_diagnostics(db, &views, Default::default());
+                let lsp = vlie_lsp::diagnostics::file_diagnostics(
+                    db,
+                    &views,
+                    Default::default(),
+                    &vlie_lsp::server::UriMapper::default(),
+                );
                 let mut cli: Vec<_> = cli
                     .iter()
                     .filter(|d| d.path.ends_with(path))
@@ -4599,6 +4615,7 @@ public class MyBundle {
         let watch_err = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -4680,6 +4697,7 @@ public class MyBundle {
         let result = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -4757,6 +4775,7 @@ public class MyBundle {
         let watch_res = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -5011,6 +5030,7 @@ public class MyBundle {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -5075,6 +5095,124 @@ public class MyBundle {
         assert!(
             costs.recall(&[file])[0].is_some(),
             "vlie check should record each file's measured cost"
+        );
+    }
+
+    /// `[lint.groups]` promoting a group to `"error"` keeps unbuilt catch-all
+    /// files under `--min-severity error` and reports the promoted error.
+    #[test]
+    fn run_check_keeps_unbuilt_when_lint_group_promotes_to_error() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let src = tmp.path().join("src");
+        let extra = tmp.path().join("extra");
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&extra).unwrap();
+        std::fs::write(src.join("Built.java"), "class Built {}").unwrap();
+        std::fs::write(
+            extra.join("Unbuilt.java"),
+            "import java.util.List;\nclass Unbuilt {}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            tmp.path().join(".vlie.toml"),
+            "[lint.groups]\nunused = \"error\"\n",
+        )
+        .unwrap();
+        let config = vlie_project::ProjectConfig {
+            module_edges_complete: None,
+            included_builds: Vec::new(),
+            failed_builds: Vec::new(),
+            build_files: None,
+            jar_pool: Vec::new(),
+            working_set: Vec::new(),
+            version: 2,
+            synced_at: Some("2026-12-28T00:00:00Z".to_string()),
+            build_system: Some("maven".to_string()),
+            modules: vec![vlie_project::ModuleConfig {
+                dependency_refs: Vec::new(),
+                id: ":app".to_string(),
+                display_name: None,
+                path: None,
+                source_roots: vec![vlie_project::sync::SourceRootConfig {
+                    path: "src".to_string(),
+                    kind: "source".to_string(),
+                    language: Some("java".to_string()),
+                    generated: false,
+                    package_prefix: None,
+                    excludes: Vec::new(),
+                }],
+                dependencies: Vec::new(),
+                module_deps: Vec::new(),
+                compiler: None,
+                compilations: Vec::new(),
+                java_module: None,
+                declared_java_module: None,
+                coordinates: None,
+                exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
+                unresolved_dependencies: Vec::new(),
+            }],
+        };
+        vlie_project::write_project_config(tmp.path(), &config).unwrap();
+
+        let outcome = run_check_scoped(
+            tmp.path(),
+            None,
+            Some(1),
+            None,
+            Some(Severity::Error),
+            Measure::default(),
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(outcome.file_timings.len(), 2);
+        assert!(
+            outcome
+                .diagnostics
+                .iter()
+                .any(|d| d.diagnostic.code() == "J50001" && d.severity == Severity::Error),
+            "expected promoted J50001 error in unbuilt file, got: {:?}",
+            outcome
+                .diagnostics
+                .iter()
+                .map(|d| (
+                    d.path.display().to_string(),
+                    d.diagnostic.code(),
+                    d.severity
+                ))
+                .collect::<Vec<_>>()
+        );
+    }
+
+    /// An unknown group name in `[lint.groups]` surfaces a warning with the
+    /// closest valid group suggestion while the check still succeeds.
+    #[test]
+    fn run_check_warns_on_unknown_lint_group_and_succeeds() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("A.java"), "class A {}\n").unwrap();
+        std::fs::write(
+            tmp.path().join(".vlie.toml"),
+            "[lint.groups]\nperfomance = \"warning\"\n",
+        )
+        .unwrap();
+
+        let outcome = run_check_scoped(
+            tmp.path(),
+            None,
+            Some(1),
+            None,
+            None,
+            Measure::default(),
+            |_| {},
+        )
+        .unwrap();
+        assert!(
+            outcome
+                .warnings
+                .iter()
+                .any(|w| w.contains("perfomance") && w.contains("performance")),
+            "expected unknown-group warning with suggestion, got: {:?}",
+            outcome.warnings
         );
     }
 

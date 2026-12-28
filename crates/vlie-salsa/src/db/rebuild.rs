@@ -159,6 +159,8 @@ impl VlieDatabase {
                         old.min_severity(self),
                     )
                     .lint_generated(old.lint_generated(self))
+                    .rule_params(old.rule_params(self).clone())
+                    .group_overrides(old.group_overrides(self).clone())
                     .new(db);
                     (root.clone(), config)
                 })
@@ -389,6 +391,7 @@ mod tests {
             .new(&db),
         );
         db.set_external_diagnostics(ExternalDiagnostics::new(&db, Arc::from([]), Arc::from([])));
+        let unused_group = vlie_common::DiagnosticGroup::parse("unused").unwrap();
         db.set_diagnostics_config(
             DiagnosticsConfig::builder(
                 BTreeSet::from(["J03001".to_string()]),
@@ -400,6 +403,11 @@ mod tests {
                 None,
             )
             .lint_generated(true)
+            .rule_params(BTreeMap::from([(
+                SmolStr::new("J60001"),
+                BTreeMap::from([(SmolStr::new("max"), vlie_common::RuleParamValue::Int(120))]),
+            )]))
+            .group_overrides(BTreeMap::from([(unused_group, None)]))
             .new(&db),
         );
         db.set_extension_host(
@@ -450,6 +458,14 @@ mod tests {
         assert!(config.disabled_rules(n).contains("J03001"));
         assert!(!config.lint_enabled(n));
         assert!(config.lint_generated(n));
+        assert_eq!(
+            config
+                .rule_params(n)
+                .get("J60001")
+                .and_then(|params| params.get("max")),
+            Some(&vlie_common::RuleParamValue::Int(120))
+        );
+        assert_eq!(config.group_overrides(n).get(&unused_group), Some(&None));
         assert!(n.active_extensions().enable.contains(&module));
         assert_eq!(n.extension_config_files().unwrap().root(n), &module);
     }

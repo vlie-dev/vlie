@@ -148,7 +148,7 @@ string templates and clears any pending interpolation prefix.
 `vlie-parser` intentionally shares only the output types (`Token`,
 `LexOutput`, `LineIndex`) across Java and Kotlin while keeping
 per-language cursors and literal, whitespace, and identifier scanners
-separate, because Java's JLS §3.3 Unicode-escape pre-scan and Kotlin's
+separate, because Java's JLS §3.3 Unicode-escape decoding and Kotlin's
 stateful string-template and literal grammar diverge enough that shared
 literal helpers would require per-language flags and compromise clarity
 and throughput. Each contested lexical boundary (`REQ-1511`, `REQ-1512`,
@@ -170,25 +170,29 @@ Kotlin's `dollar_count` and comment-nesting stack).
 
 ### Java lexer (`lexer/java/`, `lexer/java_cursor.rs`, `lexer/java_literal.rs`)
 
-- **Unicode pre-scan (`REQ-1510`, `REQ-1511`, `REQ-9741`)**:
-  `JavaCursor::new` runs `decode_unicode_escapes` in a single pass per
-  JLS §3.3 before tokenization, translating `\uXXXX`, multi-`u`
-  `\uuu...XXXX`, and surrogate pairs (`\uD800`–`\uDBFF` followed by
-  `\uDC00`–`\uDFFF`) while maintaining exact original-byte token
-  boundaries on Java corpus round-trip checks (`REQ-1504`). `JavaCursor`
-  stores both `chars: Vec<char>` and `byte_offsets: Vec<u32>` per file
-  so decoded JLS §3.3 characters (such as `\u0070ublic` -> `PUBLIC_KW`)
-  still measure token lengths in original source bytes (length 11),
-  preserving the lossless invariant (`REQ-1500`); a lazy decoder
-  preserving original byte lengths may replace the eager vectors if
-  profiling shows them dominating lexer time or memory. Two consecutive
-  literal backslashes cancel escape eligibility (`JDK-8269150`), whereas
-  a backslash produced by `\u005c` does not pair (`REQ-1511`). Every
+- **Unicode decoding (`REQ-1510`, `REQ-1511`, `REQ-9741`)**:
+  `JavaCursor::new` (full-file) and `JavaCursor::new_incremental`
+  (checkpoint restart) lazily decode `\uXXXX`, multi-`u` `\uuu...XXXX`,
+  and surrogate pairs (`\uD800`–`\uDBFF` followed by `\uDC00`–`\uDFFF`)
+  on demand via `JavaCursor::decode_one` with a 3-character lookahead
+  buffer (`ensure_lookahead`) per JLS §3.3 while maintaining exact
+  original-byte token boundaries on Java corpus round-trip checks
+  (`REQ-1504`). `JavaCursor` retains `chars: Vec<char>`,
+  `byte_offsets: Vec<u32>`, packed post-character escape states
+  (`after_states: Vec<u8>`), malformed escape ranges, and lone high
+  surrogate ranges so decoded JLS §3.3 characters (such as `\u0070ublic`
+  -> `PUBLIC_KW`) measure token lengths in original source bytes (length
+  11), preserving the lossless invariant (`REQ-1500`), and exposes
+  `JavaLexerState { was_backslash, was_unicode_escape, in_escape_tail }`
+  at token boundaries for incremental restart. Two consecutive literal
+  backslashes cancel escape eligibility (`JDK-8269150`), whereas a
+  backslash produced by `\u005c` does not pair (`REQ-1511`). Every
   malformed `\u` escape is recorded wherever it appears (including
-  inside comments) and emitted as `J00007` or `J00027`; tokens wholly
-  inside a malformed escape emit no duplicate fault. Lone surrogate
-  escapes stay in the stream as written so literal lexers read them as
-  one UTF-16 code unit.
+  inside comments) and finalized as `J00007` or `J00027` in
+  `crates/vlie-parser/src/lexer/java/mod.rs`; tokens wholly inside a
+  malformed escape emit no duplicate fault. Lone surrogate escapes stay
+  in the stream as written so literal lexers read them as one UTF-16
+  code unit.
 - **Keywords**: `operator::java_keyword` maps the 50 reserved keywords
   on decoded text (`token_decoded_text`); `true`/`false` become
   `BOOL_LITERAL` and `null` becomes `NULL_LITERAL`. Contextual keywords

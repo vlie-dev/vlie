@@ -7,13 +7,14 @@
 //! Contextual keywords (`var`, `record`, `sealed`, `permits`, `yield`, `when`)
 //! are lexed as `IDENT` — the parser resolves them.
 //!
-//! Unicode escapes (`\uXXXX`) are preprocessed per JLS §3.3 before tokenization.
-//! The token byte lengths in the green tree still reflect the original source bytes,
-//! preserving losslessness for formatting/round-tripping.
+//! Unicode escapes (`\uXXXX`) are decoded lazily per JLS §3.3 with three
+//! characters of lookahead in `JavaCursor`. The token byte lengths in the
+//! green tree still reflect the original source bytes, preserving losslessness
+//! for formatting/round-tripping.
 
 use vlie_common::SyntaxKind;
 
-use super::java_cursor::JavaCursor;
+use super::java_cursor::{JavaCursor, JavaLexerState};
 use vlie_common::DiagnosticKind;
 
 use super::{LexOutput, Token};
@@ -159,53 +160,98 @@ pub(crate) fn lexer_faults(diagnostics: &[vlie_common::Diagnostic]) -> Vec<Lexer
         .collect()
 }
 
-fn lex(input: &str) -> LexOutput {
-    lex_with(input, lex_java_token, cfg!(debug_assertions))
+/// Incremental Java lexer that restarts from any clean [`JavaLexerState`].
+pub(crate) struct JavaIncrementalLexer<'a> {
+    source_tail: &'a str,
+    base_offset: u32,
+    cursor: JavaCursor<'a>,
+    diagnostics: Vec<vlie_common::Diagnostic>,
 }
 
-fn lex_with(
-    input: &str,
-    mut dispatch: impl FnMut(&mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>),
-    assert_advance: bool,
-) -> LexOutput {
-    let mut tokens = Vec::new();
-    let mut diagnostics = Vec::new();
-    let mut offset = 0u32;
+impl<'a> JavaIncrementalLexer<'a> {
+    /// Start lexing `source_tail`, which begins at `base_offset` in the full
+    /// file, from `start_state`.
+    pub(crate) fn new(source_tail: &'a str, base_offset: u32, start_state: JavaLexerState) -> Self {
+        Self {
+            source_tail,
+            base_offset,
+            cursor: JavaCursor::new_incremental(source_tail, base_offset, start_state),
+            diagnostics: Vec::new(),
+        }
+    }
 
-    let mut cursor = JavaCursor::new(input);
+    /// Start lexing a full file from offset 0.
+    pub(crate) fn new_full(input: &'a str) -> Self {
+        Self {
+            source_tail: input,
+            base_offset: 0,
+            cursor: JavaCursor::new(input),
+            diagnostics: Vec::new(),
+        }
+    }
 
-    while cursor.has_remaining() {
-        cursor.start_token();
-        let (mut token_kind, mut diag) = dispatch(&mut cursor);
-        let mut len = cursor.pos_within_token();
+    /// Absolute byte offset in the full file at the next token boundary.
+    pub(crate) fn current_offset(&self) -> u32 {
+        self.cursor.current_byte_offset()
+    }
+
+    /// Complete Java lexer restart state at the next token boundary.
+    pub(crate) fn state(&self) -> JavaLexerState {
+        self.cursor.current_state()
+    }
+
+    /// Returns `true` when the cursor has reached the end of the source tail.
+    pub(crate) fn is_eof(&self) -> bool {
+        !self.cursor.has_remaining()
+    }
+
+    /// Lex the next token, returning `(token, absolute_byte_offset)`.
+    pub(crate) fn next_token(&mut self) -> Option<(Token, u32)> {
+        self.next_token_with(lex_java_token, cfg!(debug_assertions))
+    }
+
+    fn next_token_with(
+        &mut self,
+        mut dispatch: impl FnMut(&mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>),
+        assert_advance: bool,
+    ) -> Option<(Token, u32)> {
+        if !self.cursor.has_remaining() {
+            return None;
+        }
+        let offset = self.cursor.current_byte_offset();
+        self.cursor.start_token();
+        let (mut token_kind, mut diag) = dispatch(&mut self.cursor);
+        let mut len = self.cursor.pos_within_token();
 
         if assert_advance {
             debug_assert!(len > 0, "lexer must always advance");
         }
         if len == 0 {
-            cursor.advance();
-            len = cursor.pos_within_token();
+            self.cursor.advance();
+            len = self.cursor.pos_within_token();
             token_kind = SyntaxKind::ERROR;
             diag = diag.or(Some(DiagnosticKind::JUnexpectedChar));
         }
 
-        // Keyword classification: if we got IDENT, check decoded text for keywords
+        // Keyword classification: if we got IDENT, check decoded text for keywords.
         if token_kind == SyntaxKind::IDENT {
-            let text = cursor.token_decoded_text();
+            let text = self.cursor.token_decoded_text();
             if let Some(kw) = operator::java_keyword(&text) {
                 token_kind = kw;
             }
         }
 
-        tokens.push(Token::new(token_kind, len));
+        let token = Token::new(token_kind, len);
         // A token lying wholly inside a malformed `\u` escape, such as its
         // stray backslash in code, reports nothing of its own: the escape is
         // the fault, and javac reports only it. A literal that merely contains
         // the escape still reports its own faults, as javac does: an unclosed
         // literal, or text after a text block's opening delimiter.
-        let in_malformed_escape = cursor
+        let in_malformed_escape = self
+            .cursor
             .malformed_escapes()
             .iter()
+            .rev()
             .any(|&(start, end, _)| start <= offset && offset + len <= end);
         if let Some(kind) = diag.filter(|_| !in_malformed_escape) {
             debug_assert!(
@@ -218,34 +264,71 @@ fn lex_with(
             // javac reports text after a text block's opening delimiter at
             // that text, where the token ends, so the error it reports there
             // hides any other at that position.
-            diagnostics.push(if kind == DiagnosticKind::JIllegalTextBlockOpen {
-                diagnostic.with_reported_at(range.end())
-            } else {
-                diagnostic
-            });
+            self.diagnostics
+                .push(if kind == DiagnosticKind::JIllegalTextBlockOpen {
+                    diagnostic.with_reported_at(range.end())
+                } else {
+                    diagnostic
+                });
         }
 
-        offset += len;
+        Some((token, offset))
     }
 
-    // JLS 3.3: a malformed `\u` escape is an error wherever it appears, which
-    // the one decoding pass found; the literal lexers report none of their
-    // own. It is reported at the first character that breaks it, as javac
-    // does, the one after the hex digits the escape did have.
-    let input_len = input.len() as u32;
-    for &(_, end, kind) in cursor.malformed_escapes() {
-        let at = end.min(input_len.saturating_sub(1));
-        let next = input[at as usize..]
-            .chars()
-            .next()
-            .map_or(1, |c| c.len_utf8() as u32);
-        diagnostics.push(vlie_common::Diagnostic::new(
-            kind,
-            rowan::TextRange::at(rowan::TextSize::from(at), rowan::TextSize::from(next)),
-        ));
+    /// Finalize diagnostics for tokens lexed strictly before `stop_offset`.
+    ///
+    /// JLS 3.3: a malformed `\u` escape is an error wherever it appears, which
+    /// `JavaCursor::decode_one` recorded; the literal lexers report none of
+    /// their own. It is reported at the first character that breaks it, as
+    /// javac does, the one after the hex digits the escape did have.
+    pub(crate) fn into_diagnostics_before(
+        mut self,
+        stop_offset: u32,
+    ) -> Vec<vlie_common::Diagnostic> {
+        let total_len = self.base_offset + self.source_tail.len() as u32;
+        for &(start, end, kind) in self.cursor.malformed_escapes() {
+            if start >= stop_offset {
+                continue;
+            }
+            let at = end.min(total_len.saturating_sub(1));
+            let rel = (at - self.base_offset) as usize;
+            let next = self.source_tail[rel..]
+                .chars()
+                .next()
+                .map_or(1, |c| c.len_utf8() as u32);
+            self.diagnostics.push(vlie_common::Diagnostic::new(
+                kind,
+                rowan::TextRange::at(rowan::TextSize::from(at), rowan::TextSize::from(next)),
+            ));
+        }
+        self.diagnostics.sort_by_key(|d| d.range.start());
+        self.diagnostics
     }
-    diagnostics.sort_by_key(|d| d.range.start());
 
+    /// Finalize all diagnostics through EOF.
+    pub(crate) fn finish(self) -> Vec<vlie_common::Diagnostic> {
+        let total_len = self.base_offset + self.source_tail.len() as u32;
+        self.into_diagnostics_before(total_len)
+    }
+}
+
+fn lex(input: &str) -> LexOutput {
+    lex_with(input, lex_java_token, cfg!(debug_assertions))
+}
+
+fn lex_with(
+    input: &str,
+    mut dispatch: impl FnMut(&mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>),
+    assert_advance: bool,
+) -> LexOutput {
+    let mut tokens = Vec::new();
+    let mut lexer = JavaIncrementalLexer::new_full(input);
+
+    while let Some((token, _)) = lexer.next_token_with(&mut dispatch, assert_advance) {
+        tokens.push(token);
+    }
+
+    let diagnostics = lexer.finish();
     let line_index = LineIndex::new(input);
 
     LexOutput {
@@ -256,7 +339,7 @@ fn lex_with(
 }
 
 /// Lex a single Java token. Returns (kind, optional diagnostic).
-fn lex_java_token(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+fn lex_java_token(cursor: &mut JavaCursor<'_>) -> (SyntaxKind, Option<DiagnosticKind>) {
     let first = cursor.first();
 
     // BOM
@@ -405,7 +488,7 @@ fn lex_java_token(cursor: &mut JavaCursor) -> (SyntaxKind, Option<DiagnosticKind
 }
 
 /// Lex a block comment body (after `/*` is consumed). Returns `true` if properly closed.
-fn lex_block_comment(cursor: &mut JavaCursor) -> bool {
+fn lex_block_comment(cursor: &mut JavaCursor<'_>) -> bool {
     loop {
         if cursor.is_eof() {
             return false;

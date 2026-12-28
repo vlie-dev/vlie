@@ -332,7 +332,7 @@ impl<'a, 'db> RenameState<'a, 'db> {
                     }
                     None => ssa_ops.push(SsaOp::Other(e)),
                 },
-                CfgOp::Expr(e) => ssa_ops.push(SsaOp::Other(e)),
+                CfgOp::Expr(e) | CfgOp::Store(e) => ssa_ops.push(SsaOp::Other(e)),
                 // Resource open/close carry no value expression; not yet emitted
                 // by the builder, so they are carried through invisibly.
                 CfgOp::ResourceOpen(_) | CfgOp::ResourceClose(_) => {}
@@ -342,7 +342,7 @@ impl<'a, 'db> RenameState<'a, 'db> {
                 // A declaration defines no version; its initializer's write does.
                 CfgOp::Declare(_) | CfgOp::Unassign(_) => {}
                 // A lambda's body is its own graph.
-                CfgOp::Nested(_) => {}
+                CfgOp::Nested(_) | CfgOp::NestedLoopExit(..) => {}
             }
         }
         self.blocks[block].ops = ssa_ops;

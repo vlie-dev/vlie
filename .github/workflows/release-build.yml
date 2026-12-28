@@ -211,6 +211,8 @@ jobs:
             echo "$1" >> "$RUNNER_TEMP/unprepared-projects"
           }
           export -f prepare
+          # The inner shell expands "$1".
+          # shellcheck disable=SC2016
           mise exec python -- python tools/pgo-train.py list ${TRAINING:+"$TRAINING"} | tr -d '\r' \
             | xargs -P 2 -I '{}' bash -c 'prepare "$1"' prepare '{}'
           if [ -s "$RUNNER_TEMP/unprepared-projects" ]; then
@@ -282,6 +284,13 @@ jobs:
             tools/pgo.sh compare "target/baseline/$TARGET/dist/$(basename "$ENGINE")" "$ENGINE" 5
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Build xtask
+        run: |
+          cargo build --locked --release -p vlie-xtask --target "$TARGET"
+          suffix=
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=.exe; fi
+          echo "VLIE_XTASK=target/$TARGET/release/xtask$suffix" >> "$GITHUB_ENV"
+
       - name: Verify static Linux linkage and smoke test in Alpine
         if: endsWith(matrix.target, '-musl')
         run: |
@@ -296,9 +305,9 @@ jobs:
           docker run --rm --network none \
             --volume "$PWD/$BIN:/usr/local/bin/vlie:ro" \
             --volume "$PWD/$ENGINE:/usr/local/bin/vlied:ro" \
-            --volume "$PWD/tools:/smoke:ro" \
+            --volume "$PWD/$VLIE_XTASK:/usr/local/bin/xtask:ro" \
             python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5 \
-            sh -c 'vlie version && python3 /smoke/release-smoke.py /usr/local/bin/vlie'
+            sh -c 'vlie version && xtask release-smoke /usr/local/bin/vlie'
 
       - name: Sign and notarize (macOS)
         if: runner.os == 'macOS'
@@ -426,6 +435,12 @@ jobs:
         with:
           name: binary-${{ matrix.platform }}
           path: handoff/*
+          if-no-files-found: error
+      - name: Keep xtask for verification jobs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: xtask-${{ matrix.platform }}
+          path: ${{ env.VLIE_XTASK }}
           if-no-files-found: error
 
   # The key stays in Azure Artifact Signing, and this job authenticates with a

@@ -7,13 +7,13 @@ use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 use crate::SubtypeChecker;
 use crate::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
 
-use super::call::schedule_call;
 use super::drive::{
     PostStep, Step, push_post, run_worklist, sched_child, sched_child_with_expected,
 };
 use super::entry::{java_class_type, string_type};
 use super::flow::{clear_narrowings_for_target, is_java, lub_infer, strip_nullable_infer};
 use super::func::{infer_method_ref_combine, schedule_lambda};
+use super::kotlin_call::schedule_call;
 use super::resolve::{
     enclosing_class_type_with_identity_args, enclosing_owner_type_id, enclosing_superclass_type,
     infer_field_access, infer_index, infer_path,
@@ -155,16 +155,24 @@ fn eval_one_counted<'db>(
             sched_child(stack, *target);
         }
 
-        Expr::Loop { body, step, .. } => {
-            // The cleared entry also describes a loop that ran zero times.
+        Expr::Loop { body, step, label } => {
             super::flow::clear_assigned_narrowings(ctx, *body);
             if let Some(step) = *step {
                 super::flow::clear_assigned_narrowings(ctx, step);
             }
-            ctx.refinements.save_top();
+            let java = super::flow::is_java(ctx);
+            if java {
+                ctx.refinements.save_top();
+            } else {
+                ctx.refinements
+                    .begin_loop(expr_id, *label, ctx.lambda_return_frames.len());
+            }
             push_post(stack, PostStep::Expr(expr_id));
             if let Some(step) = *step {
                 sched_child(stack, step);
+                if !java {
+                    push_post(stack, PostStep::LoopAfterBody(expr_id));
+                }
             }
             sched_child(stack, *body);
         }
@@ -333,21 +341,20 @@ fn eval_one_counted<'db>(
             }
         }
 
-        Expr::SafeCall { receiver, call } => {
+        Expr::SafeCall { .. } => {
+            let receiver = super::drive::sched_safe_chain(ctx, stack, expr_id);
             // K12003: a `?.` whose receiver is `super`, which can never be null —
             // a plain `.` is required. Structural (the receiver is the `super`
             // node), so zero false positives; no nullability or resolution needed.
-            if !super::flow::is_java(ctx) && matches!(hir.body.exprs[*receiver], Expr::Super { .. })
+            if !super::flow::is_java(ctx) && matches!(hir.body.exprs[receiver], Expr::Super { .. })
             {
                 ctx.in_progress
                     .diagnostics
                     .push(vlie_common::Diagnostic::new(
                         vlie_common::DiagnosticKind::KUnexpectedSafeCall,
-                        ctx.expr_diagnostic_range(*receiver),
+                        ctx.expr_diagnostic_range(receiver),
                     ));
             }
-            push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_safe_selector(stack, *receiver, *call);
         }
 
         Expr::Elvis {
@@ -356,6 +363,9 @@ fn eval_one_counted<'db>(
         } => {
             push_post(stack, PostStep::Expr(expr_id));
             sched_child(stack, *fallback);
+            if !super::flow::is_java(ctx) {
+                stack.push(Step::AssumeNull(*lhs_e));
+            }
             stack.push(Step::SaveRefinements);
             sched_child(stack, *lhs_e);
         }
@@ -852,7 +862,12 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, ty);
         }
         Expr::Loop { .. } => {
-            ctx.refinements.restore_saved();
+            if super::flow::is_java(ctx) {
+                ctx.refinements.restore_saved();
+            } else {
+                ctx.refinements
+                    .finish_loop(expr_id, &ctx.inline_loop_lambdas);
+            }
             let ty = if super::loops::can_exit(ctx, expr_id) {
                 ctx.unit_type()
             } else {
@@ -861,6 +876,14 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
         Expr::Break { .. } | Expr::Yield { .. } => {
+            if let Expr::Break { label, .. } = &hir.body.exprs[expr_id] {
+                super::loops::record_jump(
+                    ctx,
+                    expr_id,
+                    *label,
+                    crate::refinements::LoopJump::Break,
+                );
+            }
             ctx.in_progress.record_expr(
                 expr_id,
                 InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)),
@@ -1273,6 +1296,13 @@ pub(super) fn post_expr<'db>(
                 InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
                 other => other,
             };
+            // The value of `x?.y` is nullable whatever `y` is, so a smart
+            // cast `y` can't keep matters only where it names another class.
+            if let Some(cast) = ctx.in_progress.unstable_smartcasts.remove(call)
+                && ty != InferTy::Resolved(crate::context::nullable_type(ctx.db, cast.declared))
+            {
+                ctx.in_progress.unstable_smartcasts.insert(expr_id, cast);
+            }
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -1291,7 +1321,9 @@ pub(super) fn post_expr<'db>(
                 // on the only continuing path.
                 ctx.refinements.restore_saved();
                 if !super::flow::is_java(ctx) {
-                    super::drive::assume_expr_non_null(ctx, *lhs_e);
+                    for (target, fact) in crate::refinements::elvis_non_null_facts(ctx, *lhs_e) {
+                        ctx.refinements.narrow_target(target, fact);
+                    }
                 }
             } else {
                 ctx.refinements.join_saved();
@@ -1311,10 +1343,7 @@ pub(super) fn post_expr<'db>(
                 }
                 other => other,
             };
-            if let Some(target) = super::resolve_narrow_target(ctx, *inner) {
-                ctx.refinements
-                    .narrow_target(target, crate::refinements::Narrowing::NotNull);
-            }
+            super::drive::assume_expr_non_null(ctx, *inner);
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -1428,13 +1457,10 @@ pub(super) fn post_expr<'db>(
                 .record_expr(expr_id, InferTy::Resolved(result));
             // A Kotlin cast `x as T` that completes proves `x` a `T` for the
             // code that follows it, as `x!!` proves it non-null.
-            if !*safe
-                && !super::flow::is_java(ctx)
-                && !ty.has_error(ctx.db)
-                && let Some(target) = super::resolve_narrow_target(ctx, *operand)
-            {
-                ctx.refinements
-                    .narrow_target(target, crate::refinements::Narrowing::IsType(ty));
+            if !*safe && !super::flow::is_java(ctx) && !ty.has_error(ctx.db) {
+                for (target, fact) in crate::refinements::type_facts(ctx, *operand, ty) {
+                    ctx.refinements.narrow_target(target, fact);
+                }
             }
         }
 
@@ -1552,7 +1578,7 @@ pub(super) fn post_expr<'db>(
 
         // A Kotlin call's receiver is typed; a Java call schedules
         // `PostStep::CallAfterArgs` in place of this step.
-        Expr::Call { .. } => super::call::post_call_receiver(ctx, stack, expr_id),
+        Expr::Call { .. } => super::kotlin_call::post_call_receiver(ctx, stack, expr_id),
 
         Expr::MethodRef {
             receiver: Some(r),
@@ -1830,7 +1856,8 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
         Expr::ClassRef(ClassRefTarget::Type(type_ref)) => {
             super::class_ref::infer_class_ref_type(ctx, expr_id, type_ref);
         }
-        Expr::Continue { .. } => {
+        Expr::Continue { label } => {
+            super::loops::record_jump(ctx, expr_id, *label, crate::refinements::LoopJump::Continue);
             let ty = InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull));
             ctx.in_progress.record_expr(expr_id, ty);
         }
@@ -2201,8 +2228,7 @@ fn maybe_emit_assign_platform_coercion<'db>(
     if is_java(ctx) {
         return;
     }
-    let Some(binding) = crate::refinements::resolve_local(target, &ctx.bwsm.body, ctx.scopes())
-    else {
+    let Some(binding) = ctx.resolve_local(target) else {
         return;
     };
     let Some(InferTy::Resolved(declared)) = ctx.binding_types.get(&binding).cloned() else {
@@ -2447,6 +2473,17 @@ fn check_java_compound_assignment<'db>(
             let InferTy::Resolved(target_type) = target_ty else {
                 return;
             };
+            // The result of string concatenation undergoes the implicit cast
+            // to the left-hand type (JLS 15.26.2), including its supertypes.
+            if crate::castability::castability(
+                ctx.db,
+                ctx.view,
+                string_type(ctx.db, ctx.view),
+                target_type,
+            ) != crate::castability::Castability::Never
+            {
+                return;
+            }
             let want = ctx.type_printer().display_type(target_type);
             ctx.in_progress
                 .diagnostics

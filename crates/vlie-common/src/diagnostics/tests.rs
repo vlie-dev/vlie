@@ -207,6 +207,10 @@ fn non_configurable_code_ignores_every_override() {
     );
     let mut category_overrides = BTreeMap::new();
     category_overrides.insert(Category::TypeCompatibility, Severity::Hint);
+    let group_overrides = BTreeMap::from([
+        (DiagnosticGroup::parse("compiler-warnings").unwrap(), None),
+        (DiagnosticGroup::parse("all-advisories").unwrap(), None),
+    ]);
 
     assert_eq!(
         SeverityOverrides {
@@ -214,6 +218,7 @@ fn non_configurable_code_ignores_every_override() {
             disabled_categories: &disabled_categories,
             severity_overrides: &severity_overrides,
             category_overrides: &category_overrides,
+            group_overrides: &group_overrides,
             lint_enabled: true,
             lint_default_severity: None,
             lint_generated: false,
@@ -234,11 +239,13 @@ fn the_stale_model_notice_ignores_lint_settings() {
     let disabled_categories = BTreeSet::from([kind.category()]);
     let severity_overrides = BTreeMap::from([(kind.code().to_string(), Severity::Error)]);
     let category_overrides = BTreeMap::from([(kind.category(), Severity::Hint)]);
+    let group_overrides = BTreeMap::new();
     let overrides = SeverityOverrides {
         disabled_rules: &disabled_rules,
         disabled_categories: &disabled_categories,
         severity_overrides: &severity_overrides,
         category_overrides: &category_overrides,
+        group_overrides: &group_overrides,
         lint_enabled: false,
         lint_default_severity: Some(Severity::Warning),
         lint_generated: false,
@@ -258,11 +265,13 @@ fn configurable_code_honors_overrides() {
     let empty_categories = BTreeSet::new();
     let empty_severity = BTreeMap::new();
     let empty_category = BTreeMap::new();
+    let empty_groups = BTreeMap::new();
     let overrides = SeverityOverrides {
         disabled_rules: &empty_rules,
         disabled_categories: &empty_categories,
         severity_overrides: &empty_severity,
         category_overrides: &empty_category,
+        group_overrides: &empty_groups,
         lint_enabled: true,
         lint_default_severity: None,
         lint_generated: false,
@@ -293,6 +302,7 @@ struct Overrides {
     disabled_categories: BTreeSet<Category>,
     severity_overrides: BTreeMap<String, Severity>,
     category_overrides: BTreeMap<Category, Severity>,
+    group_overrides: BTreeMap<DiagnosticGroup, Option<Severity>>,
     lint_enabled: bool,
     lint_default_severity: Option<Severity>,
     lint_generated: bool,
@@ -306,6 +316,7 @@ impl Default for Overrides {
             disabled_categories: BTreeSet::new(),
             severity_overrides: BTreeMap::new(),
             category_overrides: BTreeMap::new(),
+            group_overrides: BTreeMap::new(),
             lint_enabled: true,
             lint_default_severity: None,
             lint_generated: false,
@@ -325,6 +336,7 @@ impl Overrides {
             disabled_categories: &self.disabled_categories,
             severity_overrides: &self.severity_overrides,
             category_overrides: &self.category_overrides,
+            group_overrides: &self.group_overrides,
             lint_enabled: self.lint_enabled,
             lint_default_severity: self.lint_default_severity,
             lint_generated: self.lint_generated,
@@ -413,6 +425,111 @@ fn resolve_severity_global_disable_applies_with_no_more_specific_match() {
         ..Overrides::default()
     };
     assert_eq!(o.resolve(DiagnosticKind::KPlatformTypeCoercion), None);
+}
+
+#[test]
+fn resolve_severity_group_precedence_and_overlap() {
+    let group = |name: &str| DiagnosticGroup::parse(name).unwrap();
+    let java_unused = DiagnosticKind::UnusedImport; // J50001: java/unused, unused, java/advisories, all-advisories
+    let kotlin_unused = DiagnosticKind::KUnusedImport; // K50001: kotlin/unused, unused, kotlin/advisories, all-advisories
+    let unchecked = DiagnosticKind::UncheckedAssignment; // J09012: xlint:unchecked, compiler-warnings
+
+    // Broad group outranks `[lint].enabled = false` and `[lint].severity`.
+    let mut o = Overrides {
+        lint_enabled: false,
+        lint_default_severity: Some(Severity::Hint),
+        ..Overrides::default()
+    };
+    o.group_overrides
+        .insert(group("all-advisories"), Some(Severity::Information));
+    assert_eq!(o.resolve(java_unused), Some(Severity::Information));
+    assert_eq!(o.resolve(kotlin_unused), Some(Severity::Information));
+
+    // Tier group outranks broad group (including turning it off).
+    o.group_overrides.insert(group("unused"), None);
+    assert_eq!(o.resolve(java_unused), None);
+    assert_eq!(o.resolve(kotlin_unused), None);
+    // Unrelated advisory code still inherits broad group.
+    assert_eq!(
+        o.resolve(DiagnosticKind::KPlatformTypeCoercion),
+        Some(Severity::Information)
+    );
+
+    // Language-scoped group outranks tier group.
+    o.group_overrides
+        .insert(group("java/unused"), Some(Severity::Warning));
+    assert_eq!(o.resolve(java_unused), Some(Severity::Warning));
+    assert_eq!(o.resolve(kotlin_unused), None);
+
+    // `[lint.categories]` outranks language-scoped group.
+    o.category_overrides
+        .insert(Category::UnusedCode, Severity::Error);
+    assert_eq!(o.resolve(java_unused), Some(Severity::Error));
+    assert_eq!(o.resolve(kotlin_unused), Some(Severity::Error));
+
+    // `[lint.rules]` outranks `[lint.categories]` and a disabled group.
+    let mut rule_over_group = Overrides::default();
+    rule_over_group
+        .group_overrides
+        .insert(group("java/unused"), None);
+    rule_over_group
+        .severity_overrides
+        .insert(java_unused.code().to_string(), Severity::Warning);
+    assert_eq!(
+        rule_over_group.resolve(java_unused),
+        Some(Severity::Warning)
+    );
+    assert_eq!(
+        rule_over_group.resolve(DiagnosticKind::UnusedLocalVariable),
+        None
+    );
+
+    // `xlint:` group outranks broad `compiler-warnings`.
+    let mut xlint_overrides = Overrides::default();
+    xlint_overrides
+        .group_overrides
+        .insert(group("compiler-warnings"), Some(Severity::Hint));
+    xlint_overrides
+        .group_overrides
+        .insert(group("xlint:unchecked"), Some(Severity::Error));
+    assert_eq!(xlint_overrides.resolve(unchecked), Some(Severity::Error));
+    assert_eq!(
+        xlint_overrides.resolve(DiagnosticKind::RawTypeUse),
+        Some(Severity::Hint)
+    );
+    xlint_overrides
+        .group_overrides
+        .insert(group("xlint:unchecked"), None);
+    assert_eq!(xlint_overrides.resolve(unchecked), None);
+
+    // Same-tier overlap (`java/unused` and `java/advisories` are both
+    // language-scoped): more severe level wins, and `off` loses to any level.
+    let mut overlap = Overrides::default();
+    overlap
+        .group_overrides
+        .insert(group("java/advisories"), Some(Severity::Hint));
+    overlap
+        .group_overrides
+        .insert(group("java/unused"), Some(Severity::Error));
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Error));
+
+    overlap.group_overrides.insert(group("java/unused"), None);
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Hint));
+
+    overlap
+        .group_overrides
+        .insert(group("java/advisories"), None);
+    overlap
+        .group_overrides
+        .insert(group("java/unused"), Some(Severity::Warning));
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Warning));
+
+    // Generated source with `[lint].generated = false` still suppresses a
+    // code enabled by a group.
+    overlap.origin = SourceOrigin::Generated;
+    assert_eq!(overlap.resolve(java_unused), None);
+    overlap.lint_generated = true;
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Warning));
 }
 
 /// REQ-3431: turning off the diagnostics with no compiler counterpart leaves a
@@ -800,6 +917,135 @@ fn kotlin_counterpart_names_suppress_only_at_configurable_levels() {
     }
 }
 
+#[test]
+fn from_code_round_trips_every_builtin_kind() {
+    for &kind in DiagnosticKind::ALL {
+        assert_eq!(DiagnosticKind::from_code(kind.code()), Some(kind));
+    }
+    assert_eq!(DiagnosticKind::from_code("EXT001"), None);
+    assert_eq!(DiagnosticKind::from_code("my-ext/rule"), None);
+    assert_eq!(DiagnosticKind::from_code(""), None);
+}
+
+#[test]
+fn builtin_param_schemas_have_unique_non_reserved_names() {
+    for &kind in DiagnosticKind::ALL {
+        let mut seen = BTreeSet::new();
+        for spec in kind.params() {
+            assert!(
+                !spec.name.is_empty(),
+                "{} has empty param name",
+                kind.code()
+            );
+            assert_ne!(
+                spec.name,
+                "level",
+                "{} declares reserved param name 'level'",
+                kind.code()
+            );
+            assert!(
+                seen.insert(spec.name),
+                "{} declares duplicate param {:?}",
+                kind.code(),
+                spec.name
+            );
+        }
+    }
+}
+
+mod params_probe {
+    use crate::diagnostics::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
+    use crate::diagnostics::kind::diagnostics;
+    use crate::diagnostics::severity::Severity;
+
+    diagnostics! {
+        Plain = "J60998" => vlie_only, "plain", level = Warning, default = off;
+        Parameterized = "J60999" => vlie_only, "parameterized", level = Warning, default = off,
+            params = ["pattern": String, "max": Int, "strict": Bool, "order": List];
+    }
+}
+
+#[test]
+fn descriptor_declares_typed_parameter_schema() {
+    let plain = params_probe::DiagnosticKind::Plain;
+    let parameterized = params_probe::DiagnosticKind::Parameterized;
+    assert_eq!(params_probe::DiagnosticKind::ALL, &[plain, parameterized]);
+    assert_eq!(plain.code(), "J60998");
+    assert_eq!(parameterized.code(), "J60999");
+    assert_eq!(parameterized.category(), Category::NamingConventions);
+    assert_eq!(parameterized.name(), "Parameterized");
+    assert_eq!(parameterized.message(), "parameterized");
+    assert_eq!(
+        parameterized.level_rule(),
+        LevelRule::Fixed(Severity::Warning)
+    );
+    assert_eq!(parameterized.counterpart(), Counterpart::VlieOnly);
+    assert!(!parameterized.enabled_by_default());
+    assert!(!parameterized.mandatory_javac_warning());
+    assert_eq!(parameterized.doclint_group(), None);
+    assert_eq!(parameterized.tag(), None);
+    assert_eq!(parameterized.javac_lint(), None);
+    assert_eq!(parameterized.javac_stage(), None);
+    assert!(plain.params().is_empty());
+    assert!(parameterized.suppression_names().is_empty());
+    assert_eq!(parameterized.vlie_suppression_name(), None);
+    assert_eq!(
+        parameterized.params(),
+        &[
+            RuleParamSpec {
+                name: "pattern",
+                param_type: RuleParamType::String,
+            },
+            RuleParamSpec {
+                name: "max",
+                param_type: RuleParamType::Int,
+            },
+            RuleParamSpec {
+                name: "strict",
+                param_type: RuleParamType::Bool,
+            },
+            RuleParamSpec {
+                name: "order",
+                param_type: RuleParamType::List,
+            },
+        ]
+    );
+    assert_eq!(
+        params_probe::DiagnosticKind::from_code("J60999"),
+        Some(parameterized)
+    );
+    assert_eq!(params_probe::DiagnosticKind::from_code("J00000"), None);
+}
+
+#[test]
+fn rule_param_value_accessors() {
+    let b = RuleParamValue::Bool(true);
+    let i = RuleParamValue::Int(120);
+    let s = RuleParamValue::String("^[A-Z]+$".into());
+    let l = RuleParamValue::List(vec!["public".into(), "static".into()].into_boxed_slice());
+
+    assert_eq!(b.param_type(), RuleParamType::Bool);
+    assert_eq!(b.as_bool(), Some(true));
+    assert_eq!(b.as_int(), None);
+
+    assert_eq!(i.param_type(), RuleParamType::Int);
+    assert_eq!(i.as_int(), Some(120));
+    assert_eq!(i.as_str(), None);
+
+    assert_eq!(s.param_type(), RuleParamType::String);
+    assert_eq!(s.as_str(), Some("^[A-Z]+$"));
+    assert_eq!(s.as_list(), None);
+
+    assert_eq!(l.param_type(), RuleParamType::List);
+    assert_eq!(l.as_list().map(|v| v.len()), Some(2));
+    assert_eq!(l.as_bool(), None);
+
+    assert_eq!(RuleParamType::Bool.to_string(), "boolean");
+    assert_eq!(RuleParamType::Int.to_string(), "integer");
+    assert_eq!(RuleParamType::String.to_string(), "string");
+    assert_eq!(RuleParamType::List.to_string(), "list of strings");
+}
+
 /// ADR-0394: javac 25 reports these lint categories with no `-Xlint` option,
 /// and Vlie gives `always` to a warning key javac prints with no category.
 /// `Lint`'s constructor turns on all but `options` with no `-Xlint`; javac's
@@ -1089,6 +1335,13 @@ fn non_javac_lint_descriptor_can_declare_default_off() {
     assert_eq!(off.doclint_group(), None);
     assert_eq!(off.tag(), None);
     assert_eq!(off.javac_stage(), None);
+    assert_eq!(off.suppression_names(), &[]);
+    assert_eq!(off.vlie_suppression_name(), None);
+    assert_eq!(
+        default_off_probe::DiagnosticKind::from_code("K46999"),
+        Some(off)
+    );
+    assert!(off.params().is_empty());
 }
 
 /// Criterion 3, REQ-3400: a descriptor's level is a field of its own, so
@@ -1113,10 +1366,24 @@ fn changing_a_level_changes_no_code() {
         error.mandatory_javac_warning(),
         warning.mandatory_javac_warning()
     );
+    assert_eq!(error.suppression_names(), warning.suppression_names());
+    assert_eq!(
+        error.vlie_suppression_name(),
+        warning.vlie_suppression_name()
+    );
     assert_eq!(error.doclint_group(), warning.doclint_group());
     assert_eq!(error.tag(), warning.tag());
     assert_eq!(error.javac_lint(), warning.javac_lint());
     assert_eq!(error.javac_stage(), warning.javac_stage());
+    assert_eq!(
+        error_level::DiagnosticKind::from_code("J01999"),
+        Some(error)
+    );
+    assert_eq!(
+        warning_level::DiagnosticKind::from_code("J01999"),
+        Some(warning)
+    );
+    assert_eq!(error.params(), warning.params());
 }
 
 /// Criterion 4, REQ-3418: `K01066` mirrors kotlinc's
@@ -1384,4 +1651,363 @@ fn generated_file_keeps_a_feature_dependent_diagnostic_that_is_an_error() {
     };
     assert_eq!(o.resolve_at(kind, Severity::Error), Some(Severity::Error));
     assert_eq!(o.resolve_at(kind, Severity::Warning), None);
+}
+
+/// REQ-3415, REQ-7140: every declared suppression name is valid, does not
+/// collide with a Vlie code, any javac lint category, or any kotlinc name of a
+/// different kind, and resolves through `SuppressionIndex` to its declaring
+/// kinds. Every advisory in themes 40–83 declares a preferred `Vlie` name.
+#[test]
+fn declared_suppression_names_are_valid_disjoint_and_indexed() {
+    let all_codes: BTreeMap<&str, DiagnosticKind> =
+        DiagnosticKind::ALL.iter().map(|&k| (k.code(), k)).collect();
+    let mut javac_lints: BTreeMap<&str, Vec<DiagnosticKind>> = BTreeMap::new();
+    let mut kotlinc_names: BTreeMap<String, Vec<DiagnosticKind>> = BTreeMap::new();
+
+    for &kind in DiagnosticKind::ALL {
+        if let Some(lint) = kind.javac_lint() {
+            javac_lints.entry(lint).or_default().push(kind);
+            if lint == "identity" {
+                javac_lints.entry("synchronization").or_default().push(kind);
+            }
+        }
+        if let Counterpart::Kotlinc(names) = kind.counterpart() {
+            for &name in names {
+                kotlinc_names
+                    .entry(name.to_ascii_lowercase())
+                    .or_default()
+                    .push(kind);
+            }
+        }
+    }
+
+    let index = SuppressionIndex::global();
+    let mut total_declared = 0usize;
+
+    for &kind in DiagnosticKind::ALL {
+        if kind.category().kind() == Some(ThemeKind::Advisory) {
+            assert!(
+                kind.vlie_suppression_name().is_some(),
+                "advisory {} must declare a preferred Vlie suppression name",
+                kind.code()
+            );
+        }
+
+        for entry in kind.suppression_names() {
+            total_declared += 1;
+            let name = entry.name;
+            assert!(
+                !name.is_empty()
+                    && name.is_ascii()
+                    && !name.chars().any(|c| c.is_whitespace() || c == ','),
+                "{} declares invalid suppression name {name:?}",
+                kind.code()
+            );
+            if entry.tool == SuppressionTool::Sonar {
+                assert!(
+                    name.starts_with("java:")
+                        || name.starts_with("kotlin:")
+                        || name.starts_with("squid:")
+                        || name.starts_with("javasecurity:")
+                        || name.starts_with("javabugs:"),
+                    "{} declares unexpected Sonar key {name:?}",
+                    kind.code()
+                );
+            }
+            let mut tokens = vec![name.to_string()];
+            if entry.tool == SuppressionTool::Detekt {
+                let rule = super::suppression_index::detekt_rule_name(name).unwrap_or_else(|| {
+                    panic!(
+                        "{} detekt name {name:?} must use canonical detekt:<ruleset>:<RuleName>",
+                        kind.code()
+                    )
+                });
+                tokens.push(rule.to_string());
+                tokens.push(format!("detekt:{rule}"));
+                tokens.push(format!("detekt.{rule}"));
+            }
+            for token in &tokens {
+                assert!(
+                    !all_codes.contains_key(token.as_str()),
+                    "{} declares suppression token {token:?}, which equals a Vlie code",
+                    kind.code()
+                );
+                if let Some(lint_kinds) = javac_lints.get(token.as_str()) {
+                    assert!(
+                        lint_kinds.iter().all(|&other| other == kind),
+                        "{} declares suppression token {token:?}, which collides with javac lint category of {:?}",
+                        kind.code(),
+                        lint_kinds
+                    );
+                }
+                if let Some(kt_kinds) = kotlinc_names.get(&token.to_ascii_lowercase()) {
+                    assert!(
+                        kt_kinds.iter().all(|&other| other == kind),
+                        "{} declares suppression token {token:?}, which collides with kotlinc name of {:?}",
+                        kind.code(),
+                        kt_kinds
+                    );
+                }
+                assert!(
+                    index.kinds_for(token).contains(&kind),
+                    "SuppressionIndex::kinds_for({token:?}) must contain {}",
+                    kind.code()
+                );
+            }
+        }
+    }
+
+    assert!(
+        total_declared > 0,
+        "at least the existing advisories must declare suppression names"
+    );
+}
+
+/// REQ-3412: a non-configurable diagnostic (including a feature-gated
+/// diagnostic at its error level) stays visible under every declared name,
+/// every tool form, and `"all"`.
+#[test]
+fn non_configurable_diagnostics_ignore_all_suppression_names() {
+    let mut all_probe_names: BTreeSet<String> = BTreeSet::from([
+        "all".to_string(),
+        "PMD".to_string(),
+        "diktat".to_string(),
+        "nullness:assignment".to_string(),
+    ]);
+    for &kind in DiagnosticKind::ALL {
+        for entry in kind.suppression_names() {
+            all_probe_names.insert(entry.name.to_string());
+            match entry.tool {
+                SuppressionTool::Pmd => {
+                    all_probe_names.insert(format!("PMD.{}", entry.name));
+                }
+                SuppressionTool::Sonar => {
+                    if let Some(id) = entry.name.strip_prefix("java:") {
+                        all_probe_names.insert(format!("squid:{id}"));
+                    }
+                }
+                SuppressionTool::Detekt => {
+                    if let Some(rule) = super::suppression_index::detekt_rule_name(entry.name) {
+                        all_probe_names.insert(rule.to_string());
+                        all_probe_names.insert(format!("detekt:{rule}"));
+                        all_probe_names.insert(format!("detekt.{rule}"));
+                    }
+                }
+                SuppressionTool::CheckerFramework => {
+                    all_probe_names.insert(format!("{}:assignment", entry.name));
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let fixed_cases = [
+        (
+            DiagnosticKind::TypeMismatch,
+            DiagnosticKind::TypeMismatch.default_severity(),
+        ),
+        (
+            DiagnosticKind::ProjectModelStale,
+            DiagnosticKind::ProjectModelStale.default_severity(),
+        ),
+        (
+            DiagnosticKind::JInternalError,
+            DiagnosticKind::JInternalError.default_severity(),
+        ),
+        (
+            DiagnosticKind::KInternalError,
+            DiagnosticKind::KInternalError.default_severity(),
+        ),
+        (
+            DiagnosticKind::KWrappedLhsInAssignment,
+            DiagnosticKind::KWrappedLhsInAssignment.level(|_| true),
+        ),
+    ];
+
+    for (kind, base) in fixed_cases {
+        assert!(!kind.configurable_at(base), "{} must be fixed", kind.code());
+        for name in &all_probe_names {
+            assert!(
+                !kind.suppressed_by_lint_or_code(name, base),
+                "{} must ignore {name:?} in Java annotation",
+                kind.code()
+            );
+            assert!(
+                !kind.suppressed_by_kotlinc_or_code(name, base),
+                "{} must ignore {name:?} in Kotlin annotation",
+                kind.code()
+            );
+            assert!(
+                !kind.suppressed_by_comment(name, base),
+                "{} must ignore {name:?} in comment",
+                kind.code()
+            );
+            assert!(
+                !kind.suppressed_by_android_lint(name, base),
+                "{} must ignore {name:?} in AndroidLint",
+                kind.code()
+            );
+        }
+    }
+}
+
+/// REQ-7140, SPC-0240, SPC-0250: declared names, tool-specific forms, case
+/// sensitivity, `"all"`, `// noinspection`, and `@SuppressLint`.
+#[test]
+fn foreign_suppression_vocabularies_and_forms() {
+    let unused_local = DiagnosticKind::UnusedLocalVariable;
+    let dead_store = DiagnosticKind::DeadStore;
+    let platform = DiagnosticKind::KPlatformTypeCoercion;
+    let kt_import = DiagnosticKind::KUnusedImport;
+    let static_access = DiagnosticKind::StaticAccessThroughInstance;
+    let raw_type = DiagnosticKind::RawTypeUse;
+    let kt_redundant = DiagnosticKind::KRedundantProjection;
+
+    // Preferred Vlie name never exposes vendor-prefixed names.
+    assert_eq!(unused_local.vlie_suppression_name(), Some("unused"));
+    assert_eq!(platform.vlie_suppression_name(), Some("nullness"));
+    assert_eq!(static_access.vlie_suppression_name(), None);
+
+    // Java @SuppressWarnings: Vlie, ErrorProne, PMD, SpotBugs, Sonar (java: & squid:), Eclipse.
+    assert!(unused_local.suppressed_by_lint_or_code("unused", Severity::Warning));
+    assert!(unused_local.suppressed_by_lint_or_code("UnusedVariable", Severity::Warning));
+    assert!(!unused_local.suppressed_by_lint_or_code("unusedvariable", Severity::Warning));
+    assert!(unused_local.suppressed_by_lint_or_code("PMD", Severity::Warning));
+    assert!(unused_local.suppressed_by_lint_or_code("PMD.UnusedLocalVariable", Severity::Warning));
+    assert!(!unused_local.suppressed_by_lint_or_code("PMD.UnusedAssignment", Severity::Warning));
+    assert!(unused_local.suppressed_by_lint_or_code("java:S1481", Severity::Warning));
+    assert!(unused_local.suppressed_by_lint_or_code("squid:S1481", Severity::Warning));
+    assert!(!unused_local.suppressed_by_lint_or_code("java:s1481", Severity::Warning));
+
+    assert!(dead_store.suppressed_by_lint_or_code("DLS_DEAD_LOCAL_STORE", Severity::Warning));
+    assert!(dead_store.suppressed_by_lint_or_code("DLS", Severity::Warning));
+    assert!(dead_store.suppressed_by_lint_or_code("PMD.UnusedAssignment", Severity::Warning));
+    assert!(dead_store.suppressed_by_lint_or_code("squid:S1854", Severity::Warning));
+
+    // Eclipse warning tokens on javac mirrors.
+    assert!(static_access.suppressed_by_lint_or_code("static-access", Severity::Warning));
+    assert!(static_access.suppressed_by_lint_or_code("static", Severity::Warning));
+    assert!(!static_access.suppressed_by_lint_or_code("Static-Access", Severity::Warning));
+    assert!(!raw_type.suppressed_by_lint_or_code("static-access", Severity::Warning));
+    assert!(
+        DiagnosticKind::UnusedTryResource.suppressed_by_lint_or_code("resource", Severity::Warning)
+    );
+    assert!(!raw_type.suppressed_by_lint_or_code("resource", Severity::Warning));
+    assert!(
+        DiagnosticKind::InternalProprietaryApiUse
+            .suppressed_by_lint_or_code("restriction", Severity::Warning)
+    );
+    assert!(
+        DiagnosticKind::RestrictedMethodUse
+            .suppressed_by_lint_or_code("restriction", Severity::Warning)
+    );
+    assert!(!raw_type.suppressed_by_lint_or_code("restriction", Severity::Warning));
+
+    // Kotlin @Suppress: NullAway, Checker Framework (checker and checker:key),
+    // detekt (1.x/2.x, detekt:, detekt., exact detekt:<ruleset>:, rejects invented ruleset),
+    // ktlint, diktat, Sonar kotlin:.
+    assert!(platform.suppressed_by_kotlinc_or_code("NullAway", Severity::Warning));
+    assert!(!platform.suppressed_by_kotlinc_or_code("nullaway", Severity::Warning));
+    assert!(platform.suppressed_by_kotlinc_or_code("nullness", Severity::Warning));
+    assert!(platform.suppressed_by_kotlinc_or_code("nullness:assignment", Severity::Warning));
+    assert!(!platform.suppressed_by_kotlinc_or_code("tainting:assignment", Severity::Warning));
+    assert!(platform.suppressed_by_kotlinc_or_code("HasPlatformType", Severity::Warning));
+    assert!(platform.suppressed_by_kotlinc_or_code("detekt:HasPlatformType", Severity::Warning));
+    assert!(platform.suppressed_by_kotlinc_or_code("detekt.HasPlatformType", Severity::Warning));
+    assert!(
+        platform.suppressed_by_kotlinc_or_code(
+            "detekt:potential-bugs:HasPlatformType",
+            Severity::Warning
+        )
+    );
+    assert!(
+        !platform
+            .suppressed_by_kotlinc_or_code("detekt:invented:HasPlatformType", Severity::Warning)
+    );
+    assert!(!platform.suppressed_by_kotlinc_or_code("PMD", Severity::Warning));
+
+    assert!(kt_import.suppressed_by_kotlinc_or_code("UnusedImport", Severity::Information));
+    assert!(kt_import.suppressed_by_kotlinc_or_code("UnusedImports", Severity::Information));
+    assert!(
+        kt_import.suppressed_by_kotlinc_or_code("detekt:style:UnusedImport", Severity::Information)
+    );
+    assert!(
+        !kt_import
+            .suppressed_by_kotlinc_or_code("detekt:invented:UnusedImport", Severity::Information)
+    );
+    assert!(
+        kt_import.suppressed_by_kotlinc_or_code(
+            "ktlint:standard:no-unused-imports",
+            Severity::Information
+        )
+    );
+    assert!(kt_import.suppressed_by_kotlinc_or_code("UNUSED_IMPORT", Severity::Information));
+    assert!(kt_import.suppressed_by_kotlinc_or_code("diktat", Severity::Information));
+    assert!(kt_import.suppressed_by_kotlinc_or_code("kotlin:S1128", Severity::Information));
+    assert!(!platform.suppressed_by_kotlinc_or_code("diktat", Severity::Warning));
+
+    let kt_unused_var = DiagnosticKind::KUnusedVariable;
+    assert!(kt_unused_var.suppressed_by_kotlinc_or_code("UnusedVariable", Severity::Warning));
+    assert!(kt_unused_var.suppressed_by_kotlinc_or_code("unused", Severity::Warning));
+    assert!(kt_unused_var.suppressed_by_kotlinc_or_code("detekt:style:unused", Severity::Warning));
+    assert!(
+        kt_unused_var
+            .suppressed_by_kotlinc_or_code("detekt:style:UnusedVariable", Severity::Warning)
+    );
+    assert!(
+        !kt_unused_var
+            .suppressed_by_kotlinc_or_code("detekt:invented:UnusedVariable", Severity::Warning)
+    );
+    assert!(
+        !kt_unused_var.suppressed_by_kotlinc_or_code("detekt:invented:unused", Severity::Warning)
+    );
+
+    // // noinspection: Vlie names, AndroidLint IDs, and codes only.
+    assert!(unused_local.suppressed_by_comment("unused", Severity::Warning));
+    assert!(unused_local.suppressed_by_comment("J50002", Severity::Warning));
+    assert!(!unused_local.suppressed_by_comment("UnusedVariable", Severity::Warning));
+    assert!(!unused_local.suppressed_by_comment("PMD.UnusedLocalVariable", Severity::Warning));
+    assert!(!unused_local.suppressed_by_comment("all", Severity::Warning));
+    assert!(platform.suppressed_by_comment("UnknownNullness", Severity::Warning));
+    assert!(platform.suppressed_by_comment("nullness", Severity::Warning));
+    assert!(!platform.suppressed_by_comment("NullAway", Severity::Warning));
+
+    // @SuppressLint: AndroidLint IDs and codes only.
+    assert!(platform.suppressed_by_android_lint("UnknownNullness", Severity::Warning));
+    assert!(platform.suppressed_by_android_lint("K46001", Severity::Warning));
+    assert!(!platform.suppressed_by_android_lint("NullAway", Severity::Warning));
+    assert!(!raw_type.suppressed_by_android_lint("rawtypes", Severity::Warning));
+
+    // "all": silences configurable vlie_only diagnostics, leaves javac & kotlinc mirrors visible.
+    assert!(unused_local.suppressed_by_lint_or_code("all", Severity::Warning));
+    assert!(platform.suppressed_by_kotlinc_or_code("all", Severity::Warning));
+    assert!(!unused_local.suppressed_by_lint_or_code("ALL", Severity::Warning));
+    assert!(!platform.suppressed_by_kotlinc_or_code("ALL", Severity::Warning));
+    assert!(!raw_type.suppressed_by_lint_or_code("all", Severity::Warning));
+    assert!(!kt_redundant.suppressed_by_kotlinc_or_code("all", Severity::Warning));
+
+    // Sonar javasecurity:S / javabugs:S and exact Checker Framework checker:key forms.
+    const EXTRA_SONAR_AND_CF: &[SuppressionName] = &[
+        SuppressionName {
+            tool: SuppressionTool::Sonar,
+            name: "javasecurity:S2083",
+        },
+        SuppressionName {
+            tool: SuppressionTool::Sonar,
+            name: "javabugs:S6417",
+        },
+        SuppressionName {
+            tool: SuppressionTool::CheckerFramework,
+            name: "nullness:assignment",
+        },
+    ];
+    let custom = SuppressionIndex::build_from([(unused_local, EXTRA_SONAR_AND_CF)]);
+    assert!(custom.matches_annotation(unused_local, "javasecurity:S2083"));
+    assert!(!custom.matches_annotation(dead_store, "javasecurity:S2083"));
+    assert!(custom.matches_annotation(unused_local, "javabugs:S6417"));
+    assert!(!custom.matches_annotation(dead_store, "javabugs:S6417"));
+    assert!(custom.matches_annotation(unused_local, "nullness:assignment"));
+    assert!(custom.matches_annotation(unused_local, "nullness"));
+    assert!(!custom.matches_annotation(unused_local, "nullness:dereference"));
+    assert!(!custom.matches_annotation(dead_store, "nullness"));
 }

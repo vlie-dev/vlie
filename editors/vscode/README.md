@@ -3,10 +3,11 @@
 The Visual Studio Code extension for
 [Vlie](https://github.com/vlie-dev/vlie), a language server that
 formats, lints, analyzes, navigates and refactors Java and Kotlin®
-without running a JVM. The extension starts `vlie lsp` and connects the
-editor to it. Platform packages bundle both `vlie` and `vlied`. If you
-set `vlie.server.path` or use `PATH`, keep the matching `vlied` beside
-the `vlie` executable.
+without running a JVM. The [user guide](https://vlie.dev) shows how to
+[get started](https://vlie.dev/getting-started). The extension starts
+`vlie lsp` and connects the editor to it. Platform packages bundle both
+`vlie` and `vlied`. If you set `vlie.server.path` or use `PATH`, keep
+the matching `vlied` beside the `vlie` executable.
 
 It lives in `editors/vscode/` of the `vlie` repository, and its design
 is in the repository's record:
@@ -34,7 +35,7 @@ overrides `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_ADDR`, while an empty
 setting leaves `VLIE_DAEMON_ADDRESS`, then `VLIE_DAEMON_ADDR`, then
 `[daemon] address` in `config.toml` in charge. The language status
 detail and **Vlie: Show Version** display the running server's release,
-source, and daemon. Compatibility follows editor protocols 2 through 9
+source, and daemon. Compatibility follows editor protocols 2 through 10
 rather than the release version.
 
 ## Semantic highlighting

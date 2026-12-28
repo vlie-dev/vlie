@@ -53,7 +53,9 @@ ReturnInFunctionWithExpressionBody.
   tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterForLoopIsReachable.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterNothingCallIsFlagged.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/UnknownReceiverDoesNotEndFlow.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallWithNonLocalLoopJumpIsClean.kt]
+  tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallWithNonLocalLoopJumpIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt]
 
 When a Kotlin function's control-flow graph has expressions with no path
 from entry, the flow analysis MUST report the warning K20003

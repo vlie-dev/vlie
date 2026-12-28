@@ -19,8 +19,7 @@ fn func_loc(db: &TestDb, sf: vlie_salsa::SourceFile, member_idx: u32) -> Functio
     )
 }
 
-// These tests resolve below inference, so a local or anonymous class's
-// supertypes are those its declaration writes.
+// These tests resolve below inference, so resolution reads only written facts.
 
 fn resolve_name_in_body<'db>(
     db: &'db dyn Db,
@@ -39,7 +38,7 @@ fn resolve_name_in_body<'db>(
         scope,
         name,
         ns,
-        &WrittenSupertypes,
+        &WrittenFacts,
     )
 }
 
@@ -60,7 +59,7 @@ fn resolve_name_in_body_any<'db>(
         scope,
         name,
         ns,
-        &WrittenSupertypes,
+        &WrittenFacts,
     )
 }
 
@@ -72,15 +71,7 @@ fn resolve_callee_in_body<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    super::resolve_callee_in_body(
-        db,
-        file_import_map,
-        func,
-        body,
-        scope,
-        name,
-        &WrittenSupertypes,
-    )
+    super::resolve_callee_in_body(db, file_import_map, func, body, scope, name, &WrittenFacts)
 }
 
 fn resolve_path<'db>(
@@ -91,15 +82,17 @@ fn resolve_path<'db>(
     scope: ScopeIdx<'db>,
     path: &Path,
 ) -> PathResolution<'db> {
-    super::resolve_path(
-        db,
-        file_import_map,
-        func,
-        body,
-        scope,
-        path,
-        &WrittenSupertypes,
-    )
+    super::resolve_path(db, file_import_map, func, body, scope, path, &WrittenFacts)
+}
+
+fn visible_names_at<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    scope: ScopeIdx<'db>,
+    ns: Namespace,
+    prefix: Option<&str>,
+) -> Vec<crate::types::CompletionCandidate<'db>> {
+    super::visible_names_at(db, func, scope, ns, prefix, &WrittenFacts)
 }
 
 /// The innermost `Block` or `Declaration` scope in the body, where the last

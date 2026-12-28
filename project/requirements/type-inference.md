@@ -191,13 +191,43 @@ narrow the binding to `T` in the `then` branch and record that it is not
   tests/diagnostics/kotlin/17-smart-casts/CastSmartCastsStableMemberIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallSelectorSmartCastsReceiverIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallSmartCastEndsWithTheCall.kt,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastsReceiverIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastEndsWithTheChain.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
+  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
+  crates/vlie-infer/src/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
 where the test guarantees a value. The same holds after an Elvis whose
-fallback diverges, inside the selector of a safe call, and for a
-property read through a chain of stable values. A smart cast established
+fallback diverges, inside the selector of a safe call and every later
+link of its chain, and for a property read through a chain of stable
+values. When a null comparison, equality with a non-null literal,
+assertion, null-check contract, `when` outcome, diverging Elvis
+fallback, or safe-call selector proves a safe-call or safe-cast result
+non-null, inference MUST propagate the facts to the stable source place.
+A non-null value of a safe call MUST narrow what the call's receiver
+names, as a non-null value of the receiver itself does. Only a safe cast
+applied directly to a place, including the place a safe-call selector
+reads, MUST refine that place's type, retaining the non-null original
+type and the non-null cast target type. An outer cast of a cast result
+proves only that the inner result is non-null. A smart cast established
 inside a lambda MUST stay local to its body, even when a contract
 guarantees that the lambda runs.
 
@@ -212,8 +242,11 @@ guarantees that the lambda runs.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
   crates/vlie-infer/src/refinements.rs,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -222,28 +255,46 @@ recorded for that binding and for every property read through it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
   crates/vlie-infer/src/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
 
 On loop entry, inference MUST clear narrowings only for bindings
 assigned somewhere in the loop body, so a binding the loop never writes
 keeps its narrowing across iterations.
 
+Kotlin inference MUST join facts common to the reachable exits of a
+loop. A pre-test loop can execute zero times, whereas a `do`-`while`
+executes its body before testing the condition. Continues that target a
+`do`-`while` MUST join with normal body completion before its condition.
+Non-local loop jumps MUST participate when every crossed lambda argument
+is inline-transparent and the language feature is enabled.
+
 ## REQ-2254
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
   crates/vlie-infer/src/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -253,9 +304,14 @@ common to the continuing paths. If one branch diverges with non-null
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
 MUST narrow both `a` and `b` to non-null in the fall-through
@@ -281,16 +337,32 @@ normally.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyContracts.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastStdlibContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastShadowedContractNames.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastUserSourceContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathJarContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastContractWrongBranch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt,
   crates/vlie-infer/tests/refinements.rs]
 
-After a call to `checkNotNull(x)`, `requireNotNull(x)`, or
-`requireNonNull(x)`, inference MUST narrow the first argument's binding
-to non-null in the continuation.
+Inference MUST read Kotlin `returns(...) implies (...)` and
+`callsInPlace` contracts from decoded `@kotlin.Metadata` and source
+`contract { ... }` blocks and apply their implied narrowings at call
+sites on normal return or when the result is `true`, `false`, `null`, or
+non-null (covering stdlib functions such as `require`, `check`,
+`requireNotNull`, `checkNotNull`, `isNullOrEmpty`, and `isNullOrBlank`
+as well as user and library contracts, transferring non-null facts to
+source places without letting shadowing functions establish stdlib
+contracts).
 
 ## REQ-2258
 
@@ -380,9 +452,10 @@ the erased `Object` return, so `runBlocking { 42 }` types as `Int`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/ClasspathSuspendLambdaReceiversAreClean.kt]
 
 A suspend function type recognized from its JVM encoding MUST surface as
 a function type marked `suspend`, the same representation a source
@@ -490,13 +563,16 @@ the reference as that interface.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java]
 
 When a method reference's target interface still carries an unresolved
 return, inference MUST describe the reference by the method it names,
 its declared parameter and return types with the owner's and the
 method's own type parameters solved from the target, so the enclosing
-call's type parameter is inferred from it.
+call's type parameter is inferred from it. An instance method reached
+through a raw receiver MUST contribute the erasure of its signature.
 
 ## REQ-2312
 
@@ -727,12 +803,19 @@ no `CharSequence`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsNoInformation.kt,
+  tests/layers/types/kotlin/PostponedCallAtoms.kt,
+  tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt]
 
 A type parameter solvable from a plain argument MUST inform the expected
 type of a later lambda or method-reference argument of the same call,
@@ -742,12 +825,19 @@ whatever their lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/it/projects.rs,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsNoInformation.kt,
+  tests/layers/types/kotlin/PostponedCallAtoms.kt,
+  tests/layers/types/kotlin/PostponedAtomReview.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/PostponedAtomPartialInstantiation.kt]
 
 A type parameter that appears only in a callback argument's return
 position MUST be solved from that callback body's inferred return type,
@@ -770,13 +860,24 @@ arguments in their original lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-infer/src/walk/tests.rs]
+  crates/vlie-infer/src/walk/tests.rs,
+  crates/vlie-infer/tests/java_callback_captures.rs,
+  tests/layers/types/java/CallbackProjection_generic_method_reference.java,
+  tests/layers/types/java/CallbackProjection_collector_method_reference.java,
+  tests/layers/types/java/CallbackProjection_stream_map_lambda.java,
+  tests/layers/types/java/CallbackProjection_supplier_lambda.java,
+  tests/layers/types/java/CallbackProjection_flat_map.java,
+  tests/layers/types/java/CallbackProjection_structured_target.java,
+  tests/layers/types/java/CallbackProjection_wrapped_lambda.java,
+  tests/layers/types/java/CallbackProjection_collector_bound.java,
+  tests/layers/types/java/CallbackProjection_dependent_bound.java]
 
 An inference variable MUST NOT escape a call's own resolution into
-`InferenceResult`, a Salsa-stored value, or a diagnostic message.
+`InferenceResult`, a Salsa-stored value, or a diagnostic message. An
+invocation-local capture MUST NOT escape into `InferenceResult`.
 
 ## REQ-2402
 

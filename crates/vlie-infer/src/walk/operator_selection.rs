@@ -272,7 +272,7 @@ impl<'a, 'db> Search<'a, 'db> {
     /// type can be narrower than the one known.
     fn is_smart_cast_unknown(&self) -> bool {
         let ctx = self.ctx;
-        crate::refinements::resolve_local(self.operand, &ctx.bwsm.body, ctx.scopes())
+        ctx.resolve_local(self.operand)
             .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
     }
 
@@ -289,27 +289,27 @@ impl<'a, 'db> Search<'a, 'db> {
             &lookup.supers,
             self.call.method_name,
         );
-        // A member extension takes another receiver.
-        members.retain(|member| !super::call::is_extension_function(ctx, &member.candidate.name));
-        for member in &mut members {
-            self.map_arguments(&mut member.candidate);
-        }
         let mut operators = Vec::new();
-        for member in &members {
+        for member in &mut members {
+            let mapped = self.map_arguments(&mut member.candidate);
             let candidate = &member.candidate;
             let hidden = matches!(candidate.name, ResolvedName::Member { owner, member_index }
                 if super::resolve::kotlin_member_hidden(ctx, lookup.tid, owner, member_index));
             let operator = is_operator(ctx, &candidate.name);
             match (operator, hidden) {
-                (true, false) => operators.push(candidate.clone()),
-                (true, true) if self.applies(candidate) => {
+                (true, false) => {
+                    missed.members.push((candidate.clone(), mapped));
+                    if mapped {
+                        operators.push(candidate.clone());
+                    }
+                }
+                (true, true) if mapped && self.applies(candidate) => {
                     missed.invisible.get_or_insert(candidate.name.clone());
                 }
-                (false, false) => missed.plain |= self.applies(candidate),
+                (false, false) => missed.plain |= mapped && self.applies(candidate),
                 _ => {}
             }
         }
-        missed.members.extend(operators.iter().cloned());
         let selection = self.among(operators);
         self.outcome(&selection, site, |candidate| {
             let outer = members
@@ -334,13 +334,8 @@ impl<'a, 'db> Search<'a, 'db> {
         match &names[..] {
             [] => return None,
             [ResolvedName::Local(binding)] => {
-                return super::call::local_extension_result(
-                    ctx,
-                    *binding,
-                    self.call.expr_id,
-                    self.call.arg_tys,
-                )
-                .map(|result| Selection::Unique(Box::new(Selected::Local(result))));
+                return super::call::local_extension_result(ctx, *binding, self.call)
+                    .map(|result| Selection::Unique(Box::new(Selected::Local(result))));
             }
             // Neither the overloads of a body's own functions nor those of
             // the body around a class are read as candidates.
@@ -356,7 +351,10 @@ impl<'a, 'db> Search<'a, 'db> {
         let selection = self.among(
             names
                 .iter()
-                .filter_map(|name| self.extension_candidate(name))
+                .filter_map(|name| {
+                    let (candidate, mapped) = self.extension_candidate(name)?;
+                    mapped.then_some(candidate)
+                })
                 .collect(),
         );
         let found = self.outcome(&selection, receiver, |candidate| Selected::Extension {
@@ -433,13 +431,12 @@ impl<'a, 'db> Search<'a, 'db> {
             .iter()
             .filter_map(|name| self.extension_candidate(name))
             .collect();
-        // kotlinc reports the functions that fail last: one that a number of
-        // arguments rules out doesn't count beside one that it doesn't.
-        let count = self.call.args.len();
-        let of_arity = |functions: &[Candidate<'db>]| {
-            functions.iter().filter(|f| f.takes_arity(count)).count()
+        // kotlinc reports the functions that fail last: one that argument
+        // mapping rules out doesn't count beside one that it doesn't.
+        let of_shape = |functions: &[(Candidate<'db>, bool)]| {
+            functions.iter().filter(|(_, mapped)| *mapped).count()
         };
-        let reached = (of_arity(&missed.members), of_arity(&extensions));
+        let reached = (of_shape(&missed.members), of_shape(&extensions));
         let failed = match reached {
             (0, 0) => (missed.members.len(), extensions.len()),
             reached => reached,
@@ -475,45 +472,45 @@ impl<'a, 'db> Search<'a, 'db> {
         else {
             return true;
         };
-        self.extension_candidate(name).is_some_and(|mut whole| {
-            whole.params.insert(0, formal);
-            let types: Vec<_> = std::iter::once(receiver)
-                .chain(self.arg_types.iter().copied())
-                .collect();
-            let args: Vec<_> = std::iter::once(self.operand)
-                .chain(self.call.args.iter().copied())
-                .collect();
-            KotlinSelection::among(self.ctx, vec![whole], &types, &args)
-                .applicable_candidate()
-                .is_some()
-        })
+        self.extension_candidate(name)
+            .is_some_and(|(mut whole, mapped)| {
+                if !mapped {
+                    return false;
+                }
+                whole.params.insert(0, formal);
+                let types: Vec<_> = std::iter::once(receiver)
+                    .chain(self.arg_types.iter().copied())
+                    .collect();
+                let args: Vec<_> = std::iter::once(self.operand)
+                    .chain(self.call.args.iter().copied())
+                    .collect();
+                KotlinSelection::among(self.ctx, vec![whole], &types, &args)
+                    .applicable_candidate()
+                    .is_some()
+            })
     }
 
     /// Whether the extension `name` takes the call's arguments, whatever the
     /// value it is called on.
     fn extension_takes_arguments(&self, name: &ResolvedName<'db>) -> bool {
         match name {
-            ResolvedName::Local(binding) => super::call::local_extension_result(
-                self.ctx,
-                *binding,
-                self.call.expr_id,
-                self.call.arg_tys,
-            )
-            .is_some(),
+            ResolvedName::Local(binding) => {
+                super::call::local_extension_result(self.ctx, *binding, self.call).is_some()
+            }
             ResolvedName::Captured { .. } => true,
             name => self
                 .extension_candidate(name)
-                .is_some_and(|candidate| self.applies(&candidate)),
+                .is_some_and(|(candidate, mapped)| mapped && self.applies(&candidate)),
         }
     }
 
-    fn extension_candidate(&self, name: &ResolvedName<'db>) -> Option<Candidate<'db>> {
+    fn extension_candidate(&self, name: &ResolvedName<'db>) -> Option<(Candidate<'db>, bool)> {
         let mut candidate = super::extension::candidate(self.ctx, self.call.expr_id, name)?;
-        self.map_arguments(&mut candidate);
-        Some(candidate)
+        let mapped = self.map_arguments(&mut candidate);
+        Some((candidate, mapped))
     }
 
-    fn map_arguments(&self, candidate: &mut Candidate<'db>) {
+    fn map_arguments(&self, candidate: &mut Candidate<'db>) -> bool {
         // The value an indexed assignment stores goes to `set`'s last
         // parameter.
         let last_argument = if self.call.method_name == ConventionName::Set.as_str() {
@@ -527,7 +524,7 @@ impl<'a, 'db> Search<'a, 'db> {
             self.call.expr_id,
             self.call.args,
             last_argument,
-        );
+        )
     }
 
     /// What `selection` on a value of type `receiver` says, `None` when no
@@ -562,8 +559,8 @@ struct Missed<'db> {
     plain: bool,
     /// One that would take it and that the body can't access.
     invisible: Option<ResolvedName<'db>>,
-    /// The visible operator functions.
-    members: Vec<Candidate<'db>>,
+    /// The visible operator functions paired with whether argument mapping succeeded.
+    members: Vec<(Candidate<'db>, bool)>,
 }
 
 impl<'db> Selected<'db> {
@@ -629,13 +626,15 @@ impl<'db> Selected<'db> {
             } => {
                 super::call::record_call_resolution(ctx, call.expr_id, &candidate.name);
                 super::call::check_self_recursion(ctx, call.expr_id, &candidate.name);
+                let name = candidate.name.clone();
                 super::call::infer_call_result(
                     ctx,
                     call.expr_id,
                     None,
                     &Some(InferTy::Resolved(receiver)),
                     Some(receiver),
-                    &candidate.name,
+                    &name,
+                    Some(candidate),
                     call.arg_tys,
                     call.args,
                     call.type_args,

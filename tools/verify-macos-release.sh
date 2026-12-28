@@ -11,7 +11,7 @@
 # download would leave it (quarantined), and requires a Developer ID
 # Application signature under the hardened runtime that Apple has notarized,
 # then checks the version and build identity with jq and runs the CLI and LSP
-# smoke test using python3.
+# smoke test using `tools/release-smoke.sh`.
 # <signing-status> is the platform's value in
 # build-info.json and defaults to `signed and notarized`. For `unsigned` there
 # is no signature to check, so the script leaves the binaries unquarantined,

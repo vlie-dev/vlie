@@ -1,0 +1,47 @@
+## Source
+import java.util.*;
+import java.util.stream.*;
+
+class A {
+    static <T> Stream<? extends T> stream(T t) { return Stream.of(t); }
+    static <T> Optional<? extends T> optional(T t) { return Optional.of(t); }
+    void streams(List<String> s) { s.stream().flatMap(A::stream).forEach(System.out::println); }
+    void optionals(Optional<String> s) { s.flatMap(A::optional).ifPresent(System.out::println); }
+}
+
+## Inference: A.stream
+  113..120    " Stream"             Path                Stream
+  124..125    "t"                   Path                T0!
+  113..126    " Stream.of(t)"       Call                Stream<T0!>!
+  106..127    " return Stream.of(t);"  Return              Nothing
+  104..129    " { return Stream.of(t); }"  Block               Unit
+
+## Inference: A.optional
+  189..198    " Optional"           Path                Optional
+  202..203    "t"                   Path                T0!
+  189..204    " Optional.of(t)"     Call                Optional<T0!>!
+  182..205    " return Optional.of(t);"  Return              Nothing
+  180..207    " { return Optional.of(t); }"  Block               Unit
+
+## Inference: A.streams
+  242..244    " s"                  Path                List<String!>!
+  242..253    " s.stream()"         Call                Stream<String!>!
+  262..263    "A"                   Path                A
+  262..271    "A::stream"           MethodRef           Function<in String!, out Stream<out String!>!>!
+  242..272    " s.stream().flatMap(A::stream)"  Call                Stream<String!>!
+  281..287    "System"              Path                System
+  281..291    "System.out"          FieldAccess         PrintStream!
+  281..300    "System.out::println"  MethodRef           Consumer<in String!>!
+  242..301    " s.stream().flatMap(A::stream).forEach(System.out::println)"  Call                Unit
+  240..304    " { s.stream().flatMap(A::stream).forEach(System.out::println); }"  Block               Unit
+
+## Inference: A.optionals
+  345..347    " s"                  Path                Optional<String!>!
+  356..357    "A"                   Path                A
+  356..367    "A::optional"         MethodRef           Function<in String!, out Optional<out String!>!>!
+  345..368    " s.flatMap(A::optional)"  Call                Optional<String!>!
+  379..385    "System"              Path                System
+  379..389    "System.out"          FieldAccess         PrintStream!
+  379..398    "System.out::println"  MethodRef           Consumer<in String!>!
+  345..399    " s.flatMap(A::optional).ifPresent(System.out::println)"  Call                Unit
+  343..402    " { s.flatMap(A::optional).ifPresent(System.out::println); }"  Block               Unit

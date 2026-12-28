@@ -1,0 +1,215 @@
+{
+  "entries": [
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 15,
+      "code": "K11003"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 18,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 21,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 21,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 23,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 25,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 26,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 27,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 28,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 33,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 34,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 35,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 36,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/MavenCentralMetadata.kt",
+      "line": 40,
+      "code": "K11002"
+    },
+    {
+      "file": "buildSrc/src/Publishing.kt",
+      "line": 17,
+      "code": "K06011"
+    },
+    {
+      "file": "buildSrc/src/Publishing.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "buildSrc/src/Publishing.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "pathsaver/src/main/kotlin/PathsaverPlugin.kt",
+      "line": 105,
+      "code": "K06004"
+    },
+    {
+      "file": "src/Knit.kt",
+      "line": 328,
+      "code": "K17005"
+    },
+    {
+      "file": "src/KnitApiParser.kt",
+      "line": 93,
+      "code": "K06004"
+    },
+    {
+      "file": "src/KnitApiParser.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "test/TestDataUtil.kt",
+      "line": 43,
+      "code": "K06008"
+    },
+    {
+      "file": "test/TestDataUtil.kt",
+      "line": 54,
+      "code": "K06008"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "137bbf2b8ae02d0e279e88640b2fdb8a",
+    "toolchain": "linux-aarch64-ede439b21d909294"
+  }
+}

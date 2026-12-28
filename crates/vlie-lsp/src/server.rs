@@ -30,6 +30,7 @@ use vlie_vfs::Vfs;
 pub(crate) use self::indexing::Index;
 use self::indexing::{ClasspathResult, Scanned};
 pub use self::scan_hold::ScanHold;
+use self::working_set::WorkingSets;
 use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
 use crate::document::{file_language, language_of};
@@ -48,6 +49,7 @@ mod project_config;
 mod reload;
 mod scan_hold;
 mod teardown;
+mod working_set;
 
 /// One document the client has open.
 #[derive(Debug, Clone)]
@@ -83,23 +85,52 @@ impl UriMapper {
         self.library.uri(document)
     }
 
+    /// The client's URI for a filesystem path under the workspace, mapping it
+    /// back under the deepest matching client workspace folder (preserving this
+    /// connection's spelling on ties).
+    pub fn path_uri(&self, canonical: &std::path::Path) -> gen_lsp_types::Uri {
+        let map = |candidate: &std::path::Path| {
+            self.roots
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (canonical_root, root))| {
+                    let relative = candidate.strip_prefix(canonical_root).ok()?;
+                    Some((
+                        canonical_root.components().count(),
+                        std::cmp::Reverse(index),
+                        root,
+                        relative,
+                    ))
+                })
+                .max_by_key(|&(depth, order, _, _)| (depth, order))
+                .map(|(_, _, root, relative)| {
+                    uri::from_path(&vlie_common::join_path(root, relative))
+                })
+        };
+        if let Some(mapped) = map(canonical) {
+            return mapped;
+        }
+        let resolved = Vfs::canonical_path(canonical);
+        if resolved != canonical
+            && let Some(mapped) = map(&resolved)
+        {
+            return mapped;
+        }
+        uri::from_path(canonical)
+    }
+
     /// The client's URI for `file`, whose canonical path is `canonical`.
     pub fn uri(&self, file: FileId, canonical: &std::path::Path) -> gen_lsp_types::Uri {
         if let Some((_, path)) = self.open.iter().find(|(f, _)| *f == file) {
             return uri::from_path(path);
         }
-        for (canonical_root, root) in &self.roots {
-            if let Ok(relative) = canonical.strip_prefix(canonical_root) {
-                return uri::from_path(&root.join(relative));
-            }
-        }
-        uri::from_path(canonical)
+        self.path_uri(canonical)
     }
 
     /// The client's URI for `file`, from the path the database records.
     pub fn uri_in(&self, db: &VlieDatabase, file: FileId) -> Option<gen_lsp_types::Uri> {
         let source = db.lookup_file(file)?;
-        let path = PathBuf::from(source.path(db).as_str());
+        let path = vlie_common::path_from_logical(source.path(db).as_str());
         Some(self.uri(file, &path))
     }
 }
@@ -134,6 +165,8 @@ pub struct WorkspaceData {
     /// How indexing found the folders' modules claim a source file, so a
     /// file created later belongs to every compilation that compiles it.
     pub(crate) layout: vlie_workspace::SourceLayout,
+    /// Per-workspace-root working-set selections in workspace-folder order.
+    pub(crate) working_sets: WorkingSets,
     /// Local watch sources and the generation they report under.
     pub(crate) watch: crate::watch::Watch,
     /// Discovery and directory reads waiting on the disk.
@@ -205,6 +238,7 @@ impl Default for WorkspaceData {
             source_roots: Vec::new(),
             workspace_warnings: Vec::new(),
             layout: vlie_workspace::SourceLayout::default(),
+            working_sets: WorkingSets::default(),
             watch: crate::watch::Watch::default(),
             membership: crate::disk_sync::Membership::default(),
             usages: crate::usages::Collector::default(),
@@ -499,6 +533,20 @@ impl ServerState {
         self.workspace.db.lookup_file(file)
     }
 
+    /// Whether `file`'s module belongs to its owning workspace root's active
+    /// working set (`REQ-9907`).
+    ///
+    /// Resolves the deepest owning workspace folder and the file's module
+    /// outside tracked Salsa queries. Returns `true` when the owning root is
+    /// unrestricted or when the file lies outside every indexed root.
+    pub fn file_in_working_set(&self, file: FileId) -> bool {
+        let path = self.workspace.vfs.file_path(file);
+        let language = self.workspace.vfs.language(file);
+        self.workspace
+            .working_sets
+            .contains_file(&self.workspace.db, file, path, language)
+    }
+
     /// The URI of `file` in the client's own form.
     ///
     /// The VFS stores canonical paths, which can differ from the paths the
@@ -525,7 +573,7 @@ impl ServerState {
                 .iter()
                 .flatten()
                 .chain(&self.roots)
-                .filter_map(|root| root.canonicalize().ok().map(|c| (c, root.clone())))
+                .map(|root| (Vfs::canonical_path(root), root.clone()))
                 .collect(),
             library: crate::library::LibraryUris::new(
                 crate::library::declares_content(self),

@@ -3,13 +3,15 @@
 
 // Guard only the current thread's active data.mdb mapping.
 //
-// A probe jumps back into its own C frame. Outside probes, a SIGBUS (the
-// file behind the map was truncated or failed I/O) maps one anonymous zero
-// page over the faulting page and returns, so the faulting instruction runs
-// again and reads zeros. The region then reports the fault, and the store
-// discards whatever the region computed. Nothing unwinds or jumps over Rust
-// frames, LMDB code or the locks LMDB holds; every caller runs to its normal
-// end on bytes that later validation rejects.
+// A probe or pure read-only operation (`vlie_probe`, `vlie_fault_try`) jumps
+// back into its own C frame on SIGBUS, so read-transaction LMDB lookups,
+// iterator steps, metadata extent checks, and slice copies abort immediately
+// instead of substituting a zero page under LMDB. Outside those frames (such
+// as opening a read transaction or inside a write transaction), a SIGBUS maps
+// one anonymous zero page over the faulting page and returns so locks and
+// destructors run to completion, and the region reports the fault and discards
+// the result. Note that resuming a write transaction on a zeroed page can
+// still abort inside LMDB, because a jump cannot cross LMDB's writer mutex.
 //
 // Faults outside a guarded region, and faults raised by software (si_code
 // <= 0), pass to the handler installed before this one.
@@ -158,9 +160,10 @@ int vlie_fault_leave(struct mapping outer) {
 int vlie_probe(const volatile unsigned char *bytes, size_t len) {
     if (!len) return 1;
     sigjmp_buf here;
-    struct mapping outer = active;
+    struct mapping const outer = active;
+    sigjmp_buf *const outer_target = target;
     if (sigsetjmp(here, 1)) {
-        target = NULL;
+        target = outer_target;
         active = outer;
         return 0;
     }
@@ -169,8 +172,25 @@ int vlie_probe(const volatile unsigned char *bytes, size_t len) {
     for (size_t i = 0; i < len; i += ~page_mask + 1)
         (void)bytes[i];
     (void)bytes[len - 1];
-    target = NULL;
+    target = outer_target;
     active = outer;
+    return 1;
+}
+
+// Run a pure read callback (such as an LMDB lookup or metadata read that holds
+// no locks and owns no destructors) with SIGBUS jumping back into this C frame
+// instead of substituting a zero page under LMDB.
+int vlie_fault_try(void (*fn)(void *), void *ctx) {
+    sigjmp_buf here;
+    sigjmp_buf *const outer_target = target;
+    if (sigsetjmp(here, 1)) {
+        target = outer_target;
+        faulted = 1;
+        return 0;
+    }
+    target = &here;
+    fn(ctx);
+    target = outer_target;
     return 1;
 }
 

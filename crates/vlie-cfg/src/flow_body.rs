@@ -48,14 +48,16 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
         infer: &InferenceResult<'db>,
     ) -> Self {
         let fim = vlie_resolve::file_import_map(db, sf);
-        let constants = vlie_resolve::constant::body_constants(db, func);
         let expected_exhaustive = crate::exhaustiveness::expected_exhaustive_switches(
             db,
             vlie_def::ClassViewKey::of_file(db, func.file(db)),
             &bwsm.body,
             infer,
         );
-        let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm);
+        let is_enhanced = |switch| expected_exhaustive.contains(&switch);
+        let facts = vlie_resolve::SwitchFacts::new(func, &is_enhanced);
+        let constants = vlie_resolve::constant::body_constants_with(db, func, bwsm, &facts);
+        let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, func, bwsm, &is_enhanced);
         Self {
             fim,
             scopes,
@@ -103,6 +105,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
             None => bwsm.body.bindings[b].is_mutable,
         },
         &|lambda| infer.is_called_in_place(lambda),
+        &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
         nothing_calls,
     )
 }
@@ -233,8 +236,23 @@ impl<'db> FlowBody<'db> {
         })
     }
 
-    fn is_kotlin(&self) -> bool {
+    pub(crate) fn is_kotlin(&self) -> bool {
         self.java.is_none()
+    }
+
+    pub(crate) fn bwsm(&self) -> &BodyWithSourceMap<'db> {
+        &self.bwsm
+    }
+
+    pub(crate) fn infer(&self) -> &InferenceResult<'db> {
+        &self.infer
+    }
+
+    pub(crate) fn scopes(&self) -> &BodyScopes<'db> {
+        match &self.java {
+            Some(java) => &java.scopes,
+            None => &self.bwsm.scopes,
+        }
     }
 
     /// The body's control-flow graph.

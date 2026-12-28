@@ -289,7 +289,9 @@ analyzer MUST report `TypeMismatch`.
   tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/kotlin/LambdaToLibraryKotlinInterface.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ImplicitlyTypedLambdaToKotlinInterfaceWithoutFunIsFlagged.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/LambdaSkipsOverloadOfInterfaceWithoutFunIsClean.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/LambdaSkipsOverloadOfInterfaceWithoutFunIsClean.kt,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_cross_view_sam_substituted_signatures.java]
 
 SAM conversion MUST accept any interface, Java `interface` or Kotlin
 `fun interface`, that has exactly one abstract method. A Kotlin lambda

@@ -5104,7 +5104,7 @@ fn java_scope_walk_skips_a_pattern_variable_the_if_does_not_introduce() {
             "the raw scope tree still holds the pattern variable after the `if`"
         );
         assert_eq!(
-            crate::refinements::resolve_local(read, body, ctx.scopes()),
+            ctx.resolve_local(read),
             None,
             "the scopes in force resolve `e` to no local, so to the field"
         );
@@ -5627,9 +5627,17 @@ fn kotlin_script_string_template_types_as_kotlin_string() {
 }
 
 /// Kotlin `require(cond)` and `check(cond)` apply the condition's positive
-/// narrowings after the call, unless a user-defined function shadows them.
+/// narrowings after the call from `kotlin-stdlib` metadata contracts, unless a
+/// user-defined function shadows them.
 #[test]
 fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
+        std::sync::Arc::from([vlie_salsa::JarEntry::new(stdlib, [0; 16])].as_slice());
+
     let mut db = TestDb::new();
     let (sf, _) = db.add_file_at(
         "/w/p/Precond.kt",
@@ -5646,6 +5654,8 @@ fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
          }",
         vlie_salsa::Language::Kotlin,
     );
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars.clone());
+    db.db_mut().set_classpath(classpath);
     db.seal_workspace();
     let diags = crate::type_diagnostics(db.db(), sf);
     assert!(
@@ -5672,6 +5682,8 @@ fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
          }",
         vlie_salsa::Language::Kotlin,
     );
+    let classpath = vlie_salsa::ClasspathInput::new(shadowed_db.db(), jars);
+    shadowed_db.db_mut().set_classpath(classpath);
     shadowed_db.seal_workspace();
     let shadowed_diags: Vec<_> = crate::type_diagnostics(shadowed_db.db(), shadowed)
         .iter()
@@ -5680,5 +5692,312 @@ fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
     assert!(
         shadowed_diags.contains(&vlie_common::DiagnosticKind::KUnsafeCall),
         "user-defined check(Boolean) must not narrow continuation: {shadowed_diags:?}"
+    );
+}
+
+/// Source `reified` type parameters are read by `vlie_hir::class_type_params`
+/// and wired into `InferenceSession::mark_reified` by `walk::solve::solve`, so
+/// a `reified` variable fixes ahead of an earlier non-reified variable with
+/// lower bounds; bytecode `reified` parameters from `kotlin-stdlib` metadata
+/// carry `is_reified` through `BytecodeMethodTypeParamsDecl::type_params`.
+#[test]
+fn reified_type_parameters_are_wired_from_source_and_bytecode_into_solver() {
+    let mut db = TestDb::new();
+    let (sf, file_id) = db.add_kotlin(
+        "open class Animal
+         class Dog : Animal()
+         inline fun <T, reified R : T> pick(t: T): R = TODO()
+         fun caller() {}",
+    );
+    db.seal_workspace();
+    let ctx = ctx_for_member(db.db(), sf, 3, 0);
+    let owner = vlie_def::source_method_type_param_owner(
+        db.db(),
+        file_id,
+        &vlie_def::ItemLoc::top_level(2),
+        0,
+        "pick",
+    );
+    let tps = vlie_hir::class_type_params(db.db(), ctx.view, owner);
+    assert_eq!(
+        tps.iter().map(|tp| tp.is_reified).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    let lookup = |name: &str| {
+        let base = vlie_def::workspace_type_index(db.db())
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture");
+        Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let animal = lookup("Animal");
+    let dog = lookup("Dog");
+    let tp0 = Type::new(
+        db.db(),
+        TypeKind::TypeParam { owner, index: 0 },
+        Nullability::NotNull,
+    );
+    let tp1 = Type::new(
+        db.db(),
+        TypeKind::TypeParam { owner, index: 1 },
+        Nullability::NotNull,
+    );
+    // `T` has lower bound `Dog`, `R` (`reified`) has declared bound `R : T` and
+    // expected-type upper bound `Animal`. Because `R` is wired as `reified`,
+    // `R` fixes first to `Animal`, pushing `Animal <: T` so `T` resolves to
+    // `Animal` (without `mark_reified`, `T` would fix first to `Dog`).
+    let sol = super::solve::solve(
+        &ctx,
+        &super::solve::Problem {
+            owner,
+            declared_bounds: vec![vec![], vec![tp0]],
+            pairs: vec![(tp0, dog)],
+            return_target: Some((tp1, animal)),
+            lower: Vec::new(),
+            exact: Vec::new(),
+            mode: crate::infer::CompletionMode::Full,
+            exceptions: Default::default(),
+        },
+    );
+    assert_eq!(sol.types, vec![Some(animal), Some(animal)]);
+    assert_eq!(sol.informed, vec![true, true]);
+
+    // Bytecode `reified` wiring from `kotlin-stdlib` (`filterIsInstanceTo` has
+    // `<reified R, C : MutableCollection<in R>>`).
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let mut std_db = TestDb::new();
+    let (_, kt_file) = std_db.add_kotlin("fun f() {}");
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
+        std::sync::Arc::from([vlie_salsa::JarEntry::new(stdlib, [0; 16])].as_slice());
+    let classpath = vlie_salsa::ClasspathInput::new(std_db.db(), jars);
+    std_db.db_mut().set_classpath(classpath);
+    std_db.seal_workspace();
+    let sdb = std_db.db();
+    let view = vlie_def::ClassViewKey::of_file(sdb, kt_file);
+    let facade =
+        vlie_def::classpath_type_id(sdb, "kotlin.collections", "CollectionsKt___CollectionsKt")
+            .expect("kotlin-stdlib declares CollectionsKt___CollectionsKt");
+    let decl = vlie_def::type_decl_in(sdb, view, facade);
+    let member_index = decl
+        .members(sdb)
+        .iter()
+        .enumerate()
+        .find_map(|(i, m)| {
+            (m.name.as_str() == "filterIsInstanceTo"
+                && decl
+                    .kotlin_type_parameters(i as u32)
+                    .is_some_and(|p| p.len() == 2 && p[0].is_reified && !p[1].is_reified))
+            .then_some(i as u32)
+        })
+        .expect("CollectionsKt declares filterIsInstanceTo with <reified R, C>");
+    let bc_owner =
+        vlie_def::method_type_param_owner(sdb, kt_file, facade, member_index, "filterIsInstanceTo");
+    let bc_tps = vlie_hir::class_type_params(sdb, view, bc_owner);
+    assert_eq!(
+        bc_tps.iter().map(|tp| tp.is_reified).collect::<Vec<_>>(),
+        vec![true, false],
+        "BytecodeMethodTypeParamsDecl must propagate Kotlin metadata reified flags"
+    );
+}
+
+/// Bounds derived via `pair_source` (`IncorporatedFromDeclaredBound`) and via
+/// `fix` rewriting a declared bound from an informed variable mark the target
+/// variable `informed`, while pure declared-bound chains stay uninformed.
+#[test]
+fn derived_declared_bounds_and_informed_fix_mark_kotlin_variables_informed() {
+    let mut db = TestDb::new();
+    let (sf, file_id) = db.add_kotlin(
+        "class Foo
+         class Box<T>(var value: T)
+         fun <A, B : Box<A>> fromBox(b: B) {}
+         fun <T, U : T> after(t: T): U = TODO()
+         fun <T : Foo, U : T> pick(): U = TODO()
+         fun caller() {}",
+    );
+    db.seal_workspace();
+    let ctx = ctx_for_member(db.db(), sf, 5, 0);
+    let lookup = |name: &str| {
+        vlie_def::workspace_type_index(db.db())
+            .lookup("", name)
+            .first()
+            .copied()
+            .expect("declared in fixture")
+    };
+    let foo = Type::new(
+        db.db(),
+        TypeKind::Applied {
+            base: lookup("Foo"),
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let box_of = |arg| {
+        Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: lookup("Box"),
+                args: Box::new([TypeArg::Invariant(arg)]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )
+    };
+    let owner_of = |item: u32, name: &str| {
+        vlie_def::source_method_type_param_owner(
+            db.db(),
+            file_id,
+            &vlie_def::ItemLoc::top_level(item),
+            0,
+            name,
+        )
+    };
+    let tp = |owner, index| {
+        Type::new(
+            db.db(),
+            TypeKind::TypeParam { owner, index },
+            Nullability::NotNull,
+        )
+    };
+
+    // `B : Box<A>` with `b: Box<Foo>` informs `A` via `IncorporatedFromDeclaredBound`.
+    let o1 = owner_of(2, "fromBox");
+    let sol = super::solve::solve(
+        &ctx,
+        &super::solve::Problem {
+            owner: o1,
+            declared_bounds: vec![vec![], vec![box_of(tp(o1, 0))]],
+            pairs: vec![(tp(o1, 1), box_of(foo))],
+            return_target: None,
+            lower: Vec::new(),
+            exact: Vec::new(),
+            mode: crate::infer::CompletionMode::Full,
+            exceptions: Default::default(),
+        },
+    );
+    assert_eq!(sol.informed, vec![true, true]);
+    assert_eq!(sol.types, vec![Some(foo), Some(box_of(foo))]);
+
+    // `U : T` with `t: Foo` informs `U` when `fix(T, Foo)` rewrites `U : T`.
+    let o2 = owner_of(3, "after");
+    let sol = super::solve::solve(
+        &ctx,
+        &super::solve::Problem {
+            owner: o2,
+            declared_bounds: vec![vec![], vec![tp(o2, 0)]],
+            pairs: vec![(tp(o2, 0), foo)],
+            return_target: None,
+            lower: Vec::new(),
+            exact: Vec::new(),
+            mode: crate::infer::CompletionMode::Full,
+            exceptions: Default::default(),
+        },
+    );
+    assert_eq!(sol.informed, vec![true, true]);
+    assert_eq!(sol.types, vec![Some(foo), Some(foo)]);
+
+    // Pure declared chain `T : Foo, U : T` with no call-site info stays uninformed.
+    let o3 = owner_of(4, "pick");
+    let sol = super::solve::solve(
+        &ctx,
+        &super::solve::Problem {
+            owner: o3,
+            declared_bounds: vec![vec![foo], vec![tp(o3, 0)]],
+            pairs: Vec::new(),
+            return_target: None,
+            lower: Vec::new(),
+            exact: Vec::new(),
+            mode: crate::infer::CompletionMode::Full,
+            exceptions: Default::default(),
+        },
+    );
+    assert_eq!(sol.informed, vec![false, false]);
+}
+
+/// Handling an unsettled `Solution` through generic call resolution returns an
+/// unresolved (`Error`) result, leaves `method_type_args` empty, and emits
+/// `K90001` (`KInternalError`) once at the invocation range.
+#[test]
+fn kotlin_unsettled_inference_reports_k_internal_error_once() {
+    let mut db = TestDb::new();
+    let (sf, file_id) = db.add_kotlin("fun <T> id(x: T): T = x\nfun f() { id(1) }");
+    db.seal_workspace();
+    let mut ctx = ctx_for_member(db.db(), sf, 1, 0);
+    let call_expr = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::Call { .. }).then_some(id))
+        .expect("body contains id(1) call");
+    let tp_owner = vlie_def::source_method_type_param_owner(
+        db.db(),
+        file_id,
+        &vlie_def::ItemLoc::top_level(0),
+        0,
+        "id",
+    );
+    let ret_ty = Type::new(
+        db.db(),
+        TypeKind::TypeParam {
+            owner: tp_owner,
+            index: 0,
+        },
+        Nullability::NotNull,
+    );
+    let unsettled = super::solve::Solution {
+        types: vec![None],
+        informed: vec![false],
+        inconsistent: false,
+        violates_declared_bound: false,
+        denotable: vec![true],
+        mismatched_argument: None,
+        unsettled: true,
+        nested: Vec::new(),
+        inputs: vec![None],
+        resolutions: vec![None],
+        influence: Default::default(),
+        target_irreducible: false,
+        target_contradicted: false,
+    };
+
+    let first = super::call::finish_unsettled_generic_call(
+        &mut ctx, call_expr, tp_owner, ret_ty, &unsettled,
+    );
+    let second = super::call::finish_unsettled_generic_call(
+        &mut ctx, call_expr, tp_owner, ret_ty, &unsettled,
+    );
+    assert!(matches!(
+        first,
+        Some(InferTy::Resolved(ty)) if matches!(ty.kind(db.db()), TypeKind::Error)
+    ));
+    assert!(matches!(
+        second,
+        Some(InferTy::Resolved(ty)) if matches!(ty.kind(db.db()), TypeKind::Error)
+    ));
+    assert!(
+        !ctx.in_progress.method_type_args.contains_key(&call_expr),
+        "unsettled invocation must not record method_type_args"
+    );
+    assert_eq!(ctx.in_progress.diagnostics.len(), 1);
+    assert_eq!(
+        ctx.in_progress.diagnostics[0].kind,
+        vlie_common::DiagnosticKind::KInternalError
+    );
+    assert_eq!(
+        ctx.in_progress.diagnostics[0].range,
+        ctx.expr_diagnostic_range(call_expr)
     );
 }

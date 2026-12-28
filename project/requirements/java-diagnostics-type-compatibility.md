@@ -16,7 +16,12 @@ revised: 2026-12-19
   tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
   tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java,
-  tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_unboxing_type_variable_incompatible.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_bytecode_sam_substituted_signatures.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_cross_view_sam_substituted_signatures.java]
 
 When a value in an initializer, assignment, argument, or return position
 neither unifies with nor is assignable to the target type, the inference

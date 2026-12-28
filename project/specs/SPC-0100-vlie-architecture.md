@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-9460,
@@ -290,6 +290,10 @@ Key structural properties of the workspace graph:
   contain neither Starlark nor Wasmtime.
 - `vlie-def` depends on `vlie-project` for workspace store identity
   (`SPC-0175`).
+- `vlie-def` declares `DeclarationResolver` and `vlie-resolve` submits
+  its hierarchy queries to it through the link-time registry
+  `inventory`, so `vlie-def` reads resolved supertypes without an upward
+  dependency (`SPC-0600`).
 
 ### Workspace crates
 
@@ -330,7 +334,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, inference diagnostics, and the subtype index (`known_subtypes`)                                                                                                                                                       |
 | `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                                                                                                                                                                                      |
 | `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, the shared per-file semantic reference index (`SPC-0290`), JPMS `module_graph`, suppressions, classfile checks                                                                                                                      |
-| `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, Git source scopes, and VFS-to-Salsa change application                                                                                                                                                               |
+| `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, Git source scopes, diagnostic baseline matching, and VFS-to-Salsa change application                                                                                                                                 |
 | `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                                                                                                                                              |
 | `vlie-service`   | Protocol-agnostic diagnostic reporting, IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                                             |
 | `vlie-script`    | Script host: the `workspace` API over a Salsa snapshot, its stability table, run budgets, read-only cancellation with one restart, transaction staging, result rendering (`SPC-0330`), and the semantic gate of transforms and staging evaluations (`SPC-0350`)                                                                         |
@@ -345,14 +349,14 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 
 Every development job starts through `cargo xtask <job>`, which runs
 `codegen`, `check-jobs`, `check-contribution`, `check-editor-protocol`,
-`check-zed`, `editor-test`, `license-headers`, `release-version`,
-`release-notes`, `release-sbom`, `server-notices`, `sweep`, `verify`,
-and `worktree-seed` directly and forwards `corpus`, `check-corpus`,
-`bench`, `oracle`, and `verdict` to their own crates in its active build
-profile (`REQ-9460`). Hot-loop tasks in `mise.toml` invoke
-`vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested
-`cargo run` overhead while `cargo xtask <job>` remains the single CLI
-entry point forwarding every job. Because `vlie-xtask` links no
+`check-zed`, `editor-test`, `guide-test`, `license-headers`,
+`release-version`, `release-notes`, `release-sbom`, `server-notices`,
+`sweep`, `verify`, and `worktree-seed` directly and forwards `corpus`,
+`check-corpus`, `bench`, `oracle`, and `verdict` to their own crates in
+its active build profile (`REQ-9460`). Hot-loop tasks in `mise.toml`
+invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid
+nested `cargo run` overhead while `cargo xtask <job>` remains the single
+CLI entry point forwarding every job. Because `vlie-xtask` links no
 workspace crate at all (only third-party crates), `cargo xtask codegen`
 builds and runs even when `vlie-parser` or `vlie-common` does not
 compile, and edits to analysis crates leave `vlie-xtask` nothing to
@@ -404,11 +408,11 @@ Every diagnostic is defined once in the `diagnostics!` table in
 a descriptor field (`LevelRule::Fixed` or `LevelRule::Gated`), never
 part of the code (`SPC-0230`).
 
-| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                             |
-| ------------ | ----------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Suppressible | No — always reported at their default `Error` level   | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them |
-| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`         |
-| Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, and `[lint]` rules         |
+| Property     | Non-configurable compiler errors                      | Configurable diagnostics (warnings, lints, hints)                                      |
+| ------------ | ----------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Suppressible | No — always reported at their default `Error` level   | Yes — `.vlie.toml` and compiler `-Xlint` / `-nowarn` / `-Wextra` control them          |
+| Config input | None — `check_enabled` returns `true` without reading | `DiagnosticsConfig` and compilation `JavacOptions` / `KotlincOptions`                  |
+| Resolution   | `resolve_severity` ignores overrides                  | `resolve_severity` applies per-code, per-category, `[lint.groups]`, and `[lint]` rules |
 
 Hard compiler errors (including lexer, parser, and syntax-analysis
 errors) never depend on `DiagnosticsConfig` and cannot be disabled or

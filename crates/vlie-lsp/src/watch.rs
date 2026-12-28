@@ -1247,6 +1247,73 @@ always = true
         assert!(state.workspace.watch.trust_check.is_some());
     }
 
+    /// Changing `[lint.groups]` in a watched `.vlie.toml` re-resolves through
+    /// `reload_project_configs` and the per-folder `DiagnosticsConfig` input
+    /// without a restart.
+    #[tokio::test]
+    async fn lint_groups_change_reloads_per_folder_diagnostics_config() {
+        use vlie_common::{DiagnosticKind, Severity};
+
+        let root = tempfile::tempdir().unwrap();
+        let config_path = root.path().join(".vlie.toml");
+        std::fs::write(&config_path, "[lint.groups]\nunused = \"warning\"\n").unwrap();
+
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+
+        let resolve = |state: &ServerState, kind: DiagnosticKind| {
+            let config = state.workspace.db.diagnostics_configs()[0].1;
+            config.resolve_severity(&state.workspace.db, kind, kind.default_severity())
+        };
+        assert_eq!(
+            resolve(&state, DiagnosticKind::UnusedImport),
+            Some(Severity::Warning)
+        );
+        assert_eq!(
+            resolve(&state, DiagnosticKind::KUnusedImport),
+            Some(Severity::Warning)
+        );
+
+        std::fs::write(
+            &config_path,
+            "[lint.groups]\nunused = \"off\"\n\"java/unused\" = \"error\"\n",
+        )
+        .unwrap();
+        files_changed(
+            &mut state,
+            [(config_path.clone(), vlie_vfs::ChangeKind::Modified)],
+        );
+
+        assert_eq!(
+            resolve(&state, DiagnosticKind::UnusedImport),
+            Some(Severity::Error)
+        );
+        assert_eq!(resolve(&state, DiagnosticKind::KUnusedImport), None);
+
+        // An unknown group name records a one-time notice and clears it once fixed.
+        let group_key = format!(
+            "config-lint-groups:{}",
+            vlie_vfs::Vfs::canonical_path(&config_path).display()
+        );
+        assert!(state.window.shown(&group_key).is_none());
+        std::fs::write(&config_path, "[lint.groups]\nperfomance = \"warning\"\n").unwrap();
+        files_changed(
+            &mut state,
+            [(config_path.clone(), vlie_vfs::ChangeKind::Modified)],
+        );
+        assert!(
+            state.window.shown(&group_key).is_some(),
+            "expected unknown-group notice to be recorded"
+        );
+        std::fs::write(&config_path, "[lint.groups]\nperformance = \"warning\"\n").unwrap();
+        files_changed(&mut state, [(config_path, vlie_vfs::ChangeKind::Modified)]);
+        assert!(
+            state.window.shown(&group_key).is_none(),
+            "expected unknown-group notice to clear once fixed"
+        );
+    }
+
     /// A scanner of an earlier generation gets no snapshot, so it stops.
     #[test]
     fn a_stale_scanner_gets_no_snapshot() {

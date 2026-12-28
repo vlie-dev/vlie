@@ -1,0 +1,350 @@
+{
+  "entries": [
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/GrpcClientStubGenerator.kt",
+      "line": 69,
+      "code": "K11003"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/GrpcClientStubGenerator.kt",
+      "line": 146,
+      "code": "K11003"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/GrpcClientStubGenerator.kt",
+      "line": 158,
+      "code": "K11003"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/GrpcClientStubGenerator.kt",
+      "line": 160,
+      "code": "K11003"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/GrpcCoroutineServerGenerator.kt",
+      "line": 148,
+      "code": "K11003"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/GrpcCoroutineServerGenerator.kt",
+      "line": 150,
+      "code": "K11003"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/ProtoFileCodeGenerator.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/ServiceCodeGenerator.kt",
+      "line": 67,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/TopLevelConstantsGenerator.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/TopLevelConstantsGenerator.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/AbstractGeneratorRunner.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/AbstractGeneratorRunner.kt",
+      "line": 54,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/AbstractGeneratorRunner.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/Declarations.kt",
+      "line": 68,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 56,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 71,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 93,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 104,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 114,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 134,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 136,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/DescriptorUtil.kt",
+      "line": 167,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/ProtoFileName.kt",
+      "line": 40,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/ProtoMethodName.kt",
+      "line": 45,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/ProtoServiceName.kt",
+      "line": 30,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/ProtoTypeSimpleName.kt",
+      "line": 33,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/main/java/io/grpc/kotlin/generator/protoc/ProtoTypeSimpleName.kt",
+      "line": 41,
+      "code": "K06011"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 67,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/DescriptorUtilTest.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/ProtoEnumValueNameTest.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/ProtoFieldNameTest.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/ProtoFileNameTest.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/ProtoTypeSimpleNameTest.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "compiler/src/test/java/io/grpc/kotlin/generator/protoc/ProtoTypeSimpleNameTest.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "interop_testing/src/main/java/io/grpc/testing/integration/AbstractInteropTest.kt",
+      "line": 481,
+      "code": "K06008"
+    },
+    {
+      "file": "interop_testing/src/main/java/io/grpc/testing/integration/AbstractInteropTest.kt",
+      "line": 565,
+      "code": "K06008"
+    },
+    {
+      "file": "interop_testing/src/main/java/io/grpc/testing/integration/AbstractInteropTest.kt",
+      "line": 1002,
+      "code": "K06008"
+    },
+    {
+      "file": "interop_testing/src/main/java/io/grpc/testing/integration/AbstractInteropTest.kt",
+      "line": 1041,
+      "code": "K06008"
+    },
+    {
+      "file": "interop_testing/src/main/java/io/grpc/testing/integration/AbstractInteropTest.kt",
+      "line": 1116,
+      "code": "K06008"
+    },
+    {
+      "file": "interop_testing/src/main/java/io/grpc/testing/integration/TestServiceClient.kt",
+      "line": 268,
+      "code": "K17001"
+    },
+    {
+      "file": "interop_testing/src/main/java/io/grpc/testing/integration/TestServiceImpl.kt",
+      "line": 79,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/main/java/io/grpc/kotlin/ClientCalls.kt",
+      "line": 109,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/main/java/io/grpc/kotlin/ClientCalls.kt",
+      "line": 190,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/main/java/io/grpc/kotlin/ClientCalls.kt",
+      "line": 290,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/main/java/io/grpc/kotlin/Helpers.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/main/java/io/grpc/kotlin/ServerCalls.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/main/java/io/grpc/kotlin/ServerCalls.kt",
+      "line": 133,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/main/java/io/grpc/kotlin/ServerCalls.kt",
+      "line": 214,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ClientCallsTest.kt",
+      "line": 359,
+      "code": "K06008"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ClientCallsTest.kt",
+      "line": 621,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/FlowControlTest.kt",
+      "line": 122,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/GeneratedCodeTest.kt",
+      "line": 207,
+      "code": "K06008"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/GeneratedCodeTest.kt",
+      "line": 252,
+      "code": "K06008"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ServerCallsTest.kt",
+      "line": 357,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ServerCallsTest.kt",
+      "line": 427,
+      "code": "K06008"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ServerCallsTest.kt",
+      "line": 447,
+      "code": "K06008"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ServerCallsTest.kt",
+      "line": 751,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ServerCallsTest.kt",
+      "line": 752,
+      "code": "K06004"
+    },
+    {
+      "file": "stub/src/test/java/io/grpc/kotlin/ServerCallsTest.kt",
+      "line": 753,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "bc4cb0c8e6329f7d8bf50922b398c171",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}

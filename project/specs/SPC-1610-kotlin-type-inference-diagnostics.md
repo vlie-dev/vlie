@@ -2,7 +2,7 @@
 id: SPC-1610
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-6051,
@@ -82,9 +82,9 @@ for source builders.
   count, for every schedule of the batch driver (`SPC-0130`) and for
   every LSP request order.
 - `K10003` through `K10005` run through the call-site constraint entry
-  point `walk::solve::solve` under `KotlinPolicy` (`infer/kotlin.rs`,
-  sharing the solve loop and reduction core with `JavaPolicy`) and
-  report Kotlin diagnostic kinds through
+  point `walk::solve::solve_joint` under `KotlinPolicy`
+  (`infer/kotlin.rs`, sharing the solve loop and reduction core with
+  `JavaPolicy`) and report Kotlin diagnostic kinds through
   `detect_no_information_for_type_param` and `report_inference_failure`
   in `walk/call.rs`. Java diamond and generic-constructor inference
   belong to `J10001`.
@@ -105,12 +105,12 @@ for source builders.
   property paths (`infer_path`), and bare calls (`walk/bare_call.rs`) in
   that body ask the receivers of the literals around them, innermost
   first, before the members of the enclosing classes.
-- Ordering and resolution scope: `resolve_call_signature` detects a
+- Ordering and resolution scope: `resolve_call_targets` detects a
   builder-shaped lambda parameter from the call's syntax before
   arguments are inferred and substitutes the `BuilderReceiver` variable
   into its receiver position; `mint_postponed_var_id` derives a
   deterministic variable ID from the call expression and type-parameter
-  index. `resolve_call_signature` resolves same-file top-level functions
+  index. `resolve_call_targets` resolves same-file top-level functions
   and receiver or enclosing-class members (not imported or stdlib
   classpath facades such as `buildList` or `buildMap`), and
   `resolve_generic_method` skips `K10003`–`K10009` for bytecode callees.
@@ -119,7 +119,7 @@ for source builders.
   parameter types through the receiver's type arguments, and
   `extract_postponed_bindings` records `(id, actual_arg_type)` into
   `InferenceContext::postponed_bindings`, which `resolve_generic_method`
-  passes as lower bounds into `walk::solve::solve`. A same-file or
+  passes as lower bounds into `walk::solve::solve_joint`. A same-file or
   receiver-member source builder infers its type argument from receiver
   calls inside the lambda body with no diagnostic.
   `InferenceContext::fixup` runs `substitute_solved_infer_vars`
@@ -129,7 +129,9 @@ for source builders.
 - Expected-context gate: `resolve_generic_method` checks `K10003` and
   `K10007`–`K10009` only when there is no expected-type frame. Typed
   initializers, expression bodies and `return` values with a declared
-  target give their calls a frame.
+  target give their calls a frame. Uninformed variables of an open
+  nested call are diagnosed after the enclosing completion can inform
+  them.
 - Reversal conditions: revisit the `BuilderReceiver` `InferVar` model if
   a fixture or corpus case shows a `BuilderReceiver` variable leaking
   unsolved past fixup or diverging from `kotlinc`'s builder-inference
@@ -265,22 +267,27 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 
 - Trigger: `resolve_generic_method`
   (`crates/vlie-infer/src/walk/call.rs`) finds a type parameter with
-  `sol.informed[i] == false` (no bounds from call arguments or expected
-  return type) and no expected-type frame
-  (`ctx.current_expected.is_none`); a postponed builder-inference
-  variable that solves to a non-`Error` type does not fire, and neither
-  does a call with an argument of unknown type for a parameter that
-  names a type parameter, a builder lambda excepted. This check covers
-  unconstrained type parameters only and does not check
+  `sol.informed[i] == false` (no information from call arguments or the
+  expected return type) and no expected-type frame
+  (`ctx.current_expected.is_none`). Open nested calls defer this
+  diagnostic until the enclosing candidate has completed their system. A
+  relation between two uninformed variables supplies no information by
+  itself. A postponed builder-inference variable that solves to a
+  non-`Error` type does not fire, and neither does a call with an
+  argument of unknown type for a parameter that names a type parameter,
+  a builder lambda excepted. This check covers unconstrained type
+  parameters only and does not check
   `INFERRED_TYPE_VARIABLE_INTO_EMPTY_INTERSECTION`. (REQ-6053)
 - Message:
   `"Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR
-  `INFERENCE_ERROR`, `NEW_INFERENCE_ERROR`.
+- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); deferred
+  diagnostics emit in expression-ID order from `InferenceContext::fixup`
+  (`crates/vlie-infer/src/context.rs`) after recording partial nested
+  instantiations. FIR `CANNOT_INFER_PARAMETER_TYPE`.
 
 ### K10004 IncompatibleInferenceBounds
 
-- Trigger: `walk::solve::solve` under `KotlinPolicy` returns
+- Trigger: `walk::solve::solve_joint` under `KotlinPolicy` returns
   `sol.inconsistent == true` with `sol.violates_declared_bound == false`
   (conflicting constraints from the call's arguments or target, or an
   occurs-check failure), and `report_inference_failure`
@@ -298,7 +305,7 @@ conflicting constraints (`K10004`), or a declared upper-bound violation
 
 ### K10005 InferredTypeViolatesBounds
 
-- Trigger: `walk::solve::solve` under `KotlinPolicy` returns
+- Trigger: `walk::solve::solve_joint` under `KotlinPolicy` returns
   `sol.inconsistent == true` with `sol.violates_declared_bound == true`
   (the contradiction traces to a type parameter's declared upper bound),
   and `report_inference_failure` (`crates/vlie-infer/src/walk/call.rs`)

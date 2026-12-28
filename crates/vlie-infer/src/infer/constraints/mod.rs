@@ -25,6 +25,9 @@ pub(crate) struct ReductionOptions {
     /// Whether bare type arguments at a declared `out`/`in` type parameter are
     /// promoted by declaration-site variance under [`Rel::Subtype`].
     pub declaration_site_variance: bool,
+    /// Whether wildcard equality preserves argument kind and applicability
+    /// rejects uncaptured wildcards in invariant argument positions.
+    pub strict_wildcard_containment: bool,
     /// Whether a nested `Function` return type against a non-ground target
     /// return type is skipped as a poly expression with no target yet.
     pub skip_nested_functional_return: bool,
@@ -178,7 +181,7 @@ pub(crate) fn reduce_structural<'db>(
                     r,
                     c.rel,
                     c.source,
-                    options.declaration_site_variance,
+                    options,
                     out,
                 )
             })
@@ -257,7 +260,7 @@ pub(crate) fn reduce_structural<'db>(
                     r,
                     c.rel,
                     c.source,
-                    options.declaration_site_variance,
+                    options,
                     out,
                 )
             }) && match (lo, ro) {
@@ -469,12 +472,12 @@ fn reduce_type_argument<'db>(
     r: &TypeArg<'db>,
     rel: Rel,
     source: BoundSource,
-    declaration_site_variance: bool,
+    options: ReductionOptions,
     out: &mut Vec<(InferVarId, Bound<'db>)>,
 ) -> bool {
     use TypeArg::{Contravariant, Covariant, Invariant, Star};
     let promoted;
-    let (l, r) = if declaration_site_variance
+    let (l, r) = if options.declaration_site_variance
         && rel == Rel::Subtype
         && (matches!(l, Invariant(_)) || matches!(r, Invariant(_)))
     {
@@ -507,8 +510,33 @@ fn reduce_type_argument<'db>(
         (Star | Covariant(_) | Contravariant(_), Invariant(_)) if sess.uncaptured_wildcards => {
             return false;
         }
-        // Otherwise a `?` on either side needs capture to say anything about
-        // a variable, and a `?` parameter constrains nothing.
+        // Equality of type arguments distinguishes invariant and wildcard
+        // arguments (JLS 18.2.4). Only an unbounded wildcard and
+        // `? extends Object` are equal across different wildcard forms.
+        (Star, Star) => return true,
+        (Star, Covariant(t)) | (Covariant(t), Star)
+            if options.strict_wildcard_containment && rel == Rel::Equal =>
+        {
+            let Some(object) =
+                vlie_def::resolve_type_id_in_view(db, sess.view, "java.lang", "Object")
+            else {
+                return true;
+            };
+            (
+                *t,
+                raw(db, object).with_platform_nullability(db),
+                Rel::Equal,
+            )
+        }
+        (Star, _) | (_, Star) if options.strict_wildcard_containment && rel == Rel::Equal => {
+            return false;
+        }
+        (Star | Covariant(_) | Contravariant(_), Invariant(_))
+            if options.strict_wildcard_containment && sess.capture_star_arguments =>
+        {
+            return false;
+        }
+        // An unbounded wildcard parameter constrains nothing.
         (Star, _) | (_, Star) => return true,
         // `List<S>` is a `List<T>` only when `S = T`.
         (Invariant(s), Invariant(t)) => (*s, *t, Rel::Equal),
@@ -518,7 +546,7 @@ fn reduce_type_argument<'db>(
         {
             (*s, *t, Rel::Equal)
         }
-        _ if rel == Rel::Equal => return true,
+        _ if rel == Rel::Equal => return !options.strict_wildcard_containment,
         // `? extends T` contains both `S` and `? extends S` when `S <: T`.
         (Invariant(s) | Covariant(s), Covariant(t)) => (*s, *t, Rel::Subtype),
         // `? super T` contains both `S` and `? super S` when `T <: S`.

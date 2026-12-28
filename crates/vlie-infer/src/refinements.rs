@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+mod loops;
+pub(crate) use vlie_hir::LoopJump;
 mod writes;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -8,7 +10,7 @@ use smallvec::SmallVec;
 use vlie_hir::{BinaryOp, BindingId, Body, BodyScopes, Expr, ExprId, UnaryOp};
 pub(crate) use vlie_hir::{NarrowTarget, Narrowing};
 use vlie_salsa::Db;
-use vlie_types::{Type, TypeKind};
+use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
 use crate::subtype_checker::SubtypeChecker;
@@ -87,6 +89,13 @@ pub(crate) struct TypeRefinementMap<'db> {
     saved: Vec<RefinementLayer<'db>>,
     /// Active `try`/`catch`/`finally` refinement frames, innermost on top.
     try_stack: Vec<TryState<'db>>,
+    /// The facts only a non-null value of each Kotlin safe call `x?.f()`
+    /// proves, keyed by the outermost safe call of a chain: its selector ran
+    /// to its end, so what held there holds.
+    safe_call_facts: FxHashMap<ExprId<'db>, NarrowingVec<'db>>,
+    /// Active Kotlin loops and their reachable break and continue snapshots.
+    loop_frames: Vec<loops::LoopState<'db>>,
+    nonlocal_loop_jumps: FxHashMap<ExprId<'db>, Vec<vlie_hir::NonLocalLoopJump<'db>>>,
     /// The class view a narrowing's subtype check reads library classes
     /// through (ADR-0620).
     view: vlie_def::ClassViewKey<'db>,
@@ -98,6 +107,9 @@ impl<'db> TypeRefinementMap<'db> {
             layers: vec![RefinementLayer::default()],
             saved: Vec::new(),
             try_stack: Vec::new(),
+            safe_call_facts: FxHashMap::default(),
+            loop_frames: Vec::new(),
+            nonlocal_loop_jumps: FxHashMap::default(),
             view,
         }
     }
@@ -205,10 +217,13 @@ impl<'db> TypeRefinementMap<'db> {
     ) -> RefinementLayer<'db> {
         match else_layer {
             None => RefinementLayer::default(),
-            Some(else_l) if then_layer.unreachable => else_l.clone(),
-            Some(else_l) if else_l.unreachable => then_layer.clone(),
+            Some(else_l) if then_layer.unreachable && !else_l.unreachable => else_l.clone(),
+            Some(else_l) if else_l.unreachable && !then_layer.unreachable => then_layer.clone(),
             Some(else_l) => {
-                let mut merged = RefinementLayer::default();
+                let mut merged = RefinementLayer {
+                    unreachable: then_layer.unreachable && else_l.unreachable,
+                    ..RefinementLayer::default()
+                };
                 for (target, then_ns) in &then_layer.narrowings {
                     if let Some(else_ns) = else_l.narrowings.get(target) {
                         // Keep narrowings present in both branches.
@@ -286,6 +301,37 @@ impl<'db> TypeRefinementMap<'db> {
     pub(crate) fn join_saved(&mut self) {
         let entry = self.pop_saved();
         let joined = Self::merge_layers(&entry, self.layers.last());
+        self.replace_top(joined);
+    }
+
+    /// Fold the paths on which the next link of a safe-call chain doesn't run
+    /// into the saved ones, which leave the chain with the facts so far.
+    pub(crate) fn skip_safe_call_link(&mut self) {
+        let skipped = self.pop_saved();
+        self.push_saved(Self::merge_layers(&skipped, self.layers.last()));
+    }
+
+    /// Leave the safe call `call`: join its last selector's exit with the
+    /// paths that skipped a link, and keep the facts the join loses for
+    /// [`non_null_facts`].
+    pub(crate) fn join_safe_call(&mut self, call: ExprId<'db>) {
+        let skipped = self.pop_saved();
+        let ran = self.layers.last_mut().map(std::mem::take);
+        let joined = Self::merge_layers(&skipped, ran.as_ref());
+        let mut lost = NarrowingVec::new();
+        for (target, facts) in ran.into_iter().flat_map(|ran| ran.narrowings) {
+            let kept = joined.narrowings.get(&target);
+            for fact in facts {
+                if kept.is_none_or(|kept| !kept.contains(&fact)) {
+                    lost.push((target.clone(), fact));
+                }
+            }
+        }
+        if lost.is_empty() {
+            self.safe_call_facts.remove(&call);
+        } else {
+            self.safe_call_facts.insert(call, lost);
+        }
         self.replace_top(joined);
     }
 
@@ -373,6 +419,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// Enter `finally` with only the facts that hold across both normal
     /// completion and exceptional / early exits from the body and catches.
     pub(crate) fn begin_try_finally(&mut self) {
+        self.begin_loop_finally();
         debug_assert!(
             !self.try_stack.is_empty(),
             "begin_try_finally pairs with begin_try"
@@ -392,6 +439,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// `finally`.
     pub(crate) fn finish_try_finally(&mut self, finally_writes: &FxHashSet<NarrowTarget<'db>>) {
         let finally_exit = self.snapshot_top();
+        let depth = self.try_depth();
         debug_assert!(
             !self.try_stack.is_empty(),
             "finish_try_finally pairs with begin_try"
@@ -399,6 +447,7 @@ impl<'db> TypeRefinementMap<'db> {
         let Some(state) = self.try_stack.pop() else {
             return;
         };
+        self.finish_loop_try(depth, Some((&finally_exit, finally_writes)));
         if let Some(mut normal) = state.normal_exit {
             normal.clear_targets(finally_writes);
             normal.overlay(&finally_exit);
@@ -411,6 +460,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// Finish `try` with no `finally` clause using the joined normal exits of
     /// the body and non-diverging catches.
     pub(crate) fn finish_try_without_finally(&mut self) {
+        let depth = self.try_depth();
         debug_assert!(
             !self.try_stack.is_empty(),
             "finish_try_without_finally pairs with begin_try"
@@ -418,6 +468,7 @@ impl<'db> TypeRefinementMap<'db> {
         let Some(state) = self.try_stack.pop() else {
             return;
         };
+        self.finish_loop_try(depth, None);
         let exit = state.normal_exit.unwrap_or(state.finally_exceptional);
         self.replace_top(exit);
     }
@@ -434,8 +485,16 @@ fn apply_narrowing<'db>(
         // Kotlin has no denotable complement type. Keep any positive facts.
         Narrowing::IsNotType(_) | Narrowing::Null => ty,
         Narrowing::IsType(narrow_ty) => {
-            // If narrow_ty is a subtype of the current type, adopt it.
-            // Otherwise keep the intersection conceptually but use narrow_ty for display.
+            // Both components describe the same instance, so a non-null
+            // Kotlin type test or cast also makes the original type non-null.
+            let ty = if crate::kotlin_view::is_kotlin(view)
+                && narrow_ty.nullability(db) == vlie_types::Nullability::NotNull
+                && !crate::kotlin_view::holds_null(db, view, *narrow_ty)
+            {
+                crate::kotlin_view::non_null(db, view, ty)
+            } else {
+                ty
+            };
             let mut checker = SubtypeChecker::new(db, view);
             if checker.is_subtype(*narrow_ty, ty) {
                 *narrow_ty
@@ -452,7 +511,139 @@ fn apply_narrowing<'db>(
 }
 
 /// Facts established by one outcome of a boolean condition.
-type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
+pub(crate) type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
+
+/// The facts that hold once `expr` gave a non-null value: the place it names
+/// isn't null, the selector of a safe call ran, the operand of a safe cast
+/// `v as? T` gave a `T` (which proves the operand's own facts too), and any
+/// `returnsNotNull() implies` contract recorded on a call (or safe call) holds.
+/// The cast target refines only the place its operand reads. A cast of
+/// another cast result proves that result non-null.
+pub(crate) fn non_null_facts<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> NarrowingVec<'db> {
+    let body = &ctx.bwsm.body;
+    let mut facts = Vec::new();
+    let mut value = expr;
+    loop {
+        if let Some(contract) = ctx.call_contract_narrowings.get(&value) {
+            facts.extend(contract.on_not_null.iter().cloned());
+        }
+        if let Some(target) = resolve_narrow_target(ctx, value) {
+            facts.push((target, Narrowing::NotNull));
+            return facts;
+        }
+        match &body.exprs[value] {
+            Expr::SafeCall { call, .. } => {
+                if let Some(proved) = ctx.refinements.safe_call_facts.get(&value) {
+                    facts.extend(proved.iter().cloned());
+                }
+                if let Some(contract) = ctx.call_contract_narrowings.get(call) {
+                    facts.extend(contract.on_not_null.iter().cloned());
+                }
+                return facts;
+            }
+            Expr::Cast {
+                expr: operand,
+                safe: true,
+                ..
+            } => {
+                if let InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
+                    && !cast_ty.has_error(ctx.db)
+                    && let Some(target) = resolve_narrow_target(ctx, place_read(body, *operand))
+                {
+                    let narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, cast_ty);
+                    facts.push((target, Narrowing::IsType(narrowed)));
+                }
+                value = *operand;
+            }
+            _ => return facts,
+        }
+    }
+}
+
+/// Facts on a diverging Elvis continuation. Kotlin also keeps the fact
+/// from a safe cast of the source receiver if a selector writes that
+/// receiver, as in `SafeCastElvisWriteIsClean.kt`. The chain's recorded
+/// end facts still describe its other places. Follow only the original
+/// source for this additional fact, without replaying intermediate
+/// selectors' facts.
+pub(crate) fn elvis_non_null_facts<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> NarrowingVec<'db> {
+    let mut facts = non_null_facts(ctx, expr);
+    let body = &ctx.bwsm.body;
+    let mut source = expr;
+    let mut through_safe_call = false;
+    loop {
+        match &body.exprs[source] {
+            Expr::SafeCall { receiver, .. } => {
+                through_safe_call = true;
+                source = *receiver;
+            }
+            Expr::Cast {
+                expr: operand,
+                safe: true,
+                ..
+            } if matches!(
+                body.exprs[*operand],
+                Expr::SafeCall { .. } | Expr::Cast { safe: true, .. }
+            ) =>
+            {
+                source = *operand;
+            }
+            _ => break,
+        }
+    }
+    if through_safe_call && matches!(body.exprs[source], Expr::Cast { safe: true, .. }) {
+        for fact in non_null_facts(ctx, source) {
+            if !facts.contains(&fact) {
+                facts.push(fact);
+            }
+        }
+    }
+    facts
+}
+
+/// The facts that hold once `expr` gave a value of type `ty`, as a type test
+/// or a cast proves it: the place is a `ty`, and where `ty` has no null,
+/// those of [`non_null_facts`] that this doesn't imply.
+pub(crate) fn type_facts<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    ty: Type<'db>,
+) -> NarrowingVec<'db> {
+    let is_type =
+        |place| resolve_narrow_target(ctx, place).map(|target| (target, Narrowing::IsType(ty)));
+    if let Some(fact) = is_type(expr) {
+        return vec![fact];
+    }
+    let mut facts = if excludes_null(ctx, ty) {
+        non_null_facts(ctx, expr)
+    } else {
+        Vec::new()
+    };
+    facts.extend(is_type(place_read(&ctx.bwsm.body, expr)));
+    facts
+}
+
+/// Whether `ty` is known and none of its values is null.
+pub(crate) fn excludes_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    !ty.has_error(ctx.db)
+        && ty.nullability(ctx.db) == vlie_types::Nullability::NotNull
+        && !crate::kotlin_view::holds_null(ctx.db, ctx.view, ty)
+}
+
+/// The expression that reads the value of `expr`: the selector of a safe
+/// call, so `a?.b` reads the place `a.b`, else `expr` itself.
+pub(crate) fn place_read<'db>(body: &Body<'db>, expr: ExprId<'db>) -> ExprId<'db> {
+    match &body.exprs[expr] {
+        Expr::SafeCall { call, .. } => *call,
+        _ => expr,
+    }
+}
 
 /// Returns `(positive_narrowings, negative_narrowings)` where:
 /// - positive: apply in the then-branch (condition true)
@@ -483,18 +674,18 @@ pub(crate) fn extract_narrowings<'db>(
                 lhs,
                 rhs,
                 op: BinaryOp::And | BinaryOp::BitAnd,
-            } if !negated && on_true => {
-                pending.push((*rhs, false, true, false));
-                pending.push((*lhs, false, true, false));
+            } if (!negated && on_true) || (negated && on_false) => {
+                pending.push((*rhs, negated, !negated, negated));
+                pending.push((*lhs, negated, !negated, negated));
                 continue;
             }
             Expr::BinaryOp {
                 lhs,
                 rhs,
                 op: BinaryOp::Or | BinaryOp::BitOr,
-            } if !negated && on_false => {
-                pending.push((*rhs, false, false, true));
-                pending.push((*lhs, false, false, true));
+            } if (!negated && on_false) || (negated && on_true) => {
+                pending.push((*rhs, negated, negated, !negated));
+                pending.push((*lhs, negated, negated, !negated));
                 continue;
             }
             Expr::UnaryOp {
@@ -512,8 +703,11 @@ pub(crate) fn extract_narrowings<'db>(
         if !positive.is_empty() || !negative.is_empty() {
             let writes = collect_assigned_targets(ctx, id);
             if !writes.is_empty() {
-                positive.retain(|(target, _)| !writes.contains(target));
-                negative.retain(|(target, _)| !writes.contains(target));
+                let keeps_fact = |(target, _): &(NarrowTarget<'db>, Narrowing<'db>)| {
+                    !writes.iter().any(|written| target.is_within(written))
+                };
+                positive.retain(keeps_fact);
+                negative.retain(keeps_fact);
             }
         }
         let mut record = |target, fact, outcome| {
@@ -533,19 +727,20 @@ pub(crate) fn extract_narrowings<'db>(
             } => {
                 let ty = checked(id).unwrap_or_else(|| resolve_type_ref_impl(db, fim, target_type));
                 let matches = !(negated ^ inverted);
-                let mut record_test = |target: NarrowTarget<'db>| {
+                if let Some(binding) = binding {
                     // The two independent exits each own their copy of the target.
+                    let target = NarrowTarget::Local(*binding);
                     record(target.clone(), Narrowing::IsType(ty), matches);
                     record(target, Narrowing::IsNotType(ty), !matches);
-                };
-                if let Some(binding) = binding {
-                    record_test(NarrowTarget::Local(*binding));
                 }
                 // JLS 15.20.2 narrows only the pattern variable in Java.
-                if fim.language != vlie_common::Language::Java
-                    && let Some(target) = resolve_narrow_target(ctx, *expr)
-                {
-                    record_test(target);
+                if fim.language != vlie_common::Language::Java {
+                    for (target, fact) in type_facts(ctx, *expr, ty) {
+                        record(target, fact, matches);
+                    }
+                    if let Some(target) = resolve_narrow_target(ctx, place_read(body, *expr)) {
+                        record(target, Narrowing::IsNotType(ty), !matches);
+                    }
                 }
             }
             Expr::BinaryOp {
@@ -559,6 +754,26 @@ pub(crate) fn extract_narrowings<'db>(
                 } else if is_null_expr(*rhs, &body.exprs) {
                     *lhs
                 } else {
+                    if let Some((subject, expected_bool)) = match (
+                        bool_literal(*lhs, &body.exprs),
+                        bool_literal(*rhs, &body.exprs),
+                    ) {
+                        (Some(b), None) => Some((*rhs, b)),
+                        (None, Some(b)) => Some((*lhs, b)),
+                        _ => None,
+                    } {
+                        for (target, fact) in non_null_facts(ctx, subject) {
+                            record(target, fact, equal);
+                        }
+                        if is_non_null_bool(ctx, subject) {
+                            pending.push((subject, equal != expected_bool, on_true, on_false));
+                        } else if equal && on_true {
+                            pending.push((subject, !expected_bool, true, false));
+                        } else if !equal && on_false {
+                            pending.push((subject, expected_bool, false, true));
+                        }
+                        continue;
+                    }
                     // A value that equals a literal is no `null`.
                     let is_value = |operand: ExprId<'db>| {
                         matches!(
@@ -571,19 +786,50 @@ pub(crate) fn extract_narrowings<'db>(
                         (false, true) => *lhs,
                         _ => continue,
                     };
-                    if let Some(target) = resolve_narrow_target(ctx, subject) {
-                        record(target, Narrowing::NotNull, equal);
+                    for (target, fact) in non_null_facts(ctx, subject) {
+                        record(target, fact, equal);
                     }
                     continue;
                 };
+                for (target, fact) in non_null_facts(ctx, subject) {
+                    record(target, fact, !equal);
+                }
                 if let Some(target) = resolve_narrow_target(ctx, subject) {
-                    record(target.clone(), Narrowing::NotNull, !equal);
                     record(target, Narrowing::Null, equal);
+                }
+                if let Some(facts) = ctx.call_contract_narrowings.get(&subject) {
+                    for (target, narrowing) in &facts.on_null {
+                        record(target.clone(), narrowing.clone(), equal);
+                    }
+                }
+            }
+            Expr::Call { .. } => {
+                if let Some(facts) = ctx.call_contract_narrowings.get(&id) {
+                    for (target, narrowing) in &facts.on_true {
+                        record(target.clone(), narrowing.clone(), !negated);
+                    }
+                    for (target, narrowing) in &facts.on_false {
+                        record(target.clone(), narrowing.clone(), negated);
+                    }
+                }
+            }
+            Expr::SafeCall { call, .. } => {
+                // Reached when comparing a safe call against a boolean literal
+                // (`a?.f() == true` / `== false`), where the matching outcome
+                // (selected by the single active polarity `on_true != on_false`)
+                // proves the call's matching return contract.
+                if let Some(facts) = ctx.call_contract_narrowings.get(call) {
+                    for (target, narrowing) in &facts.on_true {
+                        record(target.clone(), narrowing.clone(), !negated);
+                    }
+                    for (target, narrowing) in &facts.on_false {
+                        record(target.clone(), narrowing.clone(), negated);
+                    }
                 }
             }
             Expr::NotNullAssert(inner) => {
-                if let Some(target) = resolve_narrow_target(ctx, *inner) {
-                    record(target, Narrowing::NotNull, !negated);
+                for (target, fact) in non_null_facts(ctx, *inner) {
+                    record(target, fact, !negated);
                 }
             }
             _ => {}
@@ -592,11 +838,37 @@ pub(crate) fn extract_narrowings<'db>(
     (positive, negative)
 }
 
-/// Resolve an expression to the local binding it references, handling both
-/// `Expr::LocalRef` and single-segment `Expr::Path` (via the scope tree).
-/// `scopes` is the tree as name resolution reads it, `InferenceContext::scopes`
-/// in a walk, or a Java name after an `if` that introduces nothing finds the
-/// pattern variable instead of the field it names.
+fn bool_literal<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -> Option<bool> {
+    match &exprs[expr_id] {
+        Expr::Literal(lit) => match lit.kind {
+            vlie_hir::LiteralKind::Bool(b) => Some(b),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether `expr` has a resolved, non-null Kotlin `Boolean` type (so a failed
+/// `== true` test guarantees `false`, and a failed `== false` test guarantees
+/// `true`).
+pub(crate) fn is_non_null_bool<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
+    let db = ctx.db;
+    matches!(
+        ctx.expr_ty(expr),
+        vlie_types::InferTy::Resolved(t)
+            if !t.has_error(db)
+                && t.nullability(db) == vlie_types::Nullability::NotNull
+                && crate::kotlin_view::primitive_of(db, t)
+                    == Some(vlie_types::PrimitiveType::Boolean)
+    )
+}
+
+/// Resolve an expression to the local binding it references directly against
+/// `scopes`, handling both `Expr::LocalRef` and single-segment `Expr::Path`.
+///
+/// Active inference walks resolve locals through
+/// [`crate::context::InferenceContext::resolve_local`] instead so conditional
+/// Java pattern scopes are judged on demand against the walk's live facts.
 pub(crate) fn resolve_local<'db>(
     expr_id: ExprId<'db>,
     body: &Body<'db>,

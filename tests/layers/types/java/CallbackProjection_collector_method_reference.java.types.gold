@@ -1,0 +1,27 @@
+## Source
+import java.util.*;
+import java.util.stream.*;
+
+class A {
+    static class M<T, X> extends ArrayList<X> {}
+    static <T> M<? extends Number, T> c() { return null; }
+    Object m(List<? extends Number> l) {
+        return l.stream().collect(Collectors.toCollection(A::c));
+    }
+}
+
+## Inference: A.c
+  157..162    " null"               Literal             Nothing!
+  150..163    " return null;"       Return              Nothing
+  148..165    " { return null; }"   Block               Unit
+
+## Inference: A.m
+  221..223    " l"                  Path                List<capture of Number!!>!
+  221..232    " l.stream()"         Call                Stream<capture of Number!!>!
+  241..251    "Collectors"          Path                Collectors
+  265..266    "A"                   Path                A
+  265..269    "A::c"                MethodRef           Supplier<M<out Number!, capture of Number!!>!>!
+  241..270    "Collectors.toCollection(A::c)"  Call                Collector<capture of Number!!, capture of Object!!, capture of M<out Number!, capture of Number!!>!!>!
+  221..271    " l.stream().collect(Collectors.toCollection(A::c))"  Call                M<capture of Number!!, capture of Number!!>!
+  206..272    ""                    Return              Nothing
+  204..278    " {"                  Block               Unit

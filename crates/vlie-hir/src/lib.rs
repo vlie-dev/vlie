@@ -25,6 +25,7 @@
 mod binding;
 mod bodies;
 mod call_labels;
+mod contracts;
 pub mod counters;
 mod def_id;
 mod expr;
@@ -36,13 +37,12 @@ pub use java_body_class_signature::{
     BodyClassSignaturePlace, BodyClassSignatureType, java_body_class_signatures,
 };
 pub use local_anon_lookup::{
-    anonymous_class_type_id, anonymous_member_type_index, body_class_type_id, class_type_params,
-    declaring_body, enclosing_anonymous_index, inner_class_type_id, inner_member_function,
-    inner_method_member, inner_method_owner_class, inner_method_type_params, is_inner_body_class,
-    is_local_or_anonymous, local_class_item, local_class_type_id, local_field_type_ref,
-    local_member_type_index, local_or_anon_member_field, local_or_anon_member_method,
-    local_or_anon_member_type, local_or_anon_members, local_or_anon_method_item,
-    local_or_anon_methods,
+    anonymous_class_type_id, body_class_type_id, class_type_params, declaring_body,
+    inner_class_type_id, inner_member_function, inner_method_member, inner_method_owner_class,
+    inner_method_type_params, is_inner_body_class, is_local_or_anonymous, local_class_item,
+    local_class_type_id, local_field_type_ref, local_or_anon_member_field,
+    local_or_anon_member_method, local_or_anon_member_type, local_or_anon_members,
+    local_or_anon_method_item, local_or_anon_methods,
 };
 pub use lower::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,
@@ -62,6 +62,7 @@ pub use bodies::{
     annotation_sites, class_init_property_values, declared_bodies, file_annotation_bodies,
     file_field_initializers, file_functions, inner_class_bodies,
 };
+pub use contracts::function_contract;
 pub use def_id::{DefId, DefKind, MemberId};
 pub use expr::{
     BinaryOp, ClassRefTarget, Expr, ForEachOp, FunctionSignature, Literal, LiteralKind,
@@ -69,8 +70,9 @@ pub use expr::{
 };
 pub use inference::{
     CompoundAssignOperator, ExprTypeMap, Facts, ImplicitParam, ImplicitReturnRead, InferenceExtras,
-    InferenceResult, LambdaReceiverEntry, NarrowRoot, NarrowTarget, Narrowing, PropertyReceiver,
-    SolvedTypeArgs, SparseKey, SparseMap, SparseSet, TypeName, TypeRefSource,
+    InferenceResult, LambdaReceiverEntry, LoopJump, NarrowRoot, NarrowTarget, Narrowing,
+    NonLocalLoopJump, PropertyReceiver, SolvedTypeArgs, SparseKey, SparseMap, SparseSet, TypeName,
+    TypeRefSource,
 };
 pub use pat::Pat;
 pub use scopes::{
@@ -513,7 +515,67 @@ pub struct Body<'db> {
     pub local_declarations: ArenaMap<BindingId<'db>, StmtId<'db>>,
 }
 
+/// How the selector of an [`Expr::SafeCall`] uses the value of its receiver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SafeSelector<'a, 'db> {
+    /// `x?.p`: a read of a member of `x`.
+    Property,
+    /// `x?.f(a)`: a call of a member of `x` with `args`.
+    Method { args: &'a [ExprId<'db>] },
+    /// `x?.(f)(a)`: a call named `invoke` on the value `function`. Its first
+    /// argument `receiver` is an [`Expr::NotNullAssert`] of `x`, and `args`
+    /// holds the others.
+    Invoke {
+        function: ExprId<'db>,
+        receiver: ExprId<'db>,
+        args: &'a [ExprId<'db>],
+    },
+}
+
 impl<'db> Body<'db> {
+    /// The shape of `call`, the selector of a safe call on `receiver`. `None`
+    /// when `call` has none of the shapes of [`SafeSelector`], or when an id
+    /// that decides the shape is outside [`Body::exprs`].
+    pub fn safe_selector(
+        &self,
+        receiver: ExprId<'db>,
+        call: ExprId<'db>,
+    ) -> Option<SafeSelector<'_, 'db>> {
+        let expr = |id: ExprId<'db>| {
+            let in_range = (id.into_raw().into_u32() as usize) < self.exprs.len();
+            in_range.then(|| &self.exprs[id])
+        };
+        match expr(call)? {
+            Expr::FieldAccess { receiver: read, .. } if *read == receiver => {
+                Some(SafeSelector::Property)
+            }
+            Expr::Call {
+                receiver: Some(target),
+                args,
+                ..
+            } if *target == receiver => Some(SafeSelector::Method { args }),
+            Expr::Call {
+                receiver: Some(function),
+                method_name,
+                args,
+                ..
+            } if method_name == "invoke" => {
+                let (&first, rest) = args.split_first()?;
+                match expr(first)? {
+                    Expr::NotNullAssert(passed) if *passed == receiver => {
+                        Some(SafeSelector::Invoke {
+                            function: *function,
+                            receiver: first,
+                            args: rest,
+                        })
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     /// The expressions evaluated from the top of the body, in order: each
     /// parameter's default value, then the body's own expression.
     pub fn roots(&self) -> impl Iterator<Item = ExprId<'db>> + '_ {
@@ -877,7 +939,7 @@ pub fn body_sites<'db>(db: &'db dyn vlie_salsa::Db, func: FunctionLoc<'db>) -> A
 
 /// Validate HIR arena consistency: every `ExprId`/`PatId`/`StmtId`/`BindingId`/`LabelId`
 /// referenced from any node must resolve within the corresponding arena, and every
-/// `Expr::SafeCall::call` must be an `Expr::Call` or `Expr::FieldAccess`.
+/// `Expr::SafeCall::call` must have one of the shapes of [`SafeSelector`].
 ///
 /// Intended for `cargo xtask corpus check` — not called in the real engine.
 /// Returns a list of human-readable violation strings; empty means the body is consistent.
@@ -1037,13 +1099,10 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
                 check_expr!(*receiver, ctx);
                 check_expr!(*call, ctx);
                 if (call.into_raw().into_u32() as usize) < body.exprs.len()
-                    && !matches!(
-                        body.exprs[*call],
-                        Expr::Call { .. } | Expr::FieldAccess { .. }
-                    )
+                    && body.safe_selector(*receiver, *call).is_none()
                 {
                     violations.push(format!(
-                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess"
+                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess on its receiver {receiver:?}, or an invoke call that passes it first"
                     ));
                 }
             }
@@ -1285,6 +1344,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
         return;
     };
     function_body::set_lru_capacity(db, cap);
+    contracts::set_memo_capacity(db, cap);
     body_sites::set_lru_capacity(db, cap);
     decl_name_ranges::set_lru_capacity(db, cap);
 }

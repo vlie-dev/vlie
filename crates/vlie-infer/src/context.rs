@@ -195,6 +195,29 @@ fn member_def_id<'db>(
     vlie_hir::DefId::new(kind)
 }
 
+/// Conditional narrowings implied by a Kotlin call's `returns(...) implies`
+/// contract, keyed by the call's `ExprId` on [`InferenceContext`].
+#[derive(Default)]
+pub(crate) struct CallContractNarrowings<'db> {
+    /// Facts implied when the call returns `true` (`returns(true) implies ...`).
+    pub(crate) on_true: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+    /// Facts implied when the call returns `false` (`returns(false) implies ...`).
+    pub(crate) on_false: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+    /// Facts implied when the call returns `null` (`returns(null) implies ...`).
+    pub(crate) on_null: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+    /// Facts implied when the call returns non-null (`returnsNotNull() implies ...`).
+    pub(crate) on_not_null: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+}
+
+impl<'db> CallContractNarrowings<'db> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.on_true.is_empty()
+            && self.on_false.is_empty()
+            && self.on_null.is_empty()
+            && self.on_not_null.is_empty()
+    }
+}
+
 /// Deferred lambda waiting for more type info before its body can be inferred.
 pub(crate) struct DeferredLambda<'db> {
     pub(crate) expr_id: ExprId<'db>,
@@ -236,9 +259,8 @@ pub(crate) struct LambdaReturnFrame<'db> {
     /// `(try_depth_at_return, refinement_snapshot)` for each local `return`
     /// targeting this callable.
     pub(crate) return_exits: Vec<(usize, crate::refinements::RefinementLayer<'db>)>,
-    /// Value types of each local `return` targeting this callable (`Unit` when
-    /// no value expression is written).
-    pub(crate) return_tys: Vec<InferTy<'db>>,
+    /// Each local return's value expression and type (`Unit` for a bare return).
+    pub(crate) returns: Vec<(Option<ExprId<'db>>, InferTy<'db>)>,
 }
 
 /// The receiver a Kotlin function literal's body has, and the literal.
@@ -550,10 +572,6 @@ pub(crate) struct InferenceContext<'db> {
     /// The syntax sites of `bwsm`, read on the first [`Self::sites`] call, so
     /// a walk that reports nothing at a site never records them (ADR-0862).
     sites: OnceCell<Arc<vlie_hir::BodySites<'db>>>,
-    /// The scope tree as name resolution reads it, when it differs from
-    /// `bwsm.scopes`; computed on the first [`Self::scopes`] call, since a
-    /// body whose walk reads no local never needs it.
-    scopes_in_force: OnceCell<Option<vlie_hir::BodyScopes<'db>>>,
     /// The owners of the type variables rigid in `func`, computed on the
     /// first `walk::resolve::rigid_type_param_owners` call: they depend on
     /// `func` alone, which a context never changes.
@@ -695,6 +713,9 @@ pub(crate) struct InferenceContext<'db> {
     /// In Java, each operand of a conditional argument is one too
     /// (`add_conditional_operands`).
     pub(crate) call_arguments: FxHashSet<ExprId<'db>>,
+    /// Kotlin arguments whose enclosing call has a postponed-atom continuation.
+    /// Constructor and anonymous object creation steps do not resume atoms.
+    pub(crate) kotlin_resumable_arguments: FxHashSet<ExprId<'db>>,
     /// The type of each Java cast whose operand is a call, by that call: the
     /// result a signature-polymorphic invocation takes there (JLS 15.12.3).
     /// It never constrains generic inference through the expected-type stack.
@@ -761,6 +782,16 @@ pub(crate) struct InferenceContext<'db> {
     /// `inline` function that is neither `noinline` nor `crossinline`. A
     /// smart cast in one stays as stable as around the call (K17005).
     pub(crate) in_place_closures: FxHashSet<ExprId<'db>>,
+    /// Direct lambda arguments visited inside a Kotlin loop. Their calls
+    /// resolve after the lambda bodies, so a non-local jump records the
+    /// crossed literals and checks them once the call completes.
+    pub(crate) loop_lambda_args: FxHashSet<ExprId<'db>>,
+    /// The loop lambda arguments whose resolved parameters allow non-local
+    /// jumps at the file's language level.
+    pub(crate) inline_loop_lambdas: FxHashSet<ExprId<'db>>,
+    /// Conditional narrowings recorded for Kotlin calls whose callee carries
+    /// `returns(true | false | null)` or `returnsNotNull()` contract effects.
+    pub(crate) call_contract_narrowings: FxHashMap<ExprId<'db>, CallContractNarrowings<'db>>,
     /// The smart-cast facts in force where each Kotlin call with arguments
     /// reads its callee: after its receiver, before its arguments, whose own
     /// casts and writes don't reach the callee.
@@ -775,9 +806,9 @@ pub(crate) struct InferenceContext<'db> {
     /// unrelated call, or returned from the lambda) — anything containing
     /// `Postponed` that is *not* in this set is an escape.
     pub(crate) postponed_consumed_args: FxHashSet<ExprId<'db>>,
-    /// The inference problem of each Java generic call in argument position
-    /// whose target is not yet a proper type, which the enclosing invocation
-    /// solves jointly with its own (JLS 18.5.2, ADR-0611).
+    /// The inference problem of each generic call in argument or lambda-result
+    /// position whose target is not yet proper. The enclosing invocation joins
+    /// its bounds before completing the candidate (SPC-0550).
     ///
     /// A poly invocation has no standalone type: `instanceOf(A.class)` is an
     /// `instanceOf` of any supertype of `A`, and which one belongs to the
@@ -786,6 +817,13 @@ pub(crate) struct InferenceContext<'db> {
     /// here; the enclosing call's solve adds its variables and bounds to its
     /// own and then re-types the argument against the parameter it solved.
     pub(crate) nested_calls: FxHashMap<ExprId<'db>, crate::walk::NestedCall<'db>>,
+    /// Kotlin nested calls' uninformed variables, diagnosed after completion.
+    pub(crate) kotlin_nested_no_information:
+        FxHashMap<ExprId<'db>, Vec<(usize, smol_str::SmolStr)>>,
+    /// Pending Kotlin nested calls and the facts at their argument site.
+    pub(crate) kotlin_suspended: FxHashMap<ExprId<'db>, crate::refinements::RefinementLayer<'db>>,
+    /// Result expressions of attributed Kotlin lambdas with an open nested call.
+    pub(crate) kotlin_joined_lambda_results: FxHashMap<ExprId<'db>, Vec<Option<ExprId<'db>>>>,
     /// Each Java method reference in argument position that elides its type
     /// arguments and denotes a generic method whose return type names its own
     /// type parameters, by the method it denotes: the enclosing invocation
@@ -847,6 +885,11 @@ impl<'db> InferenceContext<'db> {
     /// library class from the copy its classpath gives first (ADR-0571).
     pub(crate) fn type_decl(&self, tid: TypeId<'_>) -> Arc<vlie_def::TypeDecl> {
         vlie_def::type_decl_in(self.db, self.view, tid)
+    }
+
+    /// The direct supertypes of `tid` as this body's file reads them.
+    pub(crate) fn supertypes_of(&self, tid: TypeId<'db>) -> vlie_def::DirectSupertypes<'db> {
+        vlie_resolve::direct_supertypes_in(self.db, self.view, tid)
     }
 
     /// The rule deciding which interfaces a lambda or method reference of
@@ -1015,8 +1058,22 @@ impl<'db> InferenceContext<'db> {
                 _ => Vec::new(),
             })
             .collect();
-        let mut lambda_results = lambda_result_expressions(&bwsm.body);
-        if file_import_map.language == vlie_common::Language::Java {
+        let java = file_import_map.language == vlie_common::Language::Java;
+        let kotlin_resumable_arguments = if java {
+            FxHashSet::default()
+        } else {
+            bwsm.body
+                .exprs
+                .iter()
+                .filter_map(|(_, expr)| match expr {
+                    vlie_hir::Expr::Call { args, .. } => Some(args.iter().copied()),
+                    _ => None,
+                })
+                .flatten()
+                .collect()
+        };
+        let mut lambda_results = lambda_result_expressions(&bwsm.body, !java);
+        if java {
             add_poly_operands(&bwsm.body, &mut call_arguments);
             add_poly_operands(&bwsm.body, &mut lambda_results);
         }
@@ -1064,7 +1121,6 @@ impl<'db> InferenceContext<'db> {
             func,
             bwsm,
             sites: OnceCell::new(),
-            scopes_in_force: OnceCell::new(),
             rigid_owners: OnceCell::new(),
             file_import_map,
             table,
@@ -1108,6 +1164,7 @@ impl<'db> InferenceContext<'db> {
             call_receivers,
             assigned_variables,
             call_arguments,
+            kotlin_resumable_arguments,
             polymorphic_cast_targets: FxHashMap::default(),
             lambda_results,
             captured_mutable_locals,
@@ -1119,9 +1176,15 @@ impl<'db> InferenceContext<'db> {
             open_calls: FxHashSet::default(),
             in_place_lambdas: FxHashMap::default(),
             in_place_closures: FxHashSet::default(),
+            loop_lambda_args: FxHashSet::default(),
+            inline_loop_lambdas: FxHashSet::default(),
+            call_contract_narrowings: FxHashMap::default(),
             callee_facts: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
+            kotlin_nested_no_information: FxHashMap::default(),
+            kotlin_suspended: FxHashMap::default(),
+            kotlin_joined_lambda_results: FxHashMap::default(),
             nested_method_refs: FxHashMap::default(),
             formal_fits: std::cell::RefCell::default(),
             attributed_lambdas: FxHashMap::default(),
@@ -1145,26 +1208,69 @@ impl<'db> InferenceContext<'db> {
         &self.file_import_map
     }
 
-    /// The body's scope tree as name resolution reads it, with each Java
-    /// pattern scope whose statement introduces nothing emptied
-    /// ([`vlie_resolve::completion::scopes_in_force`]). Every walk of the
-    /// scope tree reads this one, so a name after an `if` that introduces
-    /// nothing never finds the pattern variable.
-    pub(crate) fn scopes(&self) -> &vlie_hir::BodyScopes<'db> {
-        self.scopes_in_force
-            .get_or_init(|| {
-                match vlie_resolve::completion::scopes_in_force(
+    /// Live resolution facts for the body currently being inferred: answers
+    /// `switch_is_enhanced` for `self.func` from the selector types already
+    /// inferred in lexical order (without re-entering the `inference` Salsa
+    /// query), and reads enclosing creating bodies through `inference_cyclic`.
+    pub(crate) fn resolution_facts(&self) -> crate::resolution_facts::WalkFacts<'_, 'db> {
+        crate::resolution_facts::WalkFacts::new(self)
+    }
+
+    /// Evaluate a Java compile-time constant expression under the walk's live
+    /// [`Self::resolution_facts`] so pattern bindings introduced after enhanced
+    /// switches shadow constant fields of the same name.
+    pub(crate) fn constant_value(
+        &self,
+        expr: ExprId<'db>,
+    ) -> Option<vlie_types::constant::Constant> {
+        vlie_resolve::constant::constant_value_with(
+            self.db,
+            self.func,
+            &self.bwsm,
+            &self.file_import_map,
+            expr,
+            &self.resolution_facts(),
+        )
+    }
+
+    /// Whether a Java switch case guard restricts the case under the walk's
+    /// live [`Self::resolution_facts`].
+    pub(crate) fn is_restricting_guard(&self, guard: Option<ExprId<'db>>) -> bool {
+        vlie_resolve::constant::is_restricting_guard_with(
+            self.db,
+            self.func,
+            &self.bwsm,
+            &self.file_import_map,
+            guard,
+            &self.resolution_facts(),
+        )
+    }
+
+    /// Resolve `expr` to the local binding it references, checking JLS 6.3.2
+    /// pattern introductions against the live switches already inferred.
+    pub(crate) fn resolve_local(&self, expr: ExprId<'db>) -> Option<BindingId<'db>> {
+        match &self.bwsm.body.exprs[expr] {
+            vlie_hir::Expr::LocalRef(b) => Some(*b),
+            vlie_hir::Expr::Path(p) if p.segments.len() == 1 => {
+                let scope = self.bwsm.scopes.scope_of(expr);
+                let facts = self.resolution_facts();
+                let is_enhanced = |switch| {
+                    vlie_resolve::ResolutionFacts::switch_is_enhanced(
+                        &facts, self.db, self.func, switch,
+                    )
+                };
+                vlie_resolve::completion::local_named_in_force(
                     self.db,
                     &self.file_import_map,
                     self.func,
                     &self.bwsm,
-                ) {
-                    std::borrow::Cow::Borrowed(_) => None,
-                    std::borrow::Cow::Owned(scopes) => Some(scopes),
-                }
-            })
-            .as_ref()
-            .unwrap_or(&self.bwsm.scopes)
+                    scope,
+                    &p.segments[0],
+                    &is_enhanced,
+                )
+            }
+            _ => None,
+        }
     }
 
     /// The InferTy already recorded for `id` by the non-recursive walk, or the
@@ -1533,6 +1639,27 @@ impl<'db> InferenceContext<'db> {
     /// Consume the context, run fixup, and produce the final `InferenceResult`.
     pub(crate) fn fixup(mut self) -> InferenceResult<'db> {
         let db = self.db;
+        let mut missing_nested: Vec<_> = std::mem::take(&mut self.kotlin_nested_no_information)
+            .into_iter()
+            .collect();
+        missing_nested.sort_by_key(|(expr, _)| expr.into_raw().into_u32());
+        for (expr, missing) in missing_nested {
+            let solved = self.in_progress.method_type_args.get(&expr);
+            for (index, name) in missing {
+                if solved
+                    .and_then(|(_, types)| types.get(index))
+                    .is_none_or(|ty| ty.has_error(db))
+                {
+                    self.in_progress
+                        .diagnostics
+                        .push(vlie_common::Diagnostic::with_args(
+                            vlie_common::DiagnosticKind::KNoInformationForTypeParameter,
+                            self.expr_diagnostic_range(expr),
+                            [name],
+                        ));
+                }
+            }
+        }
         let mut expr_types: Vec<Option<Type<'db>>> = vec![None; self.bwsm.body.exprs.len()];
 
         // A deferred lambda's own body (`infer_lambda_deferred`, Phase 2 of
@@ -1952,6 +2079,7 @@ impl<'db> InferenceContext<'db> {
                     .map(|(lambda, _)| lambda)
                     .collect(),
             ),
+            nonlocal_loop_jumps: self.refinements.into_nonlocal_loop_jumps(),
             record_component_types: SparseMap::from_entries(
                 self.record_component_types
                     .into_iter()
@@ -2390,7 +2518,10 @@ pub(crate) fn switch_results<'db>(
 
 /// The result expressions of every lambda in the body, excluding returns
 /// belonging to nested lambdas.
-fn lambda_result_expressions<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<ExprId<'db>> {
+fn lambda_result_expressions<'db>(
+    body: &vlie_hir::Body<'db>,
+    kotlin: bool,
+) -> FxHashSet<ExprId<'db>> {
     use vlie_hir::{Expr, HirNode, each_child};
     let mut results = FxHashSet::default();
     for (_, e) in body.exprs.iter() {
@@ -2403,6 +2534,16 @@ fn lambda_result_expressions<'db>(body: &vlie_hir::Body<'db>) -> FxHashSet<ExprI
         if !matches!(body.exprs[*lambda_body], Expr::Block { .. }) {
             results.insert(*lambda_body);
             continue;
+        }
+        if kotlin {
+            let mut tail = *lambda_body;
+            while let Expr::Block {
+                tail: Some(next), ..
+            } = body.exprs[tail]
+            {
+                tail = next;
+            }
+            results.insert(tail);
         }
         let mut work = vec![HirNode::Expr(*lambda_body)];
         while let Some(node) = work.pop() {
@@ -3008,10 +3149,8 @@ fn resolve_nested_in_lexical_scope<'db>(
         if let Some(tid) = vlie_hir::local_or_anon_member_type(db, o, name) {
             return Some(tid);
         }
-        match vlie_def::resolve_nested_type_in(db, view, o, name) {
-            vlie_def::NestedLookup::Declared(tid)
-            | vlie_def::NestedLookup::Inherited { type_id: tid, .. } => return Some(tid),
-            vlie_def::NestedLookup::Absent => {}
+        if let Some(tid) = vlie_resolve::resolve_nested_type_in(db, view, o, name).type_id() {
+            return Some(tid);
         }
         // Strictly shrinks the class path each step, so this terminates.
         let fqn = o.fqn(db);
@@ -3081,11 +3220,7 @@ fn member_type_path<'a, 'db>(
 ) -> Option<vlie_salsa::TypeId<'db>> {
     let mut current = start;
     for seg in segments {
-        current = match vlie_def::resolve_nested_type_in(db, view, current, seg.as_str()) {
-            vlie_def::NestedLookup::Declared(child)
-            | vlie_def::NestedLookup::Inherited { type_id: child, .. } => child,
-            vlie_def::NestedLookup::Absent => return None,
-        };
+        current = crate::supertypes::nested_type_in(db, view, current, seg.as_str())?;
     }
     Some(current)
 }
@@ -3121,8 +3256,93 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
     enclosing: EnclosingTypeParams<'_, 'db>,
     local_lookup: LocalTypeLookup<'_, 'db>,
 ) -> Type<'db> {
+    resolve_signature_type_ref(
+        db,
+        SignatureTypeScope {
+            view: view_of_import_map(db, file_import_map),
+            imports: Some(file_import_map),
+            local_lookup,
+        },
+        type_ref,
+        type_param_names,
+        owner,
+        enclosing,
+    )
+}
+
+/// Resolve a class-file signature in the reading class view. Its class names
+/// are qualified and do not depend on a source file's imports.
+pub(crate) fn resolve_classfile_type_ref<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    type_ref: &vlie_def::TypeRef,
+    type_param_names: &[(&str, u16)],
+    owner: vlie_salsa::TypeId<'db>,
+    enclosing: EnclosingTypeParams<'_, 'db>,
+) -> Type<'db> {
+    resolve_signature_type_ref(
+        db,
+        SignatureTypeScope {
+            view,
+            imports: None,
+            local_lookup: None,
+        },
+        type_ref,
+        type_param_names,
+        owner,
+        enclosing,
+    )
+}
+
+#[derive(Clone, Copy)]
+struct SignatureTypeScope<'a, 'db> {
+    view: vlie_def::ClassViewKey<'db>,
+    imports: Option<&'a FileImportMap<'db>>,
+    local_lookup: LocalTypeLookup<'a, 'db>,
+}
+
+/// Resolve the fully qualified name of a bytecode signature. Its qualifier
+/// can contain both the package and enclosing classes.
+fn qualified_signature_type_id<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    qualifier: &[vlie_def::Name],
+    name: &vlie_def::Name,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let parts: Vec<_> = qualifier.iter().chain([name]).collect();
+    for split in (0..parts.len()).rev() {
+        let package = parts[..split]
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(".");
+        let Some(class) =
+            vlie_def::resolve_type_id_in_view(db, view, &package, parts[split].as_str())
+        else {
+            continue;
+        };
+        if let Some(resolved) =
+            member_type_path(db, view, class, parts[split + 1..].iter().copied())
+        {
+            return Some(resolved);
+        }
+    }
+    None
+}
+
+fn resolve_signature_type_ref<'db>(
+    db: &'db dyn Db,
+    scope: SignatureTypeScope<'_, 'db>,
+    type_ref: &vlie_def::TypeRef,
+    type_param_names: &[(&str, u16)],
+    owner: vlie_salsa::TypeId<'db>,
+    enclosing: EnclosingTypeParams<'_, 'db>,
+) -> Type<'db> {
     use vlie_def::TypeRef;
-    let view = view_of_import_map(db, file_import_map);
+    let view = scope.view;
+    let local_lookup = scope.local_lookup;
+    let resolve =
+        |r: &TypeRef| resolve_signature_type_ref(db, scope, r, type_param_names, owner, enclosing);
     match type_ref {
         TypeRef::Named {
             qualifier,
@@ -3175,145 +3395,105 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
             // A local class declared in the enclosing body is the innermost
             // naming scope there is (JLS §6.5.5.1), so it is consulted before
             // the enclosing class's nested types and before imports.
-            let local_hit = match body_name {
-                Some(BodyTypeName::Class(tid)) => Some(tid),
-                _ => None,
-            };
-            if local_hit.is_none()
-                && let Some(aliased) = expand_member_alias(
-                    db,
-                    file_import_map,
-                    enclosing.map_or(owner, |(_, o)| o),
-                    type_ref,
-                )
-            {
-                return resolve_type_ref_with_type_params_scoped(
-                    db,
-                    file_import_map,
-                    &aliased,
-                    type_param_names,
-                    owner,
-                    enclosing,
-                    local_lookup,
-                );
-            }
-            let nested = local_hit.or_else(|| {
-                qualifier
-                    .is_empty()
-                    .then(|| enclosing.map(|(_, o)| o))
-                    .flatten()
-                    .and_then(|o| resolve_nested_in_lexical_scope(db, view, o, name.as_str()))
-            });
-            if nested.is_none()
-                && qualifier.is_empty()
-                && type_args.is_empty()
-                && let Some(tp) = enclosing_class_type_param(
-                    db,
-                    view,
-                    enclosing.map(|(_, o)| o).unwrap_or(owner),
-                    name.as_str(),
-                    *nullable,
-                )
-            {
-                return tp;
-            }
-            if nested.is_none()
-                && let Some(aliased) =
-                    vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
-            {
-                return resolve_type_ref_with_type_params_scoped(
-                    db,
-                    file_import_map,
-                    &aliased,
-                    type_param_names,
-                    owner,
-                    enclosing,
-                    local_lookup,
-                );
-            }
-            let type_id = nested.or_else(|| {
-                vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(|| {
-                    enclosing
-                        .map(|(_, o)| o)
-                        .into_iter()
-                        .chain([owner])
-                        .find_map(|o| {
-                            resolve_qualified_in_lexical_scope(
+            let type_id = if let Some(file_import_map) = scope.imports {
+                let local_hit = match body_name {
+                    Some(BodyTypeName::Class(tid)) => Some(tid),
+                    _ => None,
+                };
+                if local_hit.is_none()
+                    && let Some(aliased) = expand_member_alias(
+                        db,
+                        file_import_map,
+                        enclosing.map_or(owner, |(_, o)| o),
+                        type_ref,
+                    )
+                {
+                    return resolve(&aliased);
+                }
+                let nested = local_hit.or_else(|| {
+                    qualifier
+                        .is_empty()
+                        .then(|| enclosing.map(|(_, o)| o))
+                        .flatten()
+                        .and_then(|o| resolve_nested_in_lexical_scope(db, view, o, name.as_str()))
+                });
+                if nested.is_none()
+                    && qualifier.is_empty()
+                    && type_args.is_empty()
+                    && let Some(tp) = enclosing_class_type_param(
+                        db,
+                        view,
+                        enclosing.map(|(_, o)| o).unwrap_or(owner),
+                        name.as_str(),
+                        *nullable,
+                    )
+                {
+                    return tp;
+                }
+                if nested.is_none()
+                    && let Some(aliased) =
+                        vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
+                {
+                    return resolve(&aliased);
+                }
+                let qualified_local = (!qualifier.is_empty())
+                    .then(|| {
+                        let head = qualifier.first()?;
+                        match local_lookup?(head.as_str())? {
+                            BodyTypeName::Class(start) => member_type_path(
                                 db,
-                                file_import_map,
                                 view,
-                                o,
-                                type_ref,
-                                qualifier,
-                                name,
-                            )
-                        })
+                                start,
+                                qualifier[1..].iter().chain([name]),
+                            ),
+                            BodyTypeName::TypeVariable { .. } => None,
+                        }
+                    })
+                    .flatten();
+                nested.or(qualified_local).or_else(|| {
+                    vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(
+                        || {
+                            enclosing
+                                .map(|(_, o)| o)
+                                .into_iter()
+                                .chain([owner])
+                                .find_map(|o| {
+                                    resolve_qualified_in_lexical_scope(
+                                        db,
+                                        file_import_map,
+                                        view,
+                                        o,
+                                        type_ref,
+                                        qualifier,
+                                        name,
+                                    )
+                                })
+                        },
+                    )
                 })
-            });
+            } else {
+                qualified_signature_type_id(db, view, qualifier, name)
+            };
             match type_id {
                 Some(tid) => {
-                    let resolve_arg = |a: &TypeRef| {
-                        resolve_type_arg_with_type_params_scoped(
-                            db,
-                            file_import_map,
-                            a,
-                            type_param_names,
-                            owner,
-                            enclosing,
-                            local_lookup,
-                        )
-                    };
+                    let resolve_arg = |a: &TypeRef| resolve_signature_type_arg(a, &resolve);
                     let args: Box<[TypeArg<'db>]> = type_args.iter().map(resolve_arg).collect();
                     let lexical = enclosing.map(|(_, o)| o).unwrap_or(owner);
                     let outer =
-                        enclosing_type_of_ref(db, view, tid, type_ref, Some(lexical), &|q| {
-                            resolve_type_ref_with_type_params_scoped(
-                                db,
-                                file_import_map,
-                                q,
-                                type_param_names,
-                                owner,
-                                enclosing,
-                                local_lookup,
-                            )
-                        });
+                        enclosing_type_of_ref(db, view, tid, type_ref, Some(lexical), &resolve);
                     class_type(db, tid, args, outer, *nullable)
                 }
                 None => Type::new_error(db),
             }
         }
         TypeRef::Array { element, nullable } => {
-            let elem_ty = resolve_type_ref_with_type_params_scoped(
-                db,
-                file_import_map,
-                element,
-                type_param_names,
-                owner,
-                enclosing,
-                local_lookup,
-            );
+            let elem_ty = resolve(element);
             Type::new(db, TypeKind::Array(elem_ty), *nullable)
         }
-        TypeRef::Annotated { inner, .. } => resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            inner,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        ),
+        TypeRef::Annotated { inner, .. } => resolve(inner),
         TypeRef::DefinitelyNonNull(inner) => {
-            let ty = resolve_type_ref_with_type_params_scoped(
-                db,
-                file_import_map,
-                inner,
-                type_param_names,
-                owner,
-                enclosing,
-                local_lookup,
-            );
-            crate::kotlin_view::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
+            let ty = resolve(inner);
+            crate::kotlin_view::definitely_non_null(db, view, ty)
         }
         TypeRef::Function {
             context,
@@ -3323,41 +3503,10 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
             receiver,
             nullable,
         } => {
-            let receiver_ty = receiver.as_deref().map(|r| {
-                resolve_type_ref_with_type_params_scoped(
-                    db,
-                    file_import_map,
-                    r,
-                    type_param_names,
-                    owner,
-                    enclosing,
-                    local_lookup,
-                )
-            });
-            let params_ty: Box<[Type<'db>]> = context
-                .iter()
-                .chain(params.iter())
-                .map(|p| {
-                    resolve_type_ref_with_type_params_scoped(
-                        db,
-                        file_import_map,
-                        p,
-                        type_param_names,
-                        owner,
-                        enclosing,
-                        local_lookup,
-                    )
-                })
-                .collect();
-            let ret_ty = resolve_type_ref_with_type_params_scoped(
-                db,
-                file_import_map,
-                ret,
-                type_param_names,
-                owner,
-                enclosing,
-                local_lookup,
-            );
+            let receiver_ty = receiver.as_deref().map(&resolve);
+            let params_ty: Box<[Type<'db>]> =
+                context.iter().chain(params.iter()).map(&resolve).collect();
+            let ret_ty = resolve(ret);
             Type::new(
                 db,
                 TypeKind::Function {
@@ -3404,25 +3553,15 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
         // Each type of an intersection sees the same type parameters, so
         // `N extends Node & Generic<N>` names `N` in its second bound.
         TypeRef::Intersection(parts) => {
-            let tys: Box<[Type<'db>]> = parts
-                .iter()
-                .map(|p| {
-                    resolve_type_ref_with_type_params_scoped(
-                        db,
-                        file_import_map,
-                        p,
-                        type_param_names,
-                        owner,
-                        enclosing,
-                        local_lookup,
-                    )
-                })
-                .collect();
+            let tys: Box<[Type<'db>]> = parts.iter().map(&resolve).collect();
             Type::new(db, TypeKind::Intersection(tys), Nullability::Unknown)
         }
-        TypeRef::Primitive(_) | TypeRef::Wildcard { .. } | TypeRef::Error => {
-            resolve_type_ref_impl(db, file_import_map, type_ref)
-        }
+        TypeRef::Primitive(p) => primitive_type(db, *p),
+        TypeRef::Wildcard { .. } => scope.imports.map_or_else(
+            || Type::new_error(db),
+            |imports| resolve_type_ref_impl(db, imports, type_ref),
+        ),
+        TypeRef::Error => Type::new_error(db),
     }
 }
 
@@ -3449,55 +3588,21 @@ pub(crate) fn resolve_type_arg<'db>(
     }
 }
 
-/// Like `resolve_type_arg` but also substitutes method/class type-param names
-/// with `TypeKind::TypeParam` placeholders for generic method resolution.
-///
-/// Used inside `resolve_type_ref_with_type_params` so that wildcard variance in
-/// nested type positions (e.g. `List<? extends T>` as a method return type) is
-/// preserved alongside type-param substitution.
-pub(crate) fn resolve_type_arg_with_type_params_scoped<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
+/// Preserve wildcard variance while resolving a signature's type arguments.
+pub(crate) fn resolve_signature_type_arg<'db>(
     type_ref: &vlie_def::TypeRef,
-    type_param_names: &[(&str, u16)],
-    owner: vlie_salsa::TypeId<'db>,
-    enclosing: EnclosingTypeParams<'_, 'db>,
-    local_lookup: LocalTypeLookup<'_, 'db>,
+    resolve: &impl Fn(&vlie_def::TypeRef) -> Type<'db>,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
     match type_ref.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),
-        } => TypeArg::Covariant(resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            t,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        )),
+        } => TypeArg::Covariant(resolve(t)),
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Super, t)),
-        } => TypeArg::Contravariant(resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            t,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        )),
-        other => TypeArg::Invariant(resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            other,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        )),
+        } => TypeArg::Contravariant(resolve(t)),
+        other => TypeArg::Invariant(resolve(other)),
     }
 }
 

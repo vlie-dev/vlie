@@ -523,8 +523,14 @@ fn a_warm_document_check_does_not_execute_memoized_analysis_stages() {
         let stages = Stages::default();
         let subscriber = tracing_subscriber::registry().with(stages.clone());
         tracing::subscriber::with_default(subscriber, || {
-            let check =
-                || vlie_lsp::diagnostics::file_diagnostics(db.db(), &[file], Default::default());
+            let check = || {
+                vlie_lsp::diagnostics::file_diagnostics(
+                    db.db(),
+                    &[file],
+                    Default::default(),
+                    &vlie_lsp::server::UriMapper::default(),
+                )
+            };
             let first = check();
             assert!(stages.0.lock().iter().any(|stage| stage == "inference"));
             stages.0.lock().clear();

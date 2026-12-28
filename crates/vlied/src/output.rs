@@ -8,6 +8,7 @@
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
+mod baseline;
 mod fix_lines;
 mod gitlab;
 pub mod limit;
@@ -22,6 +23,7 @@ use vlie_parser::LineIndex;
 
 use crate::{FileDiagnostic, WatchOptions};
 
+pub use self::baseline::suppress_baseline;
 pub use self::gitlab::format as format_gitlab;
 
 /// A diagnostic with its file-relative position resolved to 0-indexed line

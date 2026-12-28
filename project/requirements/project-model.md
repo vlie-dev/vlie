@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: project-model
-revised: 2026-12-26
+revised: 2026-12-28
 ---
 
 # Project Model requirements
@@ -25,7 +25,7 @@ workspace-trust refusal from diagnostic findings and other errors.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-28
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/vlie-project/src/sync/hashes.rs,
@@ -34,7 +34,7 @@ workspace-trust refusal from diagnostic findings and other errors.
   crates/vlie-project/tests/it/snapshot.rs,
   crates/vlie-project/tests/it/concurrency.rs,
   crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/trust_cli.rs,
-  tests/it/smoke.rs, tests/it/daemon/mcp.rs]
+  tests/it/sync_cli.rs, tests/it/smoke.rs, tests/it/daemon/mcp.rs]
 
 When a trusted workspace's build files have changed since its last sync,
 a CLI or MCP call MUST synchronize the project model before answering,
@@ -515,7 +515,7 @@ diagnostics.
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java,
   crates/vlie-def/src/decl_queries.rs,
   tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
-  crates/vlie-def/src/canonical.rs,
+  crates/vlie-resolve/tests/patched_classes.rs,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java]
 
 The JDK classes, members and annotations a compilation that compiles
@@ -544,7 +544,7 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - tests:
   [tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
-  crates/vlie-def/src/canonical.rs]
+  crates/vlie-resolve/tests/patched_classes.rs]
 
 A class an archive of a compilation's `--patch-module` holds MUST be the
 copy that compilation reads, before its platform's copy of the same
@@ -888,3 +888,66 @@ writes each module's dependency tree, which resolves no archive. That
 one more run resolves each module's transitive classpath, and reactor
 siblings are module edges, never resolved as artifacts, so an unbuilt
 sibling SNAPSHOT never drops a module's transitive jars.
+
+## REQ-9519
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+`vlie sync` MUST import a Bazel workspace's Java and Kotlin targets by
+running Bazel with an aspect, leaving build resolution to Bazel, and
+write the resulting targets to `.vlie/project.json` in the same project
+model used for Maven and Gradle.
+
+Vlie MUST NOT parse `BUILD` files directly to resolve a Bazel project
+model, because static parsing misses macros, generated sources, and
+toolchain-provided compiler options.
+
+## REQ-9520
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+For each imported Bazel Java or Kotlin target, the synced project model
+MUST record the sources, class paths, compiler options, generated
+sources, and annotation processors that Bazel passes to `javac` and
+`kotlinc`.
+
+Recording the exact compiler inputs that Bazel constructs ensures Vlie
+analyzes each target against the same sources, dependencies, generated
+code, and compiler flags that the build itself compiles with.
+
+## REQ-9521
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+`vlie sync` MUST allow limiting Bazel workspace import to a
+user-supplied Bazel target pattern.
+
+Large Bazel monorepos contain thousands of targets outside a developer's
+working set; scoping sync to a target pattern keeps import time and
+model size bounded to the targets being worked on.
+
+## REQ-9522
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+
+`vlie sync` MUST import the Java and Kotlin compilations of Bazel
+`android_library` and `android_binary` targets as plain JVM targets, and
+any Android facet recorded for them MUST follow the Gradle Android facet
+representation.
+
+Importing the Java and Kotlin compilations as plain JVM targets lets
+Vlie analyze Android library and application code immediately using the
+existing JVM model, while keeping the Android facet consistent across
+build systems.

@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-7341,
@@ -66,7 +66,7 @@ check-phase dependency ordering (`walk/java_call.rs`), generic varargs
 binding, independent class/method type-parameter solving, constructor
 overload resolution, source and bytecode diamond inference (including
 anonymous diamonds and generic constructors), method references,
-inherited member and field lookup, and two-stage Kotlin call scheduling
+inherited member and field lookup, and Kotlin postponed-atom completion
 are implemented.
 
 ## Scope
@@ -93,12 +93,11 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   (`schedule_call`), argument leaf splitting (`Arguments::of`), JLS
   §18.5.2.2 check-phase dependency ordering (`attribute_in_order`), and
   generic invocation solving (`infer_generic_invocation`).
-- **`walk/call.rs`**: Drives Kotlin call scheduling (`schedule_call`),
-  `infer_call_combine`, receiver and supertype method lookup
-  (`lookup_method_in_type`, `lookup_method_in_type_direct`), constructor
-  diagnosis (`diagnose_constructor_call`), diamond candidate
-  construction and solving (`diamond_constructor_candidates`,
-  `solve_diamond`).
+- **`walk/call.rs`**: Implements `infer_call_combine`, receiver and
+  supertype method lookup (`lookup_method_in_type`,
+  `lookup_method_in_type_direct`), constructor diagnosis
+  (`diagnose_constructor_call`), diamond candidate construction and
+  solving (`diamond_constructor_candidates`, `solve_diamond`).
 - **`walk/java_property.rs`**: Finds the property Kotlin makes of a Java
   getter (`find`), types its read as a call of the getter (`read`),
   records a call of its value (`call_value`), and pairs the getter with
@@ -112,7 +111,17 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   has an `invoke` that takes the arguments, comes before a function
   declared further out than the receiver. A value that needs an
   extension `invoke` comes after every function that takes the
-  arguments.
+  arguments. A member extension property can supply a callable value
+  when its dispatch receiver is implicit, including a function literal's
+  receiver. The property lookup follows the dispatch-receiver tower and
+  checks the explicit or implicit extension receiver and invocation
+  applicability before accepting a level. The dispatch receiver's class
+  arguments, projected through inheritance, substitute both types. A
+  property whose value has an applicable member `invoke` or function
+  type precedes a function at a farther dispatch level. Applicable local
+  or captured extension callables precede member extension properties. A
+  property whose receiver or invocation does not apply leaves later
+  levels open.
 - **`walk/overload.rs`**: Implements Java phased applicability
   (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
   specificity (`more_specific`, `most_specific`),
@@ -122,10 +131,13 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
 - **`walk/kotlin_call.rs` and `walk/kotlin_call/`**: Build Kotlin
   candidates, select within each scope level, map value arguments and
   report Kotlin call-application diagnostics.
+  `walk/kotlin_call/postponed.rs` drives Kotlin call scheduling
+  (`schedule_call`) and postponed-atom completion
+  (`complete_kotlin_call`).
 - **`walk/func.rs`**: Implements method reference typing
   (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
   `exact_constructor`), SAM extraction (`extract_sam_signature`), and
-  Kotlin call-signature pre-resolution (`resolve_call_signature`,
+  Kotlin call-signature pre-resolution (`resolve_call_targets`,
   `positions_candidates_disagree_on`).
 - **`walk/resolve.rs`**: Implements `resolve_new_expr_type`,
   `infer_field_access`, `lookup_field_in_type`, and JLS §6.5.5 lexical
@@ -207,7 +219,9 @@ Java calls follow JLS §15.12.2 and §18.5:
    instantiated parameter type (REQ-5700), setting parameter types and
    target return type and recording the functional-interface type.
    Explicit method type arguments substitute into the formal parameters
-   before lambda attribution.
+   before lambda attribution. For ordinary arguments, the check phase
+   records unchecked conversion against the instantiated formal
+   parameter, including when the invocation is nested.
 
 For Java and Kotlin method and constructor calls with no applicable or
 uniquely most specific overload, selection retains the same-name
@@ -218,25 +232,46 @@ selection. Kotlin method calls collect rejected receiver members and
 further visible callable layers after selection fails. Recovery typing
 uses the selected recovery candidate.
 
-#### Kotlin calls (`walk/call.rs`)
+#### Kotlin calls (`walk/kotlin_call/postponed.rs`)
 
-Kotlin calls use two-stage callback scheduling in `call::schedule_call`.
-Both receiver-member and scope-resolved overload selection map named
-arguments, omitted defaults, and varargs to the call’s argument order
-before comparing applicability:
+Kotlin calls use candidate-owned postponed atoms and joint constraint
+completion. `walk/kotlin_call/mapping.rs` runs
+`vlie_def::map_kotlin_arguments` for pre-typing expected-type
+propagation (`apply_expected_argument_mapping`), `KotlinCandidate`
+applicability (`map_candidate_arguments`), and check-phase typing —
+covering named arguments, Kotlin 1.4+ mixed positional-named arguments,
+defaulted parameters (including non-trailing defaults, defaults
+inherited from overridden source or bytecode declarations via
+`effective_kotlin_parameters`, and named arguments after a default),
+`vararg` parameters (including non-trailing `vararg` and `*spread`,
+checking spread compatibility against `kotlin_view::vararg_parameter`),
+trailing lambdas outside `(...)`, local functions (which route through
+`Callee::Function` rather than positional `Callee::Value`, and validate
+via `KotlinSelection`), function-type `invoke` (which selects built-in
+`invoke` forms through `KotlinSelection` and falls back to extension
+`invoke` candidates when the built-in forms do not apply), operator
+convention calls (`operator_selection` consumes `map_arguments`'s
+boolean outcome), and rejection of named arguments to Java source and
+bytecode callees (`K11006`). A candidate whose mapping fails is
+inapplicable; the selected candidate passes its mapped call-site-ordered
+formal types once to the check phase:
 
 1. Evaluate the receiver standalone, with no expected type.
-2. Pre-resolve per-argument expected types via `resolve_call_signature`
+2. Pre-resolve per-argument expected types via `resolve_call_targets`
    and compute candidate disagreements via
    `positions_candidates_disagree_on`, both drawing from the same
    argument-mapped candidate collector (`call_candidates` /
    `receiver_member_candidates` / `extension_callback_candidates`,
    walking supertypes with override deduplication for inherited members
-   across source and bytecode metadata, REQ-2301, REQ-5776). Candidates
-   are filtered by `potentially_applicable` (excluding non-functional
-   primitive, array, and non-`Any`/`Object` class parameters per
-   REQ-5770, and in Kotlin a parameter that is a Kotlin interface
-   declared without `fun`, so `value { v -> v.length }` beside
+   across source and bytecode metadata, REQ-2301, REQ-5776, and mapping
+   each Kotlin candidate's formals into call-site argument order via
+   `apply_expected_argument_mapping`, giving array expected types to
+   named or `*spread` `vararg` arguments and propagating expected types
+   to named arguments after omitted defaults and trailing lambdas).
+   Candidates are filtered by `potentially_applicable` (excluding
+   non-functional primitive, array, and non-`Any`/`Object` class
+   parameters per REQ-5770, and in Kotlin a parameter that is a Kotlin
+   interface declared without `fun`, so `value { v -> v.length }` beside
    `value(handler: Handler)` takes `value(handler: (String) -> Int)`)
    and `usable_for_lambdas`. Disagreement detection compares projected
    argument-order parameter types at each supplied argument (including
@@ -259,16 +294,29 @@ before comparing applicability:
    same known inputs. The lambda infers its body without a
    candidate-specific return target, so the resulting function type
    informs applicability, as in the result-type overloads of `sumOf`.
-3. Split arguments syntactically into plain arguments and callbacks
-   (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain
-   arguments first in original order, re-resolve both the signature and
-   candidate disagreements with their concrete types (narrowing
-   potentially applicable candidates against concrete plain-argument
-   types when at least one fits), and push refined expected types to
-   callbacks in original order (REQ-2350). Calls without callbacks
-   evaluate all arguments in lexical order (REQ-2352). Type parameters
-   appearing only in a callback's return position solve from the
-   callback body's inferred return type (REQ-2351).
+3. The mapped `KotlinCandidate` queues lambda and callable-reference
+   arguments as postponed atoms. Ordinary arguments are evaluated in
+   lexical order (REQ-2352). An unresolved generic invocation in
+   argument position retains its `NestedCall` problem, including the
+   bounds from already attributed lambdas, to join the candidate's
+   constraint system. Suspension is limited to direct arguments of calls
+   that resume postponed atoms; constructor and anonymous object
+   creation arguments finish attribution immediately.
+4. Partially solve the candidate's constraints from its receiver,
+   expected result, ordinary arguments, joined nested calls, and
+   attributed atoms. Attribute the first postponed atom with usable
+   input types, including the receiver and implicit parameter through
+   the shared lambda scope binding. The receiver and parameters whose
+   types are inferred must be free of unresolved inference variables.
+   Explicitly typed lambda parameters are ready from their annotations.
+   If none has usable inputs, recover in source order. Repeat the
+   partial solve after every atom so a sibling argument or lambda result
+   can inform the next atom (REQ-2350, REQ-2351).
+5. Complete the selected candidate using `solve_joint` with the Kotlin
+   policy. A nested invocation in a lambda's result position contributes
+   its own return constraint. Record the nested invocations' solved type
+   arguments and result types from the completed system. A nested call's
+   uninformed variables remain eligible for inference until completion.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution
@@ -312,26 +360,31 @@ types, and a `Double` beats a `Float`
   constructs a `fun interface` or a Java functional interface.
 - **Constructor calls (`infer_constructor_call`)**: The accessible
   primary and secondary constructors compete using the mapped argument
-  types. `map_kotlin_call_args` handles named arguments, omitted
-  defaults, varargs and trailing lambdas for Kotlin declarations with
-  known parameters. Local Kotlin classes read their constructor
-  declarations from the enclosing body. Kotlin annotation classes supply
-  their primary constructor. Java source and class-file constructors
-  without Kotlin parameter metadata take positional arguments, including
-  Java record constructors. A Kotlin class file supplies the
-  constructors its metadata declares. Each supplied vararg element is
-  checked against its element type, including elements supplied by
-  spreads. Specificity chooses among applicable candidates and prefers
-  fixed arity and fewer omitted defaults when the types are equally
-  specific. A unique winning constructor member supplies its owner and
-  member index to `constructor_resolutions`. Calls without a unique
-  applicable constructor member supply no constructor target. An
-  implicit default construction of a source class records the class as
-  the callee in `path_resolutions` and supplies the class type. The
-  class's type parameters are inferred from the arguments and the
-  expected type as a function's are. A constructor that would take the
-  arguments but isn't visible reports `K04002`, in a call, a supertype's
-  constructor call and `super(...)` alike.
+  types. `vlie_def::map_kotlin_arguments` handles named arguments,
+  Kotlin 1.4+ mixed positional-named arguments, omitted defaults,
+  varargs, and trailing lambdas for Kotlin declarations with known
+  parameters. Local Kotlin classes read their constructor declarations
+  from the enclosing body. Kotlin annotation classes supply their
+  primary constructor. Java source and class-file constructors without
+  Kotlin parameter metadata take positional arguments, including Java
+  record constructors. A Kotlin class file supplies the constructors its
+  metadata declares. Each positional vararg element is checked against
+  its element type, while named and `*spread` vararg arguments check
+  compatibility against the vararg parameter's Kotlin array type
+  (`kotlin_view::vararg_parameter`). Specificity chooses among
+  applicable candidates and prefers fixed arity and fewer omitted
+  defaults when the types are equally specific. A unique winning
+  constructor member supplies its owner and member index to
+  `constructor_resolutions`. Calls without a unique applicable
+  constructor member supply no constructor target and emit argument-
+  mapping diagnostics (`K11002`–`K11009`) via
+  `diagnose_kt_mapping_errors` when no constructor is hidden by
+  visibility. An implicit default construction of a source class records
+  the class as the callee in `path_resolutions` and supplies the class
+  type. The class's type parameters are inferred from the arguments and
+  the expected type as a function's are. A constructor that would take
+  the arguments but isn't visible reports `K04002`, in a call, a
+  supertype's constructor call and `super(...)` alike.
 
 ### Package-qualified calls
 
@@ -352,8 +405,7 @@ candidate.
   `vlie_hir::local_or_anon_member_method` (including generic methods),
   and a local class constructor's explicit or implicit `super(...)` call
   resolves its superclass through `supertypes::local_supertypes` /
-  `local_superclass` because `DeclProvider::superclass` does not cover
-  `DeclOrigin::Local`.
+  `local_superclass`, which keep the type arguments of its clause.
 - After Java overload selection, `infer_call_combine` checks whether the
   selected method needs an instance. A simple call uses the nearest
   enclosing class that declares or inherits the method. A type qualifier
@@ -386,10 +438,10 @@ candidate.
 - Two passes of decreasing strictness prevent a same-named, inapplicable
   member on a subclass from shadowing an applicable inherited overload
   (REQ-2321).
-- `most_specific_inherited_result` implements JLS §15.12.2.5
-  (`Types.mergeAbstracts`) to pick the abstract superinterface method
-  with the most specific return type among override-equivalent
-  signatures.
+- `type_selection_among` retains distinct methods from all bounds of a
+  Java receiver; `merge_abstracts` applies JLS §15.12.2.5 to choose the
+  abstract method with the most specific result among
+  override-equivalent signatures.
 - Kotlin explicit-receiver calls select among all applicable members of
   the receiver type before consulting the scope tower for applicable
   extensions. Recovery among inapplicable members is available after the
@@ -412,9 +464,13 @@ candidate.
   getters read as Kotlin properties (`java_property::find`, REQ-9917).
   In both languages the receiver is evaluated standalone, with no
   expected type, so the type expected of the access binds no type
-  argument of the receiver. In Kotlin, a field or property the code
-  can't access yields to the property of a getter it can access, then to
-  an extension property. When neither exists, the access resolves to the
+  argument of the receiver. Kotlin ordinary member lookup excludes
+  extension properties, which require a separate extension receiver. A
+  decoded Kotlin property takes precedence over its same-named JVM
+  backing field for Kotlin receiver access, including the visibility
+  check and recorded member identity. A field or property the code can't
+  access yields to the property of a getter it can access, then to an
+  extension property. When neither exists, the access resolves to the
   member, and one declared in source is reported (`K04002`). A private
   member of a Java class file is inaccessible, and so are a
   package-private one of another package and a `protected` one outside
@@ -501,7 +557,7 @@ candidate.
 - **Source and bytecode expansion**: Both source and classpath callees
   walk `parameterized_supertypes` to the declaring ancestor via unified
   `Candidate::of` (`walk/candidate.rs`, REQ-2344) and
-  `resolve_call_signature` / `class_call_signature` (`walk/func.rs`),
+  `resolve_call_targets` / `class_call_signature` (`walk/func.rs`),
   converting wildcard receiver arguments through
   `java_captured_type_args` (Java) or `type_args_as_solved` (Kotlin,
   REQ-2345). For Java, vararg element expansion happens in the check
@@ -627,6 +683,13 @@ instantiation and joint solving read the same signature:
   `Expr::MethodRef::type_ref` (`ArrayList<Double>::new`,
   `Foo<Integer>::valueOf`). The reference site records qualifier
   arguments separately from explicit arguments after `::` (REQ-2313).
+  The qualifier type retains enclosing class arguments, and an exact
+  unbound reference uses the qualifier type as its receiver parameter. A
+  bare generic inner class qualifier takes its class arguments from the
+  SAM receiver when that receiver is parameterized. When the instance
+  member is reached through a raw type, its parameter and return types
+  are erased to their declared bounds, including the method's own type
+  parameters (JLS 4.8, 15.13.1).
 - **Exactness and ambiguity**: `exact_method` and `exact_constructor`
   implement JLS §15.13.1 exactness; `overload::search_is_ambiguous`
   detects ambiguous compile-time declarations; inexact generic method
@@ -762,13 +825,14 @@ compiled declarations.
   zero-argument constructor of an annotation without an explicit primary
   constructor.
 - An explicit receiver's own and inherited members form one level
-  (`receiver_members`), which drops an overridden supertype method
-  whatever nullness either writes. A parameter of a primitive and one of
-  its box are two methods where Java declares both, and so are Kotlin's
-  `Int` and `Int?`. Extensions in scope supply successive levels;
-  `extensions_in_scope_matching` filters by actual receiver and argument
-  applicability before accepting a level. When no extension applies but
-  the applicability search encountered a receiver-compatible
+  (`receiver_members`), excluding member extensions (which require an
+  extension receiver of their own) and dropping an overridden supertype
+  method whatever nullness either writes. A parameter of a primitive and
+  one of its box are two methods where Java declares both, and so are
+  Kotlin's `Int` and `Int?`. Extensions in scope supply successive
+  levels; `extensions_in_scope_matching` filters by actual receiver and
+  argument applicability before accepting a level. When no extension
+  applies but the applicability search encountered a receiver-compatible
   declaration, `extension::call_names` can recover from the nearest
   receiver-compatible scope. A search with no receiver-compatible
   declaration does not repeat the visible extension lookup for recovery.
@@ -807,12 +871,21 @@ compiled declarations.
 
 The scope-order and specificity contracts are exercised by
 `tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt`,
-`tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`, and
-`tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt`
-(REQ-7341). `tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt`
-and the `comparable_extrema_choose_fixed_library_overloads` inference
-test check the inferred result and chosen fixed overload of generic
-library extrema.
+`tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt`, and
+`tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt`
+(REQ-7341).
+`tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt`
+records the result types of explicit and implicit property calls and
+competing candidates. The dispatch-tower diagnostics and type golds
+`ExtensionPropertyDispatchTowerClean.kt` and
+`ExtensionPropertyDispatchTower.kt` also cover generic dispatch
+receivers, body classes, local extension values, and invocation
+applicability.
+`tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt` and the
+`comparable_extrema_choose_fixed_library_overloads` inference test check
+the inferred result and chosen fixed overload of generic library
+extrema.
 `tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt` and
 `tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
 function-type overload competing with a Java SAM overload and the return

@@ -1,0 +1,55 @@
+{
+  "entries": [
+    {
+      "file": "spring-ai-model/src/test/java/org/springframework/ai/decision/DecisionOptionsTests.java",
+      "line": 55,
+      "code": "J06005"
+    },
+    {
+      "file": "spring-ai-model/src/test/java/org/springframework/ai/decision/DecisionOptionsTests.java",
+      "line": 56,
+      "code": "J06005"
+    },
+    {
+      "file": "spring-ai-model/src/test/java/org/springframework/ai/decision/DecisionOptionsTests.java",
+      "line": 65,
+      "code": "J06005"
+    },
+    {
+      "file": "spring-ai-model/src/test/java/org/springframework/ai/decision/DecisionOptionsTests.java",
+      "line": 66,
+      "code": "J06005"
+    },
+    {
+      "file": "spring-ai-model/src/test/java/org/springframework/ai/decision/DecisionOptionsTests.java",
+      "line": 72,
+      "code": "J06005"
+    },
+    {
+      "file": "vector-stores/spring-ai-coherence-store/src/main/java/org/springframework/ai/vectorstore/coherence/CoherenceFilterExpressionConverter.java",
+      "line": 72,
+      "code": "J10003"
+    },
+    {
+      "file": "vector-stores/spring-ai-coherence-store/src/main/java/org/springframework/ai/vectorstore/coherence/CoherenceFilterExpressionConverter.java",
+      "line": 73,
+      "code": "J10003"
+    },
+    {
+      "file": "vector-stores/spring-ai-coherence-store/src/main/java/org/springframework/ai/vectorstore/coherence/CoherenceFilterExpressionConverter.java",
+      "line": 74,
+      "code": "J10003"
+    },
+    {
+      "file": "vector-stores/spring-ai-coherence-store/src/main/java/org/springframework/ai/vectorstore/coherence/CoherenceFilterExpressionConverter.java",
+      "line": 75,
+      "code": "J10003"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "bb4993f8267048099d9bbf43fcbaeea4",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}

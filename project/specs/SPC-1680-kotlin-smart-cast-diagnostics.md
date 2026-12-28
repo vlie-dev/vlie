@@ -2,7 +2,7 @@
 id: SPC-1680
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-6401,
@@ -21,13 +21,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                    |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                            |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                  |
-| Gold fixtures     | `85` (`K17001`: 10, `K17002`: 4, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
-| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                           |
+| Metric            | Value                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                     |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                             |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                   |
+| Gold fixtures     | `114` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
+| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                            |
 
 ## Scope
 
@@ -88,7 +88,8 @@ lint category, and `Counterpart::Kotlinc` in
   local facts by `BindingId` and property facts by receiver identity and
   property name. `resolve_narrow_target` selects the same key for
   implicit and explicit reads of a single receiver, including labeled
-  `this` (`SPC-0560`).
+  `this` (`SPC-0560`). Facts transferred from a non-null safe-call or
+  safe-cast result use these same keys and stability checks.
 - `resolve::member_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
   invoked for `ResolvedName::Member` and `ResolvedName::Extension`
   single-segment paths and (through `resolve::field_smartcast`) for
@@ -103,9 +104,11 @@ lint category, and `Counterpart::Kotlinc` in
   type and records an `UnstableTypeTest` so a field access, call
   receiver (before wrong-arity recovery), call argument, or typed
   initializer that fails on the declared type and succeeds on the
-  narrowed type emits the stability code instead. It returns the base
-  type unchanged when the expression is an assignment target, which is a
-  write to which no narrowing applies.
+  narrowed type emits the stability code instead. The field and call
+  recovery searches the components of a narrowed intersection in the
+  ordinary lookup order. It returns the base type unchanged when the
+  expression is an assignment target, which is a write to which no
+  narrowing applies.
 - `resolve::local_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
   invoked for `Path` (`infer_path`) and `LocalRef`
   (`walk::expr::eval_one`) reads, defers `K17005` stability checks for
@@ -156,14 +159,17 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   that takes the property's own nullable type drops it. That includes a
   call argument whose parameter, in every candidate taking the call's
   argument count without a `vararg`, is nullable or of unknown
-  nullability (`settle_unstable_smartcast_arguments`), such as
+  nullability, using the Kotlin argument-to-parameter mapping for named
+  arguments (`settle_unstable_smartcast_arguments`), such as
   `ExecutionException(error)` or `acceptNull(b.name)`; a nullable or
   untyped local initializer (`val s: String? = b.name`,
   `val s = b.name`, which binds `s` to the declared nullable type),
   nullable return, or nullable assignment; `==`/`!=`/`===`/`!==`, `is`,
-  `as`/`as?`, string templates, `!!`, `?:`, or a safe call's receiver. A
-  report no use drops is emitted when the body's inference finishes.
-  (REQ-6401)
+  `as`/`as?`, string templates, `!!`, `?:`, a Kotlin `when` subject, or
+  a safe call's receiver. The value of a safe call `x?.p` is nullable,
+  so a read of `p` there needs no non-null smart cast, and only one to
+  another class waits for the use of the whole safe call. A report no
+  use drops is emitted when the body's inference finishes. (REQ-6401)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
   property-read expression.
@@ -338,12 +344,14 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   captured local into a class declared in the body, wherever the closure
   is.
 - **In-place lambdas**: a write in a lambda that runs in place, through
-  a `callsInPlace` contract or an inlined parameter, captures nothing
-  when every lambda around it runs in place, including a direct
-  anonymous-object `init` block or property initializer inside an
-  in-place lambda (`run { object { init { x = null } } }`), so `K17005`
-  reports no read after `run { x = "a" }`, as kotlinc reports none.
-  Receiverless in-place calls are preclassified before the walk, and
+  a `callsInPlace` contract (from `@kotlin.Metadata` or a source
+  `contract { ... }` block, including `InvocationKind.UNKNOWN`) or an
+  inlined parameter, captures nothing when every lambda around it runs
+  in place, including a direct anonymous-object `init` block or property
+  initializer inside an in-place lambda
+  (`run { object { init { x = null } } }`), so `K17005` reports no read
+  after `run { x = "a" }`, as kotlinc reports none. Receiverless
+  in-place calls are preclassified before the walk, and
   `K17005`/`K17006` stability settles at `fixup` once
   `in_place_closures` covers every call in the body.
 - **Stage and range**: type inference
@@ -389,7 +397,7 @@ nothing.
 | `K17001` | `intermediate-chain`                         | a `val` property read through an unstable `var` intermediate property `c.inner.text`, naming `inner`                                                       |
 | `K17001` | `non-null-type-test`                         | a non-null `var` property under `is` demanded by an overloaded call receiver, call argument, or typed initializer                                          |
 | `K17001` | `implicit-invoke`                            | a bare, `this`-qualified, or qualified `var` property invoked as a function or `operator fun invoke` value                                                 |
-| `K17001` | `non-null-parameter`                         | a guarded nullable `var` property passed to a non-null parameter                                                                                           |
+| `K17001` | `non-null-parameter`                         | a guarded nullable `var` property passed to a non-null parameter, including a reordered named argument                                                     |
 | `K17001` | `member-call-receiver`                       | a guarded nullable `var` property dereferenced as a member-call receiver                                                                                   |
 | `K17001` | `before-explicit-write`                      | a guarded `var` property read before an explicit `this.p = null` write                                                                                     |
 | `K17001` | `before-implicit-write`                      | a guarded `this.p` property read before an implicit `p = null` write                                                                                       |
@@ -408,6 +416,8 @@ nothing.
 | `K17001` | `nullable-use`                               | near miss: a guarded nullable `var` property used in nullable/untyped initializers, assignments, returns, comparisons, `is`, templates, or nullable params |
 | `K17001` | `declared-type-suffices`                     | near miss: a non-null `var` property under `is` whose declared type satisfies the call receiver, call argument, or initializer                             |
 | `K17001` | `rejected-invoke-extension-wins`             | near miss: an inapplicable `var` property invoke candidate that yields cleanly to an applicable extension function                                         |
+| `K17001` | `named-nullable-argument`                    | near miss: a guarded nullable property passed by name to a nullable parameter of a function or constructor                                                 |
+| `K17002` | `nullable-when-subject`                      | near miss: a guarded custom-getter property used as the nullable subject of `when`                                                                         |
 | `K17002` | `implicit-invoke`                            | a custom-getter nullable function property invoked directly after a null check                                                                             |
 | `K17003` | `implicit-invoke`                            | a delegated nullable function property invoked directly after a null check                                                                                 |
 | `K17004` | `interface-property`                         | an implicitly open interface property read through `this` or a qualified receiver under `is`                                                               |

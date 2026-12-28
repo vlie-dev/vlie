@@ -9,7 +9,9 @@ Security fixes are made for these versions:
 | Before 1.0    | The latest release, including pre-releases                            |
 | 1.0 and later | The latest release, which is on the latest minor of the current major |
 
-Upgrade to a supported version to receive a fix.
+Upgrade to a supported version to receive a fix. The user guide's
+[Supported platforms and versions](guide/src/supported-platforms.md)
+states the same window, with the platforms and versions Vlie supports.
 
 ## Report a vulnerability
 

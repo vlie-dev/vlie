@@ -1,0 +1,17 @@
+## Source
+import java.util.*;
+
+class A {
+    static class Sink<T> { List<? super T> list() { return null; } }
+    void m(Sink<?> sink) {
+        // The lower bound of the returned wildcard is the receiver capture.
+        var result = sink.list();
+        Object read = result;
+    }
+}
+
+## Inference: A.m
+  224..229    " sink"               Path                Sink<capture of Object!!>!
+  224..236    " sink.list()"        Call                List<capture of Object!!>!
+  259..266    " result"             Path                List<capture of Object!!>!
+  124..273    " {"                  Block               Unit

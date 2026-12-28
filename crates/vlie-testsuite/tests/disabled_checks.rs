@@ -19,7 +19,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use vlie_analysis::external::CAPTURED_KINDS;
 use vlie_common::counters::check_executions;
-use vlie_common::{DiagnosticKind, JavaVersion, KotlinVersion, Language, Severity, TargetVersions};
+use vlie_common::{
+    DiagnosticGroup, DiagnosticKind, JavaVersion, KotlinVersion, Language, Severity,
+    TargetVersions, Tier,
+};
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
 
 /// The `java.util` types the declared-type advice reads, declared here so the
@@ -1071,6 +1074,11 @@ enum Setting {
     RuleOn,
     /// `[lint.rules] "<code>" = "off"`.
     RuleOff,
+    /// `[lint.groups]` overrides for a group-gating check.
+    Group {
+        broad_on: DiagnosticGroup,
+        narrow_off: Option<DiagnosticGroup>,
+    },
     /// `--min-severity error`, which drops every level below error.
     ErrorsOnly,
     /// Promote just this warning to meet the error-only reporting threshold.
@@ -1145,6 +1153,7 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
 
     let mut disabled_rules = BTreeSet::new();
     let mut severity_overrides = BTreeMap::new();
+    let mut group_overrides = BTreeMap::new();
     let mut min_severity = None;
     match setting {
         Setting::Default => {}
@@ -1153,6 +1162,15 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
         }
         Setting::RuleOff => {
             disabled_rules.insert(kind.code().to_string());
+        }
+        Setting::Group {
+            broad_on,
+            narrow_off,
+        } => {
+            group_overrides.insert(broad_on, Some(Severity::Warning));
+            if let Some(off) = narrow_off {
+                group_overrides.insert(off, None);
+            }
         }
         Setting::ErrorsOnly => min_severity = Some(Severity::Error),
         Setting::Promoted => {
@@ -1171,6 +1189,7 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
         min_severity,
     )
     .lint_generated(placement == Placement::GeneratedOn)
+    .group_overrides(group_overrides)
     .new(inner);
     inner.set_diagnostics_config(config);
 
@@ -1277,9 +1296,55 @@ fn assert_flow_override(kind: DiagnosticKind, enabled_executions: u64) {
     }
 }
 
+/// Setting a broad group to a severity turns on its members (including
+/// default-off codes), and setting a more specific group to `"off"` drives
+/// the execution counters and reported counts of its members to zero
+/// (REQ-3915, REQ-6227).
+fn assert_disabled_group_runs_zero_times() {
+    let all_advisories = DiagnosticGroup::Advisories { language: None };
+    let unused = DiagnosticGroup::Tier {
+        tier: Tier::Unused,
+        language: None,
+    };
+    let members: Vec<DiagnosticKind> = unused.members().collect();
+    assert!(
+        !members.is_empty(),
+        "the `unused` group has no members, so nothing was tested"
+    );
+    for kind in members {
+        let (on_executions, _) = run(
+            kind,
+            Setting::Group {
+                broad_on: all_advisories,
+                narrow_off: None,
+            },
+        );
+        assert!(
+            on_executions > 0,
+            "{}'s fixture never ran its check with `all-advisories = \"warning\"`",
+            kind.code()
+        );
+        let (off_executions, off_reported) = run(
+            kind,
+            Setting::Group {
+                broad_on: all_advisories,
+                narrow_off: Some(unused),
+            },
+        );
+        assert_eq!(
+            (off_executions, off_reported),
+            (0, 0),
+            "{} is in `unused = \"off\"` (overriding `all-advisories = \"warning\"`) but its \
+             check ran {off_executions} time(s) and reported {off_reported}",
+            kind.code()
+        );
+    }
+}
+
 #[test]
 fn a_configurable_check_that_is_off_runs_zero_times() {
     assert_hard_errors_in_every_placement();
+    assert_disabled_group_runs_zero_times();
     let (_, reported) = run(DiagnosticKind::UnreachableStatement, Setting::RuleOff);
     assert_eq!(reported, 1, "J20001 is a fixed Java error");
 

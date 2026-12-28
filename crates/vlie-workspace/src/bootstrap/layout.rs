@@ -244,8 +244,9 @@ impl SourceLayout {
     }
 
     /// Clone only the root claims and walk order, leaving `candidates` empty
-    /// so a sibling template holds no duplicate per-file path map.
-    pub(crate) fn clone_header(&self) -> Self {
+    /// so callers that only need per-root claims hold no duplicate per-file
+    /// path map.
+    pub fn clone_header(&self) -> Self {
         Self {
             claims: self.claims.clone(),
             order: self.order.clone(),
@@ -307,6 +308,20 @@ impl SourceLayout {
 
     pub(crate) fn position(&self, vfs: &Vfs, files: &[FileId], file: FileId) -> usize {
         self.order.position(vfs, files, file)
+    }
+
+    /// The module this root's layout claims for `path` (a canonical path):
+    /// - `Some(Some(id))` if a named module in this root claims `path`,
+    /// - `Some(None)` if only this root's catch-all claims `path`,
+    /// - `None` if no claim in this root holds `path`.
+    pub fn module_at(&self, path: &Path, language: FileLanguage) -> Option<Option<&str>> {
+        for claim in &self.claims {
+            if !claim.holds(path) || (claim.source_path && language != FileLanguage::Java) {
+                continue;
+            }
+            return Some(claim.module.as_deref());
+        }
+        None
     }
 
     /// Where the file at `path`, a canonical path, belongs, or `None` when

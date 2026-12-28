@@ -2,7 +2,7 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-3100,
@@ -96,7 +96,7 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 66`):
+`CACHE_FORMAT_VERSION = 67`):
 
 | Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -108,6 +108,13 @@ flowchart LR
 | `ReadNotes`                 | `major`, `minor`, `future_attributes`, `invalid_utf8`, `annotation_enum_constants`, `annotation_types`, `retention`; `ClassStub::rejected_at(&TargetVersions)` judges class-file version against the compiling JDK and rejects `invalid_utf8` at Java 22+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `KotlinClassInfo`           | `kind` (`KotlinClassKind`), `container` (`k`), `metadata_version` (`mv`), `extra_int` (`xi`), `package_name` (`pn`), `module_name`, `visibility`, `modality`, `type_parameters`, `supertypes`, `context_receivers`, `nested_classes`, `enum_entries`, `sealed_subclasses`, `metadata_undecoded` (the class's `@Metadata` carried no class payload or failed to decode, so its class-level facts are missing rather than empty), `value_class` (underlying property and type), `annotations`, `type_aliases`, `multifile_parts`, `multifile_facade`, `is_data`, `is_inner`, `is_value`, `is_fun`, `is_expect`, `is_external`, `has_enum_entries`, `companion_object_name`, `is_file_facade`                                                                                                                                                                                                                            |
 | `KotlinMemberInfo`          | `Function(KotlinFunction)`, `Property(KotlinProperty)`, `Constructor(KotlinConstructor)`, `PropertyPart { property, role }` (a getter, setter or backing field of a property), `DefaultBridge { of }` (a `$default` bridge)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+
+Kotlin class, function, constructor, and property annotations combine
+decoded metadata with visible and invisible JVM declaration annotations.
+The class reader matches member annotations by JVM name and descriptor,
+including the synthetic annotation method, getter, and backing field of
+a property. Enum entries, strings, and booleans are retained as decoded
+argument values.
 
 The Kotlin model in `kotlin_model.rs` is the persisted form of Kotlin
 metadata, independent of the protobuf schema:
@@ -121,7 +128,7 @@ metadata, independent of the protobuf schema:
 | `KotlinProperty`                       | as a function, plus `getter`/`setter` (`KotlinAccessor`), `setter_parameter`, and `jvm` (`JvmPropertySignature`: `field`, `getter`, `setter`, `synthetic_method`, `delegate_method`)                                                                                                                 |
 | `KotlinConstructor`, `KotlinTypeAlias` | visibility, flags and value parameters; a type alias's `type_parameters`, `underlying_type` and `expanded_type`                                                                                                                                                                                      |
 | `KotlinAnnotation`                     | `class` and typed `arguments` (`Byte`, `Char`, `Short`, `Int`, `Long`, `Float`, `Double`, `Boolean`, `String`, `Class`, `Enum`, `Annotation`, `Array`, `Unsigned`)                                                                                                                                   |
-| `KotlinContract`                       | The `effects` list carries `returns`, `returns not null`, `callsInPlace(kind)` and `implies` conditions over parameter references, constants, `is` checks, conjunctions and disjunctions.                                                                                                            |
+| `KotlinContract`                       | The `effects` list carries `returns`, `returns not null`, `callsInPlace(kind)` and `implies` conditions over parameter references, constants, `is` checks, conjunctions and disjunctions; any effect with a non-zero `condition_kind` decodes as `KotlinEffectKind::Other`.                          |
 
 Class names in the Kotlin model follow the stub convention: dotted
 package, nested classes joined by `$` (`kotlin.collections.Map$Entry`).

@@ -50,9 +50,9 @@ impl<'db> MemberParameters<'db> {
                 (a.is_empty() && object_bound(b))
                     || (b.is_empty() && object_bound(a))
                     || (a.len() == b.len()
+                        && b.iter().all(|t| a.contains(&self.rename(db, other, *t)))
                         && a.iter()
-                            .zip(b.iter())
-                            .all(|(s, t)| *s == self.rename(db, other, *t)))
+                            .all(|t| b.iter().any(|u| *t == self.rename(db, other, *u))))
             })
     }
 

@@ -336,6 +336,14 @@ persistent stub caches by toolchain identity with bounded eviction.
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/crate_graph.rs,
   crates/vlie-resolve/tests/hierarchy.rs,
+  crates/vlie-resolve/tests/body_hierarchy.rs,
+  crates/vlie-resolve/tests/supertypes.rs,
+  crates/vlie-resolve/tests/implicit_supertypes.rs,
+  crates/vlie-resolve/tests/classpath_supertypes.rs,
+  crates/vlie-resolve/tests/patched_classes.rs,
+  crates/vlie-resolve/tests/override_visibility.rs,
+  crates/vlie-resolve/tests/internal_names.rs,
+  crates/vlie-resolve/tests/value_class_abi.rs,
   crates/vlie-resolve/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict
@@ -392,13 +400,15 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/resolve.rs,
   crates/vlie-project/src/sync/gradle.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
+  crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
-  tests/it/sync_cli.rs, crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-project/src/sync/nested/wire.rs, tests/it/sync_cli.rs,
+  crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-bench/src/bench/edit.rs, crates/vlied/src/lib.rs,
   tests/it/smoke.rs, tests/it/lsp_process.rs]
 

@@ -47,8 +47,11 @@ pub(super) struct Walker<'a, 'db> {
     continued: FxHashSet<ExprId<'db>>,
     pub(super) unreachable: Vec<StmtId<'db>>,
     pub(super) reachable: Vec<StmtId<'db>>,
-    /// See [`body_walks`]; `None` where the caller has no types.
-    pub(super) exhaustive: Option<&'a FxHashSet<ExprId<'db>>>,
+    /// Whether a switch statement is enhanced by its selector's inferred type
+    /// (JLS 14.11.2), and so cannot complete normally by matching no label.
+    /// Called only for a switch statement with no `default`, no pattern or
+    /// `null` label, no completing arm, and no reachable `break`.
+    pub(super) is_enhanced: &'a dyn Fn(ExprId<'db>) -> bool,
     /// See [`BodyReachability::fall_throughs`].
     pub(super) fall_throughs: Vec<ExprId<'db>>,
     /// See [`BodyReachability::completing_groups`].
@@ -82,7 +85,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             continued: FxHashSet::default(),
             unreachable: Vec::new(),
             reachable: Vec::new(),
-            exhaustive: None,
+            is_enhanced: &|_| false,
             fall_throughs: Vec::new(),
             completing_groups: Vec::new(),
             abrupt_finallies: Vec::new(),
@@ -92,9 +95,12 @@ impl<'a, 'db> Walker<'a, 'db> {
     }
 
     fn constant(&mut self, expr: ExprId<'db>) -> Option<Constant> {
-        let (db, func, bwsm, fim) = (self.db, self.func, self.bwsm, self.fim);
+        let (db, func, bwsm, fim, is_enhanced) =
+            (self.db, self.func, self.bwsm, self.fim, self.is_enhanced);
         self.constants
-            .get_or_insert_with(|| OnDemandConstants::new(db, func, bwsm, fim))
+            .get_or_insert_with(|| {
+                OnDemandConstants::with_switches(db, func, bwsm, fim, is_enhanced)
+            })
             .eval(expr)
     }
 
@@ -135,7 +141,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             return;
         }
         let mut dead = Walker::new(self.db, self.fim, self.func, self.bwsm);
-        dead.exhaustive = self.exhaustive;
+        dead.is_enhanced = self.is_enhanced;
         dead.targets = self.targets.clone();
         dead.yield_completes = self.yield_completes;
         dead.walk_dead_code = true;
@@ -188,7 +194,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             };
             for arm in arms.iter() {
                 let mut arm_walk = Walker::new(self.db, self.fim, self.func, self.bwsm);
-                arm_walk.exhaustive = self.exhaustive;
+                arm_walk.is_enhanced = self.is_enhanced;
                 arm_walk.targets = self.targets.clone();
                 arm_walk.expr(arm.body);
                 let enclosing = |t: &ExprId<'db>| self.targets.iter().any(|e| e.expr == *t);
@@ -428,7 +434,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     fn switch_completes(&mut self, switch: ExprId<'db>, arms: &[MatchArm<'db>]) -> bool {
         let mut normal = arms.is_empty();
         let mut has_default = false;
-        let mut enhanced = self.exhaustive.is_some_and(|e| e.contains(&switch));
+        let mut enhanced = false;
         for (i, arm) in arms.iter().enumerate() {
             let (default, pattern) = self.label_kind(arm.pat);
             has_default |= default;
@@ -450,7 +456,13 @@ impl<'a, 'db> Walker<'a, 'db> {
                 _ => normal |= completes,
             }
         }
-        normal || self.broken.contains(&switch) || (!has_default && !enhanced)
+        if normal || self.broken.contains(&switch) {
+            return true;
+        }
+        if has_default || enhanced {
+            return false;
+        }
+        !(self.is_enhanced)(switch)
     }
 
     /// Whether the case label `pat` holds `default`, and whether it holds a

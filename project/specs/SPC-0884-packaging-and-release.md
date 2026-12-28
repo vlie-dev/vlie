@@ -2,7 +2,7 @@
 id: SPC-0884
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [
     REQ-0902,
@@ -27,17 +27,18 @@ states:
     REQ-9961,
     REQ-0964,
     REQ-0965,
+    REQ-0966,
   ]
 ---
 
-# Packaging and Publishing the Visual Studio Code Extension
+# Packaging and Publishing the Visual Studio Code Extension and the User Guide
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/release-smoke.py`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
 
 ## Scope
 
@@ -47,7 +48,8 @@ This specification defines how the Visual Studio Code extension in
 forbidden artifacts. Runtime editor behavior belongs to `SPC-0882`, and
 the server LSP contract belongs to `SPC-0880`. Building, signing, and
 packaging the eight Rust `vlie` and `vlied` archives is owned by
-`.github/workflows/release.yml`.
+`.github/workflows/release.yml`. It also defines how the user guide in
+`guide/` is built, checked and published.
 
 ## Boundary
 
@@ -66,6 +68,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | Server release archives       | `.github/workflows/release-build.yml` builds and signs (when secrets exist) both executables natively, packages all 8 `vlie-<version>-<platform>` archives on Linux, and writes `SHA256SUMS` on `v*` tags and `workflow_dispatch` dry runs                                                                                                                                                                                                                                                                                     |
 | Multi-platform VSIX packaging | `editors/vscode/scripts/package.ts` and `scripts/release-assets.ts` verify `SHA256SUMS`, extract each executable pair, and build 8 platform `.vsix` packages (`REQ-0902`, `REQ-0950`, `REQ-0951`, `REQ-0960`)                                                                                                                                                                                                                                                                                                                  |
 | Local unpublished VSIX build  | `editors/vscode/scripts/package-local.ts` (`npm run package:local`, `mise run //vscode:package:local`) builds a host-platform or fallback `-local.vsix` (`REQ-0962`, `REQ-0963`)                                                                                                                                                                                                                                                                                                                                               |
+| Source installation           | `cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied` builds and installs both executables from a release tag using the workspace's declared `rust-version`; no workspace crate is published to crates.io (`REQ-0966`)                                                                                                                                                                                                                                                                   |
 | Package content check         | `editors/vscode/scripts/check-package.ts` rejects `.jar` files, bundled JDK/JRE binaries, `extensionDependencies`, and `extensionPack` (`REQ-0926`); a missing, SVG, non-PNG, or smaller-than-128-by-128 `icon` (dimensions read from the PNG IHDR chunk, `REQ-0958`); and any image or inline SVG element in the rendered `README.md` or `CHANGELOG.md` that `vsce` refuses: a non-HTTPS image, or an SVG image whose host (port included) is not in `vsce`'s trusted SVG source list or a GitHub workflow badge (`REQ-0959`) |
 
 ### Server release inputs
@@ -102,9 +105,12 @@ unsigned pairs. The musl legs verify both executables' static linkage
 and run the smoke test in a native Alpine container with networking
 disabled.
 
+`cargo xtask release-smoke <binary>` (invoked directly, or through
 `tools/release-smoke.sh <binary>` and
-`tools/release-smoke.ps1 -Binary <binary>` use Python 3 to run the same
-probe against a temporary project. The probe requires
+`tools/release-smoke.ps1 -Binary <binary>`, which dispatch to
+`VLIE_XTASK` when a prebuilt `xtask` binary is supplied) runs the same
+probe against a temporary project built from the embedded fixture in
+`tools/test-fixtures/release-smoke/`. The probe requires
 `vlie check --no-sync` to exit 1 with the expected type-mismatch error
 for each Java and Kotlin source (`J08001` and `K08001`), excluding any
 JSON skipped-extension notice from diagnostic comparison. The stdio
@@ -129,9 +135,10 @@ after a real registry installation remains the release evaluation in
 
 ### Release acceptance
 
-The Linux `acceptance` job downloads the assembled distribution after
-`verify` validates its checksums and attestations. It runs the scenario
-in `tools/acceptance/scenario.md` using `tools/acceptance/run.py`. The
+The Linux `acceptance` job downloads the assembled distribution and the
+`xtask-linux-x64-glibc` binary after `verify` validates the bundle's
+checksums and attestations. It runs the scenario in
+`tools/acceptance/scenario.md` using `xtask release-acceptance`. The
 installer from the assembled distribution accepts
 `--assets <directory> --version <version>` to install a local candidate
 into an empty home with checksum verification. The job uses the
@@ -151,10 +158,11 @@ each project.
 
 For a tag, the job requires a unique GitHub milestone whose title equals
 the tag and whose open-issue count is zero. Manual builds exercise the
-artifact scenario. The `draft` job requires successful acceptance and
-the native verification jobs. The `release` job requires the verified
+artifact scenario. The `draft` job requires successful acceptance, the
+native archive verification jobs, and the source-install verification
+job (`verify-cargo-install`). The `release` job requires the verified
 draft and the native installer smoke tests. Release notes link the
-acceptance run (`REQ-9960`, `REQ-0961`).
+acceptance run (`REQ-9960`, `REQ-0961`, `REQ-0966`).
 
 ### Release preparation
 
@@ -233,14 +241,19 @@ which also provides `codesign` and `notarytool`.
 | `verify-macos`                                                                      | `macos-15-intel`, `macos-15`                                                                       | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                  |
 | `verify-installers`                                                                 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises installation from the draft on each native architecture, including Alpine on Linux                                                          |
 | `verify-windows`                                                                    | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed |
+| `verify-cargo-install`                                                              | `ubuntu-24.04`, `macos-15`, `windows-2025`                                                         | Exercises `cargo install --locked --git ... vlie vlied` into an empty root on each operating system and verifies the installed pair (`REQ-0966`)      |
 
-A native `build` leg never creates an archive. A Linux or macOS build
-leg uploads its final pair and signing status as `binary-<platform>`.
-Each Windows build leg uploads the unsigned pair. `sign-windows` signs
-both pairs when configured and includes a `signing-status` file. Each
-`check-windows` leg verifies the pair for its own architecture. A native
-job does not rebuild another target, so a failed native step is retried
-by re-running that job alone.
+A native `build` leg never creates an archive. Each build leg also
+compiles `vlie-xtask` for its target and uploads it as
+`xtask-<platform>` so downstream verification, acceptance, and
+installer-smoke jobs run `release-smoke`, `release-acceptance`, and
+`installer-smoke` without installing a Rust toolchain. A Linux or macOS
+build leg uploads its final pair and signing status as
+`binary-<platform>`. Each Windows build leg uploads the unsigned pair.
+`sign-windows` signs both pairs when configured and includes a
+`signing-status` file. Each `check-windows` leg verifies the pair for
+its own architecture. A native job does not rebuild another target, so a
+failed native step is retried by re-running that job alone.
 
 `package` waits for the build, signing and Windows check jobs. It runs
 `tools/package-server-archive.sh <platform> <version> <binary-dir> <status-file> <dir> <rust-target>`
@@ -369,6 +382,32 @@ workflow publishes the plugin to no registry or repository of its own.
 `editors/neovim/lua/vlie/version.lua` carries the workspace version
 (`REQ-9965`), and the `meta` job of `release.yml` fails when it differs.
 
+### Source installation (`cargo install`)
+
+Root `Cargo.toml` sets `publish = false` and declares `rust-version` in
+`[workspace.package]`. Every workspace crate inherits
+`rust-version.workspace = true`, and no crate is published to crates.io
+(`REQ-0966`).
+
+- **MSRV verification:** The `msrv` job of
+  `.github/workflows/build-and-test.yml` reads `rust-version` from
+  `[workspace.package]`, installs that exact toolchain with `rustup`,
+  sets `RUSTUP_TOOLCHAIN` to it, and runs
+  `cargo build --locked -p vlie -p vlied`.
+- **Release-tag installation:** Users install or upgrade both
+  executables in one command with
+  `cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied`.
+  Source builds have no PGO profile, BOLT layout, or release
+  attestation.
+- **Release verification:** The `verify-cargo-install` job of
+  `.github/workflows/release-verify.yml` runs on `ubuntu-24.04`,
+  `macos-15`, and `windows-2025`. It installs `vlie` and `vlied` into an
+  empty temporary root using `--tag` on release tags (or `--rev` on
+  manual dry runs) and runs `tools/verify-server-pair.sh` to verify that
+  `vlie version` matches the release version and that `vlied` is beside
+  it with the same build identity. A failure on any of the three systems
+  blocks publication (`REQ-0966`).
+
 ### SBOMs and attestations
 
 `cargo xtask release-sbom` writes CycloneDX 1.5 JSON (`REQ-0964`). The
@@ -415,7 +454,8 @@ then downloads the assembled assets and runs
 `tools/verify-release.sh "$GITHUB_REF" dist <owner/repo>`, so a manual
 run verifies attestations pinned to its own ref without publishing. Only
 a signed tag run continues to `draft`, which needs `verify`,
-`acceptance`, and native archive verification.
+`acceptance`, native archive verification, and source-install
+verification (`verify-cargo-install`).
 
 `tools/verify-release.sh <tag-or-ref> <dir> [<owner/repo>]` checks
 `SHA256SUMS`, requires 8 archives and 8 VSIX files, and for each asset
@@ -425,16 +465,17 @@ repository, the `release.yml` signer workflow, and the source ref
 attestation and requires its predicate to equal the published
 `.cdx.json` file. The `draft` job downloads the draft assets and runs
 the script on them with `refs/tags/<tag>`. The `verify-installers` job
-downloads and exercises the installer assets on native Linux, macOS and
-Windows runners, including Alpine on both Linux architectures. It checks
-installation, reinstallation, and rejection of a corrupted archive. The
-offline installer tests exercise both POSIX sh and PowerShell 7,
-including default release selection, downgrade refusal, attestation
-availability and failure, and preservation of the installed pair when
-staging or replacing the engine fails. The `release` job requires the
-draft and installer checks to pass before publication. After publication
-it runs the script on a fresh download of the public release. The
-release notes end with a section from
+downloads `xtask-<platform>` (and `xtask-<musl-platform>` on Linux) and
+runs `xtask installer-smoke` to exercise the installer assets on native
+Linux, macOS and Windows runners, including Alpine on both Linux
+architectures. It checks installation, reinstallation, and rejection of
+a corrupted archive. The offline installer tests exercise both POSIX sh
+and PowerShell 7, including default release selection, downgrade
+refusal, attestation availability and failure, and preservation of the
+installed pair when staging or replacing the engine fails. The `release`
+job requires the draft and installer checks to pass before publication.
+After publication it runs the script on a fresh download of the public
+release. The release notes end with a section from
 `cargo xtask release-notes verification` that links the workflow run and
 the repository's attestations and shows the verification commands.
 
@@ -443,18 +484,89 @@ A recipient verifies one download with
 and the whole release by placing every asset and `SHA256SUMS` in one
 directory and running `tools/verify-release.sh v<version> <directory>`.
 
+### User guide site
+
+The user guide is the Markdown tree `guide/src/`, which mdBook builds
+into `target/guide/` as `guide/book.toml` says. `SUMMARY.md` lists the
+pages, and an entry with no page fails the build. A page
+`guide/src/<path>.md` is served at `https://vlie.dev/<path>`.
+`mise.toml` pins mdBook and lychee.
+
+`mise run guide-links` builds the site and runs lychee over the HTML
+offline, so a link or fragment within the site that resolves to nothing
+fails it. Links to other hosts are not checked.
+
+`cargo xtask guide-test` runs the fenced blocks marked
+`console verified` with the `vlie` of `--vlie` (by default
+`target/debug/vlie`, with `vlied` beside it). The pages reach it by the
+name `vlie` on `PATH`, so it must be an executable of that name with an
+executable `vlied` beside it. Before the pages run, a copy of each
+project is built (`mvn -B -q compile`, `gradle -q classes`), and a
+project that does not build fails the run.
+
+- Each page runs in a fresh copy of the Maven project and of the Gradle
+  project under `guide/projects/`, its blocks in page order. Each run
+  has its own home and XDG directories and no daemon. The Maven
+  repository and the Gradle user home are shared by the whole run.
+- A line that starts with `$ ` is a command for `sh`, continued while it
+  ends with `\`. The lines after it are its marked output, which must
+  match everything the command writes to stdout and stderr, apart from
+  trailing whitespace. `...` matches any text, and a line of only `...`
+  any number of lines. A command with no marked output may print
+  anything.
+- Every command exits 0, except that `exit=N` in the fence states the
+  status of the block's last command. A command has ten minutes.
+- A verified block in a language other than `console`, a word other than
+  `verified` and `exit=N` after a `console`, `sh`, `bash` or `shell`
+  language, a block with no command, and a guide with no verified block
+  are errors.
+
+The page `supported-platforms.md` states the platforms, language
+versions, tested JDK, Gradle and Maven versions, editor minimums and
+support window. Before it builds a project, `cargo xtask guide-test`
+compares each table of the page with its sources, and fails on a
+difference; a unit test of `vlie-xtask` runs the same comparison.
+
+| Table                               | Sources                                                                                                                                                               |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operating systems and architectures | The `build` job of `release-build.yml`: every matrix entry, whose `target` must match its `platform`, its Linux runner's glibc and `MACOSX_DEPLOYMENT_TARGET`         |
+| Languages                           | `MIN` and `LATEST` of `JavaVersion` and `KotlinVersion` in `vlie-common`                                                                                              |
+| JDKs and build tools                | The `java`, `gradle` and `maven` pins of `mise.toml`, and the legacy Gradle and JDK `build-and-test.yml` installs                                                     |
+| Editors                             | `engines.vscode`, the Neovim plugin's version check and `engines.coc` of `coc-vlie`; the clients with a `README.md` under `editors/` must be exactly those with a row |
+| How long a release gets fixes       | The supported versions table of `SECURITY.md`, whose section links to the page                                                                                        |
+
+`.github/workflows/guide.yml` runs the link check and the verified
+commands against the `vlie` the commit builds. `ci.yml` calls it for a
+pull request that changes `guide/`, a `.github/workflows/` file the page
+takes values from, `guide.yml`, `mise.toml`, `SECURITY.md`, an editor
+client's README or an editor manifest the page reads, for a merge group
+that changes any of those, `ci.yml` or what the Rust checks read, and
+for a full run. `nightly.yml` calls it each night.
+
+The `site` job of `release-publish.yml` builds the site of the tagged
+commit, checks its links and deploys it with GitHub Pages after the
+`release` job, then requires `https://vlie.dev/getting-started` to
+answer. It runs while the repository variable `PUBLISH_SITE` is `true`.
+That needs GitHub Pages with the GitHub Actions source, the custom
+domain `vlie.dev`, and a `github-pages` environment that admits `v*`
+tags. A manual release run does not publish.
+
 ## Failure paths
 
-| Condition                                                                                                   | Behavior                                                                                                |
-| ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `--assets` lacks `SHA256SUMS` or any of the 8 archives                                                      | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)                          |
-| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                                                | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)                                |
-| Server notice generation fails                                                                              | Archive packaging exits before writing the archive (`REQ-0965`)                                         |
-| Server archive has missing or empty notices                                                                 | `scripts/package.ts` refuses to package that target (`REQ-0965`)                                        |
-| Local bundled server has an empty adjacent notice file, or offline generation fails when the file is absent | `scripts/package-local.ts` exits before packaging and clears the staged server (`REQ-0962`, `REQ-0965`) |
-| Local `--server` binary has no `vlied` beside it                                                            | `scripts/package-local.ts` exits before packaging and names the missing path (`REQ-0962`)               |
-| Local `--server` binary reports a different version or invalid output                                       | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                  |
-| Package contains `.jar`, JDK/JRE binary, or extension dependencies                                          | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                          |
-| Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                   | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                              |
-| Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                     | `bundle`, `verify`, or the verification in `draft` fails before the release is public (`REQ-0964`)      |
-| Tag differs from root `Cargo.toml` version                                                                  | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                      |
+| Condition                                                                                                      | Behavior                                                                                                  |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `--assets` lacks `SHA256SUMS` or any of the 8 archives                                                         | `scripts/package.ts` exits before packaging, naming missing files (`REQ-0953`)                            |
+| Archive SHA-256 differs from `SHA256SUMS` (or missing entry)                                                   | `verifyArchive` throws before packaging, naming the archive (`REQ-0951`)                                  |
+| Server notice generation fails                                                                                 | Archive packaging exits before writing the archive (`REQ-0965`)                                           |
+| Server archive has missing or empty notices                                                                    | `scripts/package.ts` refuses to package that target (`REQ-0965`)                                          |
+| Local bundled server has an empty adjacent notice file, or offline generation fails when the file is absent    | `scripts/package-local.ts` exits before packaging and clears the staged server (`REQ-0962`, `REQ-0965`)   |
+| Local `--server` binary has no `vlied` beside it                                                               | `scripts/package-local.ts` exits before packaging and names the missing path (`REQ-0962`)                 |
+| Local `--server` binary reports a different version or invalid output                                          | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                    |
+| Package contains `.jar`, JDK/JRE binary, or extension dependencies                                             | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                            |
+| Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                      | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                |
+| Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                        | `bundle`, `verify`, or the verification in `draft` fails before the release is public (`REQ-0964`)        |
+| Broken internal link, or a table of contents entry with no page, in the user guide                             | `guide-links` fails in CI and in the `site` job, before anything is deployed                              |
+| A source of the supported platforms page changes without the page                                              | `cargo xtask guide-test` fails, naming the section and both tables                                        |
+| A verified command's exit status or marked output changes                                                      | `cargo xtask guide-test` fails, naming the page, project and command                                      |
+| Tag differs from root `Cargo.toml` version                                                                     | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                        |
+| Source install via `cargo install` fails on Linux, macOS, or Windows, or installed pair fails version/ID check | `verify-cargo-install` fails in `.github/workflows/release-verify.yml`, blocking publication (`REQ-0966`) |

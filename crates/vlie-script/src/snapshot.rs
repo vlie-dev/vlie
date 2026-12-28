@@ -162,13 +162,16 @@ pub trait Analysis: Send + Sync {
     /// Returns an error when the path cannot be resolved within the workspace.
     fn transaction_path(&self, root: &str, path: &str) -> Result<String, TransactionHostError> {
         let root = vlie_common::path_from_logical(root);
-        let path = root.join(vlie_common::path_from_logical(path));
-        if path.starts_with(&root)
-            && !path
-                .components()
-                .any(|part| matches!(part, std::path::Component::ParentDir))
+        let sub = vlie_common::path_from_logical(path);
+        if sub
+            .components()
+            .any(|part| matches!(part, std::path::Component::ParentDir))
         {
-            Ok(vlie_common::logical_path(&path).to_string())
+            return Err(TransactionHostError::OutsideWorkspace);
+        }
+        let joined = vlie_common::join_path(&root, &sub);
+        if joined.starts_with(&root) {
+            Ok(vlie_common::logical_path(&joined).to_string())
         } else {
             Err(TransactionHostError::OutsideWorkspace)
         }

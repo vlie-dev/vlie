@@ -107,7 +107,7 @@ pub(super) fn implicit_it<'db>(
     expr: ExprId<'db>,
 ) -> Option<ImplicitIt<'db>> {
     let lambda = *ctx.kotlin_sites().implicit_it.get(&expr)?;
-    named_in(ctx, lambda, ctx.scopes().scope_of(expr))
+    named_in(ctx, lambda, ctx.bwsm.scopes.scope_of(expr))
 }
 
 /// The implicit parameter that `it` names in `scope`, whose innermost lambda
@@ -119,7 +119,8 @@ fn named_in<'db>(
 ) -> Option<ImplicitIt<'db>> {
     let it = inside(ctx, lambda)?;
     let local = ctx
-        .scopes()
+        .bwsm
+        .scopes
         .bindings_named(scope, IMPLICIT_PARAMETER)
         .next();
     let hidden = local.is_some_and(|(declared, _)| {
@@ -176,7 +177,7 @@ fn is_declared_around<'db>(
     let Expr::Lambda { body, .. } = ctx.bwsm.body.exprs[lambda] else {
         return false;
     };
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     let inside = scopes.lambda_scopes(scopes.scope_of(body)).next();
     inside.is_some_and(|inside| scopes.strictly_encloses(declared, inside))
 }

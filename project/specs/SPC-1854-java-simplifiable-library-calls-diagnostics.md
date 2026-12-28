@@ -34,9 +34,11 @@ mechanics live in `SPC-0250`.
   `54-simplifiable-library-calls`, and `ThemeKind::Advisory`.
 - A user disables or re-levels the whole theme in `.vlie.toml` under
   `[lint.categories]` using its slug `simplifiable-library-calls`
-  (`SPC-0770`). Only a `[lint.rules]` level for a code (`J54001` to
-  `J54006`) turns it on, and a code turned on keeps its own level over
-  its category's; a category level turns none of them on (`SPC-0250`).
+  (`SPC-0770`). A `[lint.rules]` level for a code (`J54001` to `J54006`)
+  or a matching `[lint.groups]` level (`unused`, `java/unused`,
+  `java/advisories`, or `all-advisories`) turns it on, and a code turned
+  on via `[lint.rules]` keeps its own level over its category's and
+  group's; a category level turns none of them on (`SPC-0250`).
 - Individual codes can be suppressed inline with
   `@SuppressWarnings("J54001")` or `// noinspection J54001`
   (`SPC-0240`).
@@ -208,31 +210,32 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 The `off-by-default` fixture of each code is its positive source with
 the code left at its default.
 
-| Code     | Condition                    | What the fixture shows                                                                                                                                                                        |
-| -------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `J54001` | `string-parse`               | `valueOf(s)` of each wrapper with a `parse` method unboxed by its own method, and `new Integer(s)`                                                                                            |
-| `J54001` | `string-parse-radix`         | `Integer.valueOf(s, 16).intValue()`                                                                                                                                                           |
-| `J54001` | `other-primitive-or-factory` | near miss: another primitive's unboxing method, a factory that takes a primitive, `toString()`, a direct `parseInt` and a class of the file named `Long`                                      |
-| `J54001` | `off-by-default`             | near miss: the positive source with nothing enabled                                                                                                                                           |
-| `J54002` | `to-string`                  | `toString()` of a temporary built by `valueOf`, `new`, from a `char` and from a widened `byte`                                                                                                |
-| `J54002` | `compare-to`                 | `compareTo` of a temporary against a primitive and against a boxed value                                                                                                                      |
-| `J54002` | `boxed-or-string-argument`   | near miss: a string argument, a boxed argument, `Integer.toString(i)`, `hashCode()`, `compareTo(null)`, `Integer.compare` and a class of the file named `Long`                                |
-| `J54002` | `off-by-default`             | near miss: the positive source with nothing enabled                                                                                                                                           |
-| `J54003` | `long-hash`                  | the fold of a parameter in either operand order, of a field, of a field through `this` and inside a sum                                                                                       |
-| `J54003` | `not-long-hash`              | near miss: a signed shift, another operand, another shift distance, an `int`, a cast to `long`, a sum, `Long.hashCode` and an operand with a side effect                                      |
-| `J54003` | `off-by-default`             | near miss: the positive source with nothing enabled                                                                                                                                           |
-| `J54004` | `hash-of-hash-code`          | `Objects.hash` of a field's, an own, a parameter's and a qualified `hashCode()`                                                                                                               |
-| `J54004` | `other-hash-argument`        | near miss: several arguments, a plain argument, `Objects.hashCode`, `toString()` and a `hash` method of the file                                                                              |
-| `J54004` | `off-by-default`             | near miss: the positive source with nothing enabled                                                                                                                                           |
-| `J54005` | `before-or-equal`            | `before` and `equals` on a field, in either order, and on a `Date` subclass                                                                                                                   |
-| `J54005` | `after-or-equal`             | `after` and `equals`                                                                                                                                                                          |
-| `J54005` | `different-operands`         | near miss: another argument, another receiver, `&&`, `before` with `after`, `!after`, a subclass with its own `equals` and operands with a side effect                                        |
-| `J54005` | `overridden-complement`      | near miss: a `Date` subclass that overrides `after` and one that overrides `before`, each compared by the other method with `equals`                                                          |
-| `J54005` | `off-by-default`             | near miss: the positive source with nothing enabled                                                                                                                                           |
-| `J54006` | `hash-fold`                  | a fold over a null-checked field, an `int`, `Objects.hashCode` and `Long.hashCode`, and a fold that starts from its first term with `result * 31`                                             |
-| `J54006` | `other-hash-shape`           | near miss: `Arrays.hashCode`, a hand-folded `long`, a cached result, one term, another multiplier, a method with a parameter, local variables, `Objects.hash` and a statement beyond the fold |
-| `J54006` | `anonymous-class`            | near miss: the fold in the `hashCode` of an anonymous class                                                                                                                                   |
-| `J54006` | `off-by-default`             | near miss: the positive source with nothing enabled                                                                                                                                           |
+| Code     | Condition                     | What the fixture shows                                                                                                                                                                                    |
+| -------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J54001` | `string-parse`                | `valueOf(s)` of each wrapper with a `parse` method unboxed by its own method, and `new Integer(s)`                                                                                                        |
+| `J54001` | `string-parse-radix`          | `Integer.valueOf(s, 16).intValue()`                                                                                                                                                                       |
+| `J54001` | `other-primitive-or-factory`  | near miss: another primitive's unboxing method, a factory that takes a primitive, `toString()`, a direct `parseInt` and a class of the file named `Long`                                                  |
+| `J54001` | `off-by-default`              | near miss: the positive source with nothing enabled                                                                                                                                                       |
+| `J54002` | `to-string`                   | `toString()` of a temporary built by `valueOf`, `new`, from a `char` and from a widened `byte`                                                                                                            |
+| `J54002` | `compare-to`                  | `compareTo` of a temporary against a primitive and against a boxed value                                                                                                                                  |
+| `J54002` | `boxed-or-string-argument`    | near miss: a string argument, a boxed argument, `Integer.toString(i)`, `hashCode()`, `compareTo(null)`, `Integer.compare` and a class of the file named `Long`                                            |
+| `J54002` | `off-by-default`              | near miss: the positive source with nothing enabled                                                                                                                                                       |
+| `J54003` | `long-hash`                   | the fold of a parameter in either operand order, of a field, of a field through `this` and inside a sum                                                                                                   |
+| `J54003` | `not-long-hash`               | near miss: a signed shift, another operand, another shift distance, an `int`, a cast to `long`, a sum, `Long.hashCode` and an operand with a side effect                                                  |
+| `J54003` | `off-by-default`              | near miss: the positive source with nothing enabled                                                                                                                                                       |
+| `J54004` | `hash-of-hash-code`           | `Objects.hash` of a field's, an own, a parameter's and a qualified `hashCode()`                                                                                                                           |
+| `J54004` | `other-hash-argument`         | near miss: several arguments, a plain argument, `Objects.hashCode`, `toString()` and a `hash` method of the file                                                                                          |
+| `J54004` | `off-by-default`              | near miss: the positive source with nothing enabled                                                                                                                                                       |
+| `J54005` | `before-or-equal`             | `before` and `equals` on a field, in either order, and on a `Date` subclass                                                                                                                               |
+| `J54005` | `after-or-equal`              | `after` and `equals`                                                                                                                                                                                      |
+| `J54005` | `different-operands`          | near miss: another argument, another receiver, `&&`, `before` with `after`, `!after`, a subclass with its own `equals` and operands with a side effect                                                    |
+| `J54005` | `overridden-complement`       | near miss: a `Date` subclass that overrides `after` and one that overrides `before`, each compared by the other method with `equals`                                                                      |
+| `J54005` | `off-by-default`              | near miss: the positive source with nothing enabled                                                                                                                                                       |
+| `J54006` | `hash-fold`                   | a fold over a null-checked field, an `int`, `Objects.hashCode` and `Long.hashCode`, and a fold that starts from its first term with `result * 31`                                                         |
+| `J54006` | `other-hash-shape`            | near miss: `Arrays.hashCode`, a hand-folded `long`, a cached result, one term, another multiplier, a method with a parameter, local variables, `Objects.hash` and a statement beyond the fold             |
+| `J54006` | `anonymous-class`             | near miss: the fold in the `hashCode` of an anonymous class                                                                                                                                               |
+| `J54006` | `off-by-default`              | near miss: the positive source with nothing enabled                                                                                                                                                       |
+| `J54001` | `suppressed-by-foreign-names` | `@SuppressWarnings` with `unnecessary-boxing`, `DM_BOXED_PRIMITIVE_FOR_PARSING`, and `java:S2130` silences `J54001` while leaving unrelated enabled diagnostics (`J32002`) and unsuppressed calls visible |
 
 ## Failure paths
 

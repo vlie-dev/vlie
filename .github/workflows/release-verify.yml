@@ -70,12 +70,18 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
           path: ${{ runner.temp }}/download
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-${{ matrix.platform }}
+          path: ${{ runner.temp }}/xtask
       - name: Verify the downloaded archive
         env:
           VERSION: ${{ inputs.version }}
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
+          export VLIE_XTASK="$RUNNER_TEMP/xtask/xtask"
           download="$RUNNER_TEMP/download"
           result="$RUNNER_TEMP/verification/$PLATFORM.txt"
           mkdir -p "$(dirname "$result")"
@@ -116,6 +122,10 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
           path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-${{ matrix.platform }}
+          path: ${{ runner.temp }}/xtask
       - name: Verify the archive
         shell: pwsh
         env:
@@ -148,6 +158,8 @@ jobs:
           tools/verify-server-pair.sh "$stage/vlie.exe" "$stage/vlied.exe" "$VERSION"
       - name: Smoke test the extracted pair
         shell: pwsh
+        env:
+          VLIE_XTASK: ${{ runner.temp }}\xtask\xtask.exe
         run: ./tools/release-smoke.ps1 -Binary (Join-Path $env:RUNNER_TEMP 'extracted/vlie.exe')
 
   acceptance:
@@ -166,8 +178,10 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
           path: dist
-      # The run prepares Maven and opens Neovim with `cargo xtask`.
-      - run: rustup toolchain install
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: xtask-linux-x64-glibc
+          path: ${{ runner.temp }}/xtask
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
@@ -183,9 +197,58 @@ jobs:
           VERSION: ${{ inputs.version }}
           PUBLISH: ${{ inputs.publish }}
         run: |
+          chmod +x "$RUNNER_TEMP/xtask/xtask"
           args=()
           if [ "$PUBLISH" = true ]; then
             gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" > "$RUNNER_TEMP/milestones.json"
             args+=(--milestones "$RUNNER_TEMP/milestones.json")
           fi
-          mise exec java maven gradle node python neovim@0.11.5 -- python tools/acceptance/run.py dist "$VERSION" "${args[@]}"
+          mise exec java maven gradle node python neovim@0.11.5 -- "$RUNNER_TEMP/xtask/xtask" release-acceptance dist "$VERSION" "${args[@]}"
+
+  # Exercises the documented `cargo install` command from the release tag into
+  # an empty root on Linux, macOS and Windows (REQ-0966).
+  verify-cargo-install:
+    name: Cargo install (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the toolchain
+        shell: bash
+        run: |
+          rustup toolchain install
+          cargo --version
+      - name: Install vlie and vlied from source into an empty root
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+          TAG: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = Windows ]; then
+            root_bash="$(cygpath -u "$RUNNER_TEMP")/cargo-install-root"
+            root_cargo="$RUNNER_TEMP\\cargo-install-root"
+            exe=.exe
+          else
+            root_bash="$RUNNER_TEMP/cargo-install-root"
+            root_cargo="$root_bash"
+            exe=
+          fi
+          rm -rf "$root_bash"
+          mkdir -p "$root_bash"
+          repo_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"
+          if [ "$PUBLISH" = true ]; then
+            ref_args=(--tag "$TAG")
+          else
+            ref_args=(--rev "$COMMIT")
+          fi
+          cargo install --locked --git "$repo_url" "${ref_args[@]}" --root "$root_cargo" vlie vlied
+          tools/verify-server-pair.sh "$root_bash/bin/vlie$exe" "$root_bash/bin/vlied$exe" "$VERSION"

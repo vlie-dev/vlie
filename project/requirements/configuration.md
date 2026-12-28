@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: configuration
-revised: 2026-12-25
+revised: 2026-12-28
 ---
 
 # Configuration requirements
@@ -33,40 +33,58 @@ versions) and report no error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config/lint.rs,
+  crates/vlie-project/src/config/rules.rs]
 
-When `.vlie.toml` has malformed TOML syntax or a `[lint.categories]` or
-`[lint.rules]` value other than `"error"`, `"warning"`, `"suggestion"`,
-`"hint"`, or `"off"`, configuration loading MUST fail with a message
-naming the offending key, and the caller halts rather than running with
-a partial configuration.
+When `.vlie.toml` has malformed TOML syntax, a `[lint.groups]` or
+`[lint.categories]` value other than `"error"`, `"warning"`,
+`"information"`, `"hint"`, or `"off"`, a `[lint.rules]` entry that is
+neither one of those level strings nor a valid rule table (with an
+optional `level` key of those five values and typed parameters), or an
+unknown or mistyped parameter for a built-in rule, configuration loading
+MUST fail with a message naming the offending key, and the caller halts
+rather than running with a partial configuration.
 
 ## REQ-3303
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config/rules.rs]
 
-When `.vlie.toml` contains an unknown table or key, configuration
-loading MUST accept the file and ignore that key.
+When `.vlie.toml` contains an unrecognized top-level table or an
+unrecognized structural field inside a fixed-schema section,
+configuration loading MUST accept the file and ignore it (warning on
+unrecognized `[starlark]` keys and on the user-only `[daemon]` table).
+Dynamic map sections apply their own entry rules: `[lint.categories]`
+rejects unknown category slugs (`ConfigError::UnknownCategory`),
+built-in `[lint.rules."<code>"]` tables reject unknown parameter keys
+(`ConfigError::InvalidRuleParam`), and extension `[lint.rules."<code>"]`
+tables retain arbitrary parameter keys whose values map to
+`RuleParamValue` while rejecting unsupported value types
+(`ConfigError::InvalidRuleParam`).
 
 ## REQ-3304
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-workspace/src/config.rs]
 
 For a configurable diagnostic, severity resolution MUST apply the most
 specific configured level: a `[lint.rules]` entry for its code, else a
-`[lint.categories]` entry for its category, else `[lint].severity` and
-`[lint].enabled`, else the code's own default.
+`[lint.categories]` entry for its category, else a `[lint.groups]` entry
+for a group containing its code (language-scoped or `xlint:` group >
+tier group > broad group, with the more severe level winning on
+same-tier overlap and `"off"` losing to any level), else
+`[lint].severity` and `[lint].enabled`, else the code's own default.
 
 ## REQ-3306
 
@@ -221,7 +239,7 @@ on a newer version.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
   crates/vlie-project/src/config.rs,

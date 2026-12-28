@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2200,
@@ -39,7 +39,7 @@ states:
 | Field                     | Value                                                                                                                                                                                                                                                 |
 | ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | State                     | Partially implemented                                                                                                                                                                                                                                 |
-| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`), `vlie-hir` (`inference.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`)                                                  |
+| Owning crates and modules | `vlie-infer` (`lib.rs`, `context.rs`, `resolution_facts.rs`, `table.rs`, `walk/*`, `infer/*`, `refinements.rs`), `vlie-hir` (`inference.rs`: `InferenceResult`, `ExprTypeMap`, `SparseMap`, `SparseSet`, `InferenceExtras`)                           |
 | Child specifications      | `SPC-0550` (call inference and overloads), `SPC-0560` (Kotlin inference and smart casts), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0590` (constraint inference re-derivation inventory) |
 | Related specifications    | `SPC-0500` (type representation), `SPC-0510` (subtype checker and assignability), `SPC-0610` (HIR and lowering), `SPC-0620` (control flow and dataflow), `SPC-0650` (checked exceptions)                                                              |
 
@@ -73,9 +73,11 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   in `vlie-infer`, which depends on `vlie-hir` and `vlie-resolve` with
   no cycle.
 - Inputs per function body are `BodyWithSourceMap` (HIR `Body`,
-  `BodyScopes`, `BodySourceMap`) and `FileImportMap`. Implicit
+  `BodyScopes`, `BodySourceMap`) and `FileImportMap`. Declared implicit
   receivers, DSL markers, and coroutine receivers are resolved in
-  `vlie-resolve` before inference reads them.
+  `vlie-resolve` before inference reads them. Inference supplies the
+  implicit receiver types of enclosing lambdas to extension property
+  resolution.
 - `vlie-cfg` (definite assignment, liveness, reachability, SSA, flow
   diagnostics) sits above `vlie-infer` and does not feed back into
   inference.
@@ -175,8 +177,13 @@ per-body mutable state created at the start of `inference_inner` and
 consumed by `fixup`:
 
 - Compilation identity: `db`, `file: FileId`, `view: ClassViewKey`,
-  `func: FunctionLoc`, `bwsm: Arc<BodyWithSourceMap>`, lazy
-  `scopes_in_force`, and `file_import_map`.
+  `func: FunctionLoc`, `bwsm: Arc<BodyWithSourceMap>`, and
+  `file_import_map`. Name resolution and local lookups during the walk
+  pass `resolution_facts()` (`WalkFacts`) and `resolve_local`, which
+  judge JLS 6.3.2 pattern introductions on demand from selector types
+  already recorded in `in_progress.expr_tys` (via
+  `InferenceTable::peek_resolved`) for `func` and via `inference_cyclic`
+  for enclosing creating bodies.
 - Inference state: `table: InferenceTable`,
   `in_progress: InProgressResult`, `refinements: TypeRefinementMap`,
   `binding_types`, `return_ty`, `fn_return: ReturnExpectation`,
@@ -232,10 +239,11 @@ fail silently).
   expected types and return and yield targets, and dispatches
   continuations through `Post(PostStep)`.
 - `SaveRefinements` snapshots the facts before a conditional child runs.
-  `PostStep::JoinRefinements` keeps facts shared with the skipped path.
-  `FinishCatch` merges a handler's exit and restores the common entry
-  for the next handler. `ExceptionalExit` clears facts for targets that
-  an interrupted body could have written.
+  For a chain of safe calls, `SkipSafeCallLink` folds in the paths that
+  skip its next link, and `PostStep::JoinSafeCall` keeps the facts
+  shared with every skipped path. `FinishCatch` merges a handler's exit
+  and restores the common entry for the next handler. `ExceptionalExit`
+  clears facts for targets that an interrupted body could have written.
 - `run_worklist` skips `Step::Eval(id)` when `expr_tys` already has an
   entry for `id`, preventing duplicate evaluation and duplicate
   diagnostics when HIR desugaring shares a child expression (for example
@@ -313,9 +321,17 @@ fail silently).
   called through its function type or an `invoke` operator, a member's
   or an extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
-  members come first, then its extension properties, then a value in
-  scope, then a member property of an implicit receiver. A local whose
-  value can't be called hides no function of its name.
+  members come first, followed by applicable local extension functions
+  and extension-function values, including captured bindings. Member
+  extension properties compete at their implicit dispatch-receiver
+  levels when the value has its own applicable `invoke` or function
+  type. A top-level extension property precedes a same-level top-level
+  extension-function value on its receiver. A value that needs an
+  extension `invoke` follows applicable functions. Both explicit and
+  implicit extension receivers can supply the property value. Class
+  arguments from the dispatch receiver, including inherited arguments,
+  substitute the property's extension receiver and result types. A local
+  whose value can't be called hides no function of its name.
 - **Kotlin constructor calls** (`walk/call.rs`): A class's constructors
   are candidates beside the functions of its name, so `f(x)` creates the
   class `f` when no function `f` takes `x`. `Outer.Nested(x)` creates a
@@ -344,10 +360,12 @@ fail silently).
   otherwise defer to Phase 2 (REQ-8382).
 - **Branch and loop inference** uses the forward smart-cast walk in
   `SPC-0560`. It intersects facts at joins, propagates facts from a sole
-  continuing branch and treats only non-null `Never` as divergence. Java
-  `if (x instanceof String s)` binds `s: String` in the true branch
-  without narrowing `x` (REQ-8480). Record patterns populate
-  `record_component_types`.
+  continuing branch and treats only non-null `Never` as divergence.
+  Kotlin loops join facts on reachable exits, including the conditional
+  break that lowering supplies and jumps through inline-transparent
+  lambda arguments. Java `if (x instanceof String s)` binds `s: String`
+  in the true branch without narrowing `x` (REQ-8480). Record patterns
+  populate `record_component_types`.
 - **Safe calls and elvis**: Propagate nullability, type a safe call's
   receiver without its null (REQ-6939), and suppress `K12004` on
   `safe_call_inner` expressions.
@@ -357,6 +375,11 @@ fail silently).
 - **Error recovery**: Unresolved names (REQ-2206), ambiguous overloads
   (REQ-2207), and type mismatches record `TypeKind::Error` after
   emitting a diagnostic so later operations absorb without cascading.
+
+Kotlin call-specific postponed atoms are attributed during candidate
+completion in the body walk, using the joined nested invocation system
+(`SPC-0550`). Unresolved standalone lambda targets use the
+deferred-lambda pass.
 
 ### Phase 2: Deferred lambdas and Java functional checks
 

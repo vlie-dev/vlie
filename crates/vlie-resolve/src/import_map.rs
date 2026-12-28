@@ -312,12 +312,11 @@ fn build_import_map<'db>(
                 slot.push(target);
             }
             ImportItem::Star { path } => {
-                if is_kotlin(language) {
-                    // K03004: an on-demand import whose target is an `object` — a
-                    // singleton's members must be imported individually.
-                    if let Some(type_id) = resolve_type_path(db, path, &index)
-                        && is_object_decl(db, type_id)
-                    {
+                let named = star_path(db, language, path, &index);
+                match named {
+                    // K03004: a singleton's members must be imported
+                    // individually.
+                    StarPath::Singleton => {
                         let name = path
                             .last()
                             .map(|n| SmolStr::new(n.as_str()))
@@ -327,110 +326,29 @@ fn build_import_map<'db>(
                             at.span(),
                             [name],
                         ));
-                        continue;
                     }
-                    // A dotted path naming a real package brings its top-level
-                    // types into scope (`import a.b.*`) — checked before the
-                    // type fallback below since a package and a same-named
-                    // class practically never collide.
-                    let pkg = dotted(path);
-                    if pkg.is_empty() || vlie_def::package_exists(db, &pkg) {
-                        on_demand.push(StarImport {
-                            source: StarImportSource::Package(PackageName(
-                                path.iter().map(|n| Name::new(n.as_str())).collect(),
-                            )),
-                        });
-                        continue;
-                    }
-                    // A path naming a real (non-`object`) class or interface
-                    // is a type-import-on-demand: it brings that type's
-                    // accessible nested types into scope, and — Kotlin
-                    // reaches a Java class's `static` members exactly this
-                    // way too, the on-demand counterpart of the single
-                    // static-member import already handled above
-                    // (`import org.junit.Assert.assertEquals`) — its static
-                    // members. Missing this branch meant every wildcard
-                    // import of a plain class fell through to
-                    // `StarImportSource::Package`, which treats the class's
-                    // own dotted name as if it were itself a package: real
-                    // Mockito's own `import org.mockito.Mockito.*` found no
-                    // such package and brought nothing into scope, so every
-                    // one of `mock`/`` `when` ``/`verify` reported
-                    // unresolved (K06004) unless resolved through some
-                    // unrelated path.
-                    if let Some(type_id) = resolve_type_path(db, path, &index).or_else(|| {
-                        resolve_nested_type_path(db, path, file.file_id(db)).map(|(tid, _)| tid)
-                    }) {
-                        on_demand.push(StarImport {
-                            source: StarImportSource::Type(type_id),
-                        });
-                        continue;
-                    }
-                    on_demand.push(StarImport {
-                        source: StarImportSource::Package(PackageName(
-                            path.iter().map(|n| Name::new(n.as_str())).collect(),
-                        )),
-                    });
-                    continue;
-                }
-                // JLS §7.5.2: a plain (non-static) on-demand import whose path
-                // names a *type*, not a package (`import a.b.Owner.*;`), is a
-                // type-import-on-demand — it brings `Owner`'s accessible member
-                // *types* into scope unqualified, distinct from a package
-                // import. Checked only once the plain package+top-level-type
-                // split (`path` as a package) fails, mirroring
-                // `ImportItem::StaticStar`'s own owner-path handling just below
-                // (`import static Owner.*` already got this right; a plain
-                // `import Owner.*` never did — every star import defaulted to
-                // `StarImportSource::Package` unconditionally, so `Owner.*`
-                // both spuriously reported `PackageDoesNotExist` (J03002, the
-                // path is a class, never a real package) and silently failed
-                // to bring `Owner`'s nested types into scope at all
-                // (`UnresolvedQualifierSegment`, J06001, on every bare use of
-                // one).
-                if language == Language::Java {
-                    let pkg = dotted(path);
-                    if pkg.is_empty() || vlie_def::package_exists(db, &pkg) {
-                        on_demand.push(StarImport {
-                            source: StarImportSource::Package(PackageName(
-                                path.iter().map(|n| Name::new(n.as_str())).collect(),
-                            )),
-                        });
-                        continue;
-                    }
-                    if let Some((type_id, noncanonical)) =
-                        resolve_java_import_owner(db, path, &index, file.file_id(db))
-                    {
-                        if noncanonical {
-                            push_requires_canonical(db, type_id, at, &mut diagnostics);
-                        }
-                        on_demand.push(StarImport {
-                            source: StarImportSource::Type(type_id),
-                        });
-                        continue;
-                    }
-                    if prefix_names_type(db, path, &index, file.file_id(db)) {
+                    StarPath::Type {
+                        owner,
+                        noncanonical: true,
+                    } => push_requires_canonical(db, owner, at, &mut diagnostics),
+                    StarPath::Missing if language == Language::Java => {
                         // J03001: a type javac finds no member type of the
-                        // last name in (`cant.resolve.location`).
+                        // last name in (`cant.resolve.location`). J03002:
+                        // neither a real package nor a resolvable type.
+                        let kind = if prefix_names_type(db, path, &index, file.file_id(db)) {
+                            DiagnosticKind::UnresolvedImport
+                        } else {
+                            DiagnosticKind::PackageDoesNotExist
+                        };
                         diagnostics.push(Diagnostic::with_args(
-                            DiagnosticKind::UnresolvedImport,
+                            kind,
                             at.span(),
-                            [SmolStr::new(&pkg)],
-                        ));
-                    } else {
-                        // J03002: neither a real package nor a resolvable type.
-                        diagnostics.push(Diagnostic::with_args(
-                            DiagnosticKind::PackageDoesNotExist,
-                            at.span(),
-                            [SmolStr::new(&pkg)],
+                            [SmolStr::new(dotted(path))],
                         ));
                     }
+                    StarPath::Package | StarPath::Type { .. } | StarPath::Missing => {}
                 }
-                on_demand.push(StarImport {
-                    source: StarImportSource::Package(PackageName(
-                        path.iter().map(|n| Name::new(n.as_str())).collect(),
-                    )),
-                });
+                on_demand.extend(named.import(path));
             }
             ImportItem::StaticNamed {
                 path,
@@ -477,16 +395,7 @@ fn build_import_map<'db>(
                 }
             }
             ImportItem::StaticStar { path } => {
-                // As with `resolve_static_member`, the star import's owner may
-                // itself be a nested type (`import static a.b.Outer.Inner.*`),
-                // which the plain package+top-level-type split misses.
-                let resolved = if language == Language::Java {
-                    resolve_java_import_owner(db, path, &index, file.file_id(db))
-                } else {
-                    resolve_type_path(db, path, &index)
-                        .map(|tid| (tid, false))
-                        .or_else(|| resolve_nested_type_path(db, path, file.file_id(db)))
-                };
+                let resolved = static_star_owner(db, language, path, &index);
                 if let Some((type_id, noncanonical)) = resolved {
                     if noncanonical && language == Language::Java {
                         push_requires_canonical(db, type_id, at, &mut diagnostics);
@@ -523,11 +432,7 @@ fn build_import_map<'db>(
     }
 
     // JLS 7.3: a compact compilation unit imports `java.base` on demand.
-    if language == Language::Java
-        && tree.items.iter().any(|i| {
-            matches!(i, vlie_def::Item::Class(c) if c.modifiers.contains(vlie_def::Modifiers::IMPLICIT))
-        })
-    {
+    if language == Language::Java && is_compact_unit(tree) {
         push_module_packages(db, file.file_id(db), "java.base", &mut module_on_demand);
     }
 
@@ -548,6 +453,115 @@ fn build_import_map<'db>(
         file: file.file_id(db),
         diagnostics,
     }
+}
+
+/// Whether `tree` is a compact compilation unit, whose class is implicit
+/// (JLS 7.3).
+pub(crate) fn is_compact_unit(tree: &vlie_def::ItemTree) -> bool {
+    tree.items.iter().any(|item| {
+        matches!(item, vlie_def::Item::Class(class)
+            if class.modifiers.contains(vlie_def::Modifiers::IMPLICIT))
+    })
+}
+
+/// What the path of an on-demand import names.
+#[derive(Copy, Clone)]
+pub(crate) enum StarPath<'db> {
+    /// A package, whose top-level types it brings in.
+    Package,
+    /// A Kotlin object, from which it can bring in nothing.
+    Singleton,
+    /// A type, whose member types it brings in (JLS 7.5.2), and in Kotlin a
+    /// Java class's static members too. `noncanonical` when the path reaches
+    /// it through a type that only inherits it.
+    Type {
+        owner: TypeId<'db>,
+        noncanonical: bool,
+    },
+    /// Nothing known, which stands for a package without declarations.
+    Missing,
+}
+
+impl<'db> StarPath<'db> {
+    /// The on-demand import of `path`, which names `self`.
+    pub(crate) fn import(self, path: &[Name]) -> Option<StarImport<'db>> {
+        let source = match self {
+            Self::Singleton => return None,
+            Self::Type { owner, .. } => StarImportSource::Type(owner),
+            Self::Package | Self::Missing => {
+                StarImportSource::Package(PackageName(path.iter().cloned().collect()))
+            }
+        };
+        Some(StarImport { source })
+    }
+}
+
+/// What the on-demand import of `path` names in the file `index` reads for.
+/// A package comes before a type of the same dotted name, except that a
+/// Kotlin object is refused first.
+pub(crate) fn star_path<'db>(
+    db: &'db dyn Db,
+    language: Language,
+    path: &[Name],
+    index: &vlie_def::ScopedTypeIndex<'db>,
+) -> StarPath<'db> {
+    let kotlin = is_kotlin(language);
+    if kotlin
+        && let Some(owner) = resolve_type_path(db, path, index)
+        && is_object_decl(db, owner)
+    {
+        return StarPath::Singleton;
+    }
+    let package = dotted(path);
+    if package.is_empty() || vlie_def::package_exists(db, &package) {
+        return StarPath::Package;
+    }
+    static_star_owner(db, language, path, index).map_or(
+        StarPath::Missing,
+        |(owner, noncanonical)| StarPath::Type {
+            owner,
+            noncanonical: noncanonical && !kotlin,
+        },
+    )
+}
+
+/// The type `path` names in an on-demand import of its members, a nested one
+/// included (`import static a.b.Outer.Inner.*`), with whether the path
+/// reaches it through a type that only inherits it.
+pub(crate) fn static_star_owner<'db>(
+    db: &'db dyn Db,
+    language: Language,
+    path: &[Name],
+    index: &vlie_def::ScopedTypeIndex<'db>,
+) -> Option<(TypeId<'db>, bool)> {
+    if is_kotlin(language) {
+        resolve_type_path(db, path, index)
+            .map(|owner| (owner, false))
+            .or_else(|| resolve_nested_type_path(db, path, index.from()))
+    } else {
+        resolve_java_import_owner(db, path, index, index.from())
+    }
+}
+
+/// The class a Kotlin import of `path` brings in, as
+/// [`resolve_kotlin_named_import`] finds it: one of the package before the
+/// last name, or one nested in the class before it. A typealias of the
+/// package takes the name first and is no class.
+pub(crate) fn kotlin_import_class<'db>(
+    db: &'db dyn Db,
+    path: &[Name],
+    index: &vlie_def::ScopedTypeIndex<'db>,
+) -> Option<TypeId<'db>> {
+    if let Some(class) = resolve_type_path(db, path, index) {
+        return Some(class);
+    }
+    let (last, owner) = path.split_last()?;
+    if vlie_def::package_type_alias(db, index.from(), &dotted(owner), last.as_str()).is_some() {
+        return None;
+    }
+    let (owner, _) = static_star_owner(db, Language::Kotlin, owner, index)?;
+    let view = vlie_def::ClassViewKey::of_file(db, index.from());
+    vlie_def::declared_nested_type_id_in(db, view, owner, last.as_str())
 }
 
 /// Resolve a dotted import path like `["com", "example", "Foo"]` to an `ImportTarget`.
@@ -634,7 +648,7 @@ fn resolve_import_path<'db>(
 /// when the plain `package.Type` split failed to resolve.
 ///
 /// Finds the shortest prefix that names a top-level type, then walks each
-/// remaining segment as a nested type ([`vlie_def::resolve_nested_type`]). If any
+/// remaining segment as a nested type ([`crate::resolve_nested_type_in`]). If any
 /// segment is reached through a subtype that merely *inherits* it — and that
 /// subtype is a **source** type, where declared-vs-inherited is reliable — the
 /// written name is non-canonical: emit `J03005` with the canonical FQN. The
@@ -672,7 +686,7 @@ fn push_requires_canonical(
 
 /// Re-interpret a dotted path as `package + top-level type + nested chain`,
 /// walking each remaining segment as a nested type
-/// ([`vlie_def::resolve_nested_type`]). Returns the resolved `TypeId` plus
+/// ([`crate::resolve_nested_type_in`]). Returns the resolved `TypeId` plus
 /// whether the path reached it through an *inherited* (non-canonical) member
 /// of a source supertype, mirroring [`resolve_nested_import`]'s own
 /// canonical-name check — shared so [`resolve_static_member`] can resolve a
@@ -695,7 +709,7 @@ pub(crate) fn resolve_nested_type_path<'db>(
 /// An import's owner path in a Java file: a package and a top-level type, or
 /// a nested chain as [`walk_nested_type_path`] reads it from `importing`,
 /// with whether the chain is non-canonical.
-fn resolve_java_import_owner<'db>(
+pub(crate) fn resolve_java_import_owner<'db>(
     db: &'db dyn Db,
     path: &[Name],
     index: &vlie_def::ScopedTypeIndex<'db>,
@@ -733,19 +747,12 @@ fn walk_nested_type_path<'db>(
     from: vlie_salsa::FileId,
     import: bool,
 ) -> Option<(TypeId<'db>, bool)> {
-    walk_nested_type_path_with(db, path, from, import, vlie_def::resolve_nested_type_in)
-}
-
-pub(crate) fn walk_nested_type_path_with<'db>(
-    db: &'db dyn Db,
-    path: &[Name],
-    from: vlie_salsa::FileId,
-    import: bool,
-    nested: crate::receivers::NestedLookupFn<'db>,
-) -> Option<(TypeId<'db>, bool)> {
-    let view = vlie_def::ClassViewKey::of_file(db, from);
+    // A class header resolves its imports through this walk, and a header
+    // never reads a JVM projection, which reads headers itself.
+    let view = vlie_def::ClassViewKey::of_file(db, from).declared();
     let importing = import.then_some(from);
-    for split in 0..path.len().saturating_sub(1) {
+    let first = usize::from(!import && !sees_unnamed_package(db, from));
+    for split in first..path.len().saturating_sub(1) {
         let pkg = dotted(&path[..split]);
         let top_name = path[split].as_str();
         let Some(mut current) = vlie_def::resolve_type_id_from(db, from, &pkg, top_name) else {
@@ -755,7 +762,7 @@ pub(crate) fn walk_nested_type_path_with<'db>(
         let mut noncanonical = false;
         let mut resolved = true;
         for seg in &path[split + 1..] {
-            match nested(db, view, current, seg.as_str()) {
+            match crate::resolve_nested_type_in(db, view, current, seg.as_str()) {
                 vlie_def::NestedLookup::Declared(child) => current = child,
                 vlie_def::NestedLookup::Inherited { .. }
                     if importing.is_some_and(|file| {
@@ -791,6 +798,16 @@ pub(crate) fn walk_nested_type_path_with<'db>(
         return Some((current, noncanonical));
     }
     None
+}
+
+/// Whether a name in `file` can start with a top-level type of the unnamed
+/// package: a Java file of a named package sees none of them (JLS 7.4.2),
+/// and Kotlin code sees them from any package.
+fn sees_unnamed_package(db: &dyn Db, file: vlie_salsa::FileId) -> bool {
+    db.lookup_file(file).is_none_or(|source| {
+        source.language(db) != Language::Java
+            || vlie_def::queries::file_header(db, source).package.is_none()
+    })
 }
 
 /// Render a resolved `TypeId`'s canonical dotted name (`pkg.Outer.Inner`).
@@ -886,7 +903,7 @@ fn resolve_static_member<'db>(
     // methods: `import static io.vavr.API.Match;` imports both the method
     // `Match` and the class `API.Match`, as javac's
     // `TypeEnter.importNamedStatic` does.
-    match vlie_def::resolve_nested_type_in(
+    match crate::resolve_nested_type_in(
         db,
         vlie_def::ClassViewKey::of_file(db, from_file),
         type_id,
@@ -1178,6 +1195,14 @@ fn resolve_kotlin_named_import<'db>(
         .or_else(|| resolve_nested_type_path(db, owner_path, index.from()).map(|(owner, _)| owner));
     match owner.map(|owner| class_import(db, owner, index.from(), last)) {
         Some(ClassImport::Found(targets)) => {
+            // K04002: the import still binds the members, as for a package's.
+            if let Some((word, class)) = hidden_java_statics(db, index.from(), &targets) {
+                diagnostics.push(Diagnostic::with_args(
+                    DiagnosticKind::KInvisibleReference,
+                    at.span(),
+                    [SmolStr::new(last), SmolStr::new_static(word), class],
+                ));
+            }
             explicit.entry(key.clone()).or_default().extend(targets);
             return;
         }
@@ -1223,8 +1248,10 @@ enum ClassImport<'db> {
 /// What an import of `name` from the class `owner` brings into the file
 /// `from`. A nested class and an enum entry come from any class, a static
 /// member from a Java class, and a function or property only from an object,
-/// which has the one instance it can be called on. That includes what the
-/// object inherits.
+/// which has the one instance it can be called on. An object and a Java class
+/// also give what they inherit, which for a Java class leaves out an
+/// interface's static methods (JLS 8.4.8). A Kotlin class gives only the
+/// static members it declares.
 ///
 /// Every overload is imported, since overload resolution chooses among them:
 /// `org.mockito.Mockito.mock` has eight.
@@ -1237,54 +1264,118 @@ fn class_import<'db>(
     let view = vlie_def::ClassViewKey::of_file(db, from);
     let mut found = Vec::new();
     if let vlie_def::NestedLookup::Declared(nested) =
-        vlie_def::resolve_nested_type_in(db, view, owner, name)
+        crate::resolve_nested_type_in(db, view, owner, name)
     {
         found.push(ImportTarget::Type(nested));
     } else if let Some(alias) = vlie_def::declared_type_alias(db, view, owner, name) {
         found.push(ImportTarget::TypeAlias(alias));
     }
-    let own = find_members(db, from, owner, name);
-    if is_object_decl(db, owner) {
+    let is_object = is_object_decl(db, owner);
+    let inherits = is_object
+        || vlie_def::declaring_language(db, view, owner) == Some(vlie_salsa::Language::Java);
+    let members: Vec<(TypeId<'db>, u32)> = if inherits {
         // Reading each parameter through its file's import map would make
         // this query depend on itself when two files import from each other.
-        let members = crate::resolve::members_over_type_closure_keyed(
+        crate::resolve::members_over_type_closure_keyed(
             db,
             owner,
             name,
             from,
             false,
             crate::resolve::ParamKeys::Written,
-        );
-        found.extend(members.into_iter().filter_map(|member| match member {
+        )
+        .into_iter()
+        .filter_map(|member| match member {
             crate::types::ResolvedName::Member {
                 owner,
                 member_index,
-            } => Some(ImportTarget::Member {
+            } => Some((owner, member_index)),
+            _ => None,
+        })
+        .collect()
+    } else {
+        find_members(db, from, owner, name)
+            .into_iter()
+            .map(|member_index| (owner, member_index))
+            .collect()
+    };
+    let has_member = !members.is_empty();
+    found.extend(
+        members
+            .into_iter()
+            .filter(|&(owner, member_index)| {
+                // Kotlin named imports from classes bind the static members
+                // only, unless the class is an object.
+                is_object
+                    || crate::resolve::is_static_imported_member(
+                        db,
+                        from,
+                        &crate::ResolvedName::Member {
+                            owner,
+                            member_index,
+                        },
+                    )
+            })
+            .map(|(owner, member_index)| ImportTarget::Member {
                 owner,
                 member_index,
             }),
-            _ => None,
-        }));
-    } else {
-        // Kotlin named imports from Java classes bind the static overloads only.
-        found.extend(own.iter().filter_map(|&member_index| {
-            let member = crate::ResolvedName::Member {
-                owner,
-                member_index,
-            };
-            crate::resolve::is_static_imported_member(db, from, &member).then_some(
-                ImportTarget::Member {
-                    owner,
-                    member_index,
-                },
-            )
-        }));
-    }
-    match (found.is_empty(), own.is_empty()) {
+    );
+    match (found.is_empty(), has_member) {
         (false, _) => ClassImport::Found(found),
-        (true, false) => ClassImport::NeedsInstance,
-        (true, true) => ClassImport::Absent,
+        (true, true) => ClassImport::NeedsInstance,
+        (true, false) => ClassImport::Absent,
     }
+}
+
+/// Why the Kotlin file `from` can import none of `targets`, with the name of
+/// the class declaring the first: each is a member of a Java class that is
+/// private, or package-private in another package. A protected one imports,
+/// since a subclass may use it.
+fn hidden_java_statics<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    targets: &[ImportTarget<'db>],
+) -> Option<(&'static str, SmolStr)> {
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let package = db
+        .lookup_file(from)
+        .and_then(|file| {
+            let header = vlie_def::queries::file_header(db, file);
+            header.package.as_ref().map(|p| dotted(p.segments()))
+        })
+        .unwrap_or_default();
+    let hidden = |target: &ImportTarget<'db>| {
+        let &ImportTarget::Member {
+            owner,
+            member_index,
+        } = target
+        else {
+            return None;
+        };
+        if vlie_def::declaring_language(db, view, owner) != Some(vlie_salsa::Language::Java) {
+            return None;
+        }
+        let decl = vlie_def::type_decl_from(db, from, owner);
+        let word = match decl.member(db, member_index)?.visibility {
+            vlie_def::Visibility::Private => "private",
+            // An interface's members are public where they aren't private.
+            vlie_def::Visibility::PackagePrivate
+                if !decl.kind(db).is_interface_like()
+                    && owner.fqn(db).package.as_str() != package.as_str() =>
+            {
+                "package-private"
+            }
+            _ => return None,
+        };
+        let class = owner.fqn(db).class_path.last().cloned().unwrap_or_default();
+        Some((word, class))
+    };
+    let first = hidden(targets.first()?)?;
+    targets
+        .iter()
+        .all(|target| hidden(target).is_some())
+        .then_some(first)
 }
 
 /// What `name` names after the class name `owner` in the Kotlin file `from`,
@@ -1318,7 +1409,7 @@ fn package_exists_for(db: &dyn Db, path: &[Name]) -> bool {
     !pkg.is_empty() && vlie_def::package_exists(db, &pkg)
 }
 
-fn resolve_type_path<'db>(
+pub(crate) fn resolve_type_path<'db>(
     db: &'db dyn Db,
     path: &[Name],
     index: &vlie_def::ScopedTypeIndex<'db>,
@@ -1342,7 +1433,7 @@ fn resolve_type_path<'db>(
 /// Append language-specific implicit star imports to `on_demand`.
 ///
 /// These are searched last, after explicit and user-written star imports.
-fn append_implicit_imports(
+pub(crate) fn append_implicit_imports(
     language: Language,
     platform: vlie_common::TargetPlatform,
     on_demand: &mut Vec<StarImport<'_>>,
@@ -1366,7 +1457,7 @@ fn append_implicit_imports(
 
 /// Adds the packages `import module <module>;` brings in for `from` to `out`,
 /// once each, across workspace, classpath, and JDK modules (JLS 7.5.5).
-fn push_module_packages<'db>(
+pub(crate) fn push_module_packages<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::FileId,
     module: &str,
@@ -1757,6 +1848,77 @@ mod tests {
         let inner = db.db_mut();
         let cp = vlie_salsa::ClasspathInput::new(inner, jars);
         inner.set_classpath(cp);
+    }
+
+    /// A Kotlin import of a static method that a class file's class inherits
+    /// binds every overload, as kotlinc does, and one of a name no class in
+    /// the chain declares stays unresolved.
+    #[test]
+    fn kotlin_import_of_an_inherited_static_method_from_a_class_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let matchers = tmp.path().join("Matchers.java");
+        let mock = tmp.path().join("Mock.java");
+        std::fs::write(
+            &matchers,
+            "package p; public class Matchers { \
+             public static String eq(String v) { return v; } \
+             public static int eq(int v) { return v; } }",
+        )
+        .unwrap();
+        std::fs::write(&mock, "package p; public class Mock extends Matchers {}").unwrap();
+        let javac = std::process::Command::new("javac")
+            .arg("-d")
+            .arg(tmp.path())
+            .args([&matchers, &mock])
+            .status()
+            .expect("javac compiles the class path classes");
+        assert!(javac.success());
+        let class = |name: &str| std::fs::read(tmp.path().join("p").join(name)).unwrap();
+        let (_matchers_tmp, matchers_jar) =
+            jar_with_class("p/Matchers.class", &class("Matchers.class"));
+        let (_mock_tmp, mock_jar) = jar_with_class("p/Mock.class", &class("Mock.class"));
+
+        let mut db = TestDb::new();
+        set_classpath_jars(&mut db, &[&mock_jar, &matchers_jar]);
+        db.add_kotlin("package q\nimport p.Mock.eq\nimport p.Mock.missing\n");
+        db.seal_workspace();
+        let sf = db.lookup_file(vlie_common::FileId::new(0)).unwrap();
+        let map = file_import_map(db.db(), sf);
+
+        let unresolved: Vec<&str> = map
+            .diagnostics
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KUnresolvedImport)
+            .filter_map(|d| d.args.first().map(|a| a.as_str()))
+            .collect();
+        assert_eq!(unresolved, ["p.Mock.missing"]);
+        assert_eq!(map.explicit.get("eq").map(|targets| targets.len()), Some(2));
+    }
+
+    /// A Kotlin file's import map reads the members of the imported class's
+    /// superclasses, so an edit to one of them updates it.
+    #[test]
+    fn a_kotlin_import_map_follows_an_edit_to_an_inherited_static() {
+        let mut db = TestDb::new();
+        let (base, _) = db.add_java("package p; public class Base {}");
+        db.add_java("package p; public class Sub extends Base {}");
+        let (_, kotlin) = db.add_kotlin("package q\nimport p.Sub.added\n");
+        db.seal_workspace();
+        let imported = |db: &TestDb| {
+            let file = db.lookup_file(kotlin).unwrap();
+            let map = file_import_map(db.db(), file);
+            map.explicit.get("added").map_or(0, |targets| targets.len())
+        };
+        assert_eq!(imported(&db), 0);
+
+        db.set_file_text(
+            base,
+            "package p; public class Base { public static void added() {} }",
+        );
+        assert_eq!(imported(&db), 1);
+
+        db.set_file_text(base, "package p; public class Base {}");
+        assert_eq!(imported(&db), 0);
     }
 
     // A truncated class file: the magic + version header, then nothing — the
@@ -3141,6 +3303,7 @@ mod tests {
             bws.scopes.root,
             crate::Namespace::Type,
             None,
+            &crate::WrittenFacts,
         );
         let names: Vec<&str> = visible.iter().map(|c| c.name.as_str()).collect();
         assert!(!names.contains(&"PackagePrivate"), "{names:?}");

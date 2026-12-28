@@ -1,0 +1,45 @@
+## Source
+package p
+
+fun <T> fromInput(block: (T) -> Unit): List<T> = emptyList()
+fun <T> accept(items: List<T>): T = items.first()
+fun <T> withReceiver(body: MutableList<T>.() -> Int, produce: () -> T): Int = mutableListOf(produce()).body()
+
+fun test(): Int {
+    val covariant = accept(fromInput { s: String -> })
+    val receiver = withReceiver({ first().length }, { "text" })
+    return covariant.length + receiver
+}
+
+## Inference: fromInput
+  59..71      " emptyList()"        Call                List<T0>
+
+## Inference: accept
+  107..113    " items"              Path                List<T0>
+  107..121    " items.first()"      Call                T0
+
+## Inference: withReceiver
+  214..223    "produce()"           Call                T0
+  199..224    " mutableListOf(produce())"  Call                MutableList<T0>
+  199..231    " mutableListOf(produce()).body()"  Call                Int
+
+## Inference: test
+  302..302    ""                    Block               Unit
+  287..304    " { s: String -> }"   Lambda              (String) -> Unit
+  278..304    "fromInput { s: String -> }"  Call                List<String>
+  270..305    " accept(fromInput { s: String -> })"  Call                String
+  339..347    " first()"            Call                String
+  339..354    " first().length"     FieldAccess         Int
+  339..354    " first().length"     Block               Int
+  338..356    "{ first().length }"  Lambda              () -> Int
+  <no range>  <?>                   Literal             String
+  359..366    " \"text\""           StringConcat        String
+  359..366    " \"text\""           Block               String
+  357..368    " { \"text\" }"       Lambda              () -> String
+  324..369    " withReceiver({ first().length }, { \"text\" })"  Call                Int
+  380..390    " covariant"          Path                String
+  380..397    " covariant.length"   FieldAccess         Int
+  399..408    " receiver"           Path                Int
+  380..408    " covariant.length + receiver"  BinaryOp            Int
+  369..408    ""                    Return              Nothing
+  248..410    " {"                  Block               Nothing

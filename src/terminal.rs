@@ -57,11 +57,13 @@ impl ColorChoice {
     }
 }
 
-/// The terminal facts a color decision depends on.
+/// The terminal facts a color or progress decision depends on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TerminalState {
     /// Whether standard output is a terminal.
     pub stdout_tty: bool,
+    /// Whether standard error is a terminal.
+    pub stderr_tty: bool,
     /// Whether `NO_COLOR` is set to a non-empty value.
     pub no_color: bool,
 }
@@ -75,6 +77,7 @@ impl TerminalState {
             std::io::stdout().is_terminal(),
             std::env::var_os("NO_COLOR").as_deref(),
         )
+        .with_stderr_tty(std::io::stderr().is_terminal())
     }
 
     /// The state for a standard output that is or isn't a terminal and the
@@ -83,8 +86,16 @@ impl TerminalState {
     pub fn new(stdout_tty: bool, no_color: Option<&OsStr>) -> Self {
         Self {
             stdout_tty,
+            stderr_tty: false,
             no_color: no_color.is_some_and(|value| !value.is_empty()),
         }
+    }
+
+    /// Records whether standard error is a terminal.
+    #[must_use]
+    pub const fn with_stderr_tty(mut self, stderr_tty: bool) -> Self {
+        self.stderr_tty = stderr_tty;
+        self
     }
 
     /// Whether ANSI color may be written: `always` forces it, `never` and a
@@ -107,6 +118,7 @@ mod tests {
     const fn state(stdout_tty: bool, no_color: bool) -> TerminalState {
         TerminalState {
             stdout_tty,
+            stderr_tty: false,
             no_color,
         }
     }

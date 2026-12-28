@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Descriptor fields that a code string can't carry: a diagnostic's level
-//! rule, its compiler counterpart, its tag and the javac stage that reports
-//! it.
+//! rule, its compiler counterpart, its tag, its suppression names and the
+//! javac stage that reports it.
+
+use smol_str::SmolStr;
 
 use super::severity::Severity;
 
@@ -109,4 +111,147 @@ pub enum JavacStage {
     /// of it stops the whole compilation there: no file of the compilation
     /// reports anything of a later stage.
     Modules,
+}
+
+/// The tool whose suppression vocabulary owns a declared suppression name
+/// (`SPC-0240`, `SPC-0250`, `SPC-0780`, `REQ-3415`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SuppressionTool {
+    /// A neutral existing name or a Vlie synonym shown in documentation and
+    /// accepted in `@SuppressWarnings`, `@Suppress`, and `// noinspection`.
+    Vlie,
+    /// Error Prone check name (e.g., `UnusedVariable`).
+    ErrorProne,
+    /// NullAway suppression name (e.g., `NullAway`).
+    NullAway,
+    /// Checker Framework checker or `checker:key` name (e.g., `nullness`).
+    CheckerFramework,
+    /// PMD rule name (matched bare, as `PMD.<Rule>`, or by `PMD`).
+    Pmd,
+    /// SpotBugs bug pattern or abbreviation (e.g., `DLS_DEAD_LOCAL_STORE`).
+    SpotBugs,
+    /// SonarQube rule key (e.g., `java:S1481`, `kotlin:S1128`, `squid:S1481`,
+    /// `javasecurity:S...`, `javabugs:S...`).
+    Sonar,
+    /// detekt rule name or alias (matched bare, as `detekt:RuleName`,
+    /// `detekt.RuleName`, or `detekt:<ruleset>:RuleName`).
+    Detekt,
+    /// ktlint rule name in `@Suppress` (e.g., `ktlint:standard:no-unused-imports`).
+    Ktlint,
+    /// diktat rule name (matched as `RULE_NAME` or by `diktat`).
+    Diktat,
+    /// Eclipse JDT warning token (e.g., `static-access`, `resource`, `nls`).
+    Eclipse,
+    /// Android Lint issue ID (accepted in `@SuppressLint`, `@SuppressWarnings`,
+    /// `@Suppress`, and `// noinspection`).
+    AndroidLint,
+}
+
+/// One declared suppression name on a diagnostic descriptor, paired with the
+/// tool vocabulary that defines it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SuppressionName {
+    /// The tool that owns this name.
+    pub tool: SuppressionTool,
+    /// The exact case-sensitive token declared for the diagnostic.
+    pub name: &'static str,
+}
+
+/// Expected type of a per-rule parameter in `[lint.rules."<code>"]`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RuleParamType {
+    /// A boolean value (`true` or `false`).
+    Bool,
+    /// A 64-bit signed integer.
+    Int,
+    /// A UTF-8 string.
+    String,
+    /// A list of UTF-8 strings.
+    List,
+}
+
+impl RuleParamType {
+    /// Returns a human-readable type name for configuration diagnostics.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Bool => "boolean",
+            Self::Int => "integer",
+            Self::String => "string",
+            Self::List => "list of strings",
+        }
+    }
+}
+
+impl std::fmt::Display for RuleParamType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+/// Schema entry for one per-rule parameter accepted by a diagnostic descriptor.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RuleParamSpec {
+    /// Parameter key name in `[lint.rules."<code>"]`.
+    pub name: &'static str,
+    /// Expected value type for this parameter.
+    pub param_type: RuleParamType,
+}
+
+/// Closed typed value for a per-rule parameter in `[lint.rules."<code>"]`.
+///
+/// Implements total [`Eq`] and [`Hash`] so values can live in Salsa inputs.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum RuleParamValue {
+    /// A boolean parameter value.
+    Bool(bool),
+    /// A 64-bit signed integer parameter value.
+    Int(i64),
+    /// A string parameter value.
+    String(SmolStr),
+    /// A list of string parameter values.
+    List(Box<[SmolStr]>),
+}
+
+impl RuleParamValue {
+    /// Returns the [`RuleParamType`] of this value.
+    pub const fn param_type(&self) -> RuleParamType {
+        match self {
+            Self::Bool(_) => RuleParamType::Bool,
+            Self::Int(_) => RuleParamType::Int,
+            Self::String(_) => RuleParamType::String,
+            Self::List(_) => RuleParamType::List,
+        }
+    }
+
+    /// Returns the inner boolean if this value is [`RuleParamValue::Bool`].
+    pub const fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// Returns the inner integer if this value is [`RuleParamValue::Int`].
+    pub const fn as_int(&self) -> Option<i64> {
+        match self {
+            Self::Int(v) => Some(*v),
+            _ => None,
+        }
+    }
+
+    /// Returns the inner string slice if this value is [`RuleParamValue::String`].
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(v) => Some(v.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Returns the inner string slice list if this value is [`RuleParamValue::List`].
+    pub fn as_list(&self) -> Option<&[SmolStr]> {
+        match self {
+            Self::List(v) => Some(v),
+            _ => None,
+        }
+    }
 }

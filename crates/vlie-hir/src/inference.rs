@@ -294,6 +294,26 @@ pub struct SolvedTypeArgs<'db> {
     pub args: Box<[Type<'db>]>,
 }
 
+/// The kind of a Kotlin loop jump.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum LoopJump {
+    /// Leave the loop.
+    Break,
+    /// Resume the loop at its next iteration.
+    Continue,
+}
+
+/// A reachable jump from an inline argument into the enclosing loop's graph.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct NonLocalLoopJump<'db> {
+    /// The source jump in the inner callback.
+    pub source: ExprId<'db>,
+    /// The loop the jump targets.
+    pub target: ExprId<'db>,
+    /// Whether the jump leaves the loop or enters its next iteration.
+    pub kind: LoopJump,
+}
+
 /// Rare side tables boxed behind `Option<Box<InferenceExtras<'db>>>` so bodies
 /// without method references, constructors, type refs, anonymous classes, or
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
@@ -385,6 +405,9 @@ pub struct InferenceExtras<'db> {
     /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
     /// the call completes.
     pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
+    /// Non-local Kotlin loop exits reached from a lambda, keyed by the
+    /// crossed literals, each of which passes the jump to its parent.
+    pub nonlocal_loop_jumps: SparseMap<ExprId<'db>, Box<[NonLocalLoopJump<'db>]>>,
     /// The receiver of each Kotlin function literal that has one, by the
     /// scope of the literal's body, together with its effective label (explicit
     /// `label@`, local function name, or enclosing call name). A member of a
@@ -737,6 +760,7 @@ impl<'db> InferenceExtras<'db> {
             && self.update_setters.is_empty()
             && self.java_property_calls.is_empty()
             && self.lambdas_called_in_place.is_empty()
+            && self.nonlocal_loop_jumps.is_empty()
             && self.lambda_receivers.is_empty()
             && self.discarded_lambda_values.is_empty()
             && self.converted_lambda_params.is_empty()
@@ -1026,6 +1050,14 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .is_some_and(|extras| extras.lambdas_called_in_place.contains(lambda))
+    }
+
+    /// Reachable Kotlin jumps that cross this literal into its enclosing CFG.
+    pub fn nonlocal_loop_jumps(&self, lambda: ExprId<'db>) -> &[NonLocalLoopJump<'db>] {
+        self.extras
+            .as_ref()
+            .and_then(|extras| extras.nonlocal_loop_jumps.get(lambda))
+            .map_or(&[], |jumps| jumps.as_ref())
     }
 
     /// The operator selected for `expr`, when inference can determine one.

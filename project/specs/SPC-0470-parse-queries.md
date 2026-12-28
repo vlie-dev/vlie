@@ -2,7 +2,7 @@
 id: SPC-0470
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [
     REQ-1830,
@@ -27,7 +27,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                 |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                                              |
+| Implementation | **Implemented** — the shared lex, all 8 Salsa parse and syntax-diagnostic queries, `edit_open_document` incremental reparse, LRU scaling, `JavacStage` tagging, and caller-side open-file gating                                                              |
 | Owning crates  | `vlie-parser` (`crates/vlie-parser/src/queries.rs`, `src/counters.rs`), `vlie-common` (`memo_capacity`)                                                                                                                                                       |
 | Related specs  | `SPC-0110` (database), `SPC-0170` (subtree reparse), `SPC-0175` (persistent store), `SPC-0200` (pipeline), `SPC-0220` (service layer), `SPC-0400` (parsing pipeline), `SPC-0430` (parser), `SPC-0450` (TreeSink and lossless CST), `SPC-0480` (CST validator) |
 
@@ -79,10 +79,30 @@ pub trait ParseDb: Db {
 - **Additional entry points in `queries.rs`**:
   `edit_open_document(db, file, edit)` for single open-document edits,
   `set_diet_capacity(db, trees)` for `[analysis] diet_trees` overrides,
-  and `set_memo_capacity(db, threads, scale)` for worker-pool LRU
-  scaling.
+  and `set_memo_capacity(db, budget)` for worker-pool LRU scaling.
 
 ## Behaviour
+
+### Shared lex
+
+The tracked query `lexed(db, file)` is private to `queries.rs` and lexes
+a file's current text once per revision (`REQ-6215`). Its value holds
+the tokens, the byte offset of each token start and of the text's end,
+and the lexer diagnostics, each in an `Arc`. `lexer_diagnostics` reads
+its diagnostics, and a full run of `diet_cst` or `full_cst` parses its
+tokens and offsets, so the three consumers together lex the text once. A
+language with no lexer gives an empty value. The query reads only the
+file's content and language, so the `J00033` overlay is not part of its
+value. A body reparse (`SPC-0430`) lexes its own slice and does not read
+the query.
+
+`parse_java`, `parse_java_at`, `parse_java_module`, `parse_kotlin`,
+`parse_kotlin_script` and `parse_text` take a string: each lexes it and
+runs the same parser entry that takes a finished lex.
+
+Its default is `lru = 128`, scaled by
+`max(128, 8 * threads) * max(scale, 1)`. An evicted value is lexed again
+on demand.
 
 ### Parse queries
 
@@ -181,8 +201,9 @@ On the next query evaluation:
 
 1. Any edit outside a reparse boundary, any failed delimiter or splice
    guard, or any reload or batch edit without a matching `ReparseBase`
-   falls back to a full `run_parser` invocation. Every incremental parse
-   matches a fresh parse of the edited text (`REQ-1039`).
+   falls back to a full `run_parser` invocation over `lexed`. Every
+   incremental parse matches a fresh parse of the edited text
+   (`REQ-1039`).
 
 ### Diagnostic queries
 
@@ -191,14 +212,14 @@ scaled by `max(128, 8 * threads) * max(scale, 1)`:
 
 | Query                      | Phase      | Inputs                                                                     | Notes                                              |
 | -------------------------- | ---------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
-| `lexer_diagnostics`        | Lex        | Independent re-lex + `file.undecodable`                                    | `J00NNN` / `K00NNN`; safe for background indexing  |
+| `lexer_diagnostics`        | Lex        | `lexed` + `file.undecodable`                                               | `J00NNN` / `K00NNN`; safe for background indexing  |
 | `parser_diagnostics`       | Parse      | `diet_cst`                                                                 | Diet parse errors, including `J02016` and `K02024` |
 | `full_parser_diagnostics`  | Parse      | `full_cst` errors                                                          | Errors-only projection; body-level parser errors   |
 | `syntax_check_diagnostics` | Validation | `full_cst`, `TargetVersions`, `check_enabled`                              | Theme-scoped structural rules (`SPC-0480`)         |
 | `syntax_diagnostics`       | Aggregate  | `lexer_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics` | All Phase 0 diagnostics, sorted, never truncated   |
 
-- **`lexer_diagnostics`**: re-lexes source text independently of
-  `diet_cst` and `full_cst` (`counters.rs:3-4`). For Java files with
+- **`lexer_diagnostics`**: reads the diagnostics of `lexed`, not either
+  parse query's output, so it never parses. For Java files with
   undecodable byte sequences (`file.undecodable`), it prepends `J00033`
   (`IllegalCharForEncoding`) at each `U+FFFD` offset (`REQ-4074`) and
   suppresses `Error`-severity lexer findings at those same offsets

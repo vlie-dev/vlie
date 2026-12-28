@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-1228,
@@ -17,6 +17,7 @@ states:
     REQ-3434,
     REQ-5351,
     REQ-5352,
+    REQ-7140,
     REQ-8740,
     REQ-8742,
     REQ-8743,
@@ -252,26 +253,47 @@ vocabulary. The query keeps syntax nodes local and adds no dependency on
 semantic analysis or other files. An edit invalidates the suppression
 memo for the edited file.
 
-| Mechanism                                   | Scope                                                           | Matched names                                                                                                 |
-| ------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Java `@SuppressWarnings`                    | Owning declaration                                              | Vlie code or javac lint category, including `synchronization` as an alias for `identity` (REQ-1267, REQ-3434) |
-| Java `@Deprecated` or Javadoc `@deprecated` | Deprecatable type, method, constructor, field, or enum constant | `deprecation`                                                                                                 |
-| Kotlin `@Suppress`                          | Annotated declaration or expression                             | Vlie code or kotlinc counterpart name (REQ-1267, REQ-3427)                                                    |
-| Kotlin `@file:Suppress`                     | Entire file when the annotation is at the file root             | Vlie code or kotlinc counterpart name                                                                         |
-| Kotlin `@get:Suppress` or `@set:Suppress`   | Explicit getter or setter on the annotated property             | Vlie code or kotlinc counterpart name                                                                         |
-| Kotlin `@property:Suppress`                 | Annotated property declaration                                  | Vlie code or kotlinc counterpart name                                                                         |
-| Kotlin `@param:Suppress`                    | Annotated primary constructor parameter                         | Vlie code or kotlinc counterpart name                                                                         |
-| Kotlin `@setparam:Suppress`                 | Explicit parameter of the annotated property's setter           | Vlie code or kotlinc counterpart name                                                                         |
-| `// noinspection <names>`                   | Immediately following line                                      | Vlie codes only, separated by commas or whitespace (REQ-1268)                                                 |
+| Mechanism                                   | Scope                                                           | Matched names                                                                                                                                                                                                 |
+| ------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Java `@SuppressWarnings`                    | Owning declaration                                              | Vlie code, javac lint category (including `synchronization` for `identity`), `"all"` for configurable `vlie_only` checks, or any declared suppression name and tool form (`REQ-1267`, `REQ-3434`, `REQ-7140`) |
+| Java `@Deprecated` or Javadoc `@deprecated` | Deprecatable type, method, constructor, field, or enum constant | `deprecation`                                                                                                                                                                                                 |
+| Kotlin `@Suppress`                          | Annotated declaration or expression                             | Vlie code, kotlinc counterpart name, `"all"` for configurable `vlie_only` checks, or any declared suppression name and tool form (`REQ-1267`, `REQ-3427`, `REQ-7140`)                                         |
+| Kotlin `@file:Suppress`                     | Entire file when the annotation is at the file root             | Vlie code, kotlinc counterpart name, `"all"` for configurable `vlie_only` checks, or any declared suppression name and tool form                                                                              |
+| Kotlin `@get:Suppress` or `@set:Suppress`   | Explicit getter or setter on the annotated property             | Vlie code, kotlinc counterpart name, `"all"` for configurable `vlie_only` checks, or any declared suppression name and tool form                                                                              |
+| Kotlin `@property:Suppress`                 | Annotated property declaration                                  | Vlie code, kotlinc counterpart name, `"all"` for configurable `vlie_only` checks, or any declared suppression name and tool form                                                                              |
+| Kotlin `@param:Suppress`                    | Annotated primary constructor parameter                         | Vlie code, kotlinc counterpart name, `"all"` for configurable `vlie_only` checks, or any declared suppression name and tool form                                                                              |
+| Kotlin `@setparam:Suppress`                 | Explicit parameter of the annotated property's setter           | Vlie code, kotlinc counterpart name, `"all"` for configurable `vlie_only` checks, or any declared suppression name and tool form                                                                              |
+| Java or Kotlin `@SuppressLint`              | Annotated declaration, expression, or use-site target           | Vlie code or declared `AndroidLint` issue ID (`REQ-7140`)                                                                                                                                                     |
+| XML `tools:ignore="<ids>"`                  | Annotated XML element from opening `<` through closing `</tag>` | Vlie code or declared `AndroidLint` issue ID, comma-separated (`REQ-7140`)                                                                                                                                    |
+| `// noinspection <names>`                   | Immediately following line                                      | Vlie codes and declared `Vlie` or `AndroidLint` names, separated by commas or whitespace (`REQ-1268`, `REQ-7140`)                                                                                             |
 
-Java annotations also support qualified `java.lang.SuppressWarnings` and
-array arguments. The category names `text-blocks` and `always` leave
-those warnings visible.
+Java annotations also support qualified `java.lang.SuppressWarnings`,
+qualified `android.annotation.SuppressLint`, and array arguments. The
+category names `text-blocks` and `always` leave those warnings visible.
+
+Declared suppression names come from each descriptor's `suppress` field
+in `crates/vlie-common/src/diagnostics/kind.rs` (`SPC-0780`) and are
+resolved through a static `LazyLock` index (`SuppressionIndex` in
+`crates/vlie-common/src/diagnostics/suppression_index.rs`) built once
+from `DiagnosticKind::ALL`; files with no suppressions never touch it.
+Annotation matching supports exact declared names plus tool-specific
+forms: Checker Framework `checker` and `checker:key`, PMD `PMD` and
+`PMD.<Rule>`, SonarQube `java:S…`, `kotlin:S…`, `squid:S…` (aliased to
+`java:S…`), `javasecurity:S…`, and `javabugs:S…`, detekt 1.x/2.x
+`RuleName`, `detekt:RuleName`, `detekt.RuleName`, and the rule's
+declared `detekt:<ruleset>:RuleName` (rejecting other rule sets), ktlint
+`ktlint:standard:<rule>`, diktat `<RULE_NAME>` and `diktat`, Eclipse
+warning tokens (`static-access`, `resource`, `restriction`), and Android
+Lint issue IDs. `"all"` in `@SuppressWarnings` and `@Suppress` silences
+every configurable `Counterpart::VlieOnly` diagnostic in scope and
+leaves javac and kotlinc compiler-mirror warnings visible, matching JDK
+25 `javac` and `kotlinc`.
 
 Kotlin annotations compare names in `Counterpart::Kotlinc` ignoring
-ASCII case. Vlie code matching is case-sensitive. A missing accessor,
-missing setter parameter, or unsupported use-site target gives the
-annotation no suppression scope.
+ASCII case. Vlie codes, `"all"`, and all declared Vlie and foreign-tool
+suppression names match case-sensitively. A missing accessor, missing
+setter parameter, or unsupported use-site target gives the annotation no
+suppression scope.
 
 `is_suppressed(suppressions, diagnostic, base)` tests whether a matching
 scope contains `diagnostic.suppression_offset()`, including its
@@ -302,6 +324,10 @@ is a compiler error. Unmatched names have no effect (REQ-8765).
   class-file findings resolve with written source origin. The service
   includes completed class-file findings and `-Werror` from CLI
   analysis; open-file LSP delivery uses compilation-option findings.
+- **CLI baseline suppression**: After consumer severity resolution, a
+  check with `--baseline` filters recorded occurrences from the report
+  using the workspace baseline matcher (`SPC-0760`). The baseline is
+  independent of memoized analysis diagnostics and source suppressions.
 - **LSP availability gating (`SPC-0262`)**: For clients supporting
   dynamic capability registration, `vlie-lsp/src/registration.rs`
   registers `textDocument/diagnostic` once

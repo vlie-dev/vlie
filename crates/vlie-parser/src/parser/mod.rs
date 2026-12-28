@@ -28,6 +28,8 @@ use rowan::GreenNode;
 
 use vlie_common::SyntaxKind;
 
+use crate::lexer::Lexed;
+
 use diagnostic::DiagnosticKind;
 pub use vlie_common::Diagnostic;
 
@@ -449,7 +451,8 @@ const JAVA_MODULE_INFO_FILE_NAME: &str = "module-info.java";
 /// recovered as a misplaced one. Use [`parse_java_at`] when the file's path is
 /// known.
 pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile> {
-    parse_java_from(source, mode, JavaEntry::CompilationUnit)
+    let lexed = crate::lexer::java::token_stream(source).into();
+    parse_java_from(source, &lexed, mode, JavaEntry::CompilationUnit)
 }
 
 /// Parse a Java source file named `path`.
@@ -458,10 +461,21 @@ pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile> {
 /// ([`parse_java_module`]), in [`ParseMode::Full`] whatever `mode` asks, as it
 /// has no bodies to skip; every other file is parsed by [`parse_java`].
 pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<JavaFile> {
+    let lexed = crate::lexer::java::token_stream(source).into();
+    parse_java_at_lexed(path, source, &lexed, mode)
+}
+
+/// [`parse_java_at`] over `lexed`, the Java lex of `source`.
+pub(crate) fn parse_java_at_lexed(
+    path: &str,
+    source: &str,
+    lexed: &Lexed,
+    mode: ParseMode,
+) -> Parse<JavaFile> {
     if is_java_module_info_path(path) {
-        parse_java_module(source)
+        parse_java_from(source, lexed, ParseMode::Full, JavaEntry::ModuleDescriptor)
     } else {
-        parse_java(source, mode)
+        parse_java_from(source, lexed, mode, JavaEntry::CompilationUnit)
     }
 }
 
@@ -472,22 +486,27 @@ pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<JavaFil
 /// The caller dispatches on the file name, as [`parse_java_at`] does. Always
 /// [`ParseMode::Full`].
 pub fn parse_java_module(source: &str) -> Parse<JavaFile> {
-    parse_java_from(source, ParseMode::Full, JavaEntry::ModuleDescriptor)
+    let lexed = crate::lexer::java::token_stream(source).into();
+    parse_java_from(source, &lexed, ParseMode::Full, JavaEntry::ModuleDescriptor)
 }
 
 /// The Java parse shared by every entry point: the lexer's faults, the
 /// grammar from `entry`, the tokens it leaves unread, the tree sink and the
 /// event accounting.
-fn parse_java_from(source: &str, mode: ParseMode, entry: JavaEntry) -> Parse<JavaFile> {
+fn parse_java_from(
+    source: &str,
+    lexed: &Lexed,
+    mode: ParseMode,
+    entry: JavaEntry,
+) -> Parse<JavaFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
     use crate::lexer;
 
-    let lex_output = lexer::java::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
+    let token_source = TokenSource::from_lexed(lexed, source);
     let mut p = Parser::new(token_source, mode);
-    p.report_one_error_per_fault(lexer::java::lexer_faults(&lex_output.diagnostics));
+    p.report_one_error_per_fault(lexer::java::lexer_faults(&lexed.diagnostics));
 
     let m = p.start();
     entry.parse(&mut p);
@@ -503,7 +522,7 @@ fn parse_java_from(source: &str, mode: ParseMode, entry: JavaEntry) -> Parse<Jav
     let events = p.finish();
     crate::counters::PARSE_EVENTS.add(events.len() as u64);
     vlie_common::counters::record_stage(JAVA_PARSER_CODES, events.len() as u64);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
+    let token_source = TokenSource::from_lexed(lexed, source);
     let sink = TreeSink::new(token_source, source, events);
     let (green, errors) = sink.finish();
 
@@ -736,27 +755,46 @@ pub fn parse_java_raw(source: &str) -> usize {
 
 /// Parse a Kotlin source file.
 pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
-    parse_kotlin_with(source, mode, kotlin::declarations::parse_source_file)
+    let lexed = crate::lexer::kotlin::token_stream(source).into();
+    parse_kotlin_lexed(source, &lexed, mode)
 }
 
 /// Parse a Kotlin script (`.kts`), whose top level holds statements and
 /// expressions beside declarations. They are all children of the file node.
 pub fn parse_kotlin_script(source: &str, mode: ParseMode) -> Parse<KotlinFile> {
-    parse_kotlin_with(source, mode, kotlin::declarations::parse_script_file)
+    let lexed = crate::lexer::kotlin::token_stream(source).into();
+    parse_kotlin_script_lexed(source, &lexed, mode)
+}
+
+/// [`parse_kotlin`] over `lexed`, the Kotlin lex of `source`.
+pub(crate) fn parse_kotlin_lexed(
+    source: &str,
+    lexed: &Lexed,
+    mode: ParseMode,
+) -> Parse<KotlinFile> {
+    parse_kotlin_with(source, lexed, mode, kotlin::declarations::parse_source_file)
+}
+
+/// [`parse_kotlin_script`] over `lexed`, the Kotlin lex of `source`.
+pub(crate) fn parse_kotlin_script_lexed(
+    source: &str,
+    lexed: &Lexed,
+    mode: ParseMode,
+) -> Parse<KotlinFile> {
+    parse_kotlin_with(source, lexed, mode, kotlin::declarations::parse_script_file)
 }
 
 fn parse_kotlin_with(
     source: &str,
+    lexed: &Lexed,
     mode: ParseMode,
     parse_file: fn(&mut self::core::Parser),
 ) -> Parse<KotlinFile> {
     use self::core::Parser;
     use self::token_source::TokenSource;
     use self::tree_sink::TreeSink;
-    use crate::lexer;
 
-    let lex_output = lexer::kotlin::token_stream(source);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
+    let token_source = TokenSource::from_lexed(lexed, source);
     let mut p = Parser::new(token_source, mode);
 
     let m = p.start();
@@ -773,7 +811,7 @@ fn parse_kotlin_with(
     let events = p.finish();
     crate::counters::PARSE_EVENTS.add(events.len() as u64);
     vlie_common::counters::record_stage(KOTLIN_PARSER_CODES, events.len() as u64);
-    let token_source = TokenSource::new(&lex_output.tokens, source);
+    let token_source = TokenSource::from_lexed(lexed, source);
     let sink = TreeSink::new(token_source, source, events);
     let (green, errors) = sink.finish();
 

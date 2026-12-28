@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-definite-assignment
-revised: 2026-12-20
+revised: 2026-12-27
 ---
 
 # Kotlin Diagnostics Definite Assignment requirements
@@ -10,12 +10,13 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadBeforeAssign.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadOnOnePath.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/NothingBranchAssignsOnAllPathsIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SafeValueInvocationReadsItsOperands.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedWhenCondition.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt,
@@ -33,7 +34,8 @@ revised: 2026-12-20
   crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every
 path, the flow analysis MUST report K21001 UninitializedVariable. A read

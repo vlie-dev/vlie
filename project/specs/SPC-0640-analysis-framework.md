@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [
     REQ-2900,
@@ -147,8 +147,8 @@ as qualifiers (`REQ-2901`):
   `SemanticContext` exposes `db`, `file`, `language`, `view`
   (`ClassViewKey`), `check_enabled`, `type_decl`, `functions` (for the
   checks that read lowered bodies without inference, such as constant
-  folding and opt-in), `cst_root`, `import_map`, `resolve_type_ref_at`
-  (with enclosing class/type-parameter scoping), and
+  folding), `cst_root`, `import_map`, `resolve_type_ref_at` (with
+  enclosing class/type-parameter scoping), and
   `member_type_is_ambiguous`. Under `REQ-2912`, semantic checks read
   declarations, resolution, and declaration-level type helpers
   (`SubtypeChecker`, `parameterized_supertypes`, `direct_supertypes`,
@@ -172,13 +172,14 @@ as qualifiers (`REQ-2901`):
   each gated by the codes it reports. A per-body `HirCheck`
   (`builtin_hir_checks(language)`: Java `DivisionByZero`, and the Kotlin
   `DivisionByZero`, `EmptyRange` and `TrimMarginBlankPrefix` checks of
-  `SPC-1932`) gets a `HirContext` over `Body`, `BodySourceMap`, and
-  `InferenceResult` (without `BodyScopes`, `Cfg`, or `check_enabled`
-  accessors), and every applicable `HirVisitor` is driven in one
-  non-recursive walk via `vlie_hir::walk_body`. `HirContext` exposes
-  `db`, `func`, `file`, `language`, `body`, `expr`, `stmt`, `type_of`
-  (applying `capture_upper_bound`), `call_resolution`,
-  `path_resolution`, `field_resolution`, `inference`, and
+  `SPC-1932`, and `KotlinOptInUsageCheck` of `SPC-1660`) gets a
+  `HirContext` over `Body`, `BodySourceMap`, and `InferenceResult`
+  (without `BodyScopes`, `Cfg`, or `check_enabled` accessors), and every
+  applicable `HirVisitor` is driven in one non-recursive walk via
+  `vlie_hir::walk_body`. `HirContext` exposes `db`, `func`, `file`,
+  `language`, `body`, `expr`, `stmt`, `type_of` (applying
+  `capture_upper_bound`), `call_resolution`, `path_resolution`,
+  `field_resolution`, `inference`, and
   `expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
   (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per
@@ -296,8 +297,9 @@ flowchart LR
   diagnostics on complete sibling compilation views of the same file,
   `SPC-0150`), applies file-local source suppressions
   (`suppression::suppressions`: `@SuppressWarnings`, `@Suppress`,
-  `@file:Suppress`, `@Deprecated`/`@deprecated`, `// noinspection`), and
-  sorts results by source range.
+  `@file:Suppress`, `@SuppressLint`, `@Deprecated`/`@deprecated`,
+  `// noinspection`, and XML `tools:ignore`), and sorts results by
+  source range.
 - **Batch driver (`crates/vlie-analysis/src/driver.rs`,
   `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three
   kinds of entry point: `diagnostics_for` (used by `vlie check` and

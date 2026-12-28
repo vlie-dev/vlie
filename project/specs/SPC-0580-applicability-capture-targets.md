@@ -2,7 +2,7 @@
 id: SPC-0580
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2430,
@@ -63,10 +63,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                       |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin two-phase callback scheduling and scope-level candidate resolution)                                                                                 |
-| Owning crate and modules | `vlie-infer`: `walk/candidate.rs`, `walk/overload.rs`, `walk/kotlin_call.rs`, `walk/java_call.rs`, `walk/solve.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/entry.rs`, `walk/drive.rs`, `context.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin postponed-atom completion and scope-level candidate resolution)                                                                                                                      |
+| Owning crate and modules | `vlie-infer`: `walk/candidate.rs`, `walk/overload.rs`, `walk/kotlin_call.rs`, `walk/kotlin_call/postponed.rs`, `walk/java_call.rs`, `walk/solve.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/entry.rs`, `walk/drive.rs`, `context.rs` |
 
 Java phased applicability, most-specific selection, origin-independent
 `Candidate` modeling, JLS §5.1.10 capture conversion
@@ -117,8 +117,13 @@ in overload selection alongside members.
 - An ordinary Java variable-arity method competes in phases 1 and 2 when
   a single array is passed in the varargs slot (`of(arr)` sees both
   `of(T)` and `of(T...)`), expanding its tail only in phase 3
-  (`REQ-2433`). No ad-hoc fixed-arity preference is imposed
-  (`REQ-2434`).
+  (`REQ-2433`). The fixed-arity check rejects a single array argument
+  with fewer known array dimensions than the array parameter, even when
+  the element type is still being inferred. No ad-hoc fixed-arity
+  preference is imposed (`REQ-2434`). A method reference to a
+  variable-arity method admits an arity only when every required
+  non-varargs parameter can be supplied; an unbound instance reference
+  also requires a receiver parameter.
 - Kotlin selection checks a vararg parameter using its element type
   under the same applicability rule as fixed-arity candidates
   (`REQ-2435`, SPC-0550).
@@ -414,7 +419,8 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   upper and `L` as lower (collapsing to `upper` when `lower == upper`,
   e.g., `? super Object` -> `Object`); `?` takes the declared bound
   (`star_capture_bound`, forming an intersection for multi-bound
-  parameters).
+  parameters). When a declared bound names another type parameter,
+  capture conversion substitutes that parameter's capture as its bound.
 - The meet compares the two bounds with a subtype checker that holds
   rigid every type variable in scope at the capture and the captured
   class's own self-placeholders. The narrower bound wins, and bounds
@@ -438,7 +444,21 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   `diamond_selection_lists` retries with the class's type parameters as
   wildcards (`REQ-5688`).
 - `upward_projection` (`walk/resolve.rs`) implements JLS §4.10.5 upward
-  projection for Java `var` declarations and invocation-internal
+  projection for Java `var` declarations. `project_captures` applies the
+  same projection to selected capture sites. A lower bound mentioning a
+  projected capture yields an unbounded wildcard. Java lambda results
+  and joined method reference returns retain captures throughout joint
+  constraint solving, including dependent bounds and containment.
+  `type_method_ref` and `finish_lambda` record the SAM type after
+  projecting its instantiated arguments with `project_callback_type`.
+  `finish_lambda` also applies `project_invocation_captures` to the
+  final lambda return target, so wrapped calls and structured result
+  targets can be checked without requiring a capture of the invocation
+  itself. Split conditional and switch arguments project their
+  instantiated formal before recording it. Method type arguments also
+  project invocation-local captures before recording, including when a
+  nested solve keeps the enclosing target's captures. Expression
+  captures retain their identity. `close` projects invocation-internal
   captures leaving `Solution::types`.
 - Capture conversion inside Kotlin typing follows Kotlin's own variance
   and projection rules rather than JLS §5.1.10.
@@ -532,13 +552,19 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
 - Final expression types for the invocation, nested calls and diamonds,
   and lambda bodies are recorded from the check phase rather than from
   speculative applicability solves (`REQ-5831`).
-- **Kotlin postponed atoms**: Kotlin calls use `schedule_call`'s
-  plain-then-callback two-phase ordering with `BuilderReceiver`
-  `InferVar`s for partial builder inference.
-  `walk/func.rs::phase_one_instantiation` solves in `Applicability` mode
-  first and falls back to `Full` only for variables that are a callback
-  input or not solely a callback output, leaving callback-output-only
-  upper-bounded variables open for the callback.
+- **Kotlin postponed atoms**: Each `KotlinCandidate` has a queue of
+  remaining lambda and callable-reference arguments. The ordinary
+  arguments, open `NestedCall` problems, and attributed atoms contribute
+  to a partial solve with the Kotlin policy before the next atom is
+  attributed. An incomplete generic argument call without a ready atom
+  contributes its open problem to the enclosing call, which resumes its
+  pending atoms once it has their target.
+  `walk/func.rs::partial_instantiation` uses `Applicability` mode and
+  falls back to `Full` for informed input variables and other variables
+  that are not solely callback outputs, leaving output-only
+  upper-bounded variables open to the callback. A builder receiver can
+  carry `BuilderReceiver` inference variables while its body supplies
+  lower bounds. The final joint solve records nested instantiations.
 
 ### Block-bodied lambda returns
 

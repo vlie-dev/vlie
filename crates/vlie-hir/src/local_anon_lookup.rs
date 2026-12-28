@@ -492,11 +492,7 @@ pub fn local_class_type_id<'db>(
 /// way it should ever be found by simple name — a flat scan over
 /// `local_classes` would also reach it from the enclosing method, where it
 /// is not in scope.
-pub fn local_member_type_index(
-    body: &crate::Body<'_>,
-    parent_index: u32,
-    name: &str,
-) -> Option<u32> {
+fn local_member_type_index(body: &crate::Body<'_>, parent_index: u32, name: &str) -> Option<u32> {
     body.local_classes
         .iter()
         .position(|lc| lc.parent_local_index == Some(parent_index) && lc.name.as_str() == name)
@@ -507,11 +503,7 @@ pub fn local_member_type_index(
 /// the anonymous class at `anon_index` declares, if any. Like
 /// [`local_member_type_index`], the only way such a type is found by simple
 /// name: it is in scope within that anonymous class's body alone.
-pub fn anonymous_member_type_index(
-    body: &crate::Body<'_>,
-    anon_index: u32,
-    name: &str,
-) -> Option<u32> {
+fn anonymous_member_type_index(body: &crate::Body<'_>, anon_index: u32, name: &str) -> Option<u32> {
     body.local_classes
         .iter()
         .position(|lc| lc.parent_anonymous_index == Some(anon_index) && lc.name.as_str() == name)
@@ -536,17 +528,6 @@ pub fn local_or_anon_member_type<'db>(
     local_class_type_id(db, body, func, member)
 }
 
-/// The anonymous class whose body the local class at `local_index` sits in,
-/// through its chain of enclosing member types, or `None` for one declared
-/// directly in the method body.
-pub fn enclosing_anonymous_index(body: &crate::Body<'_>, local_index: u32) -> Option<u32> {
-    let mut info = body.local_classes.get(local_index as usize)?;
-    while let Some(parent) = info.parent_local_index {
-        info = body.local_classes.get(parent as usize)?;
-    }
-    info.parent_anonymous_index
-}
-
 /// The type parameters the class `tid` declares (JLS 8.1.2), the list every
 /// reader of a class's own type parameters asks for. A local class's are on
 /// its record in the declaring body, which `vlie_def::type_decl` can't read;
@@ -567,6 +548,7 @@ pub fn class_type_params<'db>(
                         name: tp.name.clone(),
                         bounds: tp.bounds.clone(),
                         variance: tp.variance,
+                        is_reified: tp.is_reified,
                     })
                     .collect()
             })
@@ -586,6 +568,7 @@ pub fn class_type_params<'db>(
                         name: tp.name.clone(),
                         bounds: tp.bounds.clone(),
                         variance: tp.variance,
+                        is_reified: tp.is_reified,
                     })
                     .collect(),
             )

@@ -2,7 +2,7 @@
 id: SPC-0250
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-1280,
@@ -36,10 +36,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`lib.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates / modules | `vlie-common::diagnostics` (`meta/mod.rs`, `kind.rs`, `groups.rs`, `severity.rs`), `vlie-project::config`, `vlie-workspace::config`, `vlie-salsa` (`lib.rs`, `inputs.rs`, `javac_options.rs`), `vlie-parser` (`analysis/mod.rs`, `queries.rs`), `vlie-analysis` (`lib.rs`, `semantic.rs`, `semantic/java/unused_imports.rs`, `suppression.rs`), `vlie-service::fixes`, `vlie-lsp` (`server.rs`, `diagnostics.rs`) |
 
 Core lint configurability, `.vlie.toml` `[lint]` severity resolution,
 structural check skipping (`REQ-7420`), Java `javac -Xlint` / `-nowarn`
@@ -134,6 +134,10 @@ parses the `[lint]` section and
 enabled = true
 severity = "warning"
 
+[lint.groups]
+style = "off"
+"java/performance" = "warning"
+
 [lint.categories]
 nullability = "off"
 
@@ -144,48 +148,123 @@ nullability = "off"
 
 - `[lint.rules]` keys each entry by diagnostic code
   (`DiagnosticKind::code`), never by `name` (`REQ-3306`), and accepts
-  only `"error"`, `"warning"`, `"information"`, `"hint"`, or `"off"`
-  (`REQ-1285`, `REQ-7204`). `DiagnosticsConfig.severity_overrides` and
-  `disabled_rules` key off codes because `DiagnosticKind::name` returns
-  raw PascalCase Rust variant identifiers with no reverse registry; a
-  hand-maintained friendly-name table drifts, and mechanical
-  PascalCase-to-kebab-case derivation requires collision checking across
-  hundreds of codes. The cost is that hand-authored `.vlie.toml` files
-  use opaque codes and rely on inline comments for readability; revisit
-  friendly kebab-case rule names only when hand-authored `.vlie.toml`
-  usage justifies maintaining a derived, collision-checked name
-  registry.
+  either a level string (`"error"`, `"warning"`, `"information"`,
+  `"hint"`, or `"off"`, `REQ-1285`, `REQ-7204`) or a table containing an
+  optional `level` key (same five values) and typed rule-specific
+  parameters (`RuleParamValue`: `Bool`, `Int(i64)`, `String(SmolStr)`,
+  or `List(Box<[SmolStr]>)`). Built-in descriptors declare their
+  accepted parameter names and types in `diagnostics!`
+  (`DiagnosticKind::params`), and a built-in rule accepts only the
+  parameters its descriptor declares (no built-in descriptor declares
+  any parameters). `vlie_project::config::parse` validates built-in rule
+  parameters against that schema (`ConfigError::InvalidRuleParam`) while
+  passing extension-rule parameters through unchecked.
+  `vlie-workspace::config::diagnostics_config` copies rule parameters
+  into `DiagnosticsConfig::rule_params`
+  (`BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>`). On live
+  reload in `vlie-lsp`, a parameter-only edit updates
+  `DiagnosticsConfig::rule_params` in place via `set_rule_params`
+  without replacing the handle. Checks read their parameters through
+  `vlie_salsa::rule_params(db, file, kind)` (or
+  `vlie_salsa::rule_params_for_code(db, file, code)` for extension
+  rules), which projects one rule's `RuleParams` through a tracked Salsa
+  query so changing another rule's parameters does not re-execute checks
+  that read this rule's parameters or checks that read no parameters.
+  `DiagnosticsConfig.severity_overrides` and `disabled_rules` key off
+  codes because `DiagnosticKind::name` returns raw PascalCase Rust
+  variant identifiers with no reverse registry; a hand-maintained
+  friendly-name table drifts, and mechanical PascalCase-to-kebab-case
+  derivation requires collision checking across hundreds of codes.
+  Hand-authored `.vlie.toml` files use inline comments for readability.
 - `[lint.categories]` keys each entry by the kebab-case `MM` subject
   category slug (`Category::from_slug`, `REQ-3307`) and accepts the same
   five values. Bulk toggling uses `MM` subject categories rather than
   analysis stages because users reason about problem domains such as
   `nullability`, not internal pipeline stages; stage-based toggling is
-  excluded. Reconsider if users repeatedly need to toggle groups of
-  codes that cut across `MM` categories, or if theme renumbering moves
-  codes between categories. Disabling or re-leveling a category affects
-  only configurable codes in that category; hard compiler errors keep
-  their fixed `Error` level (`REQ-7803`). A category level turns no
-  default-off code on: only a `[lint.rules]` level does
-  (`DiagnosticsConfig::runs`), and a code turned on that way keeps its
-  own level over its category's.
+  excluded. Disabling or re-leveling a category affects only
+  configurable codes in that category; hard compiler errors keep their
+  fixed `Error` level (`REQ-7803`). A category level turns no
+  default-off code on: only a `[lint.rules]` level or a `[lint.groups]`
+  level does (`DiagnosticsConfig::runs`), and a code turned on via
+  `[lint.rules]` keeps its own level over its category's and group's.
+- `[lint.groups]` keys each entry by a built-in `DiagnosticGroup`
+  spelling (`REQ-6227`) and accepts `"error"`, `"warning"`,
+  `"information"`, `"hint"`, or `"off"`. Setting a group to a severity
+  enables its configurable members (including default-off codes) at that
+  level; setting it to `"off"` disables them so their checks do not run.
+  An unknown group name produces a configuration warning naming the
+  closest valid group, while the file still loads and the unknown
+  setting is ignored; an invalid level is a parse error.
 - `[lint].enabled = false` disables diagnostics with
   `Counterpart::VlieOnly` while leaving compiler-mirror warnings
   (`Counterpart::Javac` / `Counterpart::Kotlinc`) enabled (`REQ-3431`).
 - `[lint].severity` sets the fallback severity for configurable
-  diagnostics not matched by a rule or category override, and accepts
-  `"error"`, `"warning"`, `"information"`, or `"hint"`.
-- `vlie_common::SeverityOverrides::resolve` and
-  `vlie_salsa::check_enabled` evaluate rules in order: the
-  generated-source rule (a configurable diagnostic in a generated file
-  is off unless `[lint].generated` is on), per-code disable, per-code
-  override, per-category disable, per-category override,
-  `[lint].enabled = false` (for `Counterpart::VlieOnly` only),
+  diagnostics not matched by a rule, category, or group override, and
+  accepts `"error"`, `"warning"`, `"information"`, or `"hint"`.
+- `vlie_common::SeverityOverrides::resolve_in` (and `resolve` for
+  written files) and `vlie_salsa::check_enabled` evaluate rules in
+  order: the generated-source rule (a configurable diagnostic in a
+  generated file is off unless `[lint].generated` is on), per-code
+  disable, per-code override, per-category disable, per-category
+  override, `[lint.groups]` (language-scoped or `xlint:` group > tier
+  group > broad group; when two groups of the same tier both contain a
+  code and disagree, the more severe level wins and `"off"` loses to any
+  level), `[lint].enabled = false` (for `Counterpart::VlieOnly` only),
   `[lint].severity`, then the level before configuration.
   `SeverityOverrides::resolve` delegates default-enabled, hidden `-XD*`,
   and `-Xdoclint` gating to `vlie_salsa::check_enabled`, assuming every
   diagnostic reaching it passed that gate. A descriptor's default state
   is its `default = off` field in `kind.rs`, which a unit test holds to
   `javac` 25's default lint categories.
+
+### Built-in diagnostic groups
+
+`vlie_common::DiagnosticGroup`
+(`crates/vlie-common/src/diagnostics/groups.rs`) is the closed set of
+named groups. `members()` derives each group's codes from descriptor
+metadata alone: the theme (`DiagnosticKind::category`), the theme's
+kind, the code's language letter, the default severity, `javac_lint` and
+configurability. No descriptor names a group.
+
+| Group                                         | Members                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------- |
+| A tier, such as `style`                       | The codes of the tier's advisory themes                               |
+| `java/<tier>`, `kotlin/<tier>`                | The tier's codes of that language                                     |
+| `all-advisories`                              | The codes of every advisory theme                                     |
+| `java/advisories`, `kotlin/advisories`        | The advisory-theme codes of that language                             |
+| `compiler-warnings`                           | The codes of compiler-rule themes whose default severity is a warning |
+| `xlint:<category>`, such as `xlint:unchecked` | The codes whose `javac_lint` is that `javac -Xlint` category          |
+
+One table gives each tier its themes, so no theme is in two tiers:
+
+| Tier            | Themes             | Subject                                               |
+| --------------- | ------------------ | ----------------------------------------------------- |
+| `correctness`   | `40`–`43` and `45` | The code most likely computes a wrong result or fails |
+| `suspicious`    | `44` and `47`–`49` | Can be intended, but misleads a reader or hides a bug |
+| `nullness`      | `46`               | Advisory nullness checks                              |
+| `unused`        | `50`–`54`          | Unused, redundant and simplifiable code               |
+| `style`         | `60`–`64`          | Naming, layout and idiom                              |
+| `performance`   | `70`               | Runtime cost                                          |
+| `concurrency`   | `71`               | Threads and shared state                              |
+| `resources`     | `72`               | Resources to close or release                         |
+| `serialization` | `73`               | Serialization hazards                                 |
+| `security`      | `74`               | Security hazards                                      |
+| `migration`     | `80`–`81`          | Legacy APIs and platform usage                        |
+| `javadoc`       | `82`               | Documentation comments                                |
+| `design`        | `83`               | Design of types and members                           |
+
+A group holds only codes that are `configurable` at their default level,
+so no group holds a compiler error without an option of its own, the
+stale-model notice or a `Category::Internal` code. An `xlint:` group
+exists for each category that such a code names. `always`, which marks a
+warning javac prints with no category, and the values that start with
+`-`, which name options of their own, form no group. A theme is switched
+under `[lint.categories]` and has no group spelling.
+
+`DiagnosticGroup::parse` reads a group's exact spelling, the one
+`Display` writes. It rejects any other name with `UnknownGroup`, which
+carries the valid name with the fewest edits from it, ignoring case.
+`.vlie.toml` reads group names under `[lint.groups]` (`SPC-0770`).
 
 ### Stage ownership and structural check skipping
 
@@ -287,9 +366,12 @@ Disabled checks are skipped structurally before running (`REQ-7420`,
   configurable `DiagnosticKind` in `DiagnosticKind::ALL` and verifies
   that off-by-default codes, `[lint.rules] "<code>" = "off"`, and
   `--min-severity error` record `0` check executions and `0` reported
-  diagnostics. The isolated `folder_diagnostics.rs` binary also verifies
-  folder-specific execution gates, compilation fallback selection, and
-  warm-database updates.
+  diagnostics, and verifies that enabling `all-advisories` runs every
+  member of `unused` (including default-off codes) while setting
+  `unused = "off"` drives their executions and reports to `0`. The
+  isolated `folder_diagnostics.rs` binary also verifies folder-specific
+  execution gates (including a disabled group), compilation fallback
+  selection, and warm-database updates and rebuilds.
 - **Revisit conditions**: Reverse structural stage gating only if
   profiling shows disabled-diagnostic construction and cloning overhead
   is negligible and shared intermediates prevent skipping meaningful
@@ -353,23 +435,26 @@ workspace-wide while `-Xlint` flags vary per compilation, and separating
 them preserves `.vlie.toml` override precedence:
 
 1. **Configuration overrides build options (`REQ-1290`)**: A code set to
-   `"off"` in `.vlie.toml`, or a category set to `"off"` for its codes
-   that `[lint.rules]` gives no level, stays off regardless of build
-   flags; a code explicitly given a level in `[lint.rules]` is enabled
-   in every compilation at that level. `[lint.categories]` and
+   `"off"` in `.vlie.toml`, a category set to `"off"` for its codes that
+   `[lint.rules]` gives no level, or a `[lint.groups]` entry whose
+   winning group setting is `"off"` for its codes that `[lint.rules]`
+   and `[lint.categories]` do not override, stays off regardless of
+   build flags; a code explicitly given a level in `[lint.rules]`, or
+   whose winning `[lint.groups]` setting is a level, is enabled in every
+   compilation at its resolved level. `[lint.categories]` and
    `[lint].severity` change only the level of warnings that are
    otherwise enabled.
-2. **`-Xlint` (`REQ-1289`)**: Without a `[lint.rules]` override, a javac
-   warning runs when javac 25's root `Lint` enables its category for
-   that compilation's release and preview setting
-   (`vlie_common::javac_default_lint`, including release-gated defaults
-   such as `dep-ann` from release 9 and `strictfp` from release 17,
-   `preview` when `--enable-preview` is off, and `options` unless
-   disabled by `-Xlint:none` or `-Xlint:-options`). `path` follows
-   `javac`'s `Options.isLintSet("path")`, staying off by default and
-   enabling only on `-Xlint:path` or `-Xlint` / `-Xlint:all` without
-   `-Xlint:-path` (`crates/vlie-salsa/src/javac_options.rs`). Multiple
-   `-Xlint:` flags accumulate order-independently as a set
+2. **`-Xlint` (`REQ-1289`)**: Without a `[lint.rules]` or
+   `[lint.groups]` override, a javac warning runs when javac 25's root
+   `Lint` enables its category for that compilation's release and
+   preview setting (`vlie_common::javac_default_lint`, including
+   release-gated defaults such as `dep-ann` from release 9 and
+   `strictfp` from release 17, `preview` when `--enable-preview` is off,
+   and `options` unless disabled by `-Xlint:none` or `-Xlint:-options`).
+   `path` follows `javac`'s `Options.isLintSet("path")`, staying off by
+   default and enabling only on `-Xlint:path` or `-Xlint` / `-Xlint:all`
+   without `-Xlint:-path` (`crates/vlie-salsa/src/javac_options.rs`).
+   Multiple `-Xlint:` flags accumulate order-independently as a set
    (`-Xlint:all -Xlint:-serial` equals `-Xlint:-serial,all`; an explicit
    `<category>` overrides `-<category>`), and `synchronization` is
    accepted as an alias for `identity` (`LINT_ALIASES`).
@@ -474,8 +559,8 @@ them preserves `.vlie.toml` override precedence:
   `KotlincOptions::experimental_checkers`; `check_enabled` reads the
   file's kotlinc options inside the calling query, so changing the
   arguments re-runs exactly those checks, and `-nowarn` silences every
-  `Counterpart::Kotlinc` warning when no explicit `[lint.rules]`
-  override sets its level).
+  `Counterpart::Kotlinc` warning when no explicit `[lint.rules]` or
+  `[lint.groups]` level enables it).
 - **Built-in advisory diagnostics (`Counterpart::VlieOnly`, themes
   `40`–`83`)**: Seventeen advisory codes are implemented:
 - `J50001 UnusedImport` (`50-unused-code`, `Information`, tagged
@@ -511,12 +596,19 @@ them preserves `.vlie.toml` override precedence:
 ### Suppression, quick fixes, and generated sources
 
 - **Suppression** uses the file's base level before overrides
-  (`SPC-0240`). Java `@SuppressWarnings` accepts Vlie codes or javac
-  lint categories subject to the category exceptions. Java `@Deprecated`
-  and Javadoc `@deprecated` suppress `deprecation` warnings within the
-  declaration. Kotlin `@Suppress` matches Vlie codes exactly and kotlinc
-  counterpart names ignoring ASCII case. `// noinspection` accepts only
-  Vlie codes.
+  (`SPC-0240`). Java `@SuppressWarnings` accepts Vlie codes, javac lint
+  categories (subject to the category exceptions), `"all"` for
+  configurable `vlie_only` diagnostics, and any declared `suppress` name
+  or tool form. Java `@Deprecated` and Javadoc `@deprecated` suppress
+  `deprecation` warnings within the declaration. Kotlin `@Suppress`
+  matches Vlie codes exactly, kotlinc counterpart names ignoring ASCII
+  case, `"all"` for configurable `vlie_only` diagnostics, and declared
+  `suppress` names case-sensitively. `@SuppressLint` accepts Vlie codes
+  and declared `AndroidLint` issue IDs. `// noinspection` accepts Vlie
+  codes and declared `Vlie` or `AndroidLint` names.
+  `DiagnosticKind::vlie_suppression_name` exposes the preferred neutral
+  or Vlie synonym for documentation and suppression quick fixes while
+  never writing foreign vendor-prefixed names.
 - Detection stages emit only diagnostics. The service registry in
   `vlie_service::fixes` offers import or qualification actions and
   unused-import removal by diagnostic kind, plus organize imports and

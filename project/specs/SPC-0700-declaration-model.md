@@ -109,12 +109,12 @@ rather than inspecting raw source trees or `.class` files directly
   the tracked `supertypes_in_view` query and the untracked walk for
   types containing invocation-local captures (`SPC-0510`).
 
-- **Declaration-level hierarchy queries** in `vlie-resolve` expose the
-  resolved direct superclass, interfaces, and unique declared or
-  inherited member type by `TypeId` (SPC-0600). Source hierarchy
-  resolution reads the declaring file's imports and written type
-  references. Bytecode hierarchy resolution reads the declaration's
-  stub.
+- **Declaration-level hierarchy queries** in `vlie-resolve` answer the
+  direct supertypes, whether they are complete, and the declared or
+  inherited member types of a `TypeId` in the reader's view (SPC-0600).
+  A declaration holds its supertypes as written references. Source
+  hierarchy resolution reads them with the imports of the declaring
+  file, and bytecode hierarchy resolution reads the declaration's stub.
 
 ### Boundary failure paths
 

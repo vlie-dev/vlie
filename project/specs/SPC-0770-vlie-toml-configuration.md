@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-3300,
@@ -21,6 +21,7 @@ states:
     REQ-3314,
     REQ-3315,
     REQ-3316,
+    REQ-6227,
     REQ-7423,
     REQ-8853,
     REQ-8872,
@@ -36,10 +37,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.   |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs`, `config/refactor.rs`, and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                              |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -131,8 +132,10 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   Removed settings revert to their built-in defaults. Reapplying equal
   options leaves the Salsa revision unchanged.
 - `diagnostics_config` translates `[lint]` (including `generated`, as
-  `DiagnosticsConfig::lint_generated`) plus an optional CLI
-  `min_severity` into a `DiagnosticsConfig` Salsa input.
+  `DiagnosticsConfig::lint_generated`, and per-rule parameters from
+  `[lint.rules]` table entries, as `DiagnosticsConfig::rule_params`)
+  plus an optional CLI `min_severity` into a `DiagnosticsConfig` Salsa
+  input.
 - `apply_extensions` merges bundled and trusted `.vlie/extensions/`
   plugins with `[extensions].enable` and `[extensions].disable` into an
   installed composite extension host and structural `ActiveExtensions`
@@ -180,16 +183,24 @@ workspace report without applying analysis settings.
 ### Tables and keys
 
 All keys use snake\_case (`serde` field names). The deserialization
-structs in `crates/vlie-project/src/config.rs` (`RawConfig`,
-`RawProjectSection`, `RawLintSection`, `RawAnalysisSection`,
-`RawExtensionsSection`, `RawStarlarkSection`, `RawFormatTable`)
-intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's
-default ignore behavior so unrecognized tables and keys (including
-hyphenated spellings such as `memo-scale`) load without error
-(`REQ-3303`). Unrecognized keys inside `[starlark]` are also accepted
-and ignored during loading, and collected in
-`StarlarkSection::unknown_keys` so `vlie check` and `vlie lsp` emit a
-warning naming each unknown key.
+structs for top-level tables and fixed-schema sections in
+`crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`,
+`RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`,
+`RawStarlarkSection`, `RawFormatTable`) intentionally omit
+`#[serde(deny_unknown_fields)]`, relying on serde's default ignore
+behavior so unrecognized top-level tables and unrecognized structural
+fields (including hyphenated spellings such as `memo-scale`) load
+without error (`REQ-3303`). Unrecognized keys inside `[starlark]` are
+likewise accepted and ignored during loading while collected in
+`StarlarkSection::unknown_keys` so `vlie check` and `vlie lsp` warn
+about them. Dynamic map sections apply their own entry rules rather than
+ignoring keys: `[lint.categories]` validates slugs against
+`Category::from_slug` (`ConfigError::UnknownCategory`), built-in
+`[lint.rules."<code>"]` tables validate parameter keys against
+`DiagnosticKind::params` (`ConfigError::InvalidRuleParam`), and
+extension `[lint.rules."<code>"]` tables retain arbitrary parameter keys
+whose values map to `RuleParamValue` while rejecting unsupported TOML
+value types (`ConfigError::InvalidRuleParam`).
 
 #### Top level
 
@@ -208,28 +219,63 @@ warning naming each unknown key.
 
 | Key         | Type                                              | Default | Behavior                                                                                                                                                                                                                                                                                                                              |
 | ----------- | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`   | `bool`                                            | `true`  | When `false`, disables `VlieOnly` diagnostics (no compiler counterpart) with no more specific rule/category match; compiler-warning diagnostics stay enabled.                                                                                                                                                                         |
+| `enabled`   | `bool`                                            | `true`  | When `false`, disables `VlieOnly` diagnostics (no compiler counterpart) with no more specific rule, category, or group match; compiler-warning diagnostics stay enabled.                                                                                                                                                              |
 | `generated` | `bool`                                            | `false` | When `false`, configurable diagnostics (lints and compiler warnings) are off in generated source files (`vlie_salsa::is_generated`, `SPC-0150`) and their checks do not run; compilation errors are always reported. When `true`, a generated file resolves as a written one does. A non-boolean value is a parse error (`REQ-7423`). |
 | `severity`  | `"error"`, `"warning"`, `"information"`, `"hint"` | unset   | Global fallback severity for configurable diagnostics with no more specific match; `"off"` is rejected here.                                                                                                                                                                                                                          |
 
+- **`[lint.groups]`** maps a built-in diagnostic group name
+  (`DiagnosticGroup::parse`, `SPC-0250`, `REQ-6227`) to `"error"`,
+  `"warning"`, `"information"`, `"hint"`, or `"off"`. Setting a group to
+  a severity enables its configurable members (including default-off
+  codes) at that level; setting it to `"off"` disables its members so
+  their checks do not run. An unknown group name is recorded in
+  `LintSection::unknown_groups` as a non-fatal configuration warning
+  naming the closest valid group; the configuration still loads and the
+  unknown setting is ignored. `vlie check` and `vlie lsp` surface these
+  warnings alongside `[starlark]` unknown-key warnings.
 - **`[lint.categories]`** maps a kebab-case category slug
   (`Category::from_slug`, `REQ-3307`) to `"error"`, `"warning"`,
   `"information"`, `"hint"` or `"off"`. A category setting applies to
   configurable diagnostics in that current subject theme, including
   codes originally assigned to another theme.
 - **`[lint.rules]`**: Maps a diagnostic code string (e.g., `"J50001"`,
-  `"K12012"`, `REQ-3306`) to `"error"`, `"warning"`, `"information"`,
-  `"hint"`, or `"off"`. Keys use `DiagnosticKind::code` rather than
-  friendly kebab-case names because
-  `DiagnosticsConfig.severity_overrides` and `disabled_rules` are keyed
-  by code while `DiagnosticKind::name` returns the raw PascalCase Rust
-  variant identifier with no reverse registry; a hand-maintained
-  friendly-name table would drift, and mechanical
-  PascalCase-to-kebab-case derivation would require collision checking
-  across hundreds of codes. Hand-authored `.vlie.toml` files therefore
-  rely on inline comments for readability; revisit friendly kebab-case
-  rule names only when hand-authored `.vlie.toml` usage justifies
-  maintaining a derived, collision-checked name registry.
+  `"K12012"`, `REQ-3306`) to either a level string (`"error"`,
+  `"warning"`, `"information"`, `"hint"`, or `"off"`) or a table with an
+  optional `level` key (same five values) and typed rule-specific
+  parameters:
+
+  ```toml
+  [lint.rules]
+  "J50001" = "warning"
+
+  [lint.rules."my-ext/R001"]
+  level = "warning"
+  pattern = "^[A-Z][a-zA-Z0-9]*$"
+  ```
+
+  Parameter values have the closed `vlie_common::RuleParamValue` types:
+  boolean (`Bool`), 64-bit signed integer (`Int`), string (`String`),
+  and list of strings (`List`). For built-in rules
+  (`DiagnosticKind::from_code`), `vlie_project::config::parse` validates
+  every parameter key and value type against the descriptor's
+  `DiagnosticKind::params` schema and rejects unknown keys or mismatched
+  types with `ConfigError::InvalidRuleParam`. For extension rules (codes
+  not in `DiagnosticKind::from_code`), parameter names and types pass
+  through unchecked as long as each value maps to `RuleParamValue`
+  (unsupported TOML types such as floats, datetimes, nested tables, or
+  non-string array elements fail with `ConfigError::InvalidRuleParam`).
+  Omitting `level` in a table entry leaves the rule's severity and
+  enabled state at its inherited or default level while still applying
+  its parameters. Keys use `DiagnosticKind::code` rather than friendly
+  kebab-case names because `DiagnosticsConfig.severity_overrides` and
+  `disabled_rules` are keyed by code while `DiagnosticKind::name`
+  returns the raw PascalCase Rust variant identifier with no reverse
+  registry; a hand-maintained friendly-name table would drift, and
+  mechanical PascalCase-to-kebab-case derivation would require collision
+  checking across hundreds of codes. Hand-authored `.vlie.toml` files
+  therefore rely on inline comments for readability; revisit friendly
+  kebab-case rule names only when hand-authored `.vlie.toml` usage
+  justifies maintaining a derived, collision-checked name registry.
 
 The four severity words match LSP's `DiagnosticSeverity` levels
 (`SPC-0230`). `"suggestion"` is rejected.
@@ -417,10 +463,17 @@ severity in the following evaluation order:
    returns `None`.
 6. **Per-category severity override**:
    `category_overrides.get(&category)`.
-7. **Global `[lint].enabled = false`**: If `!lint_enabled` and
+7. **Diagnostic groups (`[lint.groups]`)**: Checked by specificity tier:
+   a language-scoped (`java/<tier>`, `kotlin/<tier>`, `java/advisories`,
+   `kotlin/advisories`) or `xlint:<category>` group outranks a tier
+   group (`<tier>`), which outranks a broad group (`all-advisories`,
+   `compiler-warnings`). When two groups of the same tier both contain
+   the code and disagree, the more severe level wins (`error` >
+   `warning` > `information` > `hint`), and `"off"` loses to any level.
+8. **Global `[lint].enabled = false`**: If `!lint_enabled` and
    `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
-8. **Global `[lint].severity`**: `lint_default_severity`, if set.
-9. **Default**: `base`.
+9. **Global `[lint].severity`**: `lint_default_severity`, if set.
+10. **Default**: `base`.
 
 A diagnostic resolved to `None` is dropped before formatting
 (`REQ-3312`), and every surviving diagnostic is formatted at its
@@ -446,10 +499,19 @@ naming the offending file, key, or value (`REQ-3302`):
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,
   `"information"`, `"hint"`; `"off"` is rejected,
   `ConfigError::InvalidGlobalSeverity`).
+- Invalid value in `[lint.groups]` (`ConfigError::InvalidGroupSetting`).
+  Unknown group names in `[lint.groups]` are not errors: they produce a
+  configuration warning with the closest valid group suggestion and are
+  ignored.
 - Unknown category slug in `[lint.categories]`
   (`ConfigError::UnknownCategory`) or invalid category setting
   (`ConfigError::InvalidCategorySetting`).
-- Invalid value in `[lint.rules]` (`ConfigError::InvalidRuleSetting`).
+- Invalid value in `[lint.rules]` (`ConfigError::InvalidRuleSetting`),
+  invalid `level` key inside a `[lint.rules."<code>"]` table
+  (`ConfigError::InvalidRuleLevel`), or an unknown parameter name, wrong
+  parameter type for a built-in rule's `DiagnosticKind::params` schema,
+  or unsupported TOML parameter value type
+  (`ConfigError::InvalidRuleParam`).
 - Invalid extension ID in `[extensions].enable` or
   `[extensions].disable` (`ConfigError::InvalidExtensionId`).
 - A `[starlark]` budget of zero or above its maximum
@@ -463,12 +525,20 @@ naming the offending file, key, or value (`REQ-3302`):
 Invalid values on known keys fail loading because running with a
 partially understood configuration is worse than halting (`vlie check`
 exits `2`; `vlie lsp` warns once and falls back to `Config::default`).
-Except for the user-only daemon table, unknown top-level tables and
-unknown keys inside known tables are silently ignored (`REQ-3303`)
-rather than warned on, avoiding JSON-Schema-grade validation or a
-two-pass `toml::Value` check. A typo in a table or key name (such as
-`[formt]` or `memo-scale`) is therefore silently ignored too.
-Separately, a top-level `schema_version` above the supported version `1`
-fails loading with `ConfigError::UnsupportedSchemaVersion` before any
-other key is read, so an older Vlie reports a newer file instead of
-misreading it.
+For top-level tables and fixed-schema sections (other than the user-only
+`[daemon]` warning and `[starlark]` unknown-key warnings), unrecognized
+tables and unrecognized structural fields are silently ignored
+(`REQ-3303`) rather than rejected as errors, so a typo in a top-level
+table or fixed-schema key (such as `[formt]` or `memo-scale`) is
+silently ignored. Dynamic map sections apply their own entry rules:
+`[lint.categories]` rejects unknown category slugs
+(`ConfigError::UnknownCategory`), built-in `[lint.rules."<code>"]`
+tables validate parameter keys and types against
+`DiagnosticKind::params` through `toml::Value` and reject unknown or
+mistyped keys (`ConfigError::InvalidRuleParam`), and extension
+`[lint.rules."<code>"]` tables retain arbitrary parameter keys as typed
+`RuleParamValue` entries while rejecting unsupported TOML value types
+(`ConfigError::InvalidRuleParam`). Separately, a top-level
+`schema_version` above the supported version `1` fails loading with
+`ConfigError::UnsupportedSchemaVersion` before any other key is read, so
+an older Vlie reports a newer file instead of misreading it.

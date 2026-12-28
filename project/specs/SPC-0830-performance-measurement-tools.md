@@ -2,7 +2,7 @@
 id: SPC-0830
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-0774,
@@ -511,18 +511,13 @@ updates and database rebuild.
 
 Before indexing, when `vlie_project::ensure_model_current` (called from
 `project_cli::ensure_model_current` in
-`crates/vlied/src/project_cli.rs`, `SPC-0160`) detects changed build
-files in a trusted workspace, `vlie check` prints one pre-answer sync
-status line to stderr:
-
-- `Build files changed; synced <M> module(s) to .vlie/project.json.`
-  after a successful automatic sync (`ModelSyncOutcome::Synced`),
-- `Warning: automatic sync failed (<error>); answering from the last synced model.`
-  when an automatic sync runs and fails
-  (`ModelSyncOutcome::SyncFailed`), or
-- `Warning: previous sync failed for the current build files (<error>); answering from the last synced model.`
-  when build-file hashes match a cached failed sync without re-invoking
-  the build tool (`ModelSyncOutcome::FailedSyncCached`).
+`crates/vlied/src/project_cli.rs`, `SPC-0160`) runs an automatic sync in
+a trusted workspace, `vlie check` reports sync progress on stderr as
+specified in `SPC-0750` (and as structured JSON records under
+`--format agent`, `SPC-0760`): a start line, optional build-tool
+progress lines when stderr is a terminal, and an end or warning line
+(suppressed on success by `--quiet`). A cached failed sync emits its
+warning line without starting a build tool.
 
 After indexing (`Indexed <F> file(s) under <dir>`), `vlie check` always
 prints three diagnostic timing lines to stderr (the `Commands::Check`
@@ -583,7 +578,8 @@ Under `VLIE_PHASES=1`:
   ` forcing estimate <seconds>s bodies=<n>` and
   ` forcing force <seconds>s passes=<n> cycle_initials=<n>`. It ends
   with ` prefetch joined=<true|false>` (`REQ-8885`), which is not a
-  ` phase` row.
+  ` phase` row. `check-corpus --no-cache` carries the inference row's
+  `escaped_solver_state` count into each project report (SPC-0820).
 - The forcing records come from `vlie_analysis::forcing_totals`, which
   returns the wall time and counted work every `Schedule::LongestFirst`
   batch's `force_bodies` added to process-wide relaxed atomics: the
@@ -854,7 +850,9 @@ flowchart LR
   `REQ-1320`'s 2 s; and the class and symbol indexes a hot run builds,
   which `REQ-7432` keeps at zero), and per-file retained bytes (`B/file`
   and `B per KiB of source`) for `diet_cst`, `expanded_cst`, and
-  `item_tree` when built with `--features alloc-stats` (`REQ-9885`).
+  `item_tree` when built with `--features alloc-stats` (`REQ-9885`). The
+  `diet_cst` figure includes the file's `lexed` memo, which that query
+  fills.
 
 For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the

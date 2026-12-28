@@ -16,6 +16,7 @@
 //! | A cancelled task stops every clone its workers made of its handle. | concurrency or cancellation | REQ-0788 | `cancellation::tests::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
 //! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
+//! | Changing one rule's parameters does not re-execute a query reading another rule's parameters. | incremental recomputation | — | `rule_params::tests::rule_params_accessor_reads_configured_value_and_isolates_invalidation` |
 
 use std::path::Path;
 
@@ -32,6 +33,7 @@ mod javac_options;
 mod kotlinc_options;
 mod parse_observations;
 mod refinement;
+mod rule_params;
 pub use kotlinc_options::{
     KotlinPluginConfig, KotlincOptions, can_read_internal, can_read_internal_from,
     java_nullability_settings_of, kotlinc_options_of, target_platform_of,
@@ -64,11 +66,14 @@ pub use javac_options::{
 };
 pub use parse_observations::FullParseObservations;
 pub use refinement::Refinement;
+pub use rule_params::{RuleParams, rule_params, rule_params_for_code};
 pub use salsa::Cancelled;
 pub use test_db::TestDb;
 pub use vfs_bridge::{VfsChange, apply_vfs_changes};
 pub use vlie_common::alloc_stats;
-pub use vlie_common::{Category, ContentHash, FileId, JvmString, Language, Severity};
+pub use vlie_common::{
+    Category, ContentHash, FileId, JvmString, Language, RuleParamValue, Severity,
+};
 pub use well_known::{WellKnownAnnotation, WellKnownType};
 
 /// Database trait for the Vlie platform.
@@ -209,8 +214,11 @@ pub trait Db: salsa::Database {
 ///
 /// The configuration decides first: a `[lint.rules]` entry decides its code
 /// whatever the build says, a level turning it on and `"off"` turning it off;
-/// a category the configuration turns off then turns off its remaining codes.
-/// Otherwise a
+/// a category the configuration turns off then turns off its remaining codes;
+/// then `[lint.groups]` applies by specificity (language-scoped or `xlint:` >
+/// tier > broad, with more severe winning on same-tier overlap and `"off"`
+/// losing to any level), where a winning level turns on its members and `"off"`
+/// turns them off regardless of build flags. Otherwise a
 /// javac lint warning is on where javac's `Lint` for the compilation enables
 /// its category, built from the compilation's `-Xlint` options, its release
 /// and its preview setting as javac builds it; a warning javac reports only
@@ -319,18 +327,26 @@ pub fn diagnostics_config_for_path(db: &dyn Db, path: &Path) -> Option<Diagnosti
 
 /// Match the same slash-separated paths that the VFS stores on source inputs,
 /// including Windows verbatim paths whose native separators differ.
-fn diagnostics_config_for_logical_path(db: &dyn Db, path: &str) -> Option<DiagnosticsConfig> {
+fn diagnostics_config_index_for_logical_path(db: &dyn Db, path: &str) -> Option<usize> {
     let configs = db.diagnostics_configs();
     configs
         .iter()
+        .enumerate()
         .rev()
-        .filter(|(root, _)| {
+        .filter(|(_, (root, _))| {
             path.strip_prefix(root.as_str()).is_some_and(|suffix| {
                 suffix.is_empty() || root.ends_with('/') || suffix.starts_with('/')
             })
         })
-        .max_by_key(|(root, _)| root.len())
-        .or_else(|| configs.first())
+        .max_by_key(|(_, (root, _))| root.len())
+        .map(|(index, _)| index)
+        .or_else(|| (!configs.is_empty()).then_some(0))
+}
+
+fn diagnostics_config_for_logical_path(db: &dyn Db, path: &str) -> Option<DiagnosticsConfig> {
+    let index = diagnostics_config_index_for_logical_path(db, path)?;
+    db.diagnostics_configs()
+        .get(index)
         .map(|(_, config)| *config)
 }
 
@@ -343,12 +359,20 @@ pub fn diagnostics_config_for_file(db: &dyn Db, file: FileId) -> Option<Diagnost
 }
 
 #[salsa::tracked(returns(copy))]
-fn source_diagnostics_config(db: &dyn Db, source: SourceFile) -> Option<DiagnosticsConfig> {
+pub(crate) fn source_diagnostics_config_index(db: &dyn Db, source: SourceFile) -> Option<usize> {
     let configs = db.diagnostics_configs();
     if configs.len() <= 1 {
-        return configs.first().map(|(_, config)| *config);
+        return (!configs.is_empty()).then_some(0);
     }
-    diagnostics_config_for_logical_path(db, source.path(db))
+    diagnostics_config_index_for_logical_path(db, source.path(db))
+}
+
+#[salsa::tracked(returns(copy))]
+fn source_diagnostics_config(db: &dyn Db, source: SourceFile) -> Option<DiagnosticsConfig> {
+    let index = source_diagnostics_config_index(db, source)?;
+    db.diagnostics_configs()
+        .get(index)
+        .map(|(_, config)| *config)
 }
 
 /// The configuration of a build module, using its descriptor's workspace folder.

@@ -318,6 +318,7 @@ mod tests {
                 elapsed: Duration::ZERO,
             }],
             crate::diagnostics::Rendering::default(),
+            &crate::server::UriMapper::default(),
         );
         for supports_data in [false, true] {
             let (client, mut wire) = crate::guard::tests::Wire::capture();

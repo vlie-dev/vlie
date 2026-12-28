@@ -182,6 +182,7 @@ impl ProjectConfig {
         self.failed_builds.is_empty()
             && self.modules.iter().all(|m| {
                 m.unresolved_dependencies.is_empty()
+                    && !m.exported_classpath_incomplete
                     && m.compilations
                         .iter()
                         .all(|c| !c.classpath_incomplete && !c.generated_sources_incomplete)
@@ -553,9 +554,15 @@ pub struct ModuleConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coordinates: Option<ModuleCoordinates>,
     /// Consumer-visible compile classpath exported by this module in Gradle's
-    /// `Usage.JAVA_API` (`apiElements`) order (`REQ-9759`, `REQ-9995`).
+    /// `Usage.JAVA_API` (`apiElements` / `jvmApiElements`) order (`REQ-9759`,
+    /// `REQ-9995`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exported_classpath: Vec<ClasspathItem>,
+    /// Whether resolving this module's consumer-visible API variant failed or
+    /// dropped unresolved artifacts, so nested consumers wired to it must keep
+    /// their compilations marked incomplete (`REQ-8661`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub exported_classpath_incomplete: bool,
     /// Dependency coordinates that could not be resolved for this module
     /// during sync (`REQ-8661`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1387,6 +1394,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -1496,6 +1504,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -1676,6 +1685,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -1774,6 +1784,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         assert_eq!(module.effective_compilations(), [named]);

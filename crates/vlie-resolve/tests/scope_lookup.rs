@@ -4,9 +4,7 @@
 //! Process-isolated work-counter benchmark for REQ-7424 and REQ-8554.
 
 use vlie_hir::{Expr, FunctionLoc, ItemLoc, function_body};
-use vlie_resolve::{
-    Namespace, ResolvedName, WrittenSupertypes, resolve_name_in_body, visible_names_at,
-};
+use vlie_resolve::{Namespace, ResolvedName, WrittenFacts, resolve_name_in_body, visible_names_at};
 use vlie_salsa::TestDb;
 
 #[derive(Debug)]
@@ -64,7 +62,7 @@ fn measure(n: usize) -> Work {
             scope,
             name,
             Namespace::Value,
-            &WrittenSupertypes,
+            &WrittenFacts,
         );
         if name == "x" {
             assert!(matches!(
@@ -81,7 +79,8 @@ fn measure(n: usize) -> Work {
             assert_eq!(body.body.bindings[*binding].name, *name);
         }
         if uses < 2 {
-            let visible = visible_names_at(db, func, scope, Namespace::Value, Some("x"));
+            let visible =
+                visible_names_at(db, func, scope, Namespace::Value, Some("x"), &WrittenFacts);
             assert_eq!(visible.len(), 1);
         }
         uses += 1;

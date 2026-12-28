@@ -134,6 +134,7 @@ mod tests {
         for key in [
             "enable = []",
             "disable = []",
+            "[lint.groups]",
             "[lint.categories]",
             "[lint.rules]",
         ] {
@@ -155,8 +156,11 @@ mod tests {
                     enabled,
                     generated,
                     severity,
+                    groups,
+                    unknown_groups,
                     categories,
                     rules,
+                    rule_params,
                 },
             analysis:
                 AnalysisSection {
@@ -215,7 +219,13 @@ mod tests {
         assert_eq!(enabled, Some(defaults::LINT_ENABLED));
         assert_eq!(generated, Some(defaults::LINT_GENERATED));
         assert_eq!(severity, None);
-        assert!(categories.is_empty() && rules.is_empty());
+        assert!(
+            groups.is_empty()
+                && unknown_groups.is_empty()
+                && categories.is_empty()
+                && rules.is_empty()
+                && rule_params.is_empty()
+        );
         assert_eq!(jobs, Some(defaults::ANALYSIS_JOBS));
         assert_eq!(memo_scale, Some(defaults::MEMO_SCALE));
         assert_eq!(diet_trees, Some(defaults::DIET_TREES));

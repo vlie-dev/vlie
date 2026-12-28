@@ -70,6 +70,251 @@ const CODES: &[DiagnosticKind] = &[
     DiagnosticKind::KWrongLongSuffix,
 ];
 
+/// Complete Kotlin lexer restart state at a token boundary.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct KotlinLexerState {
+    mode: Mode,
+    brace_depth: u32,
+    stack: Box<[(Mode, u32)]>,
+    pending_dollar_count: usize,
+    at_file_start: bool,
+}
+
+impl KotlinLexerState {
+    /// Initial state at byte offset 0 of a Kotlin source file.
+    pub(crate) fn initial() -> Self {
+        Self {
+            mode: Mode::Normal,
+            brace_depth: 0,
+            stack: Box::new([]),
+            pending_dollar_count: 1,
+            at_file_start: true,
+        }
+    }
+}
+
+/// Lightweight mutable tracker that advances a saved [`KotlinLexerState`]
+/// across cached tokens without re-lexing source text.
+pub(crate) struct KotlinStateTracker {
+    mode: Mode,
+    brace_depth: u32,
+    stack: Vec<(Mode, u32)>,
+    pending_dollar_count: usize,
+    at_file_start: bool,
+}
+
+impl KotlinStateTracker {
+    pub(crate) fn from_state(state: &KotlinLexerState) -> Self {
+        Self {
+            mode: state.mode,
+            brace_depth: state.brace_depth,
+            stack: state.stack.to_vec(),
+            pending_dollar_count: state.pending_dollar_count,
+            at_file_start: state.at_file_start,
+        }
+    }
+
+    pub(crate) fn advance(&mut self, token: Token) {
+        self.at_file_start = false;
+        match token.kind {
+            SyntaxKind::INTERPOLATION_PREFIX => {
+                self.pending_dollar_count = token.len as usize;
+            }
+            SyntaxKind::STRING_TEMPLATE_START => {
+                let dollar_count = self.pending_dollar_count;
+                self.mode = if token.len == 3 {
+                    Mode::MultiLineString { dollar_count }
+                } else {
+                    Mode::SingleLineString { dollar_count }
+                };
+                self.pending_dollar_count = 1;
+            }
+            SyntaxKind::STRING_TEMPLATE_END => {
+                self.mode = Mode::Normal;
+                self.pending_dollar_count = 1;
+            }
+            SyntaxKind::TEMPLATE_ENTRY_START => {
+                self.stack.push((self.mode, self.brace_depth));
+                self.mode = Mode::Normal;
+                self.brace_depth = 1;
+                self.pending_dollar_count = 1;
+            }
+            SyntaxKind::L_BRACE => {
+                if !self.stack.is_empty() {
+                    self.brace_depth += 1;
+                }
+                self.pending_dollar_count = 1;
+            }
+            SyntaxKind::R_BRACE => {
+                if !self.stack.is_empty() && self.brace_depth > 1 {
+                    self.brace_depth -= 1;
+                }
+                self.pending_dollar_count = 1;
+            }
+            SyntaxKind::TEMPLATE_ENTRY_END => {
+                if let Some((prev_mode, prev_depth)) = self.stack.pop() {
+                    self.mode = prev_mode;
+                    self.brace_depth = prev_depth;
+                }
+                self.pending_dollar_count = 1;
+            }
+            _ => {
+                self.pending_dollar_count = 1;
+            }
+        }
+    }
+}
+
+/// Incremental Kotlin lexer that restarts from any saved [`KotlinLexerState`].
+pub(crate) struct KotlinIncrementalLexer<'a> {
+    cursor: Cursor<'a>,
+    base_offset: u32,
+    state: LexerState,
+    pending_dollar_count: usize,
+    at_file_start: bool,
+}
+
+impl<'a> KotlinIncrementalLexer<'a> {
+    /// Start lexing `source_tail`, which begins at `base_offset` in the full
+    /// file, from `start_state`.
+    pub(crate) fn new(
+        source_tail: &'a str,
+        base_offset: u32,
+        start_state: &KotlinLexerState,
+    ) -> Self {
+        Self {
+            cursor: Cursor::new(source_tail),
+            base_offset,
+            state: LexerState {
+                mode: start_state.mode,
+                brace_depth: start_state.brace_depth,
+                stack: start_state.stack.to_vec(),
+                diagnostics: Vec::new(),
+            },
+            pending_dollar_count: start_state.pending_dollar_count,
+            at_file_start: start_state.at_file_start,
+        }
+    }
+
+    /// Start lexing a full file from offset 0.
+    pub(crate) fn new_full(input: &'a str) -> Self {
+        Self::new(input, 0, &KotlinLexerState::initial())
+    }
+
+    /// Absolute byte offset in the full file at the next token boundary.
+    pub(crate) fn current_offset(&self) -> u32 {
+        self.base_offset + self.cursor.pos_within_token()
+    }
+
+    /// Snapshot of the complete lexer state at the next token boundary.
+    pub(crate) fn state(&self) -> KotlinLexerState {
+        KotlinLexerState {
+            mode: self.state.mode,
+            brace_depth: self.state.brace_depth,
+            stack: self.state.stack.as_slice().into(),
+            pending_dollar_count: self.pending_dollar_count,
+            at_file_start: self.at_file_start,
+        }
+    }
+
+    /// Compare the current lexer state with a [`KotlinStateTracker`] without
+    /// allocating.
+    pub(crate) fn matches_tracker(&self, tracker: &KotlinStateTracker) -> bool {
+        self.state.mode == tracker.mode
+            && self.state.brace_depth == tracker.brace_depth
+            && self.pending_dollar_count == tracker.pending_dollar_count
+            && self.at_file_start == tracker.at_file_start
+            && self.state.stack == tracker.stack
+    }
+
+    /// Returns `true` when the cursor has reached the end of the source tail.
+    pub(crate) fn is_eof(&self) -> bool {
+        self.cursor.is_eof()
+    }
+
+    /// Lex the next token, returning `(token, absolute_byte_offset)`.
+    pub(crate) fn next_token(&mut self) -> Option<(Token, u32)> {
+        self.next_token_with(LexerState::next_token_at, cfg!(debug_assertions))
+    }
+
+    fn next_token_with(
+        &mut self,
+        mut dispatch: impl FnMut(
+            &mut LexerState,
+            &mut Cursor,
+            u32,
+        ) -> (SyntaxKind, Option<DiagnosticKind>),
+        assert_advance: bool,
+    ) -> Option<(Token, u32)> {
+        if self.cursor.is_eof() {
+            return None;
+        }
+        let offset = self.current_offset();
+        if self.at_file_start {
+            self.at_file_start = false;
+            if self.cursor.first() == '#' && self.cursor.second() == '!' {
+                let start_remaining = self.cursor.remaining().len();
+                self.cursor.eat_while(|c| c != '\n' && c != '\r');
+                let len = (start_remaining - self.cursor.remaining().len()) as u32;
+                self.pending_dollar_count = 1;
+                return Some((Token::new(SyntaxKind::SHEBANG, len), offset));
+            }
+        }
+
+        let start_remaining = self.cursor.remaining().len();
+        let (mut kind, mut diag) = dispatch(&mut self.state, &mut self.cursor, offset);
+        let mut len = (start_remaining - self.cursor.remaining().len()) as u32;
+
+        if assert_advance {
+            debug_assert!(len > 0, "lexer must always advance");
+        }
+        if len == 0 {
+            self.cursor.advance();
+            len = (start_remaining - self.cursor.remaining().len()) as u32;
+            kind = SyntaxKind::ERROR;
+            diag = diag.or(Some(DiagnosticKind::KUnexpectedChar));
+        }
+
+        if kind == SyntaxKind::INTERPOLATION_PREFIX {
+            self.pending_dollar_count = len as usize;
+        } else if kind == SyntaxKind::STRING_TEMPLATE_START {
+            match self.state.mode {
+                Mode::SingleLineString {
+                    ref mut dollar_count,
+                }
+                | Mode::MultiLineString {
+                    ref mut dollar_count,
+                } => *dollar_count = self.pending_dollar_count,
+                Mode::Normal => {}
+            }
+            self.pending_dollar_count = 1;
+        } else {
+            self.pending_dollar_count = 1;
+        }
+
+        if let Some(d) = diag {
+            self.state.diagnostics.push(Diagnostic::new(
+                d,
+                rowan::TextRange::at(rowan::TextSize::from(offset), rowan::TextSize::from(len)),
+            ));
+        }
+
+        Some((Token::new(kind, len), offset))
+    }
+
+    /// Return diagnostics collected before resyncing ahead of EOF.
+    pub(crate) fn into_diagnostics_before_eof(self) -> Vec<Diagnostic> {
+        self.state.diagnostics
+    }
+
+    /// Emit any EOF unclosed-context diagnostic and return all diagnostics.
+    pub(crate) fn finish(mut self) -> Vec<Diagnostic> {
+        let offset = self.current_offset();
+        self.state.finish(offset);
+        self.state.diagnostics
+    }
+}
+
 struct LexerState {
     mode: Mode,
     brace_depth: u32,
@@ -79,6 +324,15 @@ struct LexerState {
 
 impl LexerState {
     fn next_token(&mut self, cursor: &mut Cursor) -> (SyntaxKind, Option<DiagnosticKind>) {
+        let offset = cursor.pos_within_token();
+        self.next_token_at(cursor, offset)
+    }
+
+    fn next_token_at(
+        &mut self,
+        cursor: &mut Cursor,
+        offset: u32,
+    ) -> (SyntaxKind, Option<DiagnosticKind>) {
         match self.mode {
             Mode::Normal => lex_normal(
                 cursor,
@@ -87,7 +341,6 @@ impl LexerState {
                 &mut self.stack,
             ),
             Mode::SingleLineString { .. } | Mode::MultiLineString { .. } => {
-                let offset = cursor.pos_within_token();
                 string::lex_string_content(
                     cursor,
                     &mut self.mode,
@@ -125,69 +378,20 @@ fn lex_with(
     assert_advance: bool,
 ) -> LexOutput {
     let mut tokens = Vec::new();
-    let mut state = LexerState {
-        mode: Mode::Normal,
-        brace_depth: 0,
-        stack: Vec::new(),
-        diagnostics: Vec::new(),
-    };
-    let mut pending_dollar_count: usize = 1;
-    let mut cursor = Cursor::new(input);
+    let mut lexer = KotlinIncrementalLexer::new_full(input);
 
-    // Shebang: `#!` at the very start of file
-    if cursor.first() == '#' && cursor.second() == '!' {
-        cursor.eat_while(|c| c != '\n' && c != '\r');
-        tokens.push(Token::new(SyntaxKind::SHEBANG, cursor.pos_within_token()));
+    while let Some((token, _)) =
+        lexer.next_token_with(|state, cursor, _| dispatch(state, cursor), assert_advance)
+    {
+        tokens.push(token);
     }
 
-    while !cursor.is_eof() {
-        let offset = cursor.pos_within_token();
-        let start_remaining = cursor.remaining().len();
-        let (mut kind, mut diag) = dispatch(&mut state, &mut cursor);
-        let mut len = (start_remaining - cursor.remaining().len()) as u32;
-
-        if assert_advance {
-            debug_assert!(len > 0, "lexer must always advance");
-        }
-        if len == 0 {
-            cursor.advance();
-            len = (start_remaining - cursor.remaining().len()) as u32;
-            kind = SyntaxKind::ERROR;
-            diag = diag.or(Some(DiagnosticKind::KUnexpectedChar));
-        }
-
-        if kind == SyntaxKind::INTERPOLATION_PREFIX {
-            pending_dollar_count = len as usize;
-        } else if kind == SyntaxKind::STRING_TEMPLATE_START {
-            match state.mode {
-                Mode::SingleLineString {
-                    ref mut dollar_count,
-                } => *dollar_count = pending_dollar_count,
-                Mode::MultiLineString {
-                    ref mut dollar_count,
-                } => *dollar_count = pending_dollar_count,
-                _ => {}
-            }
-            pending_dollar_count = 1;
-        } else {
-            pending_dollar_count = 1;
-        }
-
-        tokens.push(Token::new(kind, len));
-        if let Some(d) = diag {
-            state.diagnostics.push(Diagnostic::new(
-                d,
-                rowan::TextRange::at(rowan::TextSize::from(offset), rowan::TextSize::from(len)),
-            ));
-        }
-    }
-
-    state.finish(cursor.pos_within_token());
+    let diagnostics = lexer.finish();
     let line_index = LineIndex::new(input);
     LexOutput {
         tokens,
         line_index,
-        diagnostics: state.diagnostics,
+        diagnostics,
     }
 }
 

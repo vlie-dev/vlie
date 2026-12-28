@@ -44,7 +44,7 @@ pub(super) fn referenced_names<'db>(
         scope,
         name,
         Namespace::Value,
-        &crate::InferredSupertypes,
+        &ctx.resolution_facts(),
     )
 }
 

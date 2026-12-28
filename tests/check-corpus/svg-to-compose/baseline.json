@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "file": "src/main/kotlin/br/com/devsrsouza/svg2compose/Svg2Compose.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/br/com/devsrsouza/svg2compose/Svg2Compose.kt",
+      "line": 68,
+      "code": "K06011"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "89682e41caeaa7946fd43059d2dfc0a7",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}

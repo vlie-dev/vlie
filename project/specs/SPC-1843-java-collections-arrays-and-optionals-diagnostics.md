@@ -32,9 +32,12 @@ mechanics live in `SPC-0250`.
   `43-collections-arrays-and-optionals`, and `ThemeKind::Advisory`.
 - A user disables or re-levels the whole theme in `.vlie.toml` under
   `[lint.categories]` using its slug `collections-arrays-and-optionals`
-  (`SPC-0770`). Only a `[lint.rules]` level for a code (`J43001` to
-  `J43006`) turns it on, and a code turned on keeps its own level over
-  its category's; a category level turns none of them on (`SPC-0250`).
+  (`SPC-0770`). A `[lint.rules]` level for a code (`J43001` to `J43006`)
+  or a matching `[lint.groups]` level (`correctness`,
+  `java/correctness`, `java/advisories`, or `all-advisories`) turns it
+  on, and a code turned on via `[lint.rules]` keeps its own level over
+  its category's and group's; a category level turns none of them on
+  (`SPC-0250`).
 - Individual codes can be suppressed inline with
   `@SuppressWarnings("J43001")` or `// noinspection J43001`
   (`SPC-0240`).
@@ -178,6 +181,8 @@ the code left at its default.
 | `J43006` | `unmutated-static-final-collection` | a `static final` `List` and `Map` built with `new`, read only through `size` and `get`, one read by a `for` loop and one by `forEach`, and an interface constant                                                                        |
 | `J43006` | `mutated-or-immutable`              | near miss: a field filled in a static initializer, mutated by a qualified call or handed out, an unmodifiable wrapper, an instance field, a non-final field, a same-named local, a double-brace initializer and a `List.of` initializer |
 | `J43006` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
+| `J43001` | `suppressed-by-foreign-names`       | `@SuppressWarnings` with preferred Vlie name `optional` silences `J43001`                                                                                                                                                               |
+| `J43002` | `suppressed-by-foreign-names`       | `@SuppressWarnings` with preferred Vlie name `return-empty-collection` and foreign aliases (`PZLA`, `java:S1168`) silences `J43002` while keeping unrelated enabled diagnostics (`J32002`) visible                                      |
 
 ## Failure paths
 

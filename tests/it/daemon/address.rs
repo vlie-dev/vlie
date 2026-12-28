@@ -363,6 +363,7 @@ fn the_daemon_refuses_at_its_address_what_it_cannot_serve() {
         environment: Vec::new(),
         umask: None,
         stdout_terminal: false,
+        stderr_terminal: false,
         one_stream: false,
     };
     let outcome: Outcome = request(&address, Method::Command.name(), &call);

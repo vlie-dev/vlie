@@ -437,15 +437,15 @@ designated as primary (`REQ-3607`, `REQ-7914`).
 `GoldWriter::try_new` and `cargo xtask verdict` interpret embedded paths
 consistently:
 
-| Path prefix / pattern        | Handling in `GoldWriter` and `cargo xtask verdict`                                                                                                                                                                                                           |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `<dir>/.../module-info.java` | Enables multi-module mode (`--module-source-path` / `ModulePlacement::SourcePath`) unless `//! module-source-path: none` is set (`REQ-6783`).                                                                                                                |
-| `modulepath/<jar>/...`       | Compiled in `requires` dependency order (`vlie_common::module_path_jars`) into `<jar>.jar` files under the temp dir, cached by their content and the JDK that builds them, and placed on module path (`REQ-6784`, `REQ-9990`).                               |
-| `classpath/<jar>/...`        | Compiled into cached `<jar>.jar` files and placed on the unnamed-module classpath only. A `.class` entry holds its hex-encoded bytes, and `META-INF/MANIFEST.MF` is the JAR manifest. A multi-release JAR is read at `--release`, or at javac 25 without it. |
-| `classfiles/<path>.class`    | Hex-encoded raw `.class` bytes materialized into a content-hashed directory on the classpath. A directory an earlier run left is checked file by file and each missing or differing class file is written again.                                             |
-| `patchmodule/<module>/...`   | Passed via `--patch-module <module>=patchmodule/<module>` and recorded as `ModulePlacement::Patch`.                                                                                                                                                          |
-| `sourcepath/...`             | Passed via `-sourcepath` in `verdict` and recorded in `SourcePaths` after compiled files in `GoldWriter`; never analyzed as primary (`REQ-9989`).                                                                                                            |
-| Other non-source files       | Loaded as `ExtensionConfigFiles` (with config-import links) in `GoldWriter` and written beside sources in `verdict` (for example `lombok.config`).                                                                                                           |
+| Path prefix / pattern        | Handling in `GoldWriter` and `cargo xtask verdict`                                                                                                                                                                                                                               |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<dir>/.../module-info.java` | Enables multi-module mode (`--module-source-path` / `ModulePlacement::SourcePath`) unless `//! module-source-path: none` is set (`REQ-6783`).                                                                                                                                    |
+| `modulepath/<jar>/...`       | Compiled in `requires` dependency order (`vlie_common::module_path_jars`) into `<jar>.jar` files under the temp dir, cached by their content and the JDK that builds them, and placed on module path (`REQ-6784`, `REQ-9990`).                                                   |
+| `classpath/<jar>/...`        | Compiled into cached `<jar>.jar` files and placed on the unnamed-module classpath only. A `.class` or `.kotlin_module` entry holds its hex-encoded bytes, and `META-INF/MANIFEST.MF` is the JAR manifest. A multi-release JAR is read at `--release`, or at javac 25 without it. |
+| `classfiles/<path>.class`    | Hex-encoded raw `.class` bytes materialized into a content-hashed directory on the classpath. A directory an earlier run left is checked file by file and each missing or differing class file is written again.                                                                 |
+| `patchmodule/<module>/...`   | Passed via `--patch-module <module>=patchmodule/<module>` and recorded as `ModulePlacement::Patch`.                                                                                                                                                                              |
+| `sourcepath/...`             | Passed via `-sourcepath` in `verdict` and recorded in `SourcePaths` after compiled files in `GoldWriter`; never analyzed as primary (`REQ-9989`).                                                                                                                                |
+| Other non-source files       | Loaded as `ExtensionConfigFiles` (with config-import links) in `GoldWriter` and written beside sources in `verdict` (for example `lombok.config`).                                                                                                                               |
 
 - **JDK and Kotlin stdlib:** `GoldWriter` automatically wires the
   detected JDK (`lib/ct.sym` release view for pure-Java `--release`
@@ -542,6 +542,13 @@ The edit sequence covers:
 - Exhaustive single-character edit incremental-reparse equivalence tests
   on fixed Java and Kotlin files in `Full` and `Diet` modes
   (`crates/vlie-parser/src/parser/reparse.rs`).
+- Standalone `TokenCache` arbitrary Unicode character-boundary edit
+  equivalence property tests
+  (`prop_arbitrary_unicode_edits_match_fresh_lex` and
+  `prop_checkpoint_spanning_unicode_edits_match_fresh_lex` in
+  `crates/vlie-parser/src/token_cache/tests.rs`) comparing tokens,
+  offsets, and lexer diagnostics against a fresh lex for Java and
+  Kotlin.
 - **Local fuzz targets (`fuzz/`, `REQ-9442`):** Standalone workspace
   crate `vlie-fuzz` with `libfuzzer-sys` targets for `java_parser`,
   `kotlin_parser`, `class_reader`, and `full_pipeline` (`REQ-9892`).

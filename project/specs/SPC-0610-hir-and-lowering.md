@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-2600,
@@ -369,6 +369,9 @@ Defined in `crates/vlie-hir/src/expr.rs`:
 | `StringConcat(Box<[ExprId]>)` / `Spread(ExprId)` / `Annotated { expr, annotations }`          | Kotlin string templates, spread `*expr`, and annotated expressions.                                                                                                                                                                                                                        |
 | `SuspendPoint`, `Dynamic`, `Opaque { expr, repr }`, `Foreign(CstPtr)`                         | Reserved / unrecognized CST fallback nodes.                                                                                                                                                                                                                                                |
 
+Java lambda parameter types retain array dimensions after the parameter
+name (JLS 10.2) as well as variable-arity dimensions (JLS 15.27.1).
+
 `BinaryOp` variants are `Add`, `Sub`, `Mul`, `Div`, `Mod`, `And`, `Or`,
 `BitAnd`, `BitOr`, `Xor`, `Shl`, `Shr`, `UShr`, `Eq`, `Ne`, `RefEq`,
 `RefNe`, `Lt`, `Gt`, `Le`, `Ge`, `In`, and `NotIn`. `RefEq` and `RefNe`
@@ -497,7 +500,11 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
 `crates/vlie-hir/src/walk.rs` provides `HirNode::{Expr, Stmt}`,
 `each_child`, `each_pat_expr`, and `walk_body` so analyses traverse
 arbitrarily deep HIR trees (including pattern-embedded expressions)
-using an explicit worklist without risking stack overflow.
+using an explicit worklist without risking stack overflow. `each_child`
+yields each expression from one parent: the receiver of a `SafeCall` is
+a child within its selector only, as the selector's own receiver or, for
+`x?.(f)()`, under the `NotNullAssert` that is its first argument, so a
+walk visits each link of a chain once.
 
 ### Lowering driver and language lowering
 
@@ -1052,10 +1059,14 @@ ordinary operand, to `Expr::Missing`.
 - A declaration whose CST node cannot be located yields
   `empty_body_with_source_map` (`body_expr: None`).
 - `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index
-  bounds (`REQ-2601`) and that every `Expr::SafeCall`'s `call` is an
-  `Expr::Call` or `Expr::FieldAccess` (`REQ-2603`);
-  `lower_kt_safe_access_expr` always builds a `FieldAccess` on the
-  receiver, so `a?.` with no member name lowers to `SafeCall` over a
-  `FieldAccess` named `MISSING_NAME`; corpus checking
-  (`crates/vlie-corpus/src/corpus/check/hir.rs`) additionally verifies
-  that `Expr::Missing` maps to a CST `SyntaxKind::ERROR` node.
+  bounds (`REQ-2601`) and that `Body::safe_selector` recognizes every
+  `Expr::SafeCall`'s `call` (`REQ-2603`): an `Expr::Call` or
+  `Expr::FieldAccess` on the same receiver, or the call named `invoke`
+  that `x?.(f)(a)` lowers to, whose receiver is the function `f` and
+  whose first argument is `NotNullAssert(x)`. A call with another name
+  or another first argument is a violation; `lower_kt_safe_access_expr`
+  always builds a `FieldAccess` on the receiver, so `a?.` with no member
+  name lowers to `SafeCall` over a `FieldAccess` named `MISSING_NAME`;
+  corpus checking (`crates/vlie-corpus/src/corpus/check/hir.rs`)
+  additionally verifies that `Expr::Missing` maps to a CST
+  `SyntaxKind::ERROR` node.

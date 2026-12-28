@@ -80,6 +80,7 @@ impl ServerState {
                 let canonical = Vfs::canonical_path(&path);
                 let key = format!("config:{}", canonical.display());
                 let starlark_key = format!("config-starlark:{}", canonical.display());
+                let group_key = format!("config-lint-groups:{}", canonical.display());
                 match vlie_project::load(&path) {
                     Ok(config) => {
                         window::clear_condition(self, &key);
@@ -95,11 +96,22 @@ impl ServerState {
                                 format!("{}: {}", path.display(), starlark_warnings.join("; ")),
                             );
                         }
+                        let group_warnings = config.lint.unknown_group_warnings();
+                        if group_warnings.is_empty() {
+                            window::clear_condition(self, &group_key);
+                        } else {
+                            window::show_once(
+                                self,
+                                &group_key,
+                                format!("{}: {}", path.display(), group_warnings.join("; ")),
+                            );
+                        }
                         config
                     }
                     Err(e) => {
                         self.format_configs.observe_daemon(&path, false);
                         window::clear_condition(self, &starlark_key);
+                        window::clear_condition(self, &group_key);
                         window::show_once(
                             self,
                             &key,
@@ -117,10 +129,20 @@ impl ServerState {
             .get(index)
             .map(|(_, config)| config);
         let lint_changed = previous.is_none_or(|old| old.lint != config.lint);
+        let only_rule_params_changed = previous.is_some_and(|old| {
+            old.lint.same_severity_config(&config.lint)
+                && old.lint.rule_params != config.lint.rule_params
+        });
         let trusted = index == 0 && self.is_folder_trusted(&root);
         let workspace_changed = index == 0
-            && (previous.is_none_or(|old| old != &config)
-                || self.workspace.watch.extension_trust() != trusted);
+            && (previous.is_none_or(|old| {
+                old.project != config.project
+                    || old.analysis != config.analysis
+                    || old.extensions != config.extensions
+                    || old.starlark != config.starlark
+                    || old.format != config.format
+                    || old.refactor != config.refactor
+            }) || self.workspace.watch.extension_trust() != trusted);
         if lint_changed || workspace_changed {
             self.internal_change();
             self.before_db_mutation(Update::Configuration);
@@ -147,15 +169,32 @@ impl ServerState {
             }
         }
         if lint_changed {
-            // An editor shows every level; the client filters.
-            let diagnostics = vlie_workspace::diagnostics_config(&self.workspace.db, &config, None);
-            let mut configs = self.workspace.db.diagnostics_configs().to_vec();
-            if let Some((_, entry)) = configs.get_mut(index) {
-                *entry = diagnostics;
+            // Update rule parameters in place when no severity or enablement
+            // field changed so the existing DiagnosticsConfig handle stays
+            // identical and check_enabled callers do not re-execute.
+            let existing = self
+                .workspace
+                .db
+                .diagnostics_configs()
+                .get(index)
+                .map(|(_, entry)| *entry);
+            if let (true, Some(handle)) = (only_rule_params_changed, existing) {
+                use salsa::Setter as _;
+                handle
+                    .set_rule_params(&mut self.workspace.db)
+                    .to(config.lint.rule_params.clone());
             } else {
-                configs.push((vlie_common::logical_path(&canonical_root), diagnostics));
+                // An editor shows every level; the client filters.
+                let diagnostics =
+                    vlie_workspace::diagnostics_config(&self.workspace.db, &config, None);
+                let mut configs = self.workspace.db.diagnostics_configs().to_vec();
+                if let Some((_, entry)) = configs.get_mut(index) {
+                    *entry = diagnostics;
+                } else {
+                    configs.push((vlie_common::logical_path(&canonical_root), diagnostics));
+                }
+                self.workspace.db.set_diagnostics_configs(configs);
             }
-            self.workspace.db.set_diagnostics_configs(configs);
         }
         if let Some((_, entry)) = self.workspace.project_configs.get_mut(index) {
             *entry = config;
@@ -166,5 +205,123 @@ impl ServerState {
             crate::idle::size_memos(self);
         }
         lint_changed || workspace_changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use parking_lot::Mutex;
+    use smol_str::SmolStr;
+    use vlie_common::{ContentHash, DiagnosticKind, FileId, Language};
+    use vlie_salsa::{Db, SourceFile, VlieDatabase, check_enabled, rule_params_for_code};
+    use vlie_vfs::Vfs;
+
+    use crate::server::ServerState;
+
+    #[salsa::tracked(returns(clone))]
+    fn probe_rule_a_with_check_enabled(db: &dyn Db, source: SourceFile) -> Option<SmolStr> {
+        let file = source.file_id(db);
+        if !check_enabled(db, file, DiagnosticKind::UnusedImport) {
+            return None;
+        }
+        rule_params_for_code(db, file, "ext/rule-a")
+            .get_str("pattern")
+            .map(SmolStr::from)
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn probe_rule_b_with_check_enabled(db: &dyn Db, source: SourceFile) -> Option<i64> {
+        let file = source.file_id(db);
+        if !check_enabled(db, file, DiagnosticKind::UnusedImport) {
+            return None;
+        }
+        rule_params_for_code(db, file, "ext/rule-b").get_int("max")
+    }
+
+    #[salsa::tracked(returns(copy))]
+    fn probe_only_check_enabled(db: &dyn Db, source: SourceFile) -> bool {
+        check_enabled(db, source.file_id(db), DiagnosticKind::UnusedImport)
+    }
+
+    #[test]
+    fn parameter_only_live_reload_updates_in_place_without_invalidating_unrelated_checks() {
+        let root = tempfile::tempdir().unwrap();
+        let config_path = root.path().join(".vlie.toml");
+        std::fs::write(
+            &config_path,
+            concat!(
+                "[lint.rules.\"ext/rule-a\"]\npattern = \"^A\"\n",
+                "[lint.rules.\"ext/rule-b\"]\nmax = 80\n",
+            ),
+        )
+        .unwrap();
+
+        let logs = Arc::new(Mutex::new(Some(Vec::new())));
+        let mut state = ServerState::for_test();
+        state.workspace.db = VlieDatabase::with_logs(Arc::clone(&logs));
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+
+        let canonical_file = Vfs::canonical_path(&root.path().join("A.java"));
+        let file_id = FileId::new(0);
+        let source = SourceFile::new(
+            &state.workspace.db,
+            file_id,
+            Arc::from("class A {}"),
+            ContentHash::of("class A {}"),
+            Language::Java,
+            vlie_common::logical_path(&canonical_file),
+        );
+        state.workspace.db.insert_file(file_id, source);
+        let handle_before = state.workspace.db.diagnostics_configs()[0].1;
+
+        assert_eq!(
+            probe_rule_a_with_check_enabled(&state.workspace.db, source).as_deref(),
+            Some("^A")
+        );
+        assert_eq!(
+            probe_rule_b_with_check_enabled(&state.workspace.db, source),
+            Some(80)
+        );
+        assert!(probe_only_check_enabled(&state.workspace.db, source));
+
+        std::fs::write(
+            &config_path,
+            concat!(
+                "[lint.rules.\"ext/rule-a\"]\npattern = \"^A\"\n",
+                "[lint.rules.\"ext/rule-b\"]\nmax = 120\n",
+            ),
+        )
+        .unwrap();
+        assert!(state.reload_project_configs(|_| true));
+        assert!(
+            state.workspace.db.diagnostics_configs()[0].1 == handle_before,
+            "parameter-only reload must update the existing DiagnosticsConfig handle in place"
+        );
+
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(
+            probe_rule_a_with_check_enabled(&state.workspace.db, source).as_deref(),
+            Some("^A")
+        );
+        assert!(probe_only_check_enabled(&state.workspace.db, source));
+        assert_eq!(
+            probe_rule_b_with_check_enabled(&state.workspace.db, source),
+            Some(120)
+        );
+        let ran = logs.lock().take().unwrap();
+        assert!(
+            !ran.iter()
+                .any(|event| event.contains("probe_rule_a_with_check_enabled")
+                    || event.contains("probe_only_check_enabled")),
+            "parameter-only reload must not re-execute unrelated checks calling check_enabled: {ran:?}"
+        );
+        assert!(
+            ran.iter()
+                .any(|event| event.contains("probe_rule_b_with_check_enabled")),
+            "parameter-only reload must re-execute the check whose parameter changed: {ran:?}"
+        );
     }
 }

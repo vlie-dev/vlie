@@ -94,7 +94,11 @@ pub fn expected_exhaustive_switches<'db>(
                 *is_expression
                     || arms.iter().any(|a| has_pattern_or_null_label(body, a.pat))
                     || infer.expr_types.get(*scrutinee).is_some_and(|ty| {
-                        selector_type_is_enhanced(db, view, ty.capture_upper_bound(db))
+                        vlie_resolve::completion::selector_type_is_enhanced(
+                            db,
+                            view,
+                            ty.capture_upper_bound(db),
+                        )
                     })
             }
             _ => false,
@@ -103,7 +107,7 @@ pub fn expected_exhaustive_switches<'db>(
         .collect()
 }
 
-fn has_pattern_or_null_label<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool {
+pub(crate) fn has_pattern_or_null_label<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool {
     match &body.pats[pat] {
         Pat::TypeTest { .. } | Pat::Destructure { .. } => true,
         Pat::Literal(e) => matches!(
@@ -111,41 +115,6 @@ fn has_pattern_or_null_label<'db>(body: &Body<'db>, pat: PatId<'db>) -> bool {
             Expr::Literal(lit) if matches!(lit.kind, vlie_hir::LiteralKind::Null)
         ),
         Pat::Or(pats) => pats.iter().any(|p| has_pattern_or_null_label(body, *p)),
-        _ => false,
-    }
-}
-
-/// Whether a resolved selector type makes its switch enhanced: it is no type
-/// javac accepts for a constant switch, which is one assignable to `int`, a
-/// `String` or an enum.
-fn selector_type_is_enhanced<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> bool {
-    use vlie_types::PrimitiveType as P;
-    match ty.kind(db) {
-        TypeKind::Primitive(p) => !matches!(p, P::Char | P::Byte | P::Short | P::Int),
-        TypeKind::Applied { base, .. } => {
-            let fqn = base.fqn(db);
-            let legacy_box = [
-                WellKnownType::JavaLangString,
-                WellKnownType::JavaLangCharacter,
-                WellKnownType::JavaLangByte,
-                WellKnownType::JavaLangShort,
-                WellKnownType::JavaLangInteger,
-            ]
-            .into_iter()
-            .any(|known| fqn.is(known));
-            if legacy_box {
-                return false;
-            }
-            !matches!(
-                vlie_def::type_decl_in(db, view, *base).kind(db),
-                vlie_def::DeclKind::Enum | vlie_def::DeclKind::Error
-            )
-        }
-        TypeKind::Array { .. } => true,
         _ => false,
     }
 }
@@ -395,7 +364,15 @@ fn boolean_covered<'db>(
                     ) {
                         continue;
                     }
-                    match vlie_resolve::constant::constant_value(db, func, *e) {
+                    let bwsm = vlie_hir::function_body(db, func);
+                    match vlie_resolve::constant::constant_value_with(
+                        db,
+                        func,
+                        &bwsm,
+                        fim,
+                        *e,
+                        &vlie_infer::InferredFacts,
+                    ) {
                         Some(vlie_types::constant::Constant::Boolean(v)) => {
                             seen[usize::from(v)] = true;
                         }
@@ -495,7 +472,19 @@ fn open_covered<'db>(
 
 /// Whether the arm's guard restricts it; a constant-`true` guard doesn't.
 fn restricts<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, arm: &MatchArm<'db>) -> bool {
-    vlie_resolve::constant::is_restricting_guard(db, func, arm.guard)
+    let Some(sf) = db.lookup_file(func.file(db)) else {
+        return vlie_resolve::constant::is_restricting_guard(db, func, arm.guard);
+    };
+    let bwsm = vlie_hir::function_body(db, func);
+    let fim = file_import_map(db, sf);
+    vlie_resolve::constant::is_restricting_guard_with(
+        db,
+        func,
+        &bwsm,
+        &fim,
+        arm.guard,
+        &vlie_infer::InferredFacts,
+    )
 }
 
 fn has_default_pat(body: &Body<'_>, pat: PatId<'_>) -> bool {

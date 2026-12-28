@@ -40,10 +40,12 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
 //! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
+//! | Opening a cursor over lost pages aborts the read and substitutes no zero page. | concurrency or error path | REQ-8632 | `sys::tests::a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page` |
 
 mod format_version;
 mod lock;
 mod open;
+mod read;
 mod reclaim;
 mod references;
 mod retention;
@@ -358,7 +360,7 @@ impl Store {
                     buf.clear();
                     buf.extend_from_slice(&version_bytes);
                     buf.extend_from_slice(key);
-                    if self.tables[table.index()].get(txn, &buf)?.is_some() {
+                    if self.db_get_exists(self.tables[table.index()], txn, &buf)? {
                         mask |= bit;
                     }
                 }
@@ -391,11 +393,8 @@ impl Store {
         let result = self.read(|txn| {
             for (slot, key) in found.iter_mut().zip(keys) {
                 let key = self.versioned(table, key.as_ref());
-                if let Some(framed) = self.tables[table.index()].get(txn, &key)? {
-                    let payload = unframe(framed).ok_or(StoreError::Corrupt {
-                        table: table.name(),
-                    })?;
-                    *slot = Some(f(payload));
+                if let Some(payload) = self.db_get_verified(table, txn, &key)? {
+                    *slot = Some(f(&payload));
                 }
             }
             Ok(())
@@ -410,21 +409,17 @@ impl Store {
         found
     }
 
-    /// Call `f` with the verified payload stored under `key`, read in place
-    /// from the map, or return `None` on a miss.
+    /// Call `f` with the verified payload stored under `key`, or return `None`
+    /// on a miss.
     pub fn get_with<R>(&self, table: Table, key: &[u8], f: impl FnOnce(&[u8]) -> R) -> Option<R> {
         if self.is_corrupt() {
             return None;
         }
         let key = self.versioned(table, key);
-        let result = self.read(|txn| match self.tables[table.index()].get(txn, &key)? {
-            None => Ok(None),
-            Some(framed) => match unframe(framed) {
-                Some(payload) => Ok(Some(f(payload))),
-                None => Err(StoreError::Corrupt {
-                    table: table.name(),
-                }),
-            },
+        let result = self.read(|txn| {
+            Ok(self
+                .db_get_verified(table, txn, &key)?
+                .map(|payload| f(&payload)))
         });
         match result {
             Ok(value) => value,
@@ -567,7 +562,11 @@ impl Store {
             let gate = self.gate.read();
             let begun = self.guarded(*gate, || {
                 self.check_extent()?;
-                Ok(self.env.read_txn()?)
+                let txn = self.env.read_txn()?;
+                // Re-check after `read_txn` so a peer's meta-page fault cannot
+                // hand back a transaction whose root page number is zero.
+                self.check_extent()?;
+                Ok(txn)
             });
             match begun {
                 Ok(txn) => break (gate, txn),
@@ -639,15 +638,6 @@ fn frame(payload: &[u8]) -> Vec<u8> {
     framed.extend_from_slice(&xxhash_rust::xxh3::xxh3_64(payload).to_le_bytes());
     framed.extend_from_slice(payload);
     framed
-}
-
-fn unframe(framed: &[u8]) -> Option<&[u8]> {
-    if !sys::readable(framed) {
-        return None;
-    }
-    let (checksum, payload) = framed.split_at_checked(CHECKSUM_LEN)?;
-    let expected = u64::from_le_bytes(checksum.try_into().ok()?);
-    (xxhash_rust::xxh3::xxh3_64(payload) == expected).then_some(payload)
 }
 
 #[cfg(test)]

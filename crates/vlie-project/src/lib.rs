@@ -19,6 +19,10 @@
 //! | A folder needs a first sync exactly while it holds a Maven or Gradle descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 //! | Checkouts of one project that differ only in their directory have one model fingerprint | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::the_fingerprint_does_not_depend_on_where_the_checkout_is` |
 //! | Workspace daemon settings are ignored even with invalid values | configuration, project-model or command-line parsing | REQ-3316 | `config::tests::workspace_daemon_settings_are_ignored_even_when_invalid` |
+//! | `[lint.rules]` accepts both level strings and parameter tables with optional `level` | configuration, project-model or command-line parsing | REQ-1285 | `config::rules::tests::parses_rule_table_form_with_and_without_level` |
+//! | Unknown built-in rule parameters fail with `InvalidRuleParam` | configuration, project-model or command-line parsing | REQ-3302 | `config::rules::tests::rejects_unknown_parameter_on_builtin_rule` |
+//! | Mistyped built-in rule parameters fail with `InvalidRuleParam` | configuration, project-model or command-line parsing | REQ-3302 | `config::rules::tests::rejects_wrong_parameter_type_on_builtin_rule` |
+//! | Extension-rule parameters pass through unchecked | configuration, project-model or command-line parsing | REQ-3303 | `config::rules::tests::passes_extension_rule_parameters_through_unchecked` |
 
 mod cache_identity;
 pub mod config;
@@ -61,10 +65,10 @@ pub use sync::{
     BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
     CompilerOutput, FailedBuild, Freshness, JavaModulePlacement, ModelSyncOutcome, ModelViolation,
     ModuleConfig, ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError,
-    SyncOptions, check_model, collect_build_file_hashes, ensure_model_current, is_build_input,
-    load_project_config, model_freshness, needs_first_sync, referenced_build_inputs,
-    selected_jdk_in, stale_anchors, sync, sync_gradle, sync_maven, untrusted_refusal,
-    write_project_config,
+    SyncOptions, SyncStart, check_model, collect_build_file_hashes, ensure_model_current,
+    is_build_input, load_project_config, model_freshness, needs_first_sync,
+    referenced_build_inputs, selected_jdk_in, stale_anchors, sync, sync_gradle, sync_maven,
+    untrusted_refusal, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

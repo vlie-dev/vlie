@@ -93,6 +93,67 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
     out
 }
 
+/// The switches in the synthetic field-initialization arena `bwsm` that must
+/// be exhaustive (JLS 14.11.1.1, 14.11.2, 14.22): every switch expression,
+/// every switch statement with a pattern or `null` label, and every switch
+/// statement whose corresponding original body's inferred selector type makes
+/// it enhanced. Matching by source `CstPtr` keeps synthetic `ExprId`s separate
+/// from the original bodies' arenas.
+fn synthetic_expected_exhaustive<'db>(
+    db: &'db dyn Db,
+    sf: SourceFile,
+    bwsm: &vlie_hir::BodyWithSourceMap<'db>,
+) -> FxHashSet<vlie_hir::ExprId<'db>> {
+    let mut exhaustive = FxHashSet::default();
+    let mut pending: Vec<(vlie_hir::ExprId<'db>, vlie_hir::CstPtr)> = Vec::new();
+    for (expr_id, expr) in bwsm.body.exprs.iter() {
+        let vlie_hir::Expr::Match {
+            arms,
+            is_expression,
+            ..
+        } = expr
+        else {
+            continue;
+        };
+        if *is_expression
+            || arms
+                .iter()
+                .any(|a| crate::exhaustiveness::has_pattern_or_null_label(&bwsm.body, a.pat))
+        {
+            exhaustive.insert(expr_id);
+        } else if let Some(Some(ptr)) = bwsm.source_map.expr_map_back.get(expr_id) {
+            pending.push((expr_id, ptr.clone()));
+        }
+    }
+    if pending.is_empty() {
+        return exhaustive;
+    }
+    let origins = vlie_hir::file_functions(db, sf)
+        .into_iter()
+        .chain(vlie_hir::file_field_initializers(db, sf));
+    for orig_func in origins {
+        if pending.is_empty() {
+            break;
+        }
+        let orig_bwsm = vlie_hir::function_body(db, orig_func);
+        pending.retain(|(synth_id, ptr)| {
+            let Some(&orig_expr) = orig_bwsm.source_map.expr_map.get(ptr) else {
+                return true;
+            };
+            if vlie_resolve::ResolutionFacts::switch_is_enhanced(
+                &vlie_infer::InferredFacts,
+                db,
+                orig_func,
+                orig_expr,
+            ) {
+                exhaustive.insert(*synth_id);
+            }
+            false
+        });
+    }
+    exhaustive
+}
+
 fn check<'db>(
     db: &'db dyn Db,
     loc: FunctionLoc<'db>,
@@ -100,15 +161,18 @@ fn check<'db>(
     kind: FieldInit,
 ) -> Vec<Diagnostic> {
     let bwsm = &init.body;
-    // A constant condition folds here as in a method body (JLS 15.29, 16):
-    // `while (ON) { x = 1; break; }` assigns `x` on every exit.
-    let constants = vlie_resolve::constant::constants_of_body(db, loc, bwsm);
     let Some(sf) = db.lookup_file(loc.file(db)) else {
         return Vec::new();
     };
     let fim = vlie_resolve::file_import_map(db, sf);
-    let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, loc, bwsm);
-    let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &Default::default());
+    let expected_exhaustive = synthetic_expected_exhaustive(db, sf, bwsm);
+    let is_enhanced = |switch| expected_exhaustive.contains(&switch);
+    let facts = vlie_resolve::SwitchFacts::new(loc, &is_enhanced);
+    // A constant condition folds here as in a method body (JLS 15.29, 16):
+    // `while (ON) { x = 1; break; }` assigns `x` on every exit.
+    let constants = vlie_resolve::constant::constants_of_body_with(db, loc, bwsm, &facts);
+    let scopes = vlie_resolve::completion::scopes_in_force(db, &fim, loc, bwsm, &is_enhanced);
+    let cfg = crate::cfg(&bwsm.body, &scopes, &constants, &expected_exhaustive);
     let fields: FxHashSet<_> = init.fields.iter().map(|(b, _)| *b).collect();
     let name = |b: vlie_hir::BindingId<'_>| bwsm.body.bindings[b].name.clone();
     // A delegated constructor's assignments report at its invocation.

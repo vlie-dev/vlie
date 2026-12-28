@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-2250,
@@ -44,27 +44,28 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/writes.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/contracts.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
-context-driven and single-call source builder inference, suspend-lambda
-CPS decoding, trailing-lambda alignment, delegated-property/convention
-checks, and forward-walk smart casts are implemented.
+context-driven and single-call source builder inference, bytecode
+suspend function types, trailing-lambda alignment,
+delegated-property/convention checks, and forward-walk smart casts are
+implemented.
 
 ## Scope
 
 This specification owns the Kotlin-specific parts of body type inference
 (extension-function calls, SAM conversion, builder inference, lambda
 typing cases, scope functions, operator conventions, callable
-references, index reads, throw-contract narrowing, suspend functions and
-JVM CPS suspend lambdas, platform-type coercions, delegated-property and
-loop/destructuring operator conventions) and the forward-walk smart-cast
-engine (`TypeRefinementMap`) shared by Java and Kotlin. It is a child of
-`SPC-0540` and delegates constraint-engine mechanics to `SPC-0570` and
-`SPC-0580`.
+references, index reads, Kotlin contract narrowing, suspend functions
+and bytecode suspend lambdas, platform-type coercions,
+delegated-property and loop/destructuring operator conventions) and the
+forward-walk smart-cast engine (`TypeRefinementMap`) shared by Java and
+Kotlin. It is a child of `SPC-0540` and delegates constraint-engine
+mechanics to `SPC-0570` and `SPC-0580`.
 
 ## Boundary
 
@@ -221,10 +222,15 @@ return the property's type with receiver arguments substituted.
   literal's `vlie_hir::Expr::Lambda` carries no receiver because the
   expected function type is known only during inference after HIR
   lowering.
-- `generic_param_types` runs Phase 1 (`phase_one_instantiation`) to
-  solve type parameters already determined by plain arguments or the
-  call's expected return type (`REQ-8467`), pushing per-argument
-  expected types to callbacks.
+- `generic_param_types` runs `partial_instantiation` for the candidate's
+  remaining postponed atoms. It joins open generic argument calls and
+  uses the receiver, expected result, attributed arguments, and recorded
+  builder bounds to determine the next atom's input types (`REQ-8467`).
+  Completion attributes one ready atom at a time, preferring known
+  inputs in source order and recovering in source order if none are
+  ready. A lambda result can inform a later lambda's input or a nested
+  invocation's type argument. The selected candidate completes the
+  joined system (`SPC-0550`).
 - Any remaining type parameter occurring in a lambda's receiver position
   (`Function { receiver: Some(recv), .. }`) or a callback's return
   position is minted as
@@ -238,7 +244,7 @@ return the property's type with receiver arguments substituted.
   `K10008 KBuilderInferenceStubReceiverEscapes`).
   `resolve_generic_method` feeds those bounds as `Problem.lower` into
   `KotlinPolicy` (`REQ-8466`).
-- `resolve_call_signature` resolves same-file top-level functions and
+- `resolve_call_targets` resolves same-file top-level functions and
   receiver/enclosing-class members (not imported or stdlib classpath
   facades such as `buildList`/`buildMap`), and `resolve_generic_method`
   skips `K10003`–`K10009` for bytecode callees.
@@ -364,13 +370,16 @@ return the property's type with receiver arguments substituted.
   before enclosing item-tree classes. `Expr::This` and `this@label`
   (`kotlin_this`, reading outer lambda labels in O(1) from
   `InferenceResult::lambda_receiver_with_label` via `capture_site`),
-  bare calls (`walk/bare_call.rs`), and bare property paths
-  (`infer_path` in `walk/resolve.rs` via `walk/extension_property.rs`,
-  applying `member_smartcast` and matching prepass write targets in
-  `resolve_narrow_target`) consult it through
-  `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup never costs
-  the statements between them (`REQ-8530`). A local declaration that a
-  bare call can invoke comes before every literal's receiver.
+  bare calls (`walk/bare_call.rs`), and property lookup (bare property
+  paths via `infer_path` in `walk/resolve.rs` and extension property
+  lookup via `walk/extension_property.rs`, applying `member_smartcast`
+  and matching prepass write targets in `resolve_narrow_target`) consult
+  it through `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup
+  never costs the statements between them (`REQ-8530`). A receiver
+  lambda can supply the dispatch receiver of an extension property with
+  either an explicit or an implicit extension receiver. A local
+  declaration that a bare call can invoke comes before every literal's
+  receiver.
 - **Scope functions (`walk/func.rs`, `walk/call.rs`, `REQ-8484`)**:
   Value-parameter scope functions (`let`, `also`, and user-defined
   equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve
@@ -379,9 +388,9 @@ return the property's type with receiver arguments substituted.
   B) or its implicit `it` (Case A) its type at every level of nesting.
   Receiver-lambda scope functions (`with`, `run`, `apply`, `myRun`,
   `myApply` with `block: T.() -> R`) populate `lambda_receiver_scopes`
-  through `bind_lambda_implicit_scope`. In a safe call, `x?.let { }`,
-  the receiver's type holds no null
-  (`InferenceContext::call_receiver_ty`).
+  through `bind_lambda_implicit_scope` when their postponed atom is
+  attributed. In a safe call, `x?.let { }`, the receiver's type holds no
+  null (`InferenceContext::call_receiver_ty`).
 - **Operator conventions (`walk/operator_call.rs`, `walk/invoke.rs`)**:
   `+`, `-`, `*`, `/`, `%`, unary `-`, `+` and `!`, `in`, `!in`, `a[i]`
   and the call `a()` of a value whose type is no function type are typed
@@ -530,14 +539,42 @@ return the property's type with receiver arguments substituted.
   `java.math.BigDecimal.ONE` names the class through its package unless
   a value or a type in scope is named like the package's first segment.
   An extension, such as the `java` property of `kotlin.jvm`, hides none.
-- **Throw-contract narrowing (`walk/call.rs`)**: When a receiverless
-  `checkNotNull(x)`, `requireNotNull(x)`, or `requireNonNull(x)` returns
-  normally, `maybe_narrow_throw_contract` records `NotNull` for the
-  first argument through the same target lookup as `!!` (`REQ-2257`).
-- **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source
-  `suspend fun` types carry `TypeKind::Function { suspend: true, .. }`,
-  and `Expr::SuspendPoint` transparently delegates to its inner
-  expression.
+- **Kotlin contracts (`vlie-def/src/contracts.rs`,
+  `vlie-hir/src/contracts.rs`, `walk/contracts.rs`,
+  `walk/contract_returns.rs`)**: Both decoded `@kotlin.Metadata`
+  contracts (`TypeDecl::member_contract`, with non-zero
+  `ProtoBuf.Effect.condition_kind` filtered in `vlie-stubs`) and source
+  `contract { ... }` blocks (`vlie_hir::function_contract`, a bounded
+  Salsa query guarded by `kotlin.contracts` import, package, or
+  qualification so files without contracts never trigger a full parse)
+  normalize to `vlie_def::ContractEffect` (`CallsInPlace` and
+  `ReturnsImplies`). At a resolved Kotlin call, `apply_return_contracts`
+  aligns call arguments to value parameters through
+  `vlie_def::map_kotlin_call_args` (excluding the synthetic `$this`
+  parameter on source file facades), resolves `is`/`!is` target types in
+  the callee's own scope (`resolve_kotlin_member_type_ref` /
+  `resolve_top_level_contract_type`, preserving Kotlin nullability) with
+  method and owner class type-argument substitution, and walks
+  `&&`/`||`/`!` conclusions with an explicit worklist (`REQ-2257`,
+  `REQ-9889`). Unconditional `returns() implies` effects narrow
+  `ctx.refinements` immediately after the call (including non-null
+  argument transfers through `non_null_facts` for
+  `requireNotNull`/`checkNotNull` and boolean parameter arguments such
+  as `require(cond)` and `check(cond)`, which apply
+  `narrowings_of(cond)`). Conditional `returns(true)`, `returns(false)`,
+  `returns(null)`, and `returnsNotNull()` effects are recorded in
+  `InferenceContext::call_contract_narrowings` and consumed by
+  `non_null_facts`, `extract_narrowings` (`if`, `while`, `&&`, `||`,
+  `!`, `== null`, `!= null`, boolean literal comparisons, subjectless
+  `when`, and nested boolean contracts), `assume_expr_non_null` (`?.`,
+  `?:` with a diverging fallback, and `!!`), `assume_expr_null` (Elvis
+  fallback), and `when` subject arms. Source `callsInPlace` effects feed
+  `in_place_lambdas` and `in_place_closures` through the same candidate
+  intersection as decoded metadata contracts.
+- **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source and
+  bytecode `suspend` function types carry
+  `TypeKind::Function { suspend: true, .. }`, and `Expr::SuspendPoint`
+  transparently delegates to its inner expression.
 - **Platform-type coercions (`walk/entry.rs`)**: Flowing a `T!`
   (`Nullability::Unknown`) value into a Kotlin non-null return position
   emits `K46001` (`maybe_emit_return_platform_coercion`).
@@ -596,50 +633,62 @@ return the property's type with receiver arguments substituted.
 ### Suspend lambdas across the classpath boundary
 
 Kotlin compiles `suspend` lambdas via CPS transform, turning
-`suspend CoroutineScope. -> T` into:
+`suspend CoroutineScope.() -> T` into
+`kotlin.jvm.functions.Function2<CoroutineScope, Continuation<? super T>, Object>`
+in JVM bytecode while preserving the `suspend` flag and
+`kotlin.ExtensionFunctionType` annotation in `@kotlin.Metadata`.
 
-```text
-kotlin.jvm.functions.Function2<
- -kotlinx.coroutines.CoroutineScope,
- -kotlin.coroutines.Continuation<-T>,
- +java.lang.Object
->
-```
-
-- **CPS recognition (`walk/func.rs`, `walk/functional.rs`)**: For Kotlin
-  calls, `functional::kotlin_descriptor` invokes
-  `suspend_sam_signature`. When a parameter is
-  `kotlin.jvm.functions.FunctionN` whose penultimate type argument is
-  `kotlin.coroutines.Continuation<R>`, it strips the continuation and
-  trailing `Object` return and yields `(params = A1..An-1, ret = R)`,
-  allowing the lambda body to constrain `R` (`REQ-2263`). Keying on the
-  structural CPS encoding rather than hardcoding
-  `kotlinx.coroutines.runBlocking`/`launch`/`async`/`withContext`/`flow`
-  by name covers user-written classpath suspend builders uniformly. Java
-  callers see the raw JVM `FunctionN` signature with `Continuation` as
-  an ordinary parameter.
-- **Trailing-lambda alignment and Phase 1 argument mapping
-  (`walk/func.rs`, `walk/bare_call.rs`)**: Both `resolve_call_signature`
-  and `positions_candidates_disagree_on` share the same mapped candidate
+- **Metadata-backed suspend function types (`vlie-stubs`, `vlie-def`,
+  `vlie-infer`)**: `KotlinType::function_arguments`
+  (`vlie-stubs/src/kotlin_model.rs`) unwraps any CPS `Continuation<R>`
+  and `Any?` tail on a `suspend` function type, and
+  `kotlin_types::declared`
+  (`vlie-def/src/decl_provider/kotlin_types.rs`) lowers it to
+  `TypeRef::Function` with `suspend: true` and any extension receiver
+  (marked by `kotlin.ExtensionFunctionType`) separated from positional
+  parameters. For bytecode supertype type arguments, `state_nullness`
+  (`vlie-def/src/decl_provider/kotlin_types.rs`) lowers function types
+  from `KotlinClassInfo::supertypes` into `SupertypeTypeArg::Function`
+  with the same `suspend` and receiver separation, and
+  `supertypes::type_arg_from_supertype_arg` surfaces them as
+  `TypeKind::Function` in Kotlin mode while projecting back to JVM
+  `FunctionN` for Java callers. In Kotlin mode (`SourceView::Declared`),
+  `vlie-infer` reads bytecode parameter types through
+  `TypeDecl::kotlin_value_parameters` for functions, methods, generic
+  constructors (`diamond_constructor_candidates`), callable references,
+  and parameter nullability checks, surfacing classpath `suspend` lambda
+  parameters — including those substituted through supertype type
+  arguments — as
+  `TypeKind::Function { receiver, params, ret, suspend: true }`
+  (`REQ-2263`, `REQ-2264`). That keeps the extension receiver apart from
+  positional parameters so lambda bodies resolve implicit `this` members
+  and constrain `R` directly. Java callers continue to read the raw JVM
+  `FunctionN` descriptor with `Continuation` as an ordinary parameter.
+- **Trailing-lambda alignment and partial-solution argument mapping
+  (`walk/kotlin_call/mapping.rs`, `walk/func.rs`,
+  `walk/bare_call.rs`)**: Both `resolve_call_targets` and
+  `positions_candidates_disagree_on` share the same mapped candidate
   collector (`call_candidates` / `receiver_member_candidates`),
   projecting Kotlin bare, member, inherited-member, extension, and
-  constructor candidates (across both source declarations and bytecode
-  metadata) into call-argument order through
-  `kotlin_call::apply_argument_mapping` before arity/applicability
-  filtering, disagreement comparison, and Phase 1 solving
+  constructor candidates (across both source `ParamItem` declarations
+  and Kotlin bytecode `@kotlin.Metadata` records) into call-argument
+  order through `kotlin_call::apply_expected_argument_mapping` (backed
+  by `vlie_def::map_kotlin_arguments`) before arity/applicability
+  filtering, disagreement comparison, and partial solving
   (`generic_param_types`). Named and reordered arguments, omitted
-  defaulted parameters, non-trailing `vararg` spans, and trailing
+  defaulted parameters, non-trailing `vararg` spans (supplying array
+  expected types to named or `*spread` `vararg` arguments), and trailing
   lambdas therefore align with their formal types across signature
   resolution and overload disagreement detection (including the recovery
   fallback), and concrete plain-argument types narrow potentially
   applicable candidates before callbacks are scheduled (`SPC-0550`).
   Spread arguments (`*arr`) unwrap to their array element type when
-  paired against an element-typed `vararg` placeholder in Phase 1. For
-  Kotlin calls whose callee exposes no parameter metadata and supplies
-  fewer arguments than declared parameters with a trailing lambda,
-  `align_expected_to_args` aligns the trailing lambda to the **last**
-  parameter before Phase 1 solving, disagreement comparison, and
-  postponed-variable detection so omitted leading parameters with
+  paired against an element-typed `vararg` placeholder during partial
+  solving. For Kotlin calls whose callee exposes no parameter metadata
+  and supplies fewer arguments than declared parameters with a trailing
+  lambda, `align_expected_to_args` aligns the trailing lambda to the
+  **last** parameter before partial solving, disagreement comparison,
+  and postponed-variable detection so omitted leading parameters with
   defaults (as in `runBlocking { 42 }`) do not misalign the lambda
   against parameter 0 (`REQ-2265`). Source `ParamItem` declarations also
   record explicit defaults.
@@ -743,29 +792,43 @@ pub(crate) enum Narrowing<'db> {
   failure. A negated test swaps the facts. Pattern bindings receive the
   same pair. Java applies the facts only to pattern bindings (JLS
   15.20.2, `REQ-2250`).
+- `non_null_facts` transfers a proven non-null Kotlin expression result
+  to the place it reads and through its safe calls and safe casts. Only
+  a safe cast applied directly to a place, including a safe-call
+  selector's place, establishes its non-null target type through
+  `IsType`. An outer cast of a cast result proves that the inner result
+  is non-null. Safe-call facts come from the chain's last selector's
+  exit, so writes invalidate earlier facts about the written place or
+  its descendants. The transfer applies ordinary stability checks at
+  each read. A null result gives no fact about the cast's success. On a
+  diverging Elvis continuation `elvis_non_null_facts` also establishes
+  the fact from a safe cast of the source receiver across selector
+  writes, as kotlinc does (`REQ-2251`, `REQ-2252`, `REQ-2257`).
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
   or a local class keep a guard's smart cast of a captured value, and of
   a property read through it. A local that a closure reassigns passes on
   no fact.
-- `IsType(T)` selects a subtype or forms an intersection. `IsNotType(T)`
-  records exclusion while preserving the effective type, including any
-  positive narrowing. It cannot trigger a stability diagnostic by
-  itself.
+- `IsType(T)` selects a subtype or forms an intersection. For a non-null
+  Kotlin `T`, the original type in the intersection is also non-null.
+  `IsNotType(T)` records exclusion while preserving the effective type,
+  including any positive narrowing. It cannot trigger a stability
+  diagnostic by itself.
 - A bare literal condition of a Kotlin `when` with a sealed subject
   resolves to the singleton object of that name reached through sealed
   subtype edges, using source declarations or class-file metadata. A
   unique shorthand records the object's own applied type and path
   resolution (REQ-8525, SPC-1570).
-- A branch of a Kotlin `when` with a subject that is a local or a
-  property narrows the subject by its condition: `is T`, `null`, or a
-  literal or string template, which proves it non-null. When a branch
-  has no guard, its failed conditions narrow the branches after it.
-  Several conditions of one branch prove only that the subject is
-  non-null, when each of them does. A subjectless `when` tests its
-  branch conditions in order, as successive `if`s do: a branch sees each
-  condition before it fail, and the code after a `when` whose branches
-  all leave sees every condition fail.
+- A branch of a Kotlin `when` narrows the subject's place, including the
+  place a safe-call selector reads, by `is T` or `null`. Matching a
+  non-null type test, literal, or string template, or failing the `null`
+  condition, transfers the subject's non-null result to its source
+  places. When a branch has no guard, its failed conditions narrow the
+  branches after it. Several conditions of one branch prove only that
+  the subject is non-null, when each of them does. A subjectless `when`
+  tests its branch conditions in order, as successive `if`s do: a branch
+  sees each condition before it fail, and the code after a `when` whose
+  branches all leave sees every condition fail.
 - A comparison with null establishes `NotNull` on the unequal path, and
   in Kotlin `==` with a literal or a string template establishes it on
   the equal path. After a successful `x!!`, both the expression and
@@ -837,36 +900,61 @@ pub(crate) enum Narrowing<'db> {
 - An `if` joins the two exits. A missing `else` contributes the entry
   facts plus the condition's negative facts. When only one branch
   diverges, the other supplies the continuation (`REQ-2254`,
-  `REQ-9302`). A Kotlin cast `x as T` that completes, not `as?`, narrows
-  its target to `T` for what follows, so `other as Holder; other.bytes`
-  reads a `Holder`. Only the not-null `Nothing` proves divergence:
-  `TypeKind::Never`, or the `kotlin.Nothing` class a class file's
-  function returns, such as `error(..)` (`Type::is_nothing`,
-  `walk::flow::is_never`). Kotlin and Java null literals have nullable
-  and unknown nullability respectively (`REQ-2256`).
+  `REQ-9302`). A Kotlin cast `x as T` that completes narrows its target
+  to `T` for what follows, so `other as Holder; other.bytes` reads a
+  `Holder`. A safe cast requires a proven non-null result. Only the
+  not-null `Nothing` proves divergence: `TypeKind::Never`, or the
+  `kotlin.Nothing` class a class file's function returns, such as
+  `error(..)` (`Type::is_nothing`, `walk::flow::is_never`). Kotlin and
+  Java null literals have nullable and unknown nullability respectively
+  (`REQ-2256`).
 - The right operand of `&&` or `&` sees the left's positive facts. For
   `||` or `|` it sees the negative facts. A true conjunction combines
-  both positive sets and a false disjunction combines both negative sets
-  (`REQ-2255`). A write in a later operand invalidates earlier facts for
-  that target before the walk applies the guard to either branch
-  (`REQ-2252`).
+  both positive sets and a false disjunction combines both negative
+  sets, also when a negation exchanges those outcomes (`REQ-2255`). A
+  write in a later operand invalidates earlier facts for that target and
+  every place read through it before the walk applies the guard to
+  either branch (`REQ-2252`).
 - The logical right operand, Elvis fallback, and safe-call operation
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write
   still invalidates earlier facts.
 - The selector of a safe call `x?.f(a)`, its arguments and its lambdas
-  see the place `x` names as non-null (`drive::sched_safe_selector`,
+  see the place `x` names as non-null (`drive::sched_safe_chain`,
   `drive::assume_expr_non_null`), so `x?.let { x.length }` is clean, and
   `(x as? T)?.let { ... }` narrows `x` to the non-null `T` inside the
-  selector; after the call, `x` is as it was.
+  selector. The facts join with the skipped path after the call.
+- Each link of a safe-call chain `x?.f(a)?.g(b)` runs only when the
+  links before it gave a value, so it also sees every fact in force at
+  the end of the link before it: `x` is non-null in `b`, as is `y` after
+  a `y!!` in `a`, unless `a` writes them. A link `x?.p` that gave a
+  value proves the place `x.p` non-null too. The code after the chain
+  keeps the facts common to every path that skips a link. A chain has
+  one snapshot and one join, however long it is.
+- A non-null value of a safe call or chain proves what its last selector
+  saw at its end (`refinements::non_null_facts`), wherever an operand's
+  own place would be proven non-null: `!!`, a throw contract, an Elvis
+  with a diverging fallback, a comparison with null, a literal or a
+  string template, and an entry of a `when` with the call as its
+  subject. A type test, a cast or an `is` entry proves it when its type
+  has no null, and also gives the place `x.p` of `x?.p` that type. A
+  safe cast `v as? T` that gave a value proves what a non-null `v` does,
+  and gives the place `v` reads the non-null `T`, so
+  `(x?.p as? T) ?: return` narrows `x` and `x.p`. A null value proves
+  nothing about `x`.
 - An Elvis `x ?: y` whose fallback diverges (`return`, `throw`, `break`,
   `continue`, or a call of a `Nothing` result such as `error(..)`)
   restores the facts saved after `x` — discarding writes made only on
   the dead fallback — and proves the place `x` names non-null for what
-  follows (`drive::assume_expr_non_null`), so `x ?: return; x.length`
-  reads a non-null `x`, and `x as? T ?: return` narrows `x` to the
-  non-null `T`. A fallback that completes joins with entry and proves
-  nothing.
+  follows (`refinements::elvis_non_null_facts`), so
+  `x ?: return; x.length` reads a non-null `x`, and `x as? T ?: return`
+  or `(x as? T)?.member ?: return` narrows `x` to the non-null `T`. As
+  kotlinc does, the Elvis continuation establishes a safe cast's
+  receiver fact even when the safe-call selector writes that place.
+  While the fallback `y` itself executes, `x` is known to be `null`
+  (`Step::AssumeNull`, `drive::assume_expr_null`), applying any
+  `returns(null) implies (...)` contract narrowings recorded on `x`. A
+  fallback that completes joins with entry and proves nothing.
 - A lambda or anonymous function joins its normal exits with its entry.
   Smart casts established by a guard, assertion, or throw contract
   inside the body stay local to it, even when `callsInPlace` guarantees
@@ -876,10 +964,23 @@ pub(crate) enum Narrowing<'db> {
 - For a call-argument lambda, `vlie_def::map_kotlin_call_args` maps
   named arguments, `vararg` spans, defaulted parameters, and trailing
   lambdas to parameter slots. Inference intersects unconditional
-  `callsInPlace` contracts across applicable candidates. When the result
-  is `AtLeastOnce`, it clears targets written in the body before entry
-  because a later invocation can observe an earlier write. An
-  `ExactlyOnce` body uses the caller's entry facts.
+  `callsInPlace` contracts from `@kotlin.Metadata` and source
+  `contract { ... }` blocks (matched only when qualified as
+  `kotlin.contracts.contract`, or unqualified inside package
+  `kotlin.contracts` or with an unaliased `kotlin.contracts.contract` or
+  `kotlin.contracts.*` import) across applicable candidates. When the
+  result is `AtLeastOnce`, it clears targets written in the body before
+  entry because a later invocation can observe an earlier write. Inside
+  a loop, an inline lambda with unknown invocation cardinality also
+  clears those targets before entry. An `ExactlyOnce` or `Optional` body
+  uses the caller's entry facts. Return contracts (`returns()`,
+  `returns(true)`, `returns(false)`, `returns(null)`,
+  `returnsNotNull()`) narrow on normal return, boolean conditions
+  (requiring a non-null `Boolean` subject before failing a `when`
+  `true`/`false` arm implies the opposite polarity), null comparisons,
+  Elvis fallbacks, safe calls, `!!`, and `is` type tests whose tested
+  type semantically excludes `null` (`Expr::TypeCheck` and
+  `Pat::TypeTest`).
 - Every lambda or anonymous function tracks local `return` exits
   targeting that callable itself (explicit `label@` via
   `Expr::Lambda::label`, implicit call-site `return@call` via
@@ -919,44 +1020,67 @@ pub(crate) enum Narrowing<'db> {
   continuation (or leave the `try` diverging when `finally` diverges).
 - A loop prepass uses a worklist to collect all written locals and
   properties, including writes in nested expressions. Entry drops only
-  those targets. Exit restores the cleared entry so body-only facts
-  cannot escape (`REQ-2253`, `REQ-8458`).
+  those targets (`REQ-2253`, `REQ-8458`). Kotlin loop exit facts
+  intersect the snapshots at reachable breaks targeting that loop. A
+  `while` or `for` tests before its body and may execute zero times. A
+  `do`-`while` tests after its body; normal body completion and
+  continues targeting the loop join before that test. Jumps across
+  call-argument lambda literals contribute only when every crossed
+  argument resolves to an inline parameter without `noinline` or
+  `crossinline` and the non-local jump feature is enabled. The walk
+  retains pending snapshots until the enclosing calls resolve. Direct
+  lambda arguments are registered before postponed-atom attribution, and
+  a suspended call's reachability check runs after its atoms resume. The
+  loop's conditional break participates in the exit join unless its
+  condition is literal true. An expression of non-null `Nothing` leaves
+  no continuing path. A jump across a `finally` drops facts invalidated
+  by its writes, gains facts established by its normal completion, and
+  has no exit when the `finally` diverges. Java loop exit restores the
+  cleared entry.
 - A loop has type `Unit` if a break can target it and non-null `Never`
   otherwise. Unlabeled breaks target the innermost loop or Java switch
-  statement. Labeled breaks use HIR label identity. Lambda and separate
-  class bodies do not contribute exits. A synthetic exit for a
-  literal-true loop condition is unreachable.
+  statement. Labeled breaks use HIR label identity. The Kotlin walk
+  admits breaks across the resolved inline-transparent lambda boundaries
+  above; opaque lambdas, local functions, and separate class bodies do
+  not contribute exits. A synthetic exit for a literal-true loop
+  condition is unreachable. Two unreachable branch layers intersect
+  their facts and keep the unreachable flag.
 
-| Pattern                                  | Continuation                                                                                |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------- |
-| `if (x == null) return; use(x)`          | The return leaves only the non-null path.                                                   |
-| `if (a == null \|\| b == null) return`   | Both operands are non-null.                                                                 |
-| `x!!; x.length`                          | The assertion establishes non-nullness for the read.                                        |
-| `if (x is T) use(x) else ...`            | The else branch records the exclusion of `T`.                                               |
-| `if (x == null) null else 1`             | The null branch completes, so `x` remains nullable.                                         |
-| `checkNotNull(x)` or `requireNotNull(x)` | Normal completion establishes non-nullness for the local or receiver property (`REQ-2257`). |
-| `require(cond)` or `check(cond)`         | Normal completion applies the positive narrowings of `cond` (`REQ-2257`).                   |
+| Pattern                                      | Continuation                                                                                                                        |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `if (x == null) return; use(x)`              | The return leaves only the non-null path.                                                                                           |
+| `if (a == null \|\| b == null) return`       | Both operands are non-null.                                                                                                         |
+| `x!!; x.length`                              | The assertion establishes non-nullness for the read.                                                                                |
+| `if (x is T) use(x) else ...`                | The else branch records the exclusion of `T`.                                                                                       |
+| `if (x == null) null else 1`                 | The null branch completes, so `x` remains nullable.                                                                                 |
+| `checkNotNull(x)` or `requireNotNull(x)`     | Normal completion narrows `x` to non-null through the stdlib `returns() implies (value != null)` contract (`REQ-2257`).             |
+| `require(cond)` or `check(cond)`             | Normal completion applies the positive narrowings of `cond` through the stdlib `returns() implies value` contract (`REQ-2257`).     |
+| `if (!s.isNullOrEmpty()) s.length`           | The `false` return branch narrows `s` to non-null through the stdlib `returns(false) implies (this != null)` contract (`REQ-2257`). |
+| `returns(...) implies (...)` (source or JAR) | Narrows receiver or mapped argument targets on normal return, `true`, `false`, `null`, or non-null result (`REQ-2257`).             |
 
 Every form of Kotlin smart cast the walk supports, each of which narrows
 a local, the implicit `it`, a stable member property named bare or
 through `this`, or a stable qualified path:
 
-| Form                            | Example                                                 | Where the smart cast holds                                  |
-| ------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------- |
-| Type test                       | `if (p is Sub) p.only()`                                | The branch where the test holds; `!is` swaps the branches.  |
-| Null check                      | `if (x != null) x.length`                               | The branch where `x` isn't null.                            |
-| Literal comparison              | `if (x == "a") x.length`                                | The branch where they are equal.                            |
-| `&&`, `\|\|` and `!`            | `if (x == null \|\| x.isEmpty()) return`                | The right operand and the combined outcome.                 |
-| Divergent branch                | `if (x == null) return; x.length`                       | The code after the `if`.                                    |
-| `when` with a subject           | `when (x) { null -> 0; is String -> x.length }`         | Each branch, and the branches after a failed condition.     |
-| Subjectless `when`              | `when { x !is String -> 0; else -> x.length }`          | Each branch and the code after branches that all leave.     |
-| Assertion and throw contract    | `x!!; x.length`, `requireNotNull(x)`, `require(x is T)` | The code after the call.                                    |
-| Cast                            | `p as Sub; p.only()`                                    | The code after the cast; `as?` proves nothing.              |
-| Elvis with a divergent fallback | `x ?: return; x.length`                                 | The code after the Elvis.                                   |
-| Safe call                       | `x?.let { x.length }`                                   | The selector, its arguments and its lambdas.                |
-| Assignment                      | `x = "a"; x.length`                                     | The code after the write, for a local no closure reassigns. |
-| Qualified path                  | `if (o.inner.text != null) o.inner.text.length`         | Wherever a fact on the same stable chain holds.             |
-| Captured value in a class       | `if (x != null) object { val n = x.length }`            | The members of a class the body declares after the check.   |
+| Form                             | Example                                                                                                           | Where the smart cast holds                                                           |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Type test                        | `if (p is Sub) p.only()`                                                                                          | The branch where the test holds; `!is` swaps the branches.                           |
+| Null check                       | `if (x != null) x.length`                                                                                         | The branch where `x` isn't null.                                                     |
+| Literal comparison               | `if (x == "a") x.length`                                                                                          | The branch where they are equal.                                                     |
+| `&&`, `\|\|` and `!`             | `if (x == null \|\| x.isEmpty()) return`                                                                          | The right operand and the combined outcome.                                          |
+| Divergent branch                 | `if (x == null) return; x.length`                                                                                 | The code after the `if`.                                                             |
+| `when` with a subject            | `when (x) { null -> 0; is String -> x.length }`                                                                   | Each branch, and the branches after a failed condition.                              |
+| Subjectless `when`               | `when { x !is String -> 0; else -> x.length }`                                                                    | Each branch and the code after branches that all leave.                              |
+| Assertion and return contract    | `x!!`, `checkNotNull(x)`, `require(x is T)`, `!s.isNullOrEmpty()`, user `contract { returns(...) implies (...) }` | After the call or on the matching result branch (`true`, `false`, `null`, non-null). |
+| Cast                             | `p as Sub; p.only()`                                                                                              | The code after the cast.                                                             |
+| Safe cast with a non-null result | `if ((p as? Sub)?.member == null) return; p.only()`                                                               | The outcome that proves the safe cast succeeded.                                     |
+| Elvis with a divergent fallback  | `x ?: return; x.length`                                                                                           | The code after the Elvis.                                                            |
+| Safe call                        | `x?.let { x.length }`                                                                                             | The selector, its arguments and its lambdas.                                         |
+| Safe-call chain                  | `x?.trim()?.get(x.length)`                                                                                        | Every later link.                                                                    |
+| Non-null safe-call value         | `if (x?.trim() != null) x.length`                                                                                 | Wherever the value is proven non-null.                                               |
+| Assignment                       | `x = "a"; x.length`                                                                                               | The code after the write, for a local no closure reassigns.                          |
+| Qualified path                   | `if (o.inner.text != null) o.inner.text.length`                                                                   | Wherever a fact on the same stable chain holds.                                      |
+| Captured value in a class        | `if (x != null) object { val n = x.length }`                                                                      | The members of a class the body declares after the check.                            |
 
 ## Failure paths
 

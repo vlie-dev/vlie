@@ -2,6 +2,7 @@
 name = "vlie-def"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
@@ -27,6 +28,8 @@ text-size = { workspace = true }
 smol_str = { workspace = true }
 rowan = "0.17"
 rustc-hash = { workspace = true }
+# The registry Salsa collects its queries with, shared for the resolver port.
+inventory = "0.3"
 smallvec = "1"
 unicode-general-category = "1"
 salsa = "0.28"

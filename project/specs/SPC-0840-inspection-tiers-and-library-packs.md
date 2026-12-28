@@ -2,7 +2,7 @@
 id: SPC-0840
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-1419,
@@ -101,11 +101,16 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   on `textDocument/didChange` in both push mode (200 ms debounce) and
   pull mode (`textDocument/diagnostic` with a content-hashed
   `resultId`).
-- **Built-in language and JDK/stdlib diagnostics (`REQ-1423`)**: All
-  implemented Java and Kotlin compiler-parity checks and the seventeen
-  implemented built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`,
-  `J54001`–`J54006`, `K46001`, `K50001`) run in Rust inside the core
-  analysis crates.
+- **Built-in language and JDK/stdlib diagnostics (`REQ-1423`,
+  `REQ-7140`)**: All implemented Java and Kotlin compiler-parity checks
+  and all seventeen implemented built-in advisories (`J43001`–`J43006`,
+  `J50001`–`J50003`, `J54001`–`J54006`, `K46001`, `K50001`) run in Rust
+  inside the core analysis crates. Each built-in advisory declares a
+  preferred `Vlie` suppression name alongside its foreign-tool aliases
+  in `vlie-common`'s descriptor table (`SPC-0780`), never in a pack
+  manifest, verified by `crates/vlie-common/src/diagnostics/tests.rs`,
+  `crates/vlie-analysis/src/suppression.rs`, and the suppression gold
+  fixtures under `tests/diagnostics/`.
 - **Repository Starlark rule discovery and loading libraries
   (`REQ-1433`, `REQ-8894`)**: `crates/vlie-workspace/src/rules.rs` walks
   `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`) in order,

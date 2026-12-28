@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use super::{Category, Counterpart, DiagnosticKind, Severity};
+use super::{Category, Counterpart, DiagnosticKind, Severity, SuppressionIndex};
 
 /// Whether javac enables a lint category before applying explicit `-Xlint`
 /// switches. The compiler's defaults vary by release and preview mode.
@@ -123,32 +123,76 @@ impl DiagnosticKind {
     }
 
     /// Returns whether a `@SuppressWarnings` entry naming `name` silences this
-    /// diagnostic in a file where its level before any override is `base`, as
-    /// javac reads one: by its code, or for a Java warning by its javac lint
-    /// category or the category's alias, `synchronization` for `identity`,
-    /// except `text-blocks`, which javac never lets an annotation silence
-    /// (REQ-3434). A comment is no javac suppression, so only an annotation
-    /// reads lint categories.
+    /// diagnostic in a file where its level before any override is `base`: by
+    /// its code, by its javac lint category (including `synchronization` for
+    /// `identity`, excluding `text-blocks` and `always`, REQ-3434), by `"all"`
+    /// for configurable `vlie_only` diagnostics (matching JDK 25 javac, which
+    /// leaves compiler warnings visible under `"all"`), or by any declared
+    /// suppression name or tool-specific form (`REQ-7140`).
     pub fn suppressed_by_lint_or_code(self, name: &str, base: Severity) -> bool {
-        self.suppressed_by_code(name, base)
-            || (self.configurable_at(base)
-                && self.javac_lint().is_some_and(|lint| {
-                    (lint == name || (lint == "identity" && name == "synchronization"))
-                        && !matches!(lint, "text-blocks" | "always")
-                }))
+        if !self.configurable_at(base) {
+            return false;
+        }
+        if self.code() == name {
+            return true;
+        }
+        if self.javac_lint().is_some_and(|lint| {
+            (lint == name || (lint == "identity" && name == "synchronization"))
+                && !matches!(lint, "text-blocks" | "always")
+        }) {
+            return true;
+        }
+        if name == "all" && self.counterpart() == Counterpart::VlieOnly {
+            return true;
+        }
+        SuppressionIndex::global().matches_annotation(self, name)
     }
 
     /// Returns whether a Kotlin `@Suppress` entry silences this diagnostic at
-    /// its level before configuration, `base`. Vlie codes match exactly and
-    /// kotlinc counterpart names match ignoring ASCII case (REQ-3427).
+    /// its level before configuration, `base`: Vlie codes match exactly,
+    /// kotlinc counterpart names match ignoring ASCII case (REQ-3427), `"all"`
+    /// silences configurable `vlie_only` diagnostics (matching kotlinc, which
+    /// leaves compiler warnings visible under `"all"`), and declared
+    /// suppression names and tool-specific forms match case-sensitively
+    /// (`REQ-7140`).
     pub fn suppressed_by_kotlinc_or_code(self, name: &str, base: Severity) -> bool {
-        self.configurable_at(base)
-            && (self.code() == name
-                || match self.counterpart() {
-                    Counterpart::Kotlinc(names) => {
-                        names.iter().any(|key| key.eq_ignore_ascii_case(name))
-                    }
-                    _ => false,
-                })
+        if !self.configurable_at(base) {
+            return false;
+        }
+        if self.code() == name {
+            return true;
+        }
+        if let Counterpart::Kotlinc(names) = self.counterpart()
+            && names.iter().any(|key| key.eq_ignore_ascii_case(name))
+        {
+            return true;
+        }
+        if name == "all" && self.counterpart() == Counterpart::VlieOnly {
+            return true;
+        }
+        SuppressionIndex::global().matches_annotation(self, name)
+    }
+
+    /// Returns whether a `// noinspection` comment token silences this
+    /// diagnostic at its level before configuration, `base`: by its code, or
+    /// by a declared [`SuppressionTool::Vlie`](super::SuppressionTool::Vlie) or
+    /// [`SuppressionTool::AndroidLint`](super::SuppressionTool::AndroidLint)
+    /// name (REQ-1268, REQ-7140).
+    pub fn suppressed_by_comment(self, name: &str, base: Severity) -> bool {
+        if !self.configurable_at(base) {
+            return false;
+        }
+        self.code() == name || SuppressionIndex::global().matches_comment(self, name)
+    }
+
+    /// Returns whether an `@SuppressLint` entry silences this diagnostic at
+    /// its level before configuration, `base`: by its code or by a declared
+    /// [`SuppressionTool::AndroidLint`](super::SuppressionTool::AndroidLint)
+    /// name (`REQ-7140`).
+    pub fn suppressed_by_android_lint(self, name: &str, base: Severity) -> bool {
+        if !self.configurable_at(base) {
+            return false;
+        }
+        self.code() == name || SuppressionIndex::global().matches_android_lint(self, name)
     }
 }

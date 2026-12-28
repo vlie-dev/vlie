@@ -9,10 +9,15 @@ Protocol (LSP). Code actions respect the source language level of the
 file's compilation. Syntax highlighting starts when an open Java or
 Kotlin file is parsed and gains semantic detail as the workspace and
 classpath load. Go to definition offers the overload candidates when a
-Java or Kotlin call is ambiguous or has no applicable overload.
+Java or Kotlin call is ambiguous or has no applicable overload. Kotlin
+call resolution includes member extension properties supplied by
+implicit dispatch receivers, with generic receiver arguments and
+applicability checked before calls of their values through `invoke`.
 
 Kotlin `when` branch analysis resolves bare singleton object names
 through sealed hierarchies in source files and classpath libraries.
+Kotlin smart casts use a proven non-null safe-cast or safe-call result
+to refine the guarded value in subsequent member access.
 
 Java callers resolve Kotlin internal member functions and property
 accessors under their JVM names when the owning Kotlin compilation's
@@ -34,6 +39,13 @@ kind of hint has its own `vlie.inlayHints.*` setting.
 Editor color previews recognize constant Android and Compose color
 calls, including Kotlin palettes built from unsigned values.
 
+The [user guide](https://vlie.dev) starts with
+[Getting started](https://vlie.dev/getting-started): install Vlie, sync
+a Maven or Gradle project, check it and open it in an editor.
+[Supported platforms and versions](https://vlie.dev/supported-platforms)
+says what Vlie runs on and how long a release gets fixes. The pages are
+in [`guide/`](guide/README.md).
+
 Vlie's recorded development began on May 28, 2026. The original
 development history remains in the project's private repository.
 Language names describe the source languages Vlie supports.
@@ -43,7 +55,7 @@ Language names describe the source languages Vlie supports.
 | Area              | Available today                                                                                                                                                                                                                | In progress                                                                   |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                                 | Java 27 language features and additional compiler parity                      |
-| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults                                                                                                      | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
+| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, opt-in checks on resolved calls and properties, and analysis of classpath declarations and extension defaults                                                      | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
 | Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                                                                                                                           | Additional build layouts, variants, and dependency resolution cases           |
 | Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                                | Broader refactoring support and more verified installation environments       |
 | CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and transactional Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                 |
@@ -183,14 +195,25 @@ or later).
 
 On macOS, check a download with
 `tools/verify-macos-release.sh <dir> <version> <platform>` from a
-checkout of this repository with Python 3 and `jq` available. It checks
-the archive checksum and both build IDs, verifies both Developer ID
+checkout of this repository with `jq` and a Rust toolchain (or a
+prebuilt `xtask` binary in `VLIE_XTASK`) available. It checks the
+archive checksum and both build IDs, verifies both Developer ID
 signatures and Apple notarization, and runs the Java and Kotlin CLI and
 LSP smoke test. The release notes record the result for Intel and Apple
 Silicon and identify unsigned binaries whose signatures could not be
 verified.
 
-Or build from source:
+Or install from a release tag with Cargo (requires Rust 1.100.1 or
+later):
+
+```sh
+cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied
+```
+
+A source build has no PGO profile or release attestation, so the release
+archives are the faster and verifiable choice.
+
+Or build from a local checkout:
 
 ```sh
 cargo build --locked --profile dist -p vlie -p vlied
@@ -551,10 +574,36 @@ Generated sources, such as `target/generated-sources/` and
 `build/generated/`, are indexed for completion, navigation, and
 resolution, and their compilation errors are always reported. Lints and
 compiler warnings on them are off unless `.vlie.toml` sets
-`[lint] generated = true`. In a multi-folder editor workspace, each file
-uses the diagnostic settings of the deepest workspace folder containing
-it, or the first folder for files outside the workspace. Changes to the
+`[lint] generated = true`. Configure diagnostic groups, categories, and
+rules in `.vlie.toml` under `[lint.groups]`, `[lint.categories]`, and
+`[lint.rules]`. `[lint.rules]` entries accept either a severity string
+or a table with an optional `level` key and typed per-rule parameters
+(booleans, integers, strings, or string lists); a built-in rule accepts
+only parameters declared on its descriptor (none are declared on
+built-in rules), while extension rules pass typed parameters through
+unchecked. In a multi-folder editor workspace, each file uses the
+diagnostic settings of the deepest workspace folder containing it, or
+the first folder for files outside the workspace. Changes to the
 folder's `.vlie.toml` take effect without restarting the server.
+
+Configurable diagnostics can be suppressed inline in Java and Kotlin
+source with Java `@SuppressWarnings`, Kotlin `@Suppress` (including
+`@file:Suppress` and use-site targets), `@SuppressLint`, and
+`// noinspection <names>`. Annotations accept Vlie codes, `javac` lint
+categories and `kotlinc` warning names, `"all"` (for configurable
+Vlie-only advisories, mirroring `javac` and `kotlinc`), preferred Vlie
+names (such as `unused`, `nullness`, `optional`,
+`return-empty-collection`, `mutable-collection`, `unnecessary-boxing`,
+and `simplifiable-library-call`), and foreign-tool names from Error
+Prone, NullAway, Checker Framework (`checker` and `checker:key`), PMD
+(`PMD` and `PMD.<Rule>`), SpotBugs, SonarQube (`java:S…`, `kotlin:S…`,
+`squid:S…`, `javasecurity:S…`, `javabugs:S…`), detekt (`RuleName`,
+`detekt:RuleName`, `detekt.RuleName`, and `detekt:<ruleset>:RuleName`),
+ktlint (`ktlint:standard:<rule>`), diktat (`<RULE_NAME>` and `diktat`),
+Eclipse warning tokens, and Android Lint. `// noinspection` accepts Vlie
+codes and declared Vlie or Android Lint names; `@SuppressLint` accepts
+Vlie codes and Android Lint IDs. Non-configurable compiler errors always
+stay visible.
 
 Use `vlie rename 'p.Shape#area' size` to preview a semantic rename
 across Java and Kotlin as a unified diff. Add `--apply` to write the
@@ -569,6 +618,18 @@ one compact JSON document per line, or add `--output <FILE>` to keep the
 latest batch as a pretty JSON report. See the
 [CLI specification](project/specs/SPC-0750-cli-command-surface.md) for
 options and exit codes.
+
+To adopt checks on an existing codebase, save a baseline and then report
+only new findings:
+
+```sh
+vlie check --all --format json --limit 0 --output baseline.jsonl
+vlie check --all --baseline baseline.jsonl
+```
+
+The baseline matches recorded occurrences by file, diagnostic code, and
+message, so moving a diagnostic to another line preserves suppression.
+Additional occurrences still count toward `--fail-on`.
 
 Run `vlie init` to write a commented default `.vlie.toml` in the current
 directory; `--java-version <N>` and `--kotlin` set those values,
@@ -856,6 +917,11 @@ Repeated invocations reuse the assembled sources and start with empty
 measurement caches. The default of 100,000 files is for memory
 measurements.
 
+Run
+`VLIE_PHASES=1 cargo run --release -p vlie-corpus -- check-corpus --no-cache`
+to report `escaped_solver_state` for each checked corpus project, the
+count of types replaced by an error at the inference fixup boundary.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run
 local checks, [WORKFLOW.md](WORKFLOW.md) for issues and pull requests,
 and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
@@ -947,9 +1013,10 @@ Release maintainers can preview patch, minor, or major releases with
 applying the version updates.
 
 A manual Release workflow run smoke tests all eight native builds and
-the downloaded macOS and Windows archives. To run the same check locally
-with Python 3, use `tools/release-smoke.sh <binary>` on Linux or macOS,
-or `./tools/release-smoke.ps1 -Binary <binary>` on Windows.
+the downloaded macOS and Windows archives. To run the same check
+locally, use `cargo xtask release-smoke <binary>`,
+`tools/release-smoke.sh <binary>` on Linux or macOS, or
+`./tools/release-smoke.ps1 -Binary <binary>` on Windows.
 
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are
 supplied alongside the corresponding assets. Server archives include

@@ -105,14 +105,14 @@ constraint solving and overload applicability policies live in
   (`admits_kotlin_fun_interface`). A Java target (Java source, or a
   class file without `@kotlin.Metadata`, sealed or not) is eligible as
   an interface (`admits_java_sam`), as is a target of unknown or
-  non-Kotlin origin. The rules share abstract-method classification. The
-  first written supertype of a Kotlin source interface occupies the item
-  tree's superclass slot and contributes abstract methods when it
-  resolves to an interface. Member parameter erasure on the JVM maps a
-  Kotlin non-null primitive to its JVM primitive, a nullable primitive
-  to its boxed class, and a specialized array to the JVM primitive
-  array. Erasure preserves the substituted nullability of a type
-  variable, applies a nullable occurrence or definitely non-null
+  non-Kotlin origin. The rules share abstract-method classification.
+  Every superinterface that `vlie_resolve::resolved_interfaces_in` gives
+  contributes abstract methods, which for a Kotlin source interface
+  includes the first supertype it writes. Member parameter erasure on
+  the JVM maps a Kotlin non-null primitive to its JVM primitive, a
+  nullable primitive to its boxed class, and a specialized array to the
+  JVM primitive array. Erasure preserves the substituted nullability of
+  a type variable, applies a nullable occurrence or definitely non-null
   intersection to its argument or bound, and expands Kotlin aliases
   before choosing the canonical name. A Kotlin declaration can also
   override a Java platform wrapper parameter with its non-null primitive
@@ -127,14 +127,17 @@ constraint solving and overload applicability policies live in
   another. When deduplicating or filtering override-equivalent methods
   of the same name and arity across superinterfaces or declared
   overrides, `abstract_signatures` propagates `None` (unknown) whenever
-  either method's parameter erasures cannot be read, rather than merging
-  unrelated methods. `functional_shape` and `is_functional_interface`
-  return `None` for that unknown state, `sam_arity` distinguishes
-  `SamArity::Unknown` from `SamArity::NotFunctional` so
-  `SubtypeChecker::is_assignable` avoids false-positive mismatches on
-  broken overrides, and `descriptor_arity` also checks that the
-  surviving abstract method's parameter erasures are readable so
-  `J11009` skips interfaces with an unreadable lone abstract method.
+  either method's parameter erasures cannot be read, or substituted
+  signatures of distinct members of the same interface cannot be read.
+  The latter comparison reads source declarations through their own
+  imports and class-file declarations directly in the class view.
+  `functional_shape` and `is_functional_interface` return `None` for
+  that unknown state, `sam_arity` distinguishes `SamArity::Unknown` from
+  `SamArity::NotFunctional` so `SubtypeChecker::is_assignable` avoids
+  false-positive mismatches on broken overrides, and `descriptor_arity`
+  also checks that the surviving abstract method's parameter erasures
+  are readable so `J11009` skips interfaces with an unreadable lone
+  abstract method.
 - **Per-compilation class view**: Every `SubtypeChecker` and
   `parameterized_supertypes` call is parameterized by the compilation's
   `ClassViewKey` so library class hierarchies, type parameters, and
@@ -439,10 +442,29 @@ ancestors. Other type forms return an empty slice.
   the clause's enclosing type), whereas `supertype_view` passes
   `class: None` and builds no enclosing type for clause arguments to
   avoid infinite recursion with `enclosing_type_of`.
-- **Local and anonymous classes**: Resolved directly from their HIR body
-  records (`local_supertypes`, `anonymous_supertypes`) against file
-  imports, enclosing class and method type parameters, and sibling local
-  classes, substituting the local class's own type arguments.
+- **Local and anonymous classes**: For non-qualified local and anonymous
+  classes, direct supertype identities come from `vlie-resolve`'s
+  tracked hierarchy queries (`resolved_superclass` and
+  `resolved_interfaces`), while `local_supertypes` and
+  `anonymous_clause_supertypes` resolve written clause arguments in the
+  declaration's own header scope (`header_scope_name`, with
+  `lexically_enclosing_class` as the enclosing class) and attach
+  resolved arguments directly to each tracked edge, substituting the
+  local class's own type arguments. `resolve_direct_supertypes`
+  assembles direct supertypes and completeness by combining
+  `vlie-resolve::resolved_supertypes_complete` with three inference
+  cases: (1) a qualified Java anonymous creation
+  (`outer.new Inner() {}`) reads its inferred supertype from the
+  creating body's `inference`, falling back to the implicit root with
+  `complete = false` until resolved (and requiring settled diamond
+  arguments when also a diamond); (2) a local or anonymous class
+  lexically enclosed by a qualified creation
+  (`depends_on_qualified_anonymous`) resolves its direct supertypes and
+  completeness through its inference-layer header scope so member types
+  inherited from the qualified parent stay visible; and (3) a
+  non-qualified diamond anonymous creation requires both
+  `resolved_supertypes_complete` and settled, error-free inferred
+  arguments whenever its direct supertype declares type parameters.
 - A diamond anonymous class creation retains its own
   `DeclOrigin::Anonymous` `TypeId` (never substituted with the inferred
   superclass type, so anonymous-only members such as
@@ -476,7 +498,7 @@ including the modeled builtin when the view lacks the standard library
 | 1           | Subtyping (`check_subtype`)                                                                                                                                                                                                                                                                                                                                                                                                      | None.                                                                                                                                                             |
 | 2           | Primitive widening (`byte -> short -> int -> long -> float -> double`, `char -> int`)                                                                                                                                                                                                                                                                                                                                            | None.                                                                                                                                                             |
 | 3 / 3b / 3c | Boxing (`int -> Integer`), boxing + widening reference conversion (`int -> Number`/`Object`/`Intersection`), boxing to `TypeParam` or `Captured`                                                                                                                                                                                                                                                                                 | None.                                                                                                                                                             |
-| 4 / 4a      | Unboxing (`Integer -> int`), capture unboxing (via `capture_upper_bound`), unboxing + primitive widening (`Integer -> long`/`float`/`double`, JLS §5.3)                                                                                                                                                                                                                                                                          | Accepts regardless of source nullability; no possible-NPE warning is emitted.                                                                                     |
+| 4 / 4a      | Unboxing (`Integer -> int`), capture unboxing (via `capture_upper_bound`), type-variable unboxing through wrapper bounds and transitive variable bounds, unboxing + primitive widening (`Integer -> long`/`float`/`double`, JLS §5.3)                                                                                                                                                                                            | Accepts regardless of source nullability; no possible-NPE warning is emitted.                                                                                     |
 | 5           | Platform coercion (`Unknown(T) -> NotNull(T)`, excluding `Never`)                                                                                                                                                                                                                                                                                                                                                                | Kotlin emits configurable `K46001 KPlatformTypeCoercion` in inference (`walk/flow.rs`, `walk/expr.rs`, `walk/overload.rs`); Java emits none (REQ-2003, REQ-9743). |
 | 6           | Raw type coercion (JLS §5.1.9): parameterized -> raw supertype (`ArrayList<String> -> List`) and raw -> parameterized in non-strict subtyping                                                                                                                                                                                                                                                                                    | Java emits configurable `J09011 UncheckedAssignment` (and `J09012`–`J09021` unchecked lints) in `walk/lint.rs` (REQ-2056, REQ-8478).                              |
 | 7           | SAM conversion: `Function` -> `Interface`/`FunInterface` with one abstract method matching `params.len` (`functional_arity` / `functional_shape`; a `kotlin.FunctionN` class isn't one, since subtyping compares it, JLS §9.8/§9.9, excluding `Object` methods `equals(Object)`/`hashCode`/`toString`, merging override-equivalent signatures), admitted by `SamRule` (for Kotlin a `fun`, Java or function-type one) (REQ-2058) | None.                                                                                                                                                             |
@@ -550,9 +572,11 @@ recursion bounding keeping probe-set latency regression below 10%):
   parameterizations merge recursively.
 - **`merge_type_arguments` (`lcta`) precedence (`REQ-5847`)**: Matches
   `javac`'s `Types.merge`: filters transparent invariant arguments
-  (`Error`, `Never`, `InferVar`), returns any argument containing all
-  others per JLS §4.5.1 (subsuming full agreement and preferring widest
-  nullability on ties), otherwise forms
+  (`Error`, `Never`, `InferVar`). When merging distinct Java captures,
+  each contributes its lower-bounded wildcard or upper-bounded wildcard,
+  preserving a common lower bound. The merge returns an argument
+  containing all others per JLS §4.5.1 (subsuming full agreement and
+  preferring widest nullability on ties), otherwise forms
   `? extends jls_lub(upper_bounds)` preserving intersection bounds (so
   `pick(List.of("a"), List.of(1)).get(0)` assigns to `Serializable` and
   `Comparable<?>`), and falls back to `?` only when an argument is `?`
@@ -600,18 +624,20 @@ Wildcard capture lives in `crates/vlie-infer/src/walk/resolve.rs`
 `meet_with_declared_bound`, `upward_projection`):
 
 - `star_capture_bound` resolves every declared upper bound of a type
-  parameter, substituting the receiver's arguments (or applying `?` for
-  generic bounds without recursing on F-bounds) (REQ-2062).
+  parameter, substituting the receiver's arguments, including a capture
+  of another type parameter named directly as a bound (REQ-2062).
 - Multiple resolved bounds produce `TypeKind::Intersection`; a single
-  bound yields a plain `Applied` rather than a one-element
-  `Intersection` (avoiding printing and equality churn); no bound yields
-  `Object` (REQ-2060, REQ-2061).
+  bound retains its own type rather than a one-element `Intersection`
+  (avoiding printing and equality churn); no bound yields `Object`
+  (REQ-2060, REQ-2061).
 - `capture_java_type` mints `TypeKind::Captured` per `CaptureSite`,
   meeting `? extends B` with declared bounds via
   `meet_with_declared_bound` and using `Type::capture_self_placeholder`
   for F-bounded parameters.
 - Ordinary member lookup on an intersection receiver searches each
-  component in declaration order and uses the first match (REQ-2065).
+  component in declaration order (REQ-2065). Java method calls combine
+  candidates from all components, retaining distinct declarations with
+  equal parameter erasures for most-specific selection.
 - For `T::m` inside a method declaring `<T extends A & B>`, inference
   resolves the symbolic `T` and searches every declared bound with its
   type arguments (REQ-2063). The unbound instance receiver remains `T`.

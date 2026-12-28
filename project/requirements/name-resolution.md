@@ -555,9 +555,14 @@ visible to sibling statements.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-resolve/src/completion/tests.rs]
+- tests: [crates/vlie-resolve/src/completion/tests.rs,
+  crates/vlie-service/src/completion/unlowered/chain.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_exhaustive_switch_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedName_pattern_after_non_exhaustive_switch.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_pattern_shadows_constant_after_exhaustive_switch_negative.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_pattern_after_exhaustive_switch_negative.java]
 
 A Java `instanceof` pattern binding or a Kotlin `is` smart cast MUST be
 visible only where its type check is statically known to be true.
@@ -642,7 +647,11 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
+  tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that

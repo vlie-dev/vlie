@@ -3,14 +3,13 @@
 
 //! [`InferencePolicy`] for Java — JLS §18.
 //!
-//! Reduction follows §18.2, incorporation all of §18.3
-//! ([`Incorporation::Complete`]), resolution §18.4's `InferenceStep`s, and
-//! scheduling javac's `GraphSolver`: variables are grouped into strongly
-//! connected components over their dependency edges, and a component with no
-//! unsolved dependencies is solved first. javac distinguishes two edge kinds,
-//! both modeled — `BOUND` (a variable mentions another in one of its bounds,
-//! or in its capture bound) and `STUCK` (a variable held up by a lambda or
-//! method reference waiting for its inputs).
+//! Reduction follows §18.2, incorporation all of §18.3, resolution §18.4's
+//! `InferenceStep`s, and scheduling javac's `GraphSolver`: variables are
+//! grouped into strongly connected components over their dependency edges, and
+//! a component with no unsolved dependencies is solved first. javac
+//! distinguishes two edge kinds, both modeled — `BOUND` (a variable mentions
+//! another in one of its bounds, or in its capture bound) and `STUCK` (a
+//! variable held up by a lambda or method reference waiting for its inputs).
 
 use vlie_salsa::{Db, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
@@ -22,13 +21,11 @@ use super::constraints::{
     ReductionOptions, captured_type, collect_type_variable_owners, has_unreadable_bounds,
     preferring_proper, raw, reduce_structural, reduce_var_bound, resolve_lower_lub,
 };
-use super::{
-    Constraint, Incorporation, InferVar, InferencePolicy, InferenceSession, Rel, Resolution,
-    StepSet,
-};
+use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolution, StepSet};
 
 const JAVA_REDUCTION: ReductionOptions = ReductionOptions {
     declaration_site_variance: false,
+    strict_wildcard_containment: true,
     skip_nested_functional_return: true,
 };
 
@@ -361,11 +358,6 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
     /// resolution already applies, so a resolved type is used as-is.
     fn approximate(&self, _db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
         t
-    }
-
-    /// JLS 18.3 whole, as javac's `doIncorporation` runs it.
-    fn incorporation(&self) -> Incorporation {
-        Incorporation::Complete
     }
 
     /// JLS 18.4's second method, as javac applies it ([`fresh_type_variable`]).
@@ -754,21 +746,16 @@ fn reduce_ground<'db>(
         c.lhs.with_nullability_stripped(db),
         c.rhs.with_nullability_stripped(db),
     );
-    let mut checker = SubtypeChecker::new(db, view);
+    // A proper Java constraint has no inference variables of this session.
+    // Its declared variables stand for fixed, distinct types, including in
+    // subtyping and compatibility (JLS 18.2.2–4, 4.10.2).
+    let mut owners = rustc_hash::FxHashSet::default();
+    collect_type_variable_owners(db, l, &mut owners);
+    collect_type_variable_owners(db, r, &mut owners);
+    let mut checker = SubtypeChecker::with_distinct_rigid(db, view, owners);
     match c.rel {
         Rel::Subtype => checker.is_subtype(l, r),
-        Rel::Equal => {
-            // In a proper equality the caller's variables are fixed, even
-            // inside an invariant argument, and each is one type of its own:
-            // neither Cursor<X> and Cursor<Cursor<X>> nor Cursor<X> and
-            // Cursor<Y> for distinct X and Y are one instantiation of the
-            // same inference variable (JLS 18.2.4, 4.10.2).
-            let mut owners = rustc_hash::FxHashSet::default();
-            collect_type_variable_owners(db, l, &mut owners);
-            collect_type_variable_owners(db, r, &mut owners);
-            let mut rigid = SubtypeChecker::with_distinct_rigid(db, view, owners);
-            rigid.is_subtype(l, r) && rigid.is_subtype(r, l)
-        }
+        Rel::Equal => checker.is_subtype(l, r) && checker.is_subtype(r, l),
         // §18.2.2: two proper types are compatible when `S` converts to `T` in
         // a loose invocation context — subtyping, widening, boxing, unboxing.
         Rel::Compatible => checker.is_assignable(l, r),

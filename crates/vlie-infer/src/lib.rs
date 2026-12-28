@@ -17,6 +17,7 @@
 //! | A `try` body deeper than the recursion budget yields its thrown set on a default-size stack. | property over generated input | REQ-2202 | `walk::tests::checked_exception_thrown_set_reaches_deep_call_on_default_stack` |
 //! | A type is closed only when no subtype can exist beyond the listed ones. | pure data structure or algorithm | REQ-9204 | `subtypes::tests::final_sealed_and_private_java_types_are_closed` |
 //! | A method body edit does not run `known_subtypes` again. | incremental recomputation | REQ-9204 | `subtypes::tests::editing_a_method_body_runs_the_query_no_more` |
+//! | A generic method reference records a projected SAM with no invocation-local capture or error type. | pure data structure or algorithm | REQ-2401 | `tests/java_callback_captures.rs::java_method_reference_projects_wildcard_result_before_fixup` |
 //! | A collection-bounded receiver selects `Iterable.intersect` with the common element type instead of an array overload. | pure data structure or algorithm | REQ-5858 | `tests::collection_bounded_receiver_intersect_selects_iterable_extension` |
 
 mod abstract_members;
@@ -27,6 +28,7 @@ mod declared_bounds;
 mod delegates;
 pub mod identity;
 mod infer;
+mod inline_argument;
 mod java_body_class_signature;
 pub(crate) mod java_nullability;
 mod java_view;
@@ -34,7 +36,9 @@ mod kotlin_view;
 mod member_parameters;
 mod override_return;
 mod platform_reading;
+mod qualified_anonymous;
 mod refinements;
+mod resolution_facts;
 mod subtype_checker;
 mod subtypes;
 mod supertypes;
@@ -55,6 +59,7 @@ pub use castability::{
 pub use context::resolve_type_ref_with_owner;
 pub use declared_bounds::{bound_is_erroneous, declared_bounds_as_written};
 pub use delegates::{DelegatedMethod, delegated_methods};
+pub use inline_argument::inline_argument_is_transparent;
 pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
@@ -63,13 +68,15 @@ pub use member_parameters::{
     same_parameter_erasures,
 };
 pub use override_return::ReturnSubstitution;
+pub use qualified_anonymous::{
+    resolve_callee_in_body, resolve_name_in_body, resolve_name_in_body_any,
+};
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
 pub use subtypes::{
     KnownSubtypes, file_named_types, known_subtypes, warm_subtypes, workspace_subtypes,
 };
 pub use supertypes::{
-    InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
-    supertypes_resolved,
+    direct_supertypes, is_raw_class_type, parameterized_supertypes, supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
 pub use walk::{
@@ -524,6 +531,23 @@ pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceR
     }
 }
 
+/// Inference-dependent facts supplied to name resolution outside an active
+/// inference walk: whether a Java `switch` statement is enhanced by its
+/// selector's inferred type (JLS 14.11.2), read from [`inference`].
+#[derive(Copy, Clone, Debug)]
+pub struct InferredFacts;
+
+impl<'db> vlie_resolve::ResolutionFacts<'db> for InferredFacts {
+    fn switch_is_enhanced(
+        &self,
+        db: &'db dyn Db,
+        func: FunctionLoc<'db>,
+        switch: vlie_hir::ExprId<'db>,
+    ) -> bool {
+        resolution_facts::switch_is_enhanced_in(db, func, switch, inference(db, func).as_ref())
+    }
+}
+
 /// Whether the inference graph can reach `func`'s inference from inside
 /// another inference: a body that declares an anonymous or local class, whose
 /// members read the body's captured locals and whose anonymous supertypes the
@@ -794,6 +818,7 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KUnsafeInfixCall,
         K::KUnsafeOperatorCall,
         K::KValReassignment,
+        K::KVarargOutsideParentheses,
         K::KVariableExpected,
     ]
 };
@@ -963,7 +988,7 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
                 scope.copied().unwrap_or(bwsm.scopes.root),
                 seg,
                 vlie_resolve::Namespace::Value,
-                &InferredSupertypes,
+                &InferredFacts,
             );
             if !values.is_empty() {
                 continue;
@@ -7357,6 +7382,306 @@ class A {
                 .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedField)),
             "javac finds no field SIZE_BYTES on the companion, got {:?}",
             result.diagnostics
+        );
+    }
+
+    /// A bytecode `suspend` function-type parameter is modeled as
+    /// `TypeKind::Function { suspend: true, .. }` with an extension function
+    /// type's receiver kept separate from its positional parameters (REQ-2264).
+    #[test]
+    fn bytecode_suspend_lambda_parameters_are_suspend_function_types_with_separate_receiver() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let source = "\
+fun check() {
+    val plain = suspend { 42 }
+    val seq: Sequence<Int> = sequence { yield(1) }
+    val rec = DeepRecursiveFunction<Int, Int> { n ->
+        if (n <= 1) 1 else n * callRecursive(n - 1)
+    }
+}";
+        let (mut db, sf) = TestDb::single_kotlin(source);
+        if over_stdlib(&mut db, stdlib).is_none() {
+            return;
+        }
+        let db = db.db();
+        let func = func_loc(db, sf);
+        let body = vlie_hir::function_body(db, func);
+        let result = inference(db, func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "expected no diagnostics for stdlib suspend calls, got {:?}",
+            result.diagnostics
+        );
+
+        let fim = vlie_resolve::file_import_map(db, sf);
+        let view = vlie_def::ClassViewKey::of_file(db, sf.file_id(db));
+
+        // Check `DeepRecursiveFunction`'s bytecode constructor parameter directly:
+        // `suspend DeepRecursiveScope<T, R>.(T) -> R`.
+        let deep_recursive =
+            vlie_def::resolve_type_id_in_view(db, view, "kotlin", "DeepRecursiveFunction")
+                .expect("kotlin.DeepRecursiveFunction");
+        let ctor_idx = vlie_def::type_decl_in(db, view, deep_recursive)
+            .members(db)
+            .iter()
+            .find(|m| matches!(m.kind, vlie_def::MemberDeclKind::Constructor { .. }))
+            .expect("DeepRecursiveFunction constructor")
+            .member_index;
+        let ctor_params = member_parameters(db, &fim, deep_recursive, deep_recursive, ctor_idx)
+            .expect("DeepRecursiveFunction constructor parameters");
+        assert_eq!(ctor_params.types.len(), 1);
+        let TypeKind::Function {
+            receiver: Some(ctor_recv),
+            params: ctor_fn_params,
+            ret: ctor_ret,
+            suspend: true,
+        } = ctor_params.types[0].kind(db)
+        else {
+            panic!(
+                "expected suspend extension function type, got {:?}",
+                ctor_params.types[0].kind(db)
+            );
+        };
+        assert!(
+            matches!(
+                ctor_recv.kind(db),
+                TypeKind::Applied { base, .. }
+                    if base.fqn(db).class_path.last().map(|s| s.as_str())
+                        == Some("DeepRecursiveScope")
+            ),
+            "expected DeepRecursiveScope receiver, got {:?}",
+            ctor_recv.kind(db)
+        );
+        assert_eq!(
+            ctor_fn_params.len(),
+            1,
+            "receiver must stay separate from positional parameter T"
+        );
+        assert!(
+            matches!(
+                ctor_ret.kind(db),
+                TypeKind::TypeParam { owner, index: 1 } if *owner == deep_recursive
+            ),
+            "expected return type R (type param 1 of DeepRecursiveFunction), got {:?}",
+            ctor_ret.kind(db)
+        );
+
+        // Check each lambda expression's inferred type in source order:
+        // 1) `suspend { 42 }` -> `suspend () -> Int`
+        // 2) `sequence { yield(1) }` -> `suspend SequenceScope<Int>.() -> Unit`
+        // 3) `DeepRecursiveFunction<Int, Int> { n -> ... }` -> `suspend DeepRecursiveScope<Int, Int>.(Int) -> Int`
+        let mut lambdas: Vec<_> = body
+            .body
+            .exprs
+            .iter()
+            .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::Lambda { .. }))
+            .filter_map(|(expr, _)| {
+                let range = body.source_map.expr_map_back.get(expr)?.as_ref()?.range;
+                Some((range.start(), expr))
+            })
+            .collect();
+        lambdas.sort_by_key(|(start, _)| *start);
+        assert_eq!(lambdas.len(), 3, "expected 3 lambdas in fixture");
+
+        let printer = TypePrinter::new(db);
+        let lambda_tys: Vec<_> = lambdas
+            .into_iter()
+            .map(|(_, expr)| result.expr_types.get(expr).expect("lambda type"))
+            .collect();
+
+        // 1) plain suspend lambda
+        assert!(
+            matches!(
+                lambda_tys[0].kind(db),
+                TypeKind::Function {
+                    receiver: None,
+                    params,
+                    ret,
+                    suspend: true,
+                } if params.is_empty() && printer.display_type(*ret) == "Int"
+            ),
+            "expected suspend () -> Int, got {}",
+            printer.display_type(lambda_tys[0])
+        );
+
+        // 2) suspend extension lambda with no positional parameters
+        assert!(
+            matches!(
+                lambda_tys[1].kind(db),
+                TypeKind::Function {
+                    receiver: Some(recv),
+                    params,
+                    ret,
+                    suspend: true,
+                } if params.is_empty()
+                    && matches!(
+                        recv.kind(db),
+                        TypeKind::Applied { base, .. }
+                            if base.fqn(db).class_path.last().map(|s| s.as_str())
+                                == Some("SequenceScope")
+                    )
+                    && printer.display_type(*ret) == "Unit"
+            ),
+            "expected suspend SequenceScope<Int>.() -> Unit, got {}",
+            printer.display_type(lambda_tys[1])
+        );
+
+        // 3) suspend extension lambda with receiver and positional parameter
+        assert!(
+            matches!(
+                lambda_tys[2].kind(db),
+                TypeKind::Function {
+                    receiver: Some(recv),
+                    params,
+                    ret,
+                    suspend: true,
+                } if params.len() == 1
+                    && matches!(
+                        recv.kind(db),
+                        TypeKind::Applied { base, .. }
+                            if base.fqn(db).class_path.last().map(|s| s.as_str())
+                                == Some("DeepRecursiveScope")
+                    )
+                    && printer.display_type(*ret) == "Int"
+            ),
+            "expected suspend DeepRecursiveScope<Int, Int>.(Int) -> Int, got {}",
+            printer.display_type(lambda_tys[2])
+        );
+    }
+
+    /// A bytecode Kotlin class whose supertype argument is a `suspend`
+    /// function type (`abstract class S0 : Handler<suspend () -> Int>`,
+    /// `abstract class S2 : Handler<suspend (Int, Int) -> String>`,
+    /// `abstract class SExt : Handler<suspend Box.(Int) -> String>`) must
+    /// surface the substituted parameter as `TypeKind::Function { suspend: true, .. }`
+    /// with any extension receiver separate from positional parameters (REQ-2264).
+    #[test]
+    fn bytecode_supertype_suspend_function_type_arguments_surface_as_suspend_functions() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+            return;
+        };
+        let has_kotlinc = std::process::Command::new("kotlinc")
+            .arg("-version")
+            .output()
+            .is_ok_and(|out| out.status.success());
+        if vlie_common::testing::lacks("kotlinc", has_kotlinc) {
+            return;
+        }
+        let dir = tempfile::tempdir().expect("tempdir");
+        let lib_src = dir.path().join("Lib.kt");
+        let lib_jar = dir.path().join("lib.jar");
+        std::fs::write(
+            &lib_src,
+            "\
+package lib
+class Box(val value: Int)
+interface Handler<F> { fun on(f: F) }
+abstract class S0 : Handler<suspend () -> Int>
+abstract class S2 : Handler<suspend (Int, Int) -> String>
+abstract class SExt : Handler<suspend Box.(Int) -> String>
+",
+        )
+        .expect("write lib source");
+        let status = std::process::Command::new("kotlinc")
+            .arg("-d")
+            .arg(&lib_jar)
+            .arg(&lib_src)
+            .status()
+            .expect("invoke kotlinc");
+        assert!(status.success(), "kotlinc failed with {status}");
+
+        let source = "\
+import lib.S0
+import lib.S2
+import lib.SExt
+
+fun check(s0: S0, s2: S2, sext: SExt) {
+    5.let { s0.on { it + 1 } }
+    s2.on { a, b -> \"x\" + (a + b) }
+    sext.on { n -> \"x\" + (value + n) }
+}";
+        let (mut db, sf) = TestDb::single_kotlin(source);
+        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([
+            jdk.clone(),
+            content_hashed_jar_entry(stdlib),
+            content_hashed_jar_entry(lib_jar),
+        ]);
+        let cp = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(cp);
+        db.seal_workspace();
+
+        let db = db.db();
+        let func = func_loc(db, sf);
+        let body = vlie_hir::function_body(db, func);
+        let result = inference(db, func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "expected no diagnostics for bytecode supertype suspend lambdas, got {:?}",
+            result.diagnostics
+        );
+
+        let mut lambdas: Vec<_> = body
+            .body
+            .exprs
+            .iter()
+            .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::Lambda { .. }))
+            .filter_map(|(expr, _)| {
+                let range = body.source_map.expr_map_back.get(expr)?.as_ref()?.range;
+                Some((range.start(), expr))
+            })
+            .collect();
+        lambdas.sort_by_key(|(start, _)| *start);
+        // 0: outer `5.let { ... }`, 1: `s0.on { it + 1 }`, 2: `s2.on { a, b -> ... }`, 3: `sext.on { n -> ... }`
+        assert_eq!(lambdas.len(), 4, "expected 4 lambdas in fixture");
+        let printer = TypePrinter::new(db);
+        let ty = |idx: usize| result.expr_types.get(lambdas[idx].1).expect("lambda type");
+
+        assert!(
+            matches!(
+                ty(1).kind(db),
+                TypeKind::Function {
+                    receiver: None,
+                    params,
+                    ret,
+                    suspend: true,
+                } if params.is_empty() && printer.display_type(*ret) == "Int"
+            ),
+            "expected suspend () -> Int for S0, got {}",
+            printer.display_type(ty(1))
+        );
+        assert!(
+            matches!(
+                ty(2).kind(db),
+                TypeKind::Function {
+                    receiver: None,
+                    params,
+                    ret,
+                    suspend: true,
+                } if params.len() == 2 && printer.display_type(*ret) == "String"
+            ),
+            "expected suspend (Int, Int) -> String for S2, got {}",
+            printer.display_type(ty(2))
+        );
+        assert!(
+            matches!(
+                ty(3).kind(db),
+                TypeKind::Function {
+                    receiver: Some(recv),
+                    params,
+                    ret,
+                    suspend: true,
+                } if params.len() == 1
+                    && printer.display_type(*recv) == "Box"
+                    && printer.display_type(*ret) == "String"
+            ),
+            "expected suspend Box.(Int) -> String for SExt, got {}",
+            printer.display_type(ty(3))
         );
     }
 

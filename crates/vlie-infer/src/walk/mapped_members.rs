@@ -101,8 +101,8 @@ pub(super) fn takes_shape<'db>(
         .iter()
         .filter_map(|name| {
             let mut candidate = Candidate::of(ctx, name, site)?;
-            super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr, args);
-            Some(candidate)
+            super::kotlin_call::apply_expected_argument_mapping(ctx, &mut candidate, expr, args)
+                .then_some(candidate)
         })
-        .any(|c| c.takes_arity(args.len()) && super::func::potentially_applicable(ctx, &c, args))
+        .any(|c| super::func::potentially_applicable(ctx, &c, args))
 }

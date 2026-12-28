@@ -1,0 +1,62 @@
+# Builds the user guide, fails on a broken internal link and runs the guide's
+# verified commands against the `vlie` this commit builds. `ci.yml` and
+# `nightly.yml` call it; `release-publish.yml` publishes the site.
+name: User guide
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  guide:
+    name: Site and commands
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The job installs only the tools it runs; without this, `mise run` would
+    # first install every tool `mise.toml` lists.
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_EXEC_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - name: Install the site tools
+        run: mise install github:rust-lang/mdBook lychee
+      - name: Build the site and check its links
+        run: mise run guide-links
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build --locked -p vlie -p vlied -p vlie-xtask
+      - name: Install the JDK, Gradle and Maven
+        run: mise install java gradle maven
+      # Maven Central rate-limits shared runner addresses, so the builds read
+      # its Google-hosted mirror.
+      - name: Run the verified commands
+        run: |
+          cat > "$RUNNER_TEMP/maven-settings.xml" <<'XML'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>central-google</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          XML
+          export MAVEN_ARGS="--settings $RUNNER_TEMP/maven-settings.xml"
+          mise exec java gradle maven -- cargo xtask guide-test

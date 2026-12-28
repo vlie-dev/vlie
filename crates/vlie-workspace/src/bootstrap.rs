@@ -18,6 +18,8 @@ use vlie_salsa::{
 use vlie_vfs::{FileLanguage, Vfs};
 use walkdir::WalkDir;
 
+use crate::working_set::{RootModules, WorkingSet};
+
 mod layout;
 
 pub use layout::SourceLayout;
@@ -202,6 +204,13 @@ pub struct BootstrapReport {
     pub model_warning: Option<String>,
     /// How the scanned modules claim a source file, for one created later.
     pub layout: SourceLayout,
+    /// The working-set selection captured from this workspace root's validated
+    /// project model (`REQ-9907`).
+    pub working_set: WorkingSet,
+    /// Per-file module ownership recorded for this workspace root, preserving
+    /// explicit unclaimed catch-all membership (`None`) across overlapping
+    /// roots (`REQ-9907`).
+    pub file_modules: RootModules,
 }
 
 /// Detects the project, walks its source roots, interns every `.java`/`.kt` file into
@@ -311,12 +320,19 @@ pub struct WorkspaceScan {
     /// The directories the walk couldn't read, for a reason other than
     /// their absence: what lies under one is unknown, not gone.
     pub(crate) unread: Vec<PathBuf>,
+    /// The working-set selection captured from this root's validated model.
+    pub(crate) working_set: WorkingSet,
 }
 
 impl WorkspaceScan {
     /// Fingerprint of the project model used to discover these sources.
     pub fn model_fingerprint(&self) -> u64 {
         self.model_fingerprint
+    }
+
+    /// The working-set selection captured from this root's validated model.
+    pub fn working_set(&self) -> &WorkingSet {
+        &self.working_set
     }
 
     /// Every file and compilation view the scan read, as applying the scan
@@ -1022,6 +1038,7 @@ fn discover_modules(
             layout,
             copy_keepers,
             unread,
+            working_set: resolved.working_set,
         },
         files,
     }
@@ -1172,6 +1189,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         mut layout,
         copy_keepers,
         unread: _,
+        working_set,
     } = scan;
     // A file read again later, for a change on disk or a closed editor
     // buffer, decodes as the scan read it (REQ-8268), and one that arrives
@@ -1349,13 +1367,20 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         .module_assignments()
         .map(|ma| ma.by_file(db).clone())
         .unwrap_or_default();
+    let mut root_modules: FxHashMap<FileId, Option<smol_str::SmolStr>> = file_ids
+        .iter()
+        .copied()
+        .map(|file_id| (file_id, None))
+        .collect();
     for (path, id) in &path_modules {
         if let Some(file_id) = resolve_id(vfs, path) {
             assignments.insert(file_id, id.clone());
+            root_modules.insert(file_id, Some(id.clone()));
         }
     }
     for (view, compilation) in &view_compilations {
         assignments.insert(*view, compilation.module.clone());
+        root_modules.insert(*view, Some(compilation.module.clone()));
     }
 
     let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
@@ -1468,6 +1493,8 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
             files_indexed: file_ids,
             model_warning,
             layout,
+            working_set,
+            file_modules: RootModules::from_map(root_modules),
         },
         interned_by_id,
     )
@@ -1747,9 +1774,9 @@ impl ClasspathScan {
         jars: Vec<JarEntry>,
         warnings: Vec<ClasspathWarning>,
         workspace_roots: &[PathBuf],
+        shared_cache_dir: &Path,
     ) -> Self {
-        if let Err(error) = vlie_stubs::record_archives(&vlie_stubs::default_cache_dir(None), &jars)
-        {
+        if let Err(error) = vlie_stubs::record_archives(shared_cache_dir, &jars) {
             tracing::warn!(%error, "shared classpath cache unavailable");
         }
         let valid: Vec<_> = jars.iter().map(|j| j.hash).collect();
@@ -1958,7 +1985,12 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
             add_archive(patch, hash, None);
         }
     }
-    ClasspathScan::reconciled(jars, warnings, workspace_roots)
+    ClasspathScan::reconciled(
+        jars,
+        warnings,
+        workspace_roots,
+        &vlie_stubs::default_cache_dir(None),
+    )
 }
 
 /// The javac options `args` state for a compilation of the build module in
@@ -2598,7 +2630,7 @@ fn synced_modules(
             }
             let mut roots: Vec<ModuleRoot> = Vec::new();
             for r in m.source_roots.iter().filter(|r| r.language.is_some()) {
-                let path = workspace_root.join(&r.path);
+                let path = vlie_common::join_path(workspace_root, Path::new(&r.path));
                 let mut listing = derived
                     .iter()
                     .filter(|c| c.source_roots.contains(&r.path))
@@ -2655,7 +2687,8 @@ fn synced_modules(
                     })
                     .collect::<BTreeMap<_, _>>(),
             );
-            let module_dir = workspace_root.join(m.path.as_deref().unwrap_or(""));
+            let module_dir =
+                vlie_common::join_path(workspace_root, Path::new(m.path.as_deref().unwrap_or("")));
             let compilations: BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation> = derived
                 .iter()
                 .map(|c| {
@@ -2829,7 +2862,8 @@ fn synced_modules(
                     let modular = gradle
                         && c.source_roots.iter().any(|r| {
                             overlay_file_exists(
-                                &workspace_root.join(r).join("module-info.java"),
+                                &vlie_common::join_path(workspace_root, Path::new(r))
+                                    .join("module-info.java"),
                                 overlay,
                             )
                         });
@@ -3184,7 +3218,7 @@ fn resolve_convention_modules(
                         .collect();
                     let module_canon = Vfs::canonical_path(&m.path);
                     for &(dir, compilation) in CONVENTION_SOURCE_DIRS {
-                        let candidate_canon = module_canon.join(dir);
+                        let candidate_canon = vlie_common::join_path(&module_canon, Path::new(dir));
                         if !existing.contains(&candidate_canon)
                             && overlay
                                 .files
@@ -3192,7 +3226,10 @@ fn resolve_convention_modules(
                                 .any(|path| path.starts_with(&candidate_canon))
                         {
                             existing.insert(candidate_canon);
-                            roots.push(ModuleRoot::new(m.path.join(dir), Some(compilation)));
+                            roots.push(ModuleRoot::new(
+                                vlie_common::join_path(&m.path, Path::new(dir)),
+                                Some(compilation),
+                            ));
                         }
                     }
                 }
@@ -3279,6 +3316,8 @@ pub(crate) struct ResolvedModules {
     pub(crate) workspace_descriptor: Option<PathBuf>,
     /// What reading the synced model warned of.
     pub(crate) model_warning: Option<String>,
+    /// The working-set selection captured from the validated model.
+    pub(crate) working_set: WorkingSet,
 }
 
 pub(crate) fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
@@ -3299,6 +3338,10 @@ fn resolve_modules_with_overlay(
     overlay: Option<&VirtualRefOverlay<'_>>,
 ) -> ResolvedModules {
     let SyncedModel { config, warning } = synced_model(workspace_root);
+    let working_set = config
+        .as_ref()
+        .map(WorkingSet::from_config)
+        .unwrap_or_default();
     let unsynced = config.is_none();
     let workspace_descriptor = config.as_ref().map_or_else(
         || build_descriptor(workspace_root),
@@ -3307,7 +3350,12 @@ fn resolve_modules_with_overlay(
                 workspace_root,
                 config.build_system.as_deref(),
             )
-            .or_else(|| Some(workspace_root.join(".vlie/project.json")))
+            .or_else(|| {
+                Some(vlie_common::join_path(
+                    workspace_root,
+                    Path::new(".vlie/project.json"),
+                ))
+            })
         },
     );
     let conventions = vlie_project::detect_project(workspace_root);
@@ -3350,6 +3398,7 @@ fn resolve_modules_with_overlay(
         synced_root_count,
         workspace_descriptor,
         model_warning: warning,
+        working_set,
     }
 }
 
@@ -3521,6 +3570,7 @@ mod tests {
         use vlie_store::{Store, Table};
         let root = tempfile::tempdir().unwrap();
         let jar = root.path().join("dependency.jar");
+        let shared_cache_dir = root.path().join("shared-cache");
         let apply = |bytes: &[u8]| {
             std::fs::write(&jar, bytes).unwrap();
             let hash = compute_file_hash(&jar);
@@ -3531,15 +3581,16 @@ mod tests {
                     vec![JarEntry::new(jar.clone(), hash)],
                     Vec::new(),
                     &[root.path().into()],
+                    &shared_cache_dir,
                 ),
             );
             assert!(warnings.is_empty());
             hash
         };
-        // Include the unique directory in the input so other tests cannot
-        // hold a second registration for this content in the shared store.
-        let old = apply(format!("{jar:?}a").as_bytes());
-        let store = Store::shared(&vlie_stubs::default_cache_dir(None)).unwrap();
+        // The fixture owns both the archive and its shared cache, so a peer's
+        // write lock cannot turn reconciliation into a read-only scan.
+        let old = apply(b"archive a");
+        let store = Store::shared(&shared_cache_dir).unwrap();
         let key = vlie_store::archive_key(&old, "p/A.class");
         store
             .write(|w| {
@@ -3562,7 +3613,7 @@ mod tests {
             )
         };
         assert_eq!(present(), [Table::DeclIndex.bit(), Table::Stubs.bit()]);
-        assert_ne!(apply(format!("{jar:?}b").as_bytes()), old);
+        assert_ne!(apply(b"archive b"), old);
         assert_eq!(present(), [0, 0]);
     }
 
@@ -3682,6 +3733,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -4155,6 +4207,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -4235,6 +4288,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -4337,6 +4391,7 @@ mod tests {
                     declared_java_module: None,
                     coordinates: None,
                     exported_classpath: Vec::new(),
+                    exported_classpath_incomplete: false,
                     unresolved_dependencies: Vec::new(),
                 }],
             };
@@ -4464,6 +4519,7 @@ mod tests {
                     declared_java_module: None,
                     coordinates: None,
                     exported_classpath: Vec::new(),
+                    exported_classpath_incomplete: false,
                     unresolved_dependencies: Vec::new(),
                 }],
             };
@@ -4587,6 +4643,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let config = vlie_project::ProjectConfig {
@@ -4680,6 +4737,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }]);
         vlie_project::write_project_config(tmp.path(), &config).unwrap();
@@ -4738,6 +4796,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }]);
         vlie_project::write_project_config(tmp.path(), &config).unwrap();
@@ -4805,6 +4864,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let mut db = VlieDatabase::new();
@@ -4892,6 +4952,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
@@ -5028,6 +5089,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
@@ -5151,6 +5213,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let mut config = project(vec![module]);
@@ -5221,6 +5284,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         vlie_project::write_project_config(
@@ -5290,6 +5354,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let mut config = project(vec![
@@ -5361,6 +5426,7 @@ mod tests {
                     declared_java_module: None,
                     coordinates: None,
                     exported_classpath: Vec::new(),
+                    exported_classpath_incomplete: false,
                     unresolved_dependencies: Vec::new(),
                 }],
             };
@@ -5449,6 +5515,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -5534,6 +5601,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -5933,6 +6001,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }
     }
@@ -6170,6 +6239,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
 
@@ -6297,6 +6367,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let j6 = vlie_project::ModuleConfig {
@@ -6322,6 +6393,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let engine = vlie_project::ModuleConfig {
@@ -6343,6 +6415,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
 
@@ -6470,6 +6543,7 @@ mod tests {
         let mod_with_deps = |id: &str, deps: Vec<vlie_project::sync::DependencyConfig>| {
             vlie_project::ModuleConfig {
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
                 dependency_refs: Vec::new(),
                 id: id.to_string(),
@@ -6555,6 +6629,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }
     }

@@ -2,7 +2,7 @@
 id: SPC-0780
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [
     REQ-0511,
@@ -50,10 +50,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                               |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Live**                                                                                                                                                                                                                                            |
-| Owning crates / modules | `vlie-common::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `tests.rs`), `vlie-analysis` (`suppression.rs`, `driver.rs`), `vlie-lsp::diagnostics`, `crates/vlied/src/output.rs` |
+| Field                   | Value                                                                                                                                                                                                                                                                       |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Live**                                                                                                                                                                                                                                                                    |
+| Owning crates / modules | `vlie-common::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `suppression_index.rs`, `tests.rs`), `vlie-analysis` (`suppression.rs`, `driver.rs`), `vlie-lsp::diagnostics`, `crates/vlied/src/output.rs` |
 
 The `<Lang><MM><NNN>` code format, theme numbering (`Category` /
 `ThemeKind`), single-source `diagnostics!` descriptor table, severity
@@ -121,16 +121,16 @@ the subject used for configuration. By default,
 with `theme = ...` while preserving the original identifier (`REQ-3416`,
 `REQ-9202`). The `themes!` table defines the following bands.
 
-| `MM` band                      | `ThemeKind`                          | Defined themes in `Category::ALL`                                        | Purpose                                                                                                   |
-| ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| `00`–`33` (`34`–`39` reserved) | `CompilerRule`                       | 34 themes (`00-lexical` through `33-compilation`)                        | Mirrors `javac` or `kotlinc` errors and warnings                                                          |
-| `40`–`49`                      | `Advisory`                           | 10 themes (`40-equality-and-comparison` through `49-exception-handling`) | Probable bugs                                                                                             |
-| `50`–`54` (`55`–`59` reserved) | `Advisory`                           | 5 themes (`50-unused-code` through `54-simplifiable-library-calls`)      | Redundancy and simplification                                                                             |
-| `60`–`64` (`65`–`69` reserved) | `Advisory`                           | 5 themes (`60-naming-conventions` through `64-idiomatic-library-calls`)  | Style and idioms                                                                                          |
-| `70`–`74` (`75`–`79` reserved) | `Advisory`                           | 5 themes (`70-performance` through `74-security`)                        | Performance, concurrency, resources, serialization, and security                                          |
-| `80`–`83` (`84`–`89` reserved) | `Advisory`                           | 4 themes (`80-legacy-api-migration` through `83-design`)                 | API usage, migration, documentation comments, and design                                                  |
-| `90`–`99`                      | `None` (`Category::Internal`)        | Not in `Category::ALL` (`J90001`, `K90001`, `J90002`, `K90002`)          | Internal Vlie failures surfaced on recovered stage or unit panics and depth-limit truncation (`REQ-9888`) |
-| —                              | `None` (`Category::Custom(SmolStr)`) | Not in `Category::ALL`                                                   | Placeholder for extension rule categories; unused by built-in diagnostics (`REQ-3411`)                    |
+| `MM` band                      | `ThemeKind`                          | Defined themes in `Category::ALL`                                        | Purpose                                                                                                                                        |
+| ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `00`–`33` (`34`–`39` reserved) | `CompilerRule`                       | 34 themes (`00-lexical` through `33-compilation`)                        | Mirrors `javac` or `kotlinc` errors and warnings                                                                                               |
+| `40`–`49`                      | `Advisory`                           | 10 themes (`40-equality-and-comparison` through `49-exception-handling`) | Probable bugs                                                                                                                                  |
+| `50`–`54` (`55`–`59` reserved) | `Advisory`                           | 5 themes (`50-unused-code` through `54-simplifiable-library-calls`)      | Redundancy and simplification                                                                                                                  |
+| `60`–`64` (`65`–`69` reserved) | `Advisory`                           | 5 themes (`60-naming-conventions` through `64-idiomatic-library-calls`)  | Style and idioms                                                                                                                               |
+| `70`–`74` (`75`–`79` reserved) | `Advisory`                           | 5 themes (`70-performance` through `74-security`)                        | Performance, concurrency, resources, serialization, and security                                                                               |
+| `80`–`83` (`84`–`89` reserved) | `Advisory`                           | 4 themes (`80-legacy-api-migration` through `83-design`)                 | API usage, migration, documentation comments, and design                                                                                       |
+| `90`–`99`                      | `None` (`Category::Internal`)        | Not in `Category::ALL` (`J90001`, `K90001`, `J90002`, `K90002`)          | Internal Vlie failures surfaced on recovered stage or unit panics, unsettled constraint incorporation, and depth-limit truncation (`REQ-9888`) |
+| —                              | `None` (`Category::Custom(SmolStr)`) | Not in `Category::ALL`                                                   | Placeholder for extension rule categories; unused by built-in diagnostics (`REQ-3411`)                                                         |
 
 A numbered theme holds either compiler rules (`00`–`39`) or advisories
 (`40`–`89`), with the compilation theme `33` also holding Vlie-only
@@ -198,16 +198,23 @@ table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
   `level = Warning => Error @ "Feature"` declares a `LevelRule::Gated`
   level), optional `tag` (`Unnecessary` or `Deprecated`), optional
   `lint` category with an optional `mandatory` marker, optional
-  `default = off`, optional `doclint` group, and optional `stage`
-  (`JavacStage`).
+  `default = off`, optional `doclint` group, optional `stage`
+  (`JavacStage`), and optional `suppress = [Tool: "name", ...]`
+  (`SuppressionTool`, `SuppressionName`).
 - `diagnostics!` generates `DiagnosticKind::ALL`, `code`, `name` (the
   Rust variant identifier), `message`, `level_rule`, `counterpart`,
   `enabled_by_default`, `mandatory_javac_warning`, `doclint_group`,
-  `tag`, `javac_lint`, and `javac_stage`.
+  `tag`, `javac_lint`, `javac_stage`, `suppression_names`, and
+  `vlie_suppression_name`.
+- `crates/vlie-common/src/diagnostics/suppression_index.rs` builds a
+  static `LazyLock` reverse index (`SuppressionIndex`) from
+  `DiagnosticKind::ALL` on first lookup so files without suppressions do
+  no work.
 - `crates/vlie-common/src/diagnostics/meta/mod.rs` provides derived
   methods (`category`, `language`, `default_severity`, `level`,
   `configurable`, `configurable_at`, `suppressed_by_code`,
-  `suppressed_by_lint_or_code`, `suppressed_by_kotlinc_or_code`).
+  `suppressed_by_lint_or_code`, `suppressed_by_kotlinc_or_code`,
+  `suppressed_by_comment`, `suppressed_by_android_lint`).
 - Unit tests in `crates/vlie-common/src/diagnostics/tests.rs` enforce
   that every descriptor states every field with a non-empty,
   language-appropriate counterpart, code uniqueness, theme/language
@@ -217,8 +224,11 @@ table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
   mirrors, Java warning lint-category requirements, default state,
   mandatory and doclint agreement with `javac`, that no Kotlin
   counterpart names a retired K1 diagnostic (`REQ-7710`), that every
-  gated level names a known Kotlin feature, and the 999-code-per-theme
-  ceiling.
+  gated level names a known Kotlin feature, that every declared
+  suppression name is non-empty ASCII without whitespace or commas, does
+  not collide with a Vlie code, javac lint category, or kotlinc name of
+  a different kind, and resolves through `SuppressionIndex`, and the
+  999-code-per-theme ceiling.
 
 Catalog cards in the Java and Kotlin theme specifications follow a
 uniform contract:
@@ -337,12 +347,18 @@ parameter and from inference for the property of a Java getter
   navigation cost outweighs independent toggling, or if compilers merge
   two conditions into one rule.
 - Inline suppression (`SPC-0240`) matches Vlie codes exactly in Java
-  `@SuppressWarnings`, Kotlin `@Suppress`, and `// noinspection`
-  (`REQ-3412`). Java annotations also match the descriptor's javac lint
-  category subject to the category exceptions (`REQ-3434`). Kotlin
-  annotations also match `Counterpart::Kotlinc` names ignoring ASCII
-  case (`REQ-3427`). These matches require a configurable per-file base
-  level (`REQ-3425`).
+  `@SuppressWarnings`, Kotlin `@Suppress`, `@SuppressLint`, and
+  `// noinspection` (`REQ-3412`). Java annotations also match the
+  descriptor's javac lint category subject to the category exceptions
+  (`REQ-3434`), `"all"` for configurable `vlie_only` diagnostics, and
+  declared suppression names and tool forms case-sensitively
+  (`REQ-7140`). Kotlin annotations also match `Counterpart::Kotlinc`
+  names ignoring ASCII case (`REQ-3427`), `"all"` for configurable
+  `vlie_only` diagnostics, and declared suppression names and tool forms
+  case-sensitively. `@SuppressLint` matches Vlie codes and declared
+  `AndroidLint` names, and `// noinspection` matches Vlie codes and
+  declared `Vlie` or `AndroidLint` names. These matches require a
+  configurable per-file base level (`REQ-3425`).
 
 ### Corpus coverage tracking
 

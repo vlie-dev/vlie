@@ -72,6 +72,10 @@ shellcheck = "0.11.0"
 # CI's Markdown lint job installs the same two versions.
 "npm:markdownlint-cli2" = "0.24.2"
 "npm:prettier" = "3.10.2"
+# The user guide's site generator and the check of its internal links. The
+# GitHub backend, because the registry one has no mdBook for arm64 Linux.
+"github:rust-lang/mdBook" = "0.5.4"
+lychee = "0.24.1"
 # The manifest fuzz job and local reproduction use this release.
 "cargo:cargo-fuzz" = "0.13.1"
 
@@ -209,6 +213,25 @@ description = "Format all Markdown files with prettier"
 [tasks.fmt-md-check]
 run = "prettier --check '**/*.md'"
 description = "Check Markdown formatting without modifying files"
+
+[tasks.guide-build]
+run = "mdbook build guide"
+description = "Build the user guide into target/guide"
+
+# Offline, so only links within the site are checked; `--root-dir` resolves the
+# absolute ones against the built site.
+[tasks.guide-links]
+depends = ["guide-build"]
+run = 'lychee --offline --include-fragments --no-progress --root-dir "$PWD/target/guide" target/guide'
+description = "Fail on a broken internal link in the built user guide"
+
+[tasks.guide-test]
+run = ["cargo build --bin vlie --bin vlied", "cargo xtask guide-test"]
+description = "Run the user guide's verified commands on a Maven and a Gradle project"
+
+[tasks.guide]
+depends = ["guide-links", "guide-test"]
+description = "Run every check the user guide's CI job runs"
 
 [tasks.corpus-download]
 run = "cargo xtask corpus download all"

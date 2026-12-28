@@ -69,7 +69,7 @@ pub(super) fn literal_receivers_by_shape<'db>(
 }
 
 fn scope_of<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> ScopeIdx<'db> {
-    let scopes = ctx.scopes();
+    let scopes = &ctx.bwsm.scopes;
     scopes
         .expr_scopes
         .get(&expr)
@@ -91,12 +91,20 @@ pub(super) fn on_literal_receiver<'db>(
         if let Some(result) = on_receivers(ctx, call, vec![receiver], fallback) {
             return Some(result);
         }
-        if fallback == ArityFallback::Refused
-            && let Some((name, result)) =
-                super::extension::type_extension_call(ctx, call, receiver, true)
-        {
-            super::call::record_call_resolution(ctx, call.expr_id, &name);
-            return Some(result);
+        if fallback == ArityFallback::Refused {
+            let names = super::extension::call_names(ctx, call, receiver, fallback);
+            if let Some(result) =
+                super::invoke::extension_property_call(ctx, call, Some(receiver), &names, false)
+            {
+                return Some(result);
+            }
+            if !names.is_empty()
+                && let Some((name, result)) =
+                    super::extension::type_extension_call(ctx, call, receiver, true)
+            {
+                super::call::record_call_resolution(ctx, call.expr_id, &name);
+                return Some(result);
+            }
         }
     }
     None
@@ -216,7 +224,7 @@ fn nearer_extensions<'db>(
 
 /// The candidates of the bare call `expr` to `name` with `args`, before the
 /// types of its lambda arguments are known: those of the nearest layer that
-/// has one the call can invoke by the number and shape of its arguments.
+/// has one the call can invoke by the mapped shape of its arguments.
 pub(super) fn candidates_by_shape<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -343,7 +351,7 @@ fn in_scope<'db>(
         name,
         ctx.expr_position(expr),
         vlie_resolve::Namespace::Value,
-        &crate::InferredSupertypes,
+        &ctx.resolution_facts(),
         accepts,
     )
 }
@@ -366,7 +374,7 @@ fn in_call_scope<'db>(
         call.method_name,
         ctx.expr_position(call.expr_id),
         vlie_resolve::Namespace::Both,
-        &crate::InferredSupertypes,
+        &ctx.resolution_facts(),
         accepts,
     )
 }
@@ -469,44 +477,14 @@ fn map_candidate_for_shape<'db>(
     mut candidate: Candidate<'db>,
 ) -> Option<Candidate<'db>> {
     if !super::flow::is_java(ctx) {
-        if !super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, call, args) {
+        if !super::kotlin_call::apply_expected_argument_mapping(ctx, &mut candidate, call, args) {
             return None;
         }
         if candidate.kotlin_mapping.is_some() {
             return Some(candidate);
         }
     }
-    takes_count(ctx, call, &candidate, args.len()).then_some(candidate)
-}
-
-/// Whether the call `call` can give `candidate` its `count` arguments, fewer
-/// than it has parameters where some of those have default values. Where the
-/// names and defaults of its parameters are known, each argument must map to
-/// one of them.
-fn takes_count<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    candidate: &Candidate<'db>,
-    count: usize,
-) -> bool {
-    if let Some(mapping) = argument_mapping(ctx, call, candidate, count) {
-        return mapping.is_some();
-    }
-    candidate.takes_arity(count)
-        || (count < candidate.params.len()
-            && super::kotlin_call::required_parameters(ctx, &candidate.name)
-                .is_some_and(|required| required <= count))
-}
-
-/// [`super::kotlin_call::kt_argument_mapping`] of the `count` arguments of `call`.
-fn argument_mapping<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    candidate: &Candidate<'db>,
-    count: usize,
-) -> Option<Option<Vec<Option<usize>>>> {
-    let arg_names = super::call::call_arg_names(ctx, call);
-    super::kotlin_call::kt_argument_mapping(ctx, call, &candidate.name, &arg_names, count)
+    candidate.takes_arity(args.len()).then_some(candidate)
 }
 
 /// Whether the bare call `call` can invoke `name`.
@@ -534,8 +512,7 @@ fn is_applicable<'db>(
                 .into_iter()
                 .any(|actual| super::extension::receiver_accepts(ctx, formal, actual))
         });
-        return receiver_supplied
-            && super::call::local_accepts(ctx, *binding, params, call.expr_id, call.arg_tys);
+        return receiver_supplied && super::call::local_accepts(ctx, *binding, params, call);
     }
     let candidates = candidates_for_bare(ctx, call.expr_id, name);
     if candidates.is_empty() {
