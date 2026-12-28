@@ -171,18 +171,12 @@ impl Store {
         let mut taken = wanted.clone();
         let mut gone = Vec::new();
         let mut iter = self.meta.prefix_iter(txn, &prefix)?;
-        while let Some((key, content)) = self.step_iter(&mut iter)? {
-            let (Some(identity), Some(content)) = self.read_mapped(|| {
-                (
-                    key.last_chunk::<16>().copied(),
-                    content.first_chunk::<16>().copied(),
-                )
-            })?
-            else {
+        while let Some((key, content)) = self.step_prefix(&mut iter)? {
+            let Some(identity) = self.last_chunk_16(key)? else {
                 continue;
             };
             match wanted.get(&identity) {
-                Some(held) if *held == content => {
+                Some(held) if self.mapped_eq(content, held)? => {
                     taken.remove(&identity);
                 }
                 Some(_) => {}
@@ -221,8 +215,8 @@ impl Store {
     pub(crate) fn checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut checkouts = Vec::new();
         let mut iter = self.meta.prefix_iter(txn, META_CHECKOUT)?;
-        while let Some((key, _)) = self.step_iter(&mut iter)? {
-            checkouts.extend(self.read_mapped(|| key.last_chunk::<16>().copied())?);
+        while let Some((key, _)) = self.step_prefix(&mut iter)? {
+            checkouts.extend(self.last_chunk_16(key)?);
         }
         Ok(checkouts)
     }

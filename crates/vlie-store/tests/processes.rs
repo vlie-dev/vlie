@@ -740,6 +740,9 @@ fn child_truncate() {
             std::thread::scope(|scope| {
                 for _ in 0..READERS {
                     scope.spawn(|| {
+                        round_store
+                            .scan_reclaim_for_test(Duration::from_secs(365 * 24 * 60 * 60))
+                            .unwrap();
                         ready.wait();
                         while !round_store.is_corrupt() {
                             let _ = round_store

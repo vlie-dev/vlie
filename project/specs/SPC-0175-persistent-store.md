@@ -30,7 +30,7 @@ states:
 | Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `open.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                                                |
+| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `open.rs`, `read.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                                     |
 | Related crates       | `vlie-def` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `portable.rs`, `usages.rs`), `vlie-resolve` (`word_filter.rs`, `subtype_edges.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
@@ -38,10 +38,10 @@ states:
 This specification defines Vlie's persistent LMDB store (`vlie-store`)
 and the per-file index persistence layer (`vlie-def::persist`): database
 layout, framing and checksums, multi-version key prefixing, crash
-atomicity, cross-process concurrency, and validated in-place reads of
-archived values. The Salsa dependency graph, CSTs, HIR bodies, and
-inference results are never persisted. Library stub cache eviction and
-archive prefetching are specified in SPC-0170.
+atomicity, cross-process concurrency, and validated reads of archived
+values. The Salsa dependency graph, CSTs, HIR bodies, and inference
+results are never persisted. Library stub cache eviction and archive
+prefetching are specified in SPC-0170.
 
 ## Boundary
 
@@ -245,19 +245,19 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   query results; library archive inputs use `Durability::HIGH` while
   workspace files use lower durability so workspace edits never
   revalidate library-only queries.
-- **Mapped reads** use unaligned `rkyv` archives because LMDB places
+- **Archived reads** use unaligned `rkyv` archives because LMDB places
   values after variable-length keys. `with_archived` reads both the
   persisted handle and current content hash as Salsa dependencies. It
   requires a known matching hash and the table bit. The key of a path
   table comes from the file's current path and compilation, so a file
   that moves or changes its compilation reads nothing stored for what it
-  was. `Store::access` and `with_archived` validate the mapped bytes
-  with `bytecheck`, including range ordering. Their callbacks finish
-  before the read transaction ends. Only owned names and coordinates
-  cross into Salsa constructors. `stored` and `Store::get` deserialize
-  on demand for callers that require owned values, and `stored` adopts
-  the value to the current file: its ID, and the name of an implicit
-  class.
+  was. `Store::access` and `with_archived` copy the payload out of the
+  mapping, verify its checksum, and validate the owned copy with
+  `bytecheck`, including range ordering. Their callbacks finish before
+  the read transaction ends. Only owned names and coordinates cross into
+  Salsa constructors. `stored` and `Store::get` deserialize on demand
+  for callers that require owned values, and `stored` adopts the value
+  to the current file: its ID, and the name of an implicit class.
 - **Batched atomic write-back (`persist`)**: After probing the current
   keys with `present_masks`, `persist` encodes only missing or
   non-current entries (checking `I::is_current` when
@@ -382,21 +382,22 @@ eviction.
   the jump), metadata extent check (`Env::info`), and mapped-slice copy
   so a `SIGBUS` during a read aborts immediately without substituting a
   zero page. `Store::get_with`, `Store::get_each_with`, `Store::access`,
-  and reclaim claim retirement copy and verify payloads into a heap
-  buffer inside the trampoline before invoking caller callbacks, so
-  callbacks never fault on mapped pages or trigger process-wide
-  zero-page substitution over live B-tree pages. Linux and macOS
-  identify the LMDB mapping by device, inode and size at open and after
-  resizing. For a fault inside that range outside a `sigsetjmp` frame
-  (such as opening a read transaction or a write transaction), the
-  handler substitutes a zero page and records the fault so locks and
-  destructors run to completion; `Store::read` re-checks the file extent
-  immediately after opening a read transaction so a zeroed meta page
-  never reaches a lookup. Write transactions cannot jump across LMDB's
-  writer mutex, so a truncation racing an active write mutation can
-  still abort inside LMDB. Other faults pass to the preceding handler.
-  Without a known mapping range, only the C probe catches faults.
-  Non-Unix builds use extent, checksum and archive checks.
+  and reclaim claim retirement copy mapped payloads into a heap buffer
+  inside the trampoline and verify their checksums on the copy after the
+  trampoline returns, before invoking caller callbacks, so callbacks
+  never fault on mapped pages or trigger process-wide zero-page
+  substitution over live B-tree pages. Linux and macOS identify the LMDB
+  mapping by device, inode and size at open and after resizing. For a
+  fault inside that range outside a `sigsetjmp` frame (such as opening a
+  read transaction or a write transaction), the handler substitutes a
+  zero page and records the fault so locks and destructors run to
+  completion; `Store::read` re-checks the file extent immediately after
+  opening a read transaction so a zeroed meta page never reaches a
+  lookup. Write transactions cannot jump across LMDB's writer mutex, so
+  a truncation racing an active write mutation can still abort inside
+  LMDB. Other faults pass to the preceding handler. Without a known
+  mapping range, only the C probe catches faults. Non-Unix builds use
+  extent, checksum and archive checks.
 - **Map growth**: An `RwLock` (`gate`) coordinates transactions within a
   process (shared lock for `read`/`try_write`, exclusive lock for `grow`
   and `adopt_map_size`). On `MdbError::MapFull`, `Store::write` doubles

@@ -12,7 +12,8 @@ use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use rustc_hash::FxHashSet;
 
-use crate::{Store, StoreError, Table, frame, unframe_copy};
+use crate::read::unframe_copy;
+use crate::{Store, StoreError, Table, frame};
 
 /// The meta key prefix of a classpath location's content: the location's
 /// 16-byte identity, then the content hash it held when last scanned.

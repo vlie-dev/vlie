@@ -258,8 +258,8 @@ impl Store {
     fn gone_checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut gone = Vec::new();
         let mut iter = self.meta.prefix_iter(txn, META_CHECKOUT)?;
-        while let Some((key, record)) = self.step_iter(&mut iter)? {
-            let id = self.read_mapped(|| key.last_chunk::<16>().copied())?;
+        while let Some((key, record)) = self.step_prefix(&mut iter)? {
+            let id = self.last_chunk_16(key)?;
             let record = self.copy_mapped(record)?;
             if let Some(id) = id
                 && gone_since(&record).is_some()
@@ -299,10 +299,8 @@ impl Store {
         let checkouts = self.checkouts(txn)?;
         let mut touched = FxHashMap::default();
         let mut touch_iter = self.meta.prefix_iter(txn, META_TOUCH)?;
-        while let Some((key, at)) = self.step_iter(&mut touch_iter)? {
-            if let (Some(content), Some(at)) =
-                self.read_mapped(|| (key.last_chunk::<16>().copied(), time(at)))?
-            {
+        while let Some((key, at)) = self.step_prefix(&mut touch_iter)? {
+            if let (Some(content), Some(at)) = (self.last_chunk_16(key)?, self.read_u64_le(at)?) {
                 touched.insert(content, at);
             }
         }
@@ -315,7 +313,7 @@ impl Store {
             // no other payload page.
             let keys = self.tables[table.index()].remap_data_type::<DecodeIgnore>();
             let mut key_iter = keys.iter(txn)?;
-            while let Some((key, ())) = self.step_iter(&mut key_iter)? {
+            while let Some(key) = self.step_keys(&mut key_iter)? {
                 let key = self.copy_mapped(key)?;
                 let Some((held, content)) = key
                     .get(VERSION_LEN..)
@@ -449,13 +447,9 @@ impl Store {
     fn live(&self, txn: &RoTxn<'_>) -> Result<Live, StoreError> {
         let mut live = Live::default();
         let mut iter = self.meta.prefix_iter(txn, META_REFERENCE)?;
-        while let Some((key, content)) = self.step_iter(&mut iter)? {
-            let (Some(identity), Some(content)) = self.read_mapped(|| {
-                (
-                    key.last_chunk::<16>().copied(),
-                    content.first_chunk::<16>().copied(),
-                )
-            })?
+        while let Some((key, content)) = self.step_prefix(&mut iter)? {
+            let (Some(identity), Some(content)) =
+                (self.last_chunk_16(key)?, self.first_chunk_16(content)?)
             else {
                 continue;
             };
