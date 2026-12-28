@@ -2294,7 +2294,7 @@ pub(super) fn let_binding_type<'db>(
             {
                 // A `var` declares the upward projection of its initializer's
                 // type (JLS 14.4.1), so no capture names a variable's type.
-                InferTy::Resolved(super::resolve::upward_projection(ctx.db, t))
+                InferTy::Resolved(super::resolve::upward_projection(ctx.db, ctx.view, t))
             } else if matches!(
                 i,
                 InferTy::IntLiteral

@@ -1821,7 +1821,7 @@ pub(super) fn diagnose_call_application<'db>(
         let uncaptured = arguments_stay_uncaptured(ctx, &single.name);
         for (i, (arg, param)) in arg_types.iter().zip(params.iter()).enumerate() {
             let checked = if uncaptured {
-                super::resolve::upward_projection(ctx.db, *arg)
+                super::resolve::upward_projection(ctx.db, ctx.view, *arg)
             } else {
                 captured_argument(ctx, *arg, *param, i)
             };
@@ -2697,7 +2697,7 @@ pub(super) fn is_applicable<'db>(
             continue;
         }
         let arg = if uncaptured {
-            super::resolve::upward_projection(db, arg)
+            super::resolve::upward_projection(db, ctx.view, arg)
         } else {
             captured_argument(ctx, arg, param, index)
         };

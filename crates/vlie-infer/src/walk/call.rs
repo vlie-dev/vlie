@@ -6701,7 +6701,7 @@ pub(super) fn retype_and_record_poly_argument<'db>(
     let t = retype_poly_argument(ctx, arg_id, target)?;
     if !matches!(ctx.bwsm.body.exprs[arg_id], Expr::If { .. }) {
         if super::flow::is_java(ctx) {
-            let recorded = super::resolve::project_invocation_captures(ctx.db, t);
+            let recorded = super::resolve::project_invocation_captures(ctx.db, ctx.view, t);
             ctx.in_progress
                 .record_expr(arg_id, InferTy::Resolved(recorded));
         } else if !t.has_transient_capture(ctx.db) {
