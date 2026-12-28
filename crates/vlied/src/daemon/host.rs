@@ -1137,7 +1137,6 @@ mod tests {
         let host = Arc::new(host);
         let busy = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
-        std::fs::write(other.path().join("A.java"), "class A {}").unwrap();
         for request in [
             Control::Gc,
             Control::Evict(busy.path().as_os_str().to_owned()),
@@ -1155,46 +1154,41 @@ mod tests {
             wait_entered.recv_timeout(Duration::from_secs(5)).unwrap();
             let maintenance = host.control(request);
             tokio::pin!(maintenance);
-            // Poll the maintenance into its root wait before admitting an
-            // unrelated indexing job.
+            // Poll the maintenance into its root wait before admitting
+            // background work on an independent root.
             assert!(
                 std::future::poll_fn(|cx| std::task::Poll::Ready(maintenance.as_mut().poll(cx)))
                     .await
                     .is_pending()
             );
+            let other = host.workspace(CanonicalRoot::new(other.path()).unwrap());
+            let other_root = other.root.clone();
+            let other_guard = other
+                .admission
+                .clone()
+                .try_lock_owned()
+                .expect("waiting maintenance held an unrelated root's admission");
             let (background, _) = host.scheduler.background();
             let permit = background
                 .try_acquire_owned()
                 .expect("waiting maintenance took the background permit");
-            let path = other.path().to_path_buf();
-            let indexed = host.scheduler.submit(Lane::Background, move || {
+            // Exercise the real session lock and worker pool, with a bounded
+            // operation independent of classpath discovery and cache I/O.
+            let visited = host.scheduler.submit(Lane::Background, move || {
+                let _root = other_guard;
                 let _permit = permit;
-                let mut session = WorkspaceSession::retained();
-                session
-                    .check(
-                        vlied::CheckRequest {
-                            project_dir: &path,
-                            config_path: None,
-                            jobs_flag: Some(1),
-                            scope: vlied::CheckScope::WorkingSet,
-                            min_severity: None,
-                            reporting: vlied::CheckReporting {
-                                measure: vlied::Measure::default(),
-                                format: vlie::cli::OutputFormat::Text,
-                            },
-                        },
-                        |_| {},
-                    )
-                    .unwrap();
-                session.file_count()
+                other
+                    .run(&vlied::CallCancellation::default(), |_| other.root.clone())
+                    .unwrap()
+                    .unwrap()
             });
             assert_eq!(
-                tokio::time::timeout(Duration::from_secs(10), indexed)
+                tokio::time::timeout(Duration::from_secs(10), visited)
                     .await
                     .unwrap()
                     .unwrap()
                     .unwrap(),
-                1
+                other_root
             );
             release.send(()).unwrap();
             running.join().unwrap();

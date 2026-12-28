@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0722,
@@ -351,18 +351,21 @@ adjacent to sentence punctuation. Structured JSON records, SARIF
 documents, and GitLab Code Quality arrays retain source text and edit
 replacement text verbatim, including the compact JSON lines of SARIF and
 GitLab watches. Output files written by `check` carry the client's paths
-too. A confined worker validates both the report path and its parent
-directory before atomic replacement. For LSP the daemon assembles
-complete `Content-Length` frames even when an IPC chunk ends inside a
-header or body. It maps file URIs in both message values and object
-keys, including workspace edit maps, and recomputes the frame length.
-Legacy initialization `rootPath` is mapped. The scoped transport uses
-the connection to monitor the client and clears `initialize.processId`,
-because a container's process ID belongs to its own process namespace. A
-malformed or unauthorized path terminates the confined LSP session with
-an error. Virtual `vlie-lib:` URIs retain their library document
-identity. A confined client without `workspace.textDocumentContent`
-receives no library cache location.
+too. A confined worker translates the `--baseline` path and checks read
+authority before opening the report. Baseline matching uses the same
+client-side path and message spelling as JSON output. It validates both
+the output report path and its parent directory before atomic
+replacement. For LSP the daemon assembles complete `Content-Length`
+frames even when an IPC chunk ends inside a header or body. It maps file
+URIs in both message values and object keys, including workspace edit
+maps, and recomputes the frame length. Legacy initialization `rootPath`
+is mapped. The scoped transport uses the connection to monitor the
+client and clears `initialize.processId`, because a container's process
+ID belongs to its own process namespace. A malformed or unauthorized
+path terminates the confined LSP session with an error. Virtual
+`vlie-lib:` URIs retain their library document identity. A confined
+client without `workspace.textDocumentContent` receives no library cache
+location.
 
 ## Idle exit
 

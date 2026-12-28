@@ -77,7 +77,8 @@ pub fn translate_json(value: &mut Value, map: &PathMap) {
     }
 }
 
-fn prefixes(map: &PathMap) -> Vec<(String, String)> {
+/// Prepare the path-prefix substitutions shared by text and JSON rendering.
+pub(super) fn prefixes(map: &PathMap) -> Vec<(String, String)> {
     let mut prefixes = Vec::new();
     for (client, daemon) in map.prefixes() {
         let client_text = client.to_string_lossy();
@@ -131,7 +132,8 @@ fn translate_value(value: &mut Value, prefixes: &[(String, String)]) {
     }
 }
 
-fn translate_text(text: &str, prefixes: &[(String, String)]) -> String {
+/// Translate the contents of a single JSON string or plain-text record.
+pub(super) fn translate_text(text: &str, prefixes: &[(String, String)]) -> String {
     let mut output = String::new();
     let mut offset = 0;
     let mut boundary = true;

@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-8875,
@@ -77,7 +77,7 @@ text, classpaths, or environments and add no Salsa reads.
 | `ScanSnapshot`       | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                  |
 | `KnownFileScan`      | Known-file verification: disk events and unread source paths                                                                                                         |
 | `DiskReader`         | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit |
-| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads Git's settings                                                          |
+| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads settings and diagnostic baseline reports                                |
 | `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s, the deduplicated count, and unread paths                               |
 | `DiskStage`          | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                            |
 | `OverlayEdit`        | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                      |
@@ -616,9 +616,11 @@ excluded files do not leak into Salsa as false diagnostics:
   is analyzed again and dropping them when it leaves, and computes every
   compilation's diagnostics, `-Werror`'s `J33002` included, over all of
   them, so a batch that analyzes one file of a compilation still weighs
-  the errors and warnings of its other files (`REQ-6902`). Each batch's
-  output, a batch that only removes files included, is flushed to stdout
-  or atomically replaces the `--output` file. Report framing follows
+  the errors and warnings of its other files (`REQ-6902`). A watch with
+  `--baseline` uses the recorded counts afresh for each report, after
+  collecting the batch diagnostics (`SPC-0760`). Each batch's output, a
+  batch that only removes files included, is flushed to stdout or
+  atomically replaces the `--output` file. Report framing follows
   `SPC-0760`, and removed files are logged on stderr. Ctrl+C ends the
   watch cleanly at any point, during loading and between the initial
   analysis's waves included, before readiness is announced: an

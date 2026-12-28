@@ -520,6 +520,7 @@ fn run_command(
                 stdin,
                 language,
                 min_severity,
+                baseline,
                 limit,
                 disk,
                 base,
@@ -591,6 +592,15 @@ fn run_command(
                     project_display.display()
                 ));
             }
+            let baseline = match baseline
+                .map(|path| vlie_workspace::Baseline::read(&directory.join(path), &project_dir))
+                .transpose()
+            {
+                Ok(baseline) => baseline,
+                Err(error) => {
+                    return project_cli::report_failure(project_cli::format_error_chain(&error));
+                }
+            };
             if agent_hook
                 && paths.iter().any(|path| {
                     path.is_dir()
@@ -665,6 +675,7 @@ fn run_command(
                 };
                 let watch_options = vlied::WatchOptions {
                     daemon_process: handoff.daemon_process,
+                    baseline: baseline.as_ref(),
                     config_path: config.as_deref(),
                     format,
                     color,
@@ -861,6 +872,12 @@ fn run_command(
                 for diagnostic in &mut outcome.diagnostics {
                     diagnostic.path = PathBuf::from(vlied::STDIN_NAME);
                 }
+            }
+            if let Some(baseline) = &baseline
+                && let Err(error) =
+                    vlied::output::suppress_baseline(&mut outcome.diagnostics, baseline)
+            {
+                return project_cli::report_failure(error);
             }
             if !quiet {
                 report(format_args!(
@@ -1405,6 +1422,7 @@ mod tests {
         std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
         let options = vlied::WatchOptions {
+            baseline: None,
             daemon_process: None,
             stale_build_files: &[],
             config_path: None,

@@ -618,6 +618,18 @@ latest batch as a pretty JSON report. See the
 [CLI specification](project/specs/SPC-0750-cli-command-surface.md) for
 options and exit codes.
 
+To adopt checks on an existing codebase, save a baseline and then report
+only new findings:
+
+```sh
+vlie check --all --format json --limit 0 --output baseline.jsonl
+vlie check --all --baseline baseline.jsonl
+```
+
+The baseline matches recorded occurrences by file, diagnostic code, and
+message, so moving a diagnostic to another line preserves suppression.
+Additional occurrences still count toward `--fail-on`.
+
 Run `vlie init` to write a commented default `.vlie.toml` in the current
 directory; `--java-version <N>` and `--kotlin` set those values,
 `--build-system gradle|maven` records the build system in a note, and an

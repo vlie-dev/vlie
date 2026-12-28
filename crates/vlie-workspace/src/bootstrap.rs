@@ -1774,9 +1774,9 @@ impl ClasspathScan {
         jars: Vec<JarEntry>,
         warnings: Vec<ClasspathWarning>,
         workspace_roots: &[PathBuf],
+        shared_cache_dir: &Path,
     ) -> Self {
-        if let Err(error) = vlie_stubs::record_archives(&vlie_stubs::default_cache_dir(None), &jars)
-        {
+        if let Err(error) = vlie_stubs::record_archives(shared_cache_dir, &jars) {
             tracing::warn!(%error, "shared classpath cache unavailable");
         }
         let valid: Vec<_> = jars.iter().map(|j| j.hash).collect();
@@ -1985,7 +1985,12 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
             add_archive(patch, hash, None);
         }
     }
-    ClasspathScan::reconciled(jars, warnings, workspace_roots)
+    ClasspathScan::reconciled(
+        jars,
+        warnings,
+        workspace_roots,
+        &vlie_stubs::default_cache_dir(None),
+    )
 }
 
 /// The javac options `args` state for a compilation of the build module in
@@ -3565,6 +3570,7 @@ mod tests {
         use vlie_store::{Store, Table};
         let root = tempfile::tempdir().unwrap();
         let jar = root.path().join("dependency.jar");
+        let shared_cache_dir = root.path().join("shared-cache");
         let apply = |bytes: &[u8]| {
             std::fs::write(&jar, bytes).unwrap();
             let hash = compute_file_hash(&jar);
@@ -3575,15 +3581,16 @@ mod tests {
                     vec![JarEntry::new(jar.clone(), hash)],
                     Vec::new(),
                     &[root.path().into()],
+                    &shared_cache_dir,
                 ),
             );
             assert!(warnings.is_empty());
             hash
         };
-        // Include the unique directory in the input so other tests cannot
-        // hold a second registration for this content in the shared store.
-        let old = apply(format!("{jar:?}a").as_bytes());
-        let store = Store::shared(&vlie_stubs::default_cache_dir(None)).unwrap();
+        // The fixture owns both the archive and its shared cache, so a peer's
+        // write lock cannot turn reconciliation into a read-only scan.
+        let old = apply(b"archive a");
+        let store = Store::shared(&shared_cache_dir).unwrap();
         let key = vlie_store::archive_key(&old, "p/A.class");
         store
             .write(|w| {
@@ -3606,7 +3613,7 @@ mod tests {
             )
         };
         assert_eq!(present(), [Table::DeclIndex.bit(), Table::Stubs.bit()]);
-        assert_ne!(apply(format!("{jar:?}b").as_bytes()), old);
+        assert_ne!(apply(b"archive b"), old);
         assert_eq!(present(), [0, 0]);
     }
 

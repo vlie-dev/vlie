@@ -46,7 +46,7 @@ fn an_out_of_range_stack_size_is_ignored_with_a_warning() {
 }
 
 /// A synced Java project whose source layout has a complete classpath.
-fn configured_java_project() -> tempfile::TempDir {
+pub(crate) fn configured_java_project() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let model = serde_json::json!({"version": 2, "modules": [{
@@ -1944,7 +1944,7 @@ impl Watch {
         Self::start_format(root, "json", args)
     }
 
-    fn start_format(root: &std::path::Path, format: &str, args: &[&str]) -> Self {
+    pub(crate) fn start_format(root: &std::path::Path, format: &str, args: &[&str]) -> Self {
         let watch = Self::spawn(root, &[&["--format", format], args].concat());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !watch

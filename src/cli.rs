@@ -724,6 +724,10 @@ pub struct CheckArgs {
     )]
     pub base: Option<String>,
 
+    /// Suppress occurrences recorded in a JSON-lines check report.
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["dump_cst", "agent_hook"])]
+    pub baseline: Option<PathBuf>,
+
     /// Report only diagnostics at least this severe.
     #[arg(long, value_enum)]
     pub min_severity: Option<SeverityFloor>,

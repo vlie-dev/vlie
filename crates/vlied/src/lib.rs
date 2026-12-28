@@ -2054,6 +2054,8 @@ fn ask_daemon(request: &vlie::daemon::Control) -> Result<vlie::daemon::ControlRe
 /// Options for [`run_check_watch`].
 #[derive(Clone, Debug)]
 pub struct WatchOptions<'a> {
+    /// Recorded diagnostic occurrences, restored for each watch report.
+    pub baseline: Option<&'a vlie_workspace::Baseline>,
     /// Parent daemon process, when a watch runs as a worker.
     pub daemon_process: Option<u32>,
     /// Explicit `.vlie.toml` location (`--config`); `None` searches upward from
@@ -4604,6 +4606,7 @@ public class MyBundle {
         let watch_err = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -4685,6 +4688,7 @@ public class MyBundle {
         let result = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -4762,6 +4766,7 @@ public class MyBundle {
         let watch_res = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
