@@ -1,0 +1,70 @@
+{
+  "entries": [
+    {
+      "file": "src/main/kotlin/com/natpryce/hamkrest/core_matchers.kt",
+      "line": 117,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/com/natpryce/hamkrest/string_matchers.kt",
+      "line": 177,
+      "code": "K12004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/assertions.kt",
+      "line": 8,
+      "code": "K06008"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/assertions.kt",
+      "line": 16,
+      "code": "K06008"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 118,
+      "code": "K06004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 119,
+      "code": "K06004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 121,
+      "code": "K06004"
+    },
+    {
+      "file": "src/test/kotlin/com/natpryce/hamkrest/matching_tests.kt",
+      "line": 122,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "89682e41caeaa7946fd43059d2dfc0a7",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
