@@ -9,6 +9,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -136,6 +137,21 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
       },
     );
     expect(listing).not.toMatch(/extension\/server\//);
+  }, 120_000);
+
+  it("rejects a Java archive in the fallback package (REQ-0926)", () => {
+    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+    const archive = join(root, "syntaxes", "package-local-fixture.jar");
+    writeFileSync(archive, "fixture", { flag: "wx" });
+    try {
+      const result = run(["--out", out]);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toContain("syntaxes/package-local-fixture.jar is a Java archive");
+      expect(existsSync(join(out, localPackageName(vlieVersion, undefined)))).toBe(false);
+    } finally {
+      rmSync(archive, { force: true });
+      rmSync(out, { recursive: true, force: true });
+    }
   }, 120_000);
 
   it("generates notices offline for a freshly built server", () => {
