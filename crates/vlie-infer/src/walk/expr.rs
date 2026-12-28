@@ -7,13 +7,13 @@ use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 use crate::SubtypeChecker;
 use crate::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
 
-use super::call::schedule_call;
 use super::drive::{
     PostStep, Step, push_post, run_worklist, sched_child, sched_child_with_expected,
 };
 use super::entry::{java_class_type, string_type};
 use super::flow::{clear_narrowings_for_target, is_java, lub_infer, strip_nullable_infer};
 use super::func::{infer_method_ref_combine, schedule_lambda};
+use super::kotlin_call::schedule_call;
 use super::resolve::{
     enclosing_class_type_with_identity_args, enclosing_owner_type_id, enclosing_superclass_type,
     infer_field_access, infer_index, infer_path,
@@ -1575,7 +1575,7 @@ pub(super) fn post_expr<'db>(
 
         // A Kotlin call's receiver is typed; a Java call schedules
         // `PostStep::CallAfterArgs` in place of this step.
-        Expr::Call { .. } => super::call::post_call_receiver(ctx, stack, expr_id),
+        Expr::Call { .. } => super::kotlin_call::post_call_receiver(ctx, stack, expr_id),
 
         Expr::MethodRef {
             receiver: Some(r),

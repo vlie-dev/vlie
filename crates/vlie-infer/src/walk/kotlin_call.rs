@@ -8,7 +8,13 @@
 
 mod diagnostics;
 mod mapping;
+mod postponed;
 mod selection;
+
+pub(super) use postponed::{
+    PostponedAtoms, Targets, complete_kotlin_call, joint_argument, lambda_tail, post_call_receiver,
+    record_nested, schedule_call,
+};
 
 pub(super) use diagnostics::{
     KotlinChoice, diagnose_kt_call_application, diagnose_kt_mapping_errors,
@@ -17,7 +23,7 @@ pub(super) use diagnostics::{
     report_kotlin_overload,
 };
 pub(super) use mapping::{apply_expected_argument_mapping, kt_candidate_params, map_arguments};
-pub(super) use selection::{KotlinSelection, select_reference};
+pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
 
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;

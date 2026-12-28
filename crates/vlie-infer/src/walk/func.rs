@@ -2877,7 +2877,7 @@ pub(super) fn begin_lambda_body<'db>(
         kind,
         target,
         return_exits: Vec::new(),
-        return_tys: Vec::new(),
+        returns: Vec::new(),
     });
 }
 
@@ -2922,8 +2922,26 @@ pub(super) fn finish_lambda_body<'db>(
     } else {
         raw_body_ty
     };
+    let mut result_exprs: Vec<_> = frame.returns.iter().map(|(expr, _)| *expr).collect();
+    if !raw_body_diverges {
+        let tail = match ctx.bwsm.body.exprs[lambda] {
+            Expr::Lambda { body, .. } if !completes_with_unit => {
+                Some(super::kotlin_call::lambda_tail(ctx, body))
+            }
+            _ => None,
+        };
+        result_exprs.push(tail);
+    }
+    if result_exprs
+        .iter()
+        .flatten()
+        .any(|expr| ctx.nested_calls.contains_key(expr))
+    {
+        ctx.kotlin_joined_lambda_results
+            .insert(lambda, result_exprs);
+    }
     let mut combined = (!raw_body_diverges).then_some(normal_ty.clone());
-    for ret_ty in frame.return_tys {
+    for (_, ret_ty) in frame.returns {
         // A `return` value has no expected type here beyond its own, so a
         // numeric literal takes its default type (`return 1` is an `Int`).
         let ret_ty = standalone_result(ctx, ret_ty);
@@ -3012,9 +3030,13 @@ pub(super) fn record_local_lambda_return<'db>(
     let snapshot = ctx.refinements.snapshot_top();
     let try_depth = ctx.refinements.try_depth();
     let ret_ty = value_ty.unwrap_or_else(|| InferTy::Resolved(ctx.unit_type()));
+    let value = match ctx.bwsm.body.exprs[ret_expr] {
+        Expr::Return { value, .. } => value,
+        _ => None,
+    };
     let frame = &mut ctx.lambda_return_frames[idx];
     frame.return_exits.push((try_depth, snapshot));
-    frame.return_tys.push(ret_ty);
+    frame.returns.push((value, ret_ty));
     true
 }
 
@@ -4374,11 +4396,26 @@ pub(super) fn resolve_call_signature<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Vec<Expected<'db>>> {
+    resolve_call_targets(ctx, expr_id, receiver_ty, method_name, args, known_arg_tys)
+        .map(|target| target.types)
+}
+
+/// Candidate targets and the remaining atoms for Kotlin call completion.
+pub(super) fn resolve_call_targets<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> Option<super::kotlin_call::Targets<'db>> {
     crate::counters::record_call_site();
     match call_candidates(ctx, expr_id, receiver_ty, method_name, args) {
-        CallCandidates::SamConstructor(function) => {
-            Some(vec![Expected::Type(InferTy::Resolved(function))])
-        }
+        CallCandidates::SamConstructor(function) => Some(super::kotlin_call::Targets::recovery(
+            ctx,
+            args,
+            vec![Expected::Type(InferTy::Resolved(function))],
+        )),
         CallCandidates::Constructors {
             class,
             written,
@@ -4438,7 +4475,7 @@ fn extension_expected_from_overloads<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
     candidates: &[Candidate<'db>],
-) -> Option<Vec<Expected<'db>>> {
+) -> Option<super::kotlin_call::Targets<'db>> {
     let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, candidates)?;
     let disagreements = projected_disagreements(ctx, args, known_arg_tys, candidates);
     let positions: Vec<_> = args
@@ -4484,7 +4521,7 @@ fn extension_expected_from_overloads<'db>(
             && rest
                 .iter()
                 .all(|target| inputs(target).as_ref() == Some(&common))
-            && let Some(target) = expected.get_mut(i)
+            && let Some(target) = expected.types.get_mut(i)
         {
             let (receiver, params, suspend) = common;
             *target = Expected::CallbackInputs(std::sync::Arc::new(CallbackInputs {
@@ -4535,6 +4572,7 @@ pub(super) fn superclass_constructor_signature<'db>(
         } => {
             let candidates = filter_signature_candidates(ctx, args, &known, candidates);
             finish_constructor_signature(ctx, expr_id, class, &written, args, &known, &candidates)
+                .map(|target| target.types)
         }
         CallCandidates::Extensions(_) | CallCandidates::Functions(_) => None,
     }
@@ -4608,16 +4646,17 @@ fn finish_constructor_signature<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
     candidates: &[Candidate<'db>],
-) -> Option<Vec<Expected<'db>>> {
+) -> Option<super::kotlin_call::Targets<'db>> {
     let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, candidates)?;
     let params: Vec<Option<Type<'db>>> = expected
+        .types
         .iter()
         .map(|param| match param {
             Expected::Type(InferTy::Resolved(declared)) => Some(*declared),
             _ => None,
         })
         .collect();
-    for (expected, declared) in expected.iter_mut().zip(&params) {
+    for (expected, declared) in expected.types.iter_mut().zip(&params) {
         let Some(declared) = *declared else {
             continue;
         };
@@ -4829,7 +4868,7 @@ fn expected_from_overloads<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
     candidates: &[Candidate<'db>],
-) -> Option<Vec<Expected<'db>>> {
+) -> Option<super::kotlin_call::Targets<'db>> {
     let functional = |a: &ExprId<'db>| {
         matches!(
             ctx.bwsm.body.exprs[*a],
@@ -4882,41 +4921,58 @@ fn expected_from_overloads<'db>(
     let mut fallback = None;
     let mut targetless = !candidates.is_empty();
     for candidate in candidates {
-        let params = candidate_expected_types(ctx, expr_id, candidate, args, known_arg_tys);
+        let mut targets = super::kotlin_call::KotlinCandidate::completion_targets(
+            ctx,
+            candidate,
+            expr_id,
+            args,
+            known_arg_tys,
+        );
+        targets.can_suspend &= candidates.len() == 1;
+        let params = &targets.types;
         targetless &= (0..)
             .zip(args)
             .all(|(i, a)| !functional(a) || gives_no_target(*a, params.get(i)));
-        if usable_for_lambdas(&params) {
-            return Some(params);
+        if usable_for_lambdas(params) {
+            return Some(targets);
         }
         // A declaration that names an unresolved type is where the error is,
         // so the one function the call can mean still types its lambdas.
         if candidates.len() == 1
-            && (candidate.params.iter().any(|p| p.has_error(ctx.db)) || settled(&params))
+            && (candidate.params.iter().any(|p| p.has_error(ctx.db)) || settled(params))
         {
-            return Some(params);
+            return Some(targets);
         }
-        fallback.get_or_insert(params);
+        fallback.get_or_insert(targets);
     }
-    if !args.iter().any(functional) {
+    if !args.iter().any(functional)
+        || candidates.len() == 1
+            && (args.iter().filter(|a| functional(a)).count() > 1
+                || (ctx.call_arguments.contains(&expr_id)
+                    && fallback.as_ref().is_some_and(|target| target.can_suspend)))
+    {
         return fallback;
     }
     // Whichever function `listOf({ it })` calls, the lambda has no target.
     targetless.then(|| {
-        args.iter()
-            .map(|a| match functional(a) {
-                true => Expected::Nothing,
-                false => Expected::Unknown,
-            })
-            .collect()
+        super::kotlin_call::Targets::recovery(
+            ctx,
+            args,
+            args.iter()
+                .map(|a| match functional(a) {
+                    true => Expected::Nothing,
+                    false => Expected::Unknown,
+                })
+                .collect(),
+        )
     })
 }
 
 /// The expected type at each argument of a call to `candidate`: its
 /// parameter types (already mapped into call-site order for Kotlin calls),
 /// with a generic method's own type parameters solved from what the call
-/// already says ([`generic_param_types`]).
-fn candidate_expected_types<'db>(
+/// already says (`generic_param_types`).
+pub(in crate::walk) fn candidate_expected_types<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     candidate: &Candidate<'db>,
@@ -5457,28 +5513,31 @@ fn generic_param_types<'db>(
         expected_per_argument(ctx, candidate, args, known_arg_tys),
     );
 
-    // Phase 1 of the walker's two-phase order (`SPC-0580`, "Postponed atoms
-    // and nested poly expressions"): solve what the plain arguments typed so far and the call's
-    // target already determine, so each callback argument is handed its
-    // parameter types from that. Only a target that is already a type is
-    // used; an unresolved inference-table variable says nothing yet.
-    let mut pairs: Vec<(Type<'db>, Type<'db>)> = placeholder_types
-        .iter()
-        .zip(known_arg_tys.iter())
-        .zip(args.iter())
-        .filter_map(|((p, known), &arg)| {
-            let param = (*p)?;
-            let mut actual = (*known)?;
-            if !super::flow::is_java(ctx)
-                && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
-                && crate::kotlin_view::array_element(ctx.db, ctx.view, param).is_none()
-                && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, actual)
-            {
-                actual = element;
-            }
-            Some((param, actual))
-        })
-        .collect();
+    // Partially solve the candidate before attributing its next postponed
+    // atom (SPC-0580). Previously attributed atoms and nested calls contribute
+    // alongside ordinary arguments. An unresolved expected table variable
+    // contributes no constraint.
+    let mut joined = Vec::new();
+    let mut pairs = Vec::new();
+    for ((param, known), &arg) in placeholder_types.iter().zip(known_arg_tys).zip(args) {
+        let (Some(param), Some(mut actual)) = (*param, *known) else {
+            continue;
+        };
+        if !super::flow::is_java(ctx)
+            && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
+            && crate::kotlin_view::array_element(ctx.db, ctx.view, param).is_none()
+            && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, actual)
+        {
+            actual = element;
+        }
+        if let Some(kind) = super::kotlin_call::joint_argument(ctx, arg, param) {
+            joined.push(super::solve::Joined {
+                pair: pairs.len(),
+                kind,
+            });
+        }
+        pairs.push((param, actual));
+    }
     if !super::flow::is_java(ctx) {
         pairs.extend(super::call::extension_constraint(ctx, candidate, expr_id));
     }
@@ -5503,7 +5562,15 @@ fn generic_param_types<'db>(
         declared_bounds: declared_bounds.clone(),
         pairs: pairs.clone(),
         return_target,
-        lower: Vec::new(),
+        lower: (0..own.names.len() as u16)
+            .flat_map(|i| {
+                ctx.postponed_bindings
+                    .get(&InferVarId::new(mint_postponed_var_id(expr_id, i)))
+                    .into_iter()
+                    .flatten()
+                    .map(move |&ty| (i, ty))
+            })
+            .collect(),
         exact: exact.clone(),
         mode,
         exceptions: Default::default(),
@@ -5521,7 +5588,7 @@ fn generic_param_types<'db>(
         .collect();
     // Written type arguments are the instantiation, so nothing is left to find.
     let resolved = if exact.is_empty() {
-        phase_one_instantiation(ctx, problem, &callbacks)
+        partial_instantiation(ctx, problem, &callbacks, &joined)
     } else {
         exact.iter().map(|(_, ty)| Some(*ty)).collect()
     };
@@ -5604,11 +5671,11 @@ fn generic_param_types<'db>(
         .collect()
 }
 
-/// Phase 1 of a Kotlin call: its type parameters instantiated from its plain
-/// arguments and its target, `problem` in the mode given, before its
-/// callback arguments are typed: each variable's type, or `None` for one
-/// left to the callbacks, which `callbacks`, the callbacks' parameter types,
-/// say. A Java call types no argument against a candidate before selection
+/// Partial completion of a Kotlin candidate: instantiate its type parameters
+/// from the bounds accumulated so far, including its joined nested calls:
+/// each variable's type, or `None` for one left to the callbacks, whose
+/// parameter types identify the needed inputs. A Java call types no argument
+/// against a candidate before selection
 /// and has no such phase (ADR-0707).
 ///
 /// A variable bounded from below or by an equality resolves as the plain
@@ -5617,15 +5684,17 @@ fn generic_param_types<'db>(
 /// callback's result may still narrow it; a function type is taken all the
 /// same. A variable nothing informed is
 /// left too.
-fn phase_one_instantiation<'db>(
+fn partial_instantiation<'db>(
     ctx: &InferenceContext<'db>,
     problem: impl Fn(crate::infer::CompletionMode) -> super::solve::Problem<'db>,
     callbacks: &[Callback<'db>],
+    joined: &[super::solve::Joined<'db>],
 ) -> Vec<Option<Type<'db>>> {
     let first = problem(crate::infer::CompletionMode::Applicability);
     let owner = first.owner;
     let count = first.declared_bounds.len();
-    let applicability = super::solve::solve(ctx, &first);
+    let applicability =
+        super::solve::solve_joint(ctx, &first, joined, super::solve::Retry::WithoutTarget);
     // Each callback's input and output variables: those its function type
     // takes as parameters, and those its result mentions.
     let vars_of = |t: Type<'db>| -> Vec<usize> {
@@ -5637,9 +5706,19 @@ fn phase_one_instantiation<'db>(
         .iter()
         .map(|c| {
             let inputs = if c.has_inputs {
-                extract_sam_signature(c.param, ctx)
-                    .map(|(params, _)| params.into_iter().flat_map(&vars_of).collect())
-                    .unwrap_or_default()
+                match c.param.kind(ctx.db) {
+                    TypeKind::Function {
+                        receiver, params, ..
+                    } => receiver
+                        .iter()
+                        .chain(params.iter())
+                        .copied()
+                        .flat_map(&vars_of)
+                        .collect(),
+                    _ => extract_sam_signature(c.param, ctx)
+                        .map(|(params, _)| params.into_iter().flat_map(&vars_of).collect())
+                        .unwrap_or_default(),
+                }
             } else {
                 Vec::new()
             };
@@ -5652,7 +5731,12 @@ fn phase_one_instantiation<'db>(
     let mut full: Option<super::solve::Solution<'db>> = None;
     let mut resolve_full = |i: usize| {
         full.get_or_insert_with(|| {
-            super::solve::solve(ctx, &problem(crate::infer::CompletionMode::Full))
+            super::solve::solve_joint(
+                ctx,
+                &problem(crate::infer::CompletionMode::Full),
+                joined,
+                super::solve::Retry::WithoutTarget,
+            )
         })
         .types[i]
     };
@@ -5660,7 +5744,7 @@ fn phase_one_instantiation<'db>(
         .map(|i| {
             let input = shapes.iter().any(|(inputs, _)| inputs.contains(&i));
             let output = shapes.iter().any(|(_, outputs)| outputs.contains(&i));
-            if !applicability.informed[i] {
+            if !applicability.informed[i] && applicability.types[i].is_none() {
                 return None;
             }
             if let Some(ty) = applicability.types[i] {
@@ -5700,7 +5784,17 @@ fn callback_at<'db>(
             params,
             param_types,
             ..
-        } => !params.is_empty() && param_types.iter().any(Option::is_none),
+        } => {
+            (!params.is_empty() && param_types.iter().any(Option::is_none))
+                || super::implicit_it::takes_implicit_param(ctx, arg)
+                || matches!(
+                    param.kind(ctx.db),
+                    TypeKind::Function {
+                        receiver: Some(_),
+                        ..
+                    }
+                )
+        }
         Expr::MethodRef { .. } => !method_ref_is_exact(ctx, arg),
         _ => return None,
     };

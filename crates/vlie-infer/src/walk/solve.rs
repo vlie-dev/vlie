@@ -14,11 +14,10 @@
 //! `KotlinPolicy`.
 //!
 //! A Java invocation's check phase (`walk::java_call`) solves once per
-//! argument that waits on its input variables, and once in full; a Kotlin
-//! call evaluates its plain arguments before its callback arguments, phase 1
-//! solving in `Applicability` mode what the plain arguments and the target
-//! determine, phase 2 the whole call once the lambdas are typed, with their
-//! return types and a builder lambda's recorded body calls.
+//! argument that waits on its input variables, and once in full. Kotlin
+//! candidate completion joins nested calls and solves the accumulated bounds
+//! before attributing each postponed atom, and completes the joint system
+//! once its atoms have contributed their results and builder receiver bounds.
 
 use vlie_salsa::TypeId;
 use vlie_types::{InferVarFlavour, InferVarId, Type, TypeArg, TypeKind};
@@ -58,7 +57,7 @@ pub(super) struct Problem<'db> {
     pub exceptions: Exceptions<'db>,
 }
 
-/// A Java generic method invocation in argument position whose target is not
+/// A generic method invocation in argument position whose target is not
 /// yet a proper type, kept so that the enclosing invocation can solve it
 /// jointly (JLS 18.5.2, ADR-0611): javac's `Infer` adds the nested call's
 /// inference variables and bounds to the enclosing call's inference context
@@ -87,6 +86,8 @@ pub(crate) struct NestedCall<'db> {
     /// attributed one of `pending`, each with its instantiation (JLS
     /// 18.5.2.2).
     pub exact: Vec<(u16, Type<'db>)>,
+    /// Lower bounds gathered from attributed Kotlin builder lambdas.
+    pub lower: Vec<(u16, Type<'db>)>,
     /// The nested call's implicitly typed lambdas and inexact method
     /// references not attributed yet, each with its pair in `pairs`: their
     /// input variables are resolved in the enclosing invocation's context,
@@ -911,6 +912,15 @@ fn solve_with<'db>(
     } else {
         Influence::default()
     };
+    // A relation between two open Kotlin variables is not information by
+    // itself. Capture the evidence before Full completion can replace one
+    // side of that relation with a declared-bound default.
+    let kotlin_evidence = if !super::flow::is_java(ctx) && !joined.is_empty() {
+        sess.incorporate(db, policy);
+        Some(kotlin_joint_evidence(ctx, &sess, &ids, &joined_vars))
+    } else {
+        None
+    };
     sess.solve(db, policy, p.mode);
     // The only capture variables are those of the return type's capture
     // (JLS 18.5.2.1), so one that fails is the return type not fitting the
@@ -975,6 +985,9 @@ fn solve_with<'db>(
                 )
             })
         }));
+        if let Some(evidence) = &kotlin_evidence {
+            informed[j] &= evidence.contains(id);
+        }
         // What a builder lambda's body recorded is exactly the information a
         // postponed argument could not give yet, so it lifts the blindness.
         let recorded =
@@ -1010,7 +1023,23 @@ fn solve_with<'db>(
     }
     let nested = joined_vars
         .into_iter()
-        .map(|(call, vars)| (call, vars.iter().map(&with_captures).collect()))
+        .map(|(call, vars)| {
+            (
+                call,
+                vars.iter()
+                    .map(|id| {
+                        if kotlin_evidence
+                            .as_ref()
+                            .is_some_and(|evidence| !evidence.contains(id))
+                        {
+                            None
+                        } else {
+                            with_captures(id)
+                        }
+                    })
+                    .collect(),
+            )
+        })
         .collect();
     let inputs = ids
         .iter()
@@ -1043,6 +1072,60 @@ fn solve_with<'db>(
 /// The variables a solve gave each nested invocation it joined, by the
 /// nested invocation.
 type JoinedVars<'db> = Vec<(vlie_hir::ExprId<'db>, Vec<InferVarId>)>;
+
+/// Variables whose joint bounds are grounded in actual call evidence before
+/// completion fixes upper-bound-only variables. An equality or subtype edge
+/// between two uninformed variables cannot make either one informed.
+fn kotlin_joint_evidence<'db>(
+    ctx: &InferenceContext<'db>,
+    session: &InferenceSession<'db>,
+    roots: &[InferVarId],
+    joined: &JoinedVars<'db>,
+) -> rustc_hash::FxHashSet<InferVarId> {
+    let db = ctx.db;
+    let variables: Vec<_> = roots
+        .iter()
+        .copied()
+        .chain(joined.iter().flat_map(|(_, vars)| vars.iter().copied()))
+        .collect();
+    let mut informed = rustc_hash::FxHashSet::default();
+    loop {
+        let before = informed.len();
+        for &id in &variables {
+            let Some(var) = session.var(id) else {
+                continue;
+            };
+            for bound in var.bounds.all() {
+                let dependencies = session.vars_in(db, bound.ty);
+                if bound.source == BoundSource::DeclaredBound
+                    || bound.ty.has_error(db)
+                    || (dependencies.is_empty()
+                        && super::call::type_contains_any_postponed(ctx, bound.ty))
+                {
+                    continue;
+                }
+                let mut missing = dependencies
+                    .iter()
+                    .copied()
+                    .filter(|v| !informed.contains(v));
+                match (missing.next(), missing.next()) {
+                    (None, _) => {
+                        informed.insert(id);
+                    }
+                    (Some(dependency), None) if informed.contains(&id) => {
+                        // A compound relational bound transfers call evidence
+                        // to its remaining dependency once all others are informed.
+                        informed.insert(dependency);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if informed.len() == before {
+            return informed;
+        }
+    }
+}
 
 /// Adds the joined argument `j`, passed to `param`, to `sess`: a nested
 /// call's return type meets the parameter, and a joined lambda's results
@@ -1095,12 +1178,19 @@ fn join_argument<'db>(
             meet(sess, ret, to_vars(param));
         }
         JoinedKind::Lambda(lambda) => {
+            let java = super::flow::is_java(ctx);
             let (target, inferred) = match &lambda.params {
-                Some(declared) => super::functional::explicit_lambda_target(ctx, param, declared),
-                None => (param, None),
+                Some(declared) if java => {
+                    super::functional::explicit_lambda_target(ctx, param, declared)
+                }
+                _ => (param, None),
             };
-            let Some((params, ret)) = super::func::extract_sam_signature(target, ctx) else {
-                return;
+            let (params, ret) = match target.kind(db) {
+                TypeKind::Function { params, ret, .. } if !java => (params.to_vec(), *ret),
+                _ => match super::func::extract_sam_signature(target, ctx) {
+                    Some(signature) => signature,
+                    None => return,
+                },
             };
             let ret = to_vars(ret);
             let mut constraints = Vec::new();
@@ -1120,11 +1210,20 @@ fn join_argument<'db>(
                     if declared.has_error(ctx.db) {
                         continue;
                     }
-                    constraints.push(Constraint {
-                        lhs: declared.with_nullability_stripped(db),
-                        rhs: to_vars(*own),
-                        rel: Rel::Equal,
-                        source,
+                    constraints.push(if java {
+                        Constraint {
+                            lhs: declared.with_nullability_stripped(db),
+                            rhs: to_vars(*own),
+                            rel: Rel::Equal,
+                            source,
+                        }
+                    } else {
+                        Constraint {
+                            lhs: to_vars(*own),
+                            rhs: *declared,
+                            rel: Rel::Subtype,
+                            source,
+                        }
                     });
                 }
             }
@@ -1157,7 +1256,7 @@ fn join_argument<'db>(
                     constraints.push(compatible(lhs, ret, source));
                 }
             }
-            if lambda.params.is_some() {
+            if lambda.params.is_some() || !java {
                 for c in constraints {
                     sess.add_constraint(db, policy, c);
                 }
@@ -1333,6 +1432,14 @@ fn join_call<'db>(
         }
     }
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, call.owner, t, &var_tys);
+    for &(index, ty) in &call.lower {
+        if let Some(id) = ids.get(usize::from(index))
+            && !ty.has_error(db)
+            && !super::call::type_contains_any_postponed(ctx, ty)
+        {
+            sess.push_bound(*id, Bound::lower(ty, source));
+        }
+    }
     let mut own_deferred: Vec<InferVarId> = Vec::new();
     for &(k, _) in &call.pending {
         if let Some((param, _)) = call.pairs.get(k) {
@@ -1388,7 +1495,7 @@ fn join_call<'db>(
         _ => vlie_types::CaptureSite::Argument(u16::MAX),
     };
     let ret = to_vars(call.ret);
-    if minimize != Minimize::Whole {
+    if super::flow::is_java(ctx) && minimize != Minimize::Whole {
         sess.incorporate(db, policy);
         let mut roots = sess.vars_in(db, ret);
         if minimize == Minimize::ToCheck {
@@ -1402,7 +1509,11 @@ fn join_call<'db>(
         sess.minimize(db, first, &roots);
     }
     deferred.extend(own_deferred);
-    capture_propagated_return(ctx, sess, ret, site)
+    if super::flow::is_java(ctx) {
+        capture_propagated_return(ctx, sess, ret, site)
+    } else {
+        ret
+    }
 }
 
 /// Capture a propagated nested call's return type before it meets the enclosing

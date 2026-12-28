@@ -1,0 +1,104 @@
+## Source
+package p
+
+fun <T> fresh(): MutableList<T> = mutableListOf()
+fun <T> nested(block: (T) -> Int): MutableList<T> = mutableListOf()
+fun <T> fill(items: MutableList<T>, value: () -> T): T = value()
+fun <T> combine(consume: (T) -> Int, produce: () -> T): Int = consume(produce())
+fun <T> transform(value: T, block: (T) -> Int): Int = block(value)
+fun <T> fromFactories(list: () -> MutableList<T>, item: () -> T): T = item()
+fun <T> receiver(consume: T.() -> Int, produce: () -> T): Int = produce().consume()
+
+fun test() {
+    val inferred = fill(fresh()) { "text" }
+    val fromNested = fill(nested { it.length }) { "text" }
+    val fromLambda = combine({ it.length }, { "text" })
+    val fromResult = fromFactories({ fresh() }) { "text" }
+    val fromLabeledReturn = fromFactories({ return@fromFactories fresh() }) { "text" }
+    val fromReceiver = receiver({ length }, { "text" })
+    val fromSibling = transform("text") { it.length }
+}
+
+## Inference: fresh
+  44..60      " mutableListOf()"    Call                MutableList<T0>
+
+## Inference: nested
+  112..128    " mutableListOf()"    Call                MutableList<T0>
+
+## Inference: fill
+  185..193    " value()"            Call                T0
+
+## Inference: combine
+  264..273    "produce()"           Call                T0
+  255..274    " consume(produce())"  Call                Int
+
+## Inference: transform
+  335..340    "value"               Path                T0
+  328..341    " block(value)"       Call                Int
+
+## Inference: fromFactories
+  411..418    " item()"             Call                T0
+
+## Inference: receiver
+  482..492    " produce()"          Call                T0
+  482..502    " produce().consume()"  Call                Int
+
+## Inference: test
+  541..548    "fresh()"             Call                MutableList<String>
+  <no range>  <?>                   Literal             String
+  551..558    " \"text\""           StringConcat        String
+  551..558    " \"text\""           Block               String
+  549..560    " { \"text\" }"       Lambda              () -> String
+  535..560    " fill(fresh()) { \"text\" }"  Call                String
+  595..598    " it"                 Path                String
+  595..605    " it.length"          FieldAccess         Int
+  595..605    " it.length"          Block               Int
+  593..607    " { it.length }"      Lambda              (String) -> Int
+  587..607    "nested { it.length }"  Call                MutableList<String>
+  <no range>  <?>                   Literal             String
+  610..617    " \"text\""           StringConcat        String
+  610..617    " \"text\""           Block               String
+  608..619    " { \"text\" }"       Lambda              () -> String
+  581..619    " fill(nested { it.length }) { \"text\" }"  Call                String
+  650..653    " it"                 Path                String
+  650..660    " it.length"          FieldAccess         Int
+  650..660    " it.length"          Block               Int
+  649..662    "{ it.length }"       Lambda              (String) -> Int
+  <no range>  <?>                   Literal             String
+  665..672    " \"text\""           StringConcat        String
+  665..672    " \"text\""           Block               String
+  663..674    " { \"text\" }"       Lambda              () -> String
+  640..675    " combine({ it.length }, { \"text\" })"  Call                Int
+  712..720    " fresh()"            Call                MutableList<String>
+  712..720    " fresh()"            Block               MutableList<String>
+  711..722    "{ fresh() }"         Lambda              () -> MutableList<String>
+  <no range>  <?>                   Literal             String
+  725..732    " \"text\""           StringConcat        String
+  725..732    " \"text\""           Block               String
+  723..734    " { \"text\" }"       Lambda              () -> String
+  696..734    " fromFactories({ fresh() }) { \"text\" }"  Call                String
+  799..807    " fresh()"            Call                MutableList<String>
+  778..807    " return@fromFactories fresh()"  Return              Nothing
+  778..807    " return@fromFactories fresh()"  Block               Nothing
+  777..809    "{ return@fromFactories fresh() }"  Lambda              () -> MutableList<String>
+  <no range>  <?>                   Literal             String
+  812..819    " \"text\""           StringConcat        String
+  812..819    " \"text\""           Block               String
+  810..821    " { \"text\" }"       Lambda              () -> String
+  762..821    " fromFactories({ return@fromFactories fresh() }) { \"text\" }"  Call                String
+  855..862    " length"             Path                Int
+  855..862    " length"             Block               Int
+  854..864    "{ length }"          Lambda              () -> Int
+  <no range>  <?>                   Literal             String
+  867..874    " \"text\""           StringConcat        String
+  867..874    " \"text\""           Block               String
+  865..876    " { \"text\" }"       Lambda              () -> String
+  844..877    " receiver({ length }, { \"text\" })"  Call                Int
+  <no range>  <?>                   Literal             String
+  910..916    "\"text\""            StringConcat        String
+  919..922    " it"                 Path                String
+  919..929    " it.length"          FieldAccess         Int
+  919..929    " it.length"          Block               Int
+  917..931    " { it.length }"      Lambda              (String) -> Int
+  899..931    " transform(\"text\") { it.length }"  Call                Int
+  514..933    " {"                  Block               Unit
