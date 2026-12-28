@@ -436,8 +436,8 @@ impl KotlinVersion {
     pub const V2_3: KotlinVersion = KotlinVersion::new(2, 3);
     pub const V2_4: KotlinVersion = KotlinVersion::new(2, 4);
     pub const V2_5: KotlinVersion = KotlinVersion::new(2, 5);
-    /// Latest stable release (2.4, June 2026) — the default target.
-    pub const LATEST: KotlinVersion = Self::V2_4;
+    /// Latest stable release (2.5) — the default target.
+    pub const LATEST: KotlinVersion = Self::V2_5;
 }
 
 impl Default for KotlinVersion {
@@ -639,7 +639,9 @@ mod tests {
     #[test]
     fn kotlin_version_ordering() {
         assert!(KotlinVersion::MIN < KotlinVersion::V1_3);
-        assert!(KotlinVersion::V1_3 < KotlinVersion::LATEST);
+        assert!(KotlinVersion::V1_3 < KotlinVersion::V2_4);
+        assert!(KotlinVersion::V2_4 < KotlinVersion::V2_5);
+        assert_eq!(KotlinVersion::V2_5, KotlinVersion::LATEST);
         assert!(KotlinVersion::new(1, 2) < KotlinVersion::V1_3);
         assert!(KotlinVersion::new(2, 0) > KotlinVersion::V1_3);
     }

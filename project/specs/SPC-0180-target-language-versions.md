@@ -2,7 +2,7 @@
 id: SPC-0180
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-1170,
@@ -45,7 +45,7 @@ is specified in SPC-0770.
 | Language | Floor                      | Default and latest                           | Gate thresholds in code                                                                            |
 | -------- | -------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | Java     | 8 (`JavaVersion::MIN`)     | 25, latest LTS (`JavaVersion::LATEST`)       | 9, 10 (restricted `var`), 11, 14, 15, 16, 17 (`strictfp` lint), 21, 22, 25, preview-only (JEP 507) |
-| Kotlin   | 1.0 (`KotlinVersion::MIN`) | 2.4, latest stable (`KotlinVersion::LATEST`) | 1.4, 1.5, 1.7, 1.8, 1.9, 2.2, 2.3, 2.4                                                             |
+| Kotlin   | 1.0 (`KotlinVersion::MIN`) | 2.5, latest stable (`KotlinVersion::LATEST`) | 1.3, 1.4, 1.5, 1.7, 1.8, 1.9, 2.2, 2.3, 2.4, 2.5                                                   |
 
 `JavaVersion::MIN` (8) and `KotlinVersion::MIN` (1.0) are modeling
 boundaries for gate thresholds rather than hard rejects: projects
@@ -59,7 +59,7 @@ at `LATEST` must be re-checked for newly eligible features.
 live in `vlie-common` so `vlie-project`, `vlie-salsa`, `vlie-workspace`,
 `vlie-parser`, and `vlie-analysis` share them without a crate dependency
 cycle. `vlie_common::TargetVersions` carries seven per-file fields
-(defaulting to Java 25, Kotlin 2.4, preview off, compiler JDK 25, and no
+(defaulting to Java 25, Kotlin 2.5, preview off, compiler JDK 25, and no
 Kotlin language-feature overrides):
 
 - `java: JavaVersion` — target Java language level (`--release` else
@@ -93,9 +93,10 @@ Kotlin language-feature overrides):
   by a kotlinc opt-in flag (`-Xwhen-guards`, `-Xnested-type-aliases`,
   `-Xcontext-parameters`, `-Xcontext-receivers`,
   `-Xmulti-dollar-interpolation`, `-Xnon-local-break-continue`,
-  `-Xexplicit-backing-fields`, `-Xlocal-type-aliases`,
-  `-Xcollection-literals`), for the features listed in
-  `KOTLIN_FEATURES`: the bug fixes
+  `-Xexplicit-backing-fields`, `-Xname-based-destructuring` (including
+  `=only-syntax`, `=name-mismatch`, and `=complete`),
+  `-Xlocal-type-aliases`, `-Xcollection-literals`), for the features
+  listed in `KOTLIN_FEATURES`: the bug fixes
   `ForbidParenthesizedLhsInAssignments`,
   `ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces`
   (default from 2.1), and
@@ -105,10 +106,11 @@ Kotlin language-feature overrides):
   `ContextReceivers` (never on by default), `TrailingCommas` (1.4),
   `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
   (2.2), `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation`
-  (2.5), and the experimental `LocalTypeAliases`, `CollectionLiterals`
-  and `ContractSyntaxV2`, which no released version turns on.
-  `-progressive` turns on only bug fixes, and preserved across
-  `.vlie.toml` `[project]` overrides (`apply_language_versions`).
+  (2.5), `NameBasedDestructuring` (2.5), and the experimental
+  `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which
+  no released version turns on. `-progressive` turns on only bug fixes,
+  and preserved across `.vlie.toml` `[project]` overrides
+  (`apply_language_versions`).
   `TargetVersions::kotlin_feature_enabled(feature)` returns `true` when
   the feature is explicitly enabled or on by default from a version at
   most `kotlin` and not explicitly disabled, driving `LevelRule::Gated`
@@ -143,7 +145,7 @@ flowchart TD
 - **Default to `LATEST`**: When no version is detected for a file
   (including catch-all-only files), bootstrap records no per-file
   override so it inherits `LanguageVersions::default` — Java 25 and
-  Kotlin 2.4 unless overridden by `.vlie.toml` `[project]` (REQ-1171,
+  Kotlin 2.5 unless overridden by `.vlie.toml` `[project]` (REQ-1171,
   REQ-3311). Defaulting undetected files to `LATEST` rather than the
   floor avoids misfiring version gates on valid modern code, accepting
   that an undetected older project receives no version-gate diagnostics.
@@ -263,6 +265,7 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
 | `K27015` | `LocalTypeAliasNotEnabled`                         | no `-Xlocal-type-aliases`                       | `KT_TYPEALIAS_DECL` in a body (REQ-6879)                                                                     |
 | `K27016` | `CollectionLiteralNotEnabled`                      | no `-Xcollection-literals`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation (REQ-6881)                                                |
 | `K27017` | `ContractSyntaxNotEnabled`                         | no `-XXLanguage:+ContractSyntaxV2`              | the `[...]` of a `contract` clause (REQ-6883)                                                                |
+| `K27018` | `NameBasedDestructuringBelowMinVersion`            | Kotlin < 2.5, no `-Xname-based-destructuring`   | full-form `(val x = y) = ...` and bracket-form `val [x, y] = ...` destructuring (REQ-8175)                   |
 
 - **Stable-release gating and `K27006`**: Every Kotlin gate fires by
   default against the construct's stable release (REQ-7220, REQ-7221),
@@ -275,8 +278,10 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
 - **Name-based destructuring**: The full form `(val x = y) = ...` and
   the bracket form `val [x, y] = ...`
   (`LanguageFeature::NameBasedDestructuring`, since Kotlin 2.5) are
-  ungated while `KotlinVersion::LATEST` is 2.4. The short form
-  `val (name = a) = ...` has no stable version and is also ungated.
+  gated by `K27018` below Kotlin 2.5 unless `-Xname-based-destructuring`
+  (`=only-syntax`, `=name-mismatch`, or `=complete`) or
+  `-XXLanguage:+NameBasedDestructuring` enables the feature. The short
+  form `val (name = a) = ...` has no stable version and stays ungated.
 
 ### Version conditions on other checks
 
@@ -329,7 +334,9 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
 - **Opt-in Kotlin version gates**: The theme-27 gates read the
   compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a
   project passing `-Xwhen-guards`, `-Xnested-type-aliases`,
-  `-Xmulti-dollar-interpolation`, `-Xcontext-parameters` or
-  `-Xcontext-receivers` (or the matching `-XXLanguage:+Feature`) in its
-  kotlinc arguments gets no gate diagnostic for the opted-in construct;
-  `-XXLanguage:+/-Feature` also governs `LevelRule::Gated` descriptors.
+  `-Xmulti-dollar-interpolation`, `-Xcontext-parameters`,
+  `-Xcontext-receivers`, `-Xexplicit-backing-fields`, or
+  `-Xname-based-destructuring` (or the matching `-XXLanguage:+Feature`)
+  in its kotlinc arguments gets no gate diagnostic for the opted-in
+  construct; `-XXLanguage:+/-Feature` also governs `LevelRule::Gated`
+  descriptors.

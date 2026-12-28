@@ -251,6 +251,10 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     &[SyntaxKind::KT_ANNOTATION],
                 ),
                 kind_scoped_check(
+                    version_gates::NameBasedDestructuringVersionCheck,
+                    &[SyntaxKind::KT_DESTRUCTURING_DECL],
+                ),
+                kind_scoped_check(
                     label::DuplicateLabel,
                     &[SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_ANONYMOUS_FUN_EXPR],
                 ),

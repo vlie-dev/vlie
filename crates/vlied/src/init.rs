@@ -50,7 +50,7 @@ pub fn render(options: InitOptions) -> String {
             "# java_version = 25" => options
                 .java_version
                 .map(|version| format!("java_version = {version}")),
-            "# kotlin_version = \"2.4\"" if options.kotlin => {
+            "# kotlin_version = \"2.5\"" if options.kotlin => {
                 let latest = vlie_common::KotlinVersion::LATEST;
                 Some(format!(
                     "kotlin_version = \"{}.{}\"",

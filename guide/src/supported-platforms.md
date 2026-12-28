@@ -23,7 +23,7 @@ Each release has a server archive and a VSIX for these platforms:
 | Language                 | Versions   |
 | ------------------------ | ---------- |
 | Java language releases   | 8 to 25    |
-| Kotlin language versions | 1.0 to 2.4 |
+| Kotlin language versions | 1.0 to 2.5 |
 
 ## JDKs and build tools
 

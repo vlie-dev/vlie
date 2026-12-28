@@ -1,0 +1,20 @@
+## Source
+//! language-version: 2.5
+//! options: -XXLanguage:-NameBasedDestructuring
+//! verdict: kotlinc 2.4.20 reject h=9200ebf79d5b95d3 UNSUPPORTED_FEATURE@8:9 UNSUPPORTED_FEATURE@9:9 UNSUPPORTED_FEATURE@11:9
+data class Point(val x: Int, val y: Int)
+
+fun f(p: Point): Int {
+    (
+        val a = x, //~ K27018 disabled-at-25-full-val
+        var b = y, //~ K27018 disabled-at-25-full-var
+    ) = p
+    val [c, d] = p //~ K27018 disabled-at-25-bracket
+    return a + b + c + d
+}
+
+## Diagnostics
+  (count: 3)
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  8:9..8:12     "val"
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  9:9..9:12     "var"
+K27018    KNameBasedDestructuringBelowMinVersion  Name-based destructuring requires Kotlin 2.5+. Set 'languageVersion' to 2.5 or higher, or use positional destructuring with parentheses.  11:9..11:10   "["

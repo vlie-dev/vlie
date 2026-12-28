@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: language-versions
-revised: 2026-12-19
+revised: 2026-12-28
 ---
 
 # Language Versions requirements
@@ -21,12 +21,12 @@ workspace can target different Java and Kotlin versions.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/version.rs]
 
 When no version can be detected for a file, its target MUST default to
-the latest supported version, Java 25 and Kotlin 2.4.
+the latest supported version, Java 25 and Kotlin 2.5.
 
 ## REQ-1172
 

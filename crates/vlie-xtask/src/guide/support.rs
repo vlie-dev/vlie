@@ -433,8 +433,8 @@ mod tests {
             ),
             (
                 VERSIONS,
-                "V2_4: KotlinVersion = KotlinVersion::new(2, 4)",
-                "V2_4: KotlinVersion = KotlinVersion::new(2, 5)",
+                "V2_5: KotlinVersion = KotlinVersion::new(2, 5)",
+                "V2_5: KotlinVersion = KotlinVersion::new(2, 6)",
             ),
             ("mise.toml", "temurin-25.", "temurin-26."),
             ("mise.toml", "gradle = \"", "gradle = \"1"),
