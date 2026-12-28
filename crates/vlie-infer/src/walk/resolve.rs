@@ -3,10 +3,7 @@
 
 use smol_str::SmolStr;
 use vlie_hir::{Expr, ExprId, ScopeIdx};
-use vlie_resolve::{
-    Namespace, ResolvedName, UseSite, resolve_matching_value_in_body, resolve_name_in_body,
-    resolve_name_in_body_any,
-};
+use vlie_resolve::{Namespace, ResolvedName, UseSite, resolve_matching_value_in_body};
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
@@ -32,7 +29,7 @@ pub(super) fn path_candidates<'db>(
     scope: ScopeIdx<'db>,
     name: &str,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
-    resolve_name_in_body(
+    crate::resolve_name_in_body(
         ctx.db,
         ctx.fim(),
         ctx.func,
@@ -40,7 +37,6 @@ pub(super) fn path_candidates<'db>(
         scope,
         name,
         Namespace::Value,
-        &crate::InferredSupertypes,
     )
 }
 
@@ -4805,7 +4801,7 @@ pub(super) fn names_a_value_or_type<'db>(
         .get(&expr_id)
         .copied()
         .unwrap_or(ctx.bwsm.scopes.root);
-    let is_value = vlie_resolve::resolve_name_in_body(
+    let is_value = crate::resolve_name_in_body(
         ctx.db,
         ctx.fim(),
         ctx.func,
@@ -4813,7 +4809,6 @@ pub(super) fn names_a_value_or_type<'db>(
         scope,
         head,
         vlie_resolve::Namespace::Value,
-        &crate::InferredSupertypes,
     )
     .iter()
     .any(|name| !super::callable_ref::is_extension(ctx, name));
@@ -4993,7 +4988,7 @@ fn report_bare_name_inaccessible<'db>(
     name: &str,
     expr_id: ExprId<'db>,
 ) -> bool {
-    let unfiltered = resolve_name_in_body_any(
+    let unfiltered = crate::resolve_name_in_body_any(
         ctx.db,
         ctx.fim(),
         ctx.func,
@@ -5001,7 +4996,6 @@ fn report_bare_name_inaccessible<'db>(
         scope,
         name,
         Namespace::Value,
-        &crate::InferredSupertypes,
     );
     let Some(candidate) = unfiltered.first() else {
         return false;
@@ -5490,13 +5484,10 @@ pub(super) fn resolve_when_shorthand<'db>(
         body: &ctx.bwsm,
         scope: path_scope(ctx, expr_id),
     };
-    let mut ordinary_candidates = resolve_matching_value_in_body(
-        ctx.db,
-        &site,
-        name.as_str(),
-        &crate::InferredSupertypes,
-        &|candidate| is_when_value(ctx, candidate),
-    );
+    let mut ordinary_candidates =
+        resolve_matching_value_in_body(ctx.db, &site, name.as_str(), &|candidate| {
+            is_when_value(ctx, candidate)
+        });
     // The value tower leaves classifier names to infer_path's type fallback.
     // A visible Kotlin classifier that denotes a value can compete too.
     if !leaves.is_empty()

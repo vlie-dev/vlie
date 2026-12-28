@@ -154,31 +154,13 @@ fn resolve_use_site<'db>(
     name: &str,
     is_call: bool,
 ) -> Option<ResolvedName<'db>> {
-    let supertypes = &vlie_infer::InferredSupertypes;
-    let value_candidates = resolve_name_in_body(
-        db,
-        fim,
-        func,
-        body,
-        scope,
-        name,
-        Namespace::Value,
-        supertypes,
-    );
+    let value_candidates = resolve_name_in_body(db, fim, func, body, scope, name, Namespace::Value);
     if let Some(resolved) = value_candidates.into_iter().next() {
         return Some(resolved);
     }
     if is_call {
-        let type_candidates = resolve_name_in_body(
-            db,
-            fim,
-            func,
-            body,
-            scope,
-            name,
-            Namespace::Type,
-            supertypes,
-        );
+        let type_candidates =
+            resolve_name_in_body(db, fim, func, body, scope, name, Namespace::Type);
         return type_candidates.into_iter().next();
     }
     None

@@ -331,21 +331,13 @@ fn record_delegate_operators<'db>(
 fn extensions_named<'db>(ctx: &InferenceContext<'db>, at: ExprId<'db>, name: &str) -> usize {
     let scopes = ctx.scopes();
     let scope = scopes.expr_scopes.get(&at).copied().unwrap_or(scopes.root);
-    vlie_resolve::resolve_callee_in_body(
-        ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
-        name,
-        &crate::InferredSupertypes,
-    )
-    .iter()
-    .filter(|found| {
-        super::extension::source_function(ctx, found)
-            .is_some_and(|(_, function)| function.receiver_type.is_some())
-    })
-    .count()
+    vlie_resolve::resolve_callee_in_body(ctx.db, ctx.fim(), ctx.func, &ctx.bwsm, scope, name)
+        .iter()
+        .filter(|found| {
+            super::extension::source_function(ctx, found)
+                .is_some_and(|(_, function)| function.receiver_type.is_some())
+        })
+        .count()
 }
 
 /// Whether an extension of `one` is as specific as one of `other`: every

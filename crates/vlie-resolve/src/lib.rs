@@ -47,6 +47,7 @@
 //! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
 //! | A recursive hierarchy lookup recovers and an edit replaces the provisional answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::qualified_supertype_cycle_recovers_and_revalidates` |
 //! | Editing an import changes the superclass answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::editing_imports_revalidates_resolved_superclass` |
+//! | Editing body-class imports, inherited members, completeness, and ambiguity revalidates the hierarchy and body lookups. | incremental recomputation | REQ-6216 | `tests/body_hierarchy.rs::resolved_nested_types_and_completeness_revalidate_across_salsa_edits` |
 //! | The hierarchy reads the superclass and nested member types of binary declarations. | bytecode decoding | REQ-6216 | `import_map::tests::hierarchy_queries_read_bytecode_superclass_and_member_types` |
 //! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
 
@@ -69,7 +70,10 @@ pub mod word_filter;
 
 pub use convention::{ConventionName, is_component_name, operator_functions, operator_tokens};
 pub use declaration_tokens::{DeclarationPart, for_each_declaration_token, walk_declarations};
-pub use hierarchy::{resolved_interfaces, resolved_nested_type, resolved_superclass};
+pub use hierarchy::{
+    resolved_interfaces, resolved_nested_type, resolved_nested_types, resolved_superclass,
+    resolved_supertypes_complete,
+};
 pub use import_map::{
     FileImportMap, declaring_file_name, file_import_map, import_map_with, resolution_diagnostics,
     set_memo_capacity,
@@ -82,10 +86,10 @@ pub use receivers::{
     type_var_member_type, type_var_offers_member,
 };
 pub use resolve::{
-    CapturedLocal, InnerClassSupertypes, UseSite, WrittenSupertypes, capture_scope, capture_site,
-    captured_local, enclosing_type_ids, extension_properties_of_dispatch,
-    inner_class_supertype_ids, is_inherited, is_inherited_by, is_visible, java_file_scope,
-    members_over_type_closure, package_class, resolve_callee_in_body, resolve_extension_in_body,
+    CapturedLocal, UseSite, capture_scope, capture_site, captured_local, class_layers,
+    enclosing_type_ids, extension_properties_of_dispatch, is_inherited, is_inherited_by,
+    is_visible, java_file_scope, members_over_type_closure, members_over_type_closure_any,
+    package_class, resolve_callee_in_body, resolve_extension_in_body,
     resolve_extension_in_body_any, resolve_extension_in_written_scopes,
     resolve_extension_property_in_body, resolve_kotlin_call_in_body,
     resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_body_any,

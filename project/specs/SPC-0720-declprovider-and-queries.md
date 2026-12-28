@@ -83,15 +83,22 @@ Notes on specific methods:
   nested-type inheritance carries a thread-local cycle guard outside
   Salsa.
 - `vlie-resolve` exposes the tracked hierarchy queries
-  `resolved_superclass`, `resolved_interfaces`, and
-  `resolved_nested_type` (SPC-0600). They read source class items, HIR
-  records of local and anonymous classes, and bytecode stubs. Ordinary
-  body name resolution and parameterized supertype inference read the
-  declaration provider's hierarchy methods for item-tree and bytecode
-  classes. Kotlin typealias expansion in the tracked queries also reads
-  the provider's hierarchy through inherited classifier lookup and
-  source-alias qualification in `type_aliases.rs`, which use
-  `InheritedLookup::enter_alias`.
+  `resolved_superclass`, `resolved_interfaces`, `resolved_nested_type`,
+  `resolved_nested_types`, and `resolved_supertypes_complete`
+  (SPC-0600). They read source class items, HIR records of local and
+  anonymous classes, and bytecode stubs. Non-qualified local and
+  anonymous classes in both Java and Kotlin resolve their direct
+  supertypes and inherited nested types through these queries across
+  `vlie-resolve`, `vlie-infer`, and `vlie-analysis`. Java qualified
+  anonymous creations (`outer.new Inner() {}`) and local or anonymous
+  classes lexically enclosed by them resolve their receiver-dependent
+  supertype edges, inherited nested types, and body lookups through
+  `vlie-infer` (`qualified_anonymous`). Ordinary body name resolution
+  and parameterized supertype inference read the declaration provider's
+  hierarchy methods for item-tree and bytecode classes. Kotlin typealias
+  expansion in the tracked queries also reads the provider's hierarchy
+  through inherited classifier lookup and source-alias qualification in
+  `type_aliases.rs`, which use `InheritedLookup::enter_alias`.
 - Class-file-only attributes (`member_throws`, `permitted_subtypes`,
   `record_component_type_refs`, `member_constant`, `read_notes`,
   `rejected_at`, `class_file_targets`, `profile`, `is_value_based`,
@@ -119,8 +126,12 @@ Notes on specific methods:
 - `TypeDecl::all_supertypes_resolved` checks the resolved superclass and
   interface list separately against the source declaration or class-file
   stub. An implicit superclass cannot account for an unresolved
-  interface. Local and anonymous classes track resolution in the body
-  that supplies their supertypes.
+  interface. Non-qualified local and anonymous classes track supertype
+  completeness in `vlie-resolve::resolved_supertypes_complete`, while
+  `vlie-infer::supertypes::resolve_direct_supertypes` combines that
+  completeness with diamond-argument settlement and inference-layer
+  completeness for qualified anonymous creations and body classes
+  lexically enclosed by them.
 - `member_polymorphic_signature` reads
   `MemberStub::polymorphic_signature` for bytecode or evaluates the
   shared `vlie_stubs::is_signature_polymorphic` predicate for source
@@ -466,10 +477,15 @@ has no `FileImportMap`), `type_decl` returns `ErrorDecl` for
 `DeclOrigin::InnerMethodTypeParams`. Lowering (`vlie-hir`) records
 `LocalClassInfo` and `AnonymousClassInfo` on `Body` using unresolved
 `TypeRef`s—never storing resolved `Type<'db>` values across Salsa query
-boundaries (`REQ-3015`)—and semantic lookup routes through
-`vlie_hir::local_anon_lookup`,
-`vlie_infer::supertypes::{local_supertypes, anonymous_supertypes}`, and
-`vlie_infer::walk::resolve::enclosing_class_type`:
+boundaries (`REQ-3015`). Direct supertype and inherited nested-type
+resolution for both Java and Kotlin local and anonymous classes routes
+through `vlie-resolve`'s tracked hierarchy queries
+(`resolved_superclass`, `resolved_interfaces`, `resolved_nested_type`,
+`resolved_nested_types`, and `resolved_supertypes_complete`,
+`SPC-0600`), while member extraction routes through
+`vlie_hir::local_anon_lookup` and parameterized supertype argument
+substitution plus qualified anonymous creation supertype lookup route
+through `vlie_infer::supertypes`:
 
 - **Whole-class and body member extraction (`REQ-3014`, `REQ-5721`):**
   Java local-class member lookup uses whole-class re-extraction
@@ -511,9 +527,28 @@ boundaries (`REQ-3015`)—and semantic lookup routes through
   `parameterized_supertypes`. Consumers read class and inner-method type
   parameters uniformly through
   `vlie_hir::class_type_params(db, view, tid)`.
-  `supertypes::local_supertypes` resolves `superclass`/`interfaces` in
-  the enclosing scopes with the local class's own parameters bound to
-  `TypeKind::TypeParam { owner: tid, index }` first and substitutes
+  `supertypes::local_supertypes` and
+  `supertypes::anonymous_clause_supertypes` anchor non-qualified direct
+  superclass and interface identities on `vlie-resolve`'s tracked
+  hierarchy queries (`resolved_superclass` and `resolved_interfaces`)
+  while resolving written clause arguments in the declaration's own
+  header scope (`header_scope_name`, with `lexically_enclosing_class` as
+  the enclosing class so member classes of body-local classes see their
+  enclosing local class and its member types). When a written clause's
+  base matches a tracked edge by simple name without resolving through
+  the inference base lookup, `applied_for_edge` resolves the clause's
+  type arguments and enclosing qualifier directly against that tracked
+  edge instead of falling back to a raw type. For Java qualified
+  anonymous creations and body classes lexically enclosed by them
+  (`qualified_anonymous::depends_on_qualified_anonymous`), direct
+  supertypes and completeness come from the inference-layer header
+  resolution so receiver-dependent supertypes and inherited nested types
+  are preserved. Completeness for all local and anonymous classes is
+  assembled in `supertypes::resolve_direct_supertypes`, combining
+  `vlie-resolve::resolved_supertypes_complete` with diamond settlement
+  and qualified-parent-dependent completeness. Written clauses bind the
+  local class's own parameters to
+  `TypeKind::TypeParam { owner: tid, index }` first and substitute
   afterward via
   `substitute_owner_type_params(db, owner, ty, solved, on_missing = None)`
   rather than substituting eagerly during resolution, preserving
@@ -539,8 +574,9 @@ boundaries (`REQ-3015`)—and semantic lookup routes through
   simple name in a method body must filter
   `parent_local_index.is_none && parent_anonymous_index.is_none` (JLS
   8.1.3), and member-type lookup must go through
-  `local_member_type_index`, `anonymous_member_type_index`, or
-  `local_or_anon_member_type`.
+  `local_or_anon_member_type` (for direct declarations) or
+  `vlie_resolve::resolved_nested_type` / `resolved_nested_types` (for
+  declared and inherited member types).
 - **Canonical `TypeId` invariant:** Every `DeclOrigin::Local` `TypeId`
   producer must mint through `vlie_hir::local_class_type_id` so
   `(origin, FqName)` agrees everywhere (`Outer.Inner`).
@@ -571,11 +607,14 @@ boundaries (`REQ-3015`)—and semantic lookup routes through
   `LocalTypeLookup`. A name written in a body names a local class from
   its declaration to the end of the innermost block that holds the
   declaration (`BodySites::local_class_scope`), in both languages.
-- **Layering trade-off:** Vlie carries three supertype paths
-  (`DeclProvider`, `local_supertypes`, `anonymous_supertypes`) and the
-  sibling `LocalClassInfo` list because `vlie-def` sits below `vlie-hir`
-  and lacks `FileImportMap`. `LocalClassInfo` records the local classes
-  of Java and Kotlin bodies.
+- **Layering trade-off:** Direct supertype edges and inherited nested
+  types for local and anonymous classes live in `vlie-resolve`'s tracked
+  hierarchy queries alongside top-level and nested classes, while
+  parameterized supertype arguments and qualified Java anonymous
+  creation supertypes (`outer.new Inner() {}`) live in `vlie-infer`, and
+  body member extraction lives in `vlie-hir::local_anon_lookup` because
+  `vlie-def` sits below `vlie-hir` and lacks `FileImportMap`.
+  `LocalClassInfo` records the local classes of Java and Kotlin bodies.
 
 ### Unified local and anonymous class call resolution
 

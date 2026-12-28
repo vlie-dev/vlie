@@ -151,7 +151,6 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                     scope,
                     &p.segments[0],
                     Namespace::Both,
-                    &vlie_resolve::WrittenSupertypes,
                 );
                 writeln!(s, "{} -> {}", p.segments[0], format_resolved_list(&result)).unwrap();
             }
@@ -166,15 +165,7 @@ pub fn run_resolution(db: &TestDb, sf: SourceFile, _source: &str) -> String {
                     let path = vlie_hir::Path {
                         segments: segments.into_boxed_slice(),
                     };
-                    let result = resolve_path(
-                        db.db(),
-                        &map,
-                        func,
-                        &bws,
-                        scope,
-                        &path,
-                        &vlie_resolve::WrittenSupertypes,
-                    );
+                    let result = resolve_path(db.db(), &map, func, &bws, scope, &path);
                     writeln!(s, "{joined} -> {}", format_path_resolution(&result)).unwrap();
                 }
             }

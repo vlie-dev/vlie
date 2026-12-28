@@ -1580,7 +1580,6 @@ mod tests {
             bws.scopes.root,
             "field",
             Namespace::Value,
-            &crate::WrittenSupertypes,
         );
         assert!(
             matches!(result.first(), Some(ResolvedName::Member { .. })),

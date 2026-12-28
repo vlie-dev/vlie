@@ -153,7 +153,7 @@ inherited through refinement and transitive source-set refinement.
 | `scopes.rs`                | Re-exports `BodyScopes`, `ScopeData`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `ScopeIdx`, `PatternIntroduction`, and `IntroductionRule` from `vlie-hir::scopes`.                                                                                                                                                              |
 | `types.rs`                 | Core types: `Namespace`, `ResolvedName`, `PathResolution`, `ImportTarget`, `StarImport`, `StarImportSource`, `CompletionCandidate`, `CompletionCandidateKind`.                                                                                                                                                                                 |
 | `import_map.rs`            | Layer 1 Salsa queries `file_import_map` and `resolution_diagnostics`, Java/Kotlin explicit, star, static, module, and implicit import resolution, plus import diagnostics.                                                                                                                                                                     |
-| `resolve/mod.rs`           | Layer 2 resolution entry points (`resolve_name_in_body`, `resolve_callee_in_body`, `resolve_extension_in_body`, `resolve_matching_value_in_body`, `resolve_name_in_body_any`, `resolve_name_in_class`, `resolve_path`), inner/anonymous class `InnerClassSupertypes`, and `members_over_type_closure`.                                         |
+| `resolve/mod.rs`           | Layer 2 resolution entry points (`resolve_name_in_body`, `resolve_callee_in_body`, `resolve_extension_in_body`, `resolve_matching_value_in_body`, `resolve_name_in_body_any`, `resolve_name_in_class`, `resolve_path`), enclosing/local/anonymous class scopes, and `members_over_type_closure` / `members_over_type_closure_any`.             |
 | `resolve/lookup.rs`        | The shared simple-name lookup (`Lookup`, `Mode`) behind the body entry points and its per-scope Salsa memos `body_uses` and `scope_answers`.                                                                                                                                                                                                   |
 | `resolve/shared.rs`        | Visibility predicate `is_visible`, namespace filtering (`filter_ns`), Java method/variable namespace separation (`filter_callable`, `filter_variables`), and package helpers.                                                                                                                                                                  |
 | `resolve/visible_names.rs` | `visible_names_at` and its Salsa-memoized backing query `visible_names_in_scope`.                                                                                                                                                                                                                                                              |
@@ -169,44 +169,58 @@ inherited through refinement and transitive source-set refinement.
 
 ### Tracked declaration hierarchy
 
-`resolved_superclass(db, owner)`, `resolved_interfaces(db, owner)`, and
-`resolved_nested_type(db, owner, name)` query the hierarchy by `TypeId`.
-The nested lookup takes an interned `Name`. The superclass is optional,
-the interfaces are ordered by their written clauses, and member-type
-lookup answers with the unique declaration's canonical identity. These
-entry points read source declarations in the declaring file's
-`FileImportMap`, including Java module imports and Kotlin default
-imports. They share the file-level type lookup and qualified-name walk
-with the ordinary resolution entry points.
+`resolved_superclass(db, owner)`, `resolved_interfaces(db, owner)`,
+`resolved_supertypes_complete(db, owner)`,
+`resolved_nested_type(db, owner, name)`, and
+`resolved_nested_types(db, owner, name)` query the hierarchy by
+`TypeId`. The nested lookups take an interned `Name`. The superclass is
+optional, the interfaces are ordered by their written clauses,
+`resolved_supertypes_complete` reports whether every written direct
+supertype edge resolved, `resolved_nested_type` answers with the unique
+declaration's canonical identity, and `resolved_nested_types` returns
+every distinct matching member type so callers can distinguish absent
+from ambiguous inherited names (JLS 8.5). These entry points read source
+declarations in the declaring file's `FileImportMap`, including Java
+module imports and Kotlin default imports. They share the file-level
+type lookup and qualified-name walk with the ordinary resolution entry
+points.
 
 A named class reads its written clauses from the source item tree, and a
 body-local or anonymous class reads the HIR body of its declaring
 function. An enclosing class contributes its declared and inherited
-member types to a header's scope (JLS 6.3, 8.1.4). Kotlin's written
-supertype list is classified by resolved class and interface kind. If a
-written Kotlin supertype is unresolved and no class supertype resolves,
-the superclass is unknown. A class with only resolved interface clauses
-receives its implicit root. The queries supply the language-specific
-implicit roots and read binary edges through the selected class
-declaration's stub. A qualified Java anonymous creation needs the
-inferred type of its enclosing instance and contributes no written edge
-here.
+member types to a header's scope (JLS 6.3, 8.1.4), and an enclosing
+method's or inner method's type parameters shadow outer types of the
+same name. Kotlin's written supertype list is classified by resolved
+class and interface kind. If a written Kotlin supertype is unresolved
+and no class supertype resolves, the superclass is unknown. A bare
+Kotlin object expression (`object {}`) or a class with only resolved
+interface clauses receives its implicit root (`kotlin.Any`). The queries
+supply the language-specific implicit roots and read binary edges
+through the selected class declaration's stub. A qualified Java
+anonymous creation (`outer.new Inner() {}`) needs the inferred type of
+its enclosing instance and contributes no written edge here;
+`vlie-infer` (`qualified_anonymous`) supplies the inferred supertype and
+inherited nested types for both the qualified creation and any local or
+anonymous class lexically enclosed by it whose header depends on that
+enclosing hierarchy.
 
 Member-type lookup stops a branch at a declaration of the name, even
 when that member is inaccessible (JLS 8.5). It deduplicates common
 ancestors and member identities, leaves ambiguous inherited names
-unresolved, and uses an iterative worklist for graph cycles. The tracked
-edge and member-candidate queries recover a recursive name lookup with
-empty results through Salsa. Kotlin typealias expansion calls
-`vlie-def`'s `expand_enclosing_type_alias` and `expand_type_alias`.
-Their inherited classifier lookup and source-alias qualification read
-the `DeclProvider` hierarchy and use the thread-local
+unresolved in `resolved_nested_type` while exposing all distinct
+candidates in `resolved_nested_types`, and uses an iterative worklist
+for graph cycles. The tracked edge and member-candidate queries recover
+a recursive name lookup with empty results through Salsa. Kotlin
+typealias expansion calls `vlie-def`'s `expand_enclosing_type_alias` and
+`expand_type_alias`. Their inherited classifier lookup and source-alias
+qualification read the `DeclProvider` hierarchy and use the thread-local
 `InheritedLookup::enter_alias` guard.
 
-The hierarchy queries form a callable declaration-level API. For
-item-tree and bytecode classes, ordinary body name resolution and
-parameterized supertype inference read the `DeclProvider` hierarchy
-(SPC-0720).
+Body name resolution, member closures, inference, and analysis read
+local and anonymous class supertypes and inherited nested types through
+these tracked hierarchy queries. For item-tree and bytecode classes,
+ordinary body name resolution and parameterized supertype inference read
+the `DeclProvider` hierarchy (SPC-0720).
 
 ### Two-layer architecture and invalidation
 
@@ -738,11 +752,11 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
 
 Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
 
-- `resolve_name_in_body(db, file_import_map, func, body, scope, name, ns, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_name_in_body(db, file_import_map, func, body, scope, name, ns) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves a simple identifier in a function body, filtering by
   visibility and (for Java value lookups) excluding methods via
   `filter_variables` (JLS 6.5.2, 6.5.6.1).
-- `resolve_callee_in_body(db, file_import_map, func, body, scope, name, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_callee_in_body(db, file_import_map, func, body, scope, name) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves a call target using `filter_callable` (JLS 6.5.7.1 method
   namespace), so fields and locals do not shadow callable methods in
   Java.
@@ -764,7 +778,7 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   uses it to find actual competing values while skipping callable
   declarations (SPC-1570). Predicate-based lookups bypass the per-scope
   memo.
-- `resolve_extension_in_body(db, use_site, name, supertypes, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_extension_in_body(db, use_site, name, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves Kotlin extension names for receiver and signature lookup:
   the declarations of the nearest scope that has one the caller's
   predicate `accepts`, and only those. A refused declaration neither
@@ -783,7 +797,7 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   with an extension receiver. `resolve_extension_property_in_body`
   supplies lexical and imported declarations. Nullable dispatch
   receivers are used for recovery when no safe declaration answers.
-- `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>`
+- `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns) -> SmallVec<[ResolvedName<'db>; 1]>`
   — same tower without visibility filtering, used by `vlie-infer` to
   report access diagnostics (`J04001`/`K04002`) when the filtered lookup
   returns empty (`REQ-2530`).
@@ -794,7 +808,7 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   resolution steps as `resolve_name_in_body` (omitting only body-local
   steps) so annotation element-value resolution never drifts from body
   resolution.
-- `resolve_path(db, file_import_map, func, body, scope, path, supertypes) -> PathResolution<'db>`
+- `resolve_path(db, file_import_map, func, body, scope, path) -> PathResolution<'db>`
   — resolves multi-segment paths (`a.b.c`) left to right (`REQ-2545`).
 
 Key entry-point invariants:
@@ -809,23 +823,30 @@ Key entry-point invariants:
   tower, imports, and class members; expression-receiver member access
   (`foo.bar`) and extension lookup through inferred receivers stay in
   `vlie-infer` via `PathResolution::NeedsInference`.
-- **Explicit `InnerClassSupertypes` parameter**: Because `vlie-resolve`
-  sits below `vlie-infer`, passing `InnerClassSupertypes` explicitly to
-  `resolve_name_in_body`, `resolve_callee_in_body`,
+- **Local and anonymous class supertypes**: Body resolution entry points
+  (`resolve_name_in_body`, `resolve_callee_in_body`,
   `resolve_extension_in_body`, `resolve_name_in_body_any`,
-  `resolve_path`, and `inner_class_supertype_ids` keeps the Salsa
-  dependency on the creating body's `inference` (via
-  `vlie_infer::InferredSupertypes`) explicit and compile-checked at
-  every call site rather than using a database hook or duplicate partial
-  typer. `WrittenSupertypes` returns empty (no supertype) for a
-  qualified anonymous creation (`AnonymousClassInfo::qualified`), never
-  falling back to resolving `Inner` in the creating class's lexical
-  scope where the simple name could match an unrelated class.
-- **Implicit supertypes of body classes**: `WrittenSupertypes` adds the
-  `java.lang.Enum` of a local enum and the `java.lang.Record` of a local
-  record, which neither writes (JLS 8.9, 8.10), to the types a clause
-  names. The class body of an enum constant extends its own enum,
-  whatever the enum's name resolves to (JLS 8.9.1).
+  `resolve_path`) and `members_over_type_closure` read non-qualified
+  local and anonymous class direct supertypes through the tracked
+  hierarchy queries (`resolved_superclass` and `resolved_interfaces`),
+  which include implicit roots (`java.lang.Object`, `java.lang.Enum`,
+  `java.lang.Record`, `kotlin.Any`). In `member_closure`, method
+  override-hiding tracks receiver-aware erased signatures (including
+  Kotlin extension receivers) and partitions extension properties from
+  ordinary fields/properties so an own ordinary member does not hide an
+  inherited member extension of the same name before a caller's
+  predicate filters candidates. For bodies enclosed by a Java qualified
+  anonymous creation (`outer.new Inner() {}`), `vlie-infer`'s
+  `qualified_anonymous` wrappers (`resolve_name_in_body`,
+  `resolve_name_in_body_any`, `resolve_callee_in_body`) layer inferred
+  supertype members on top of these entry points. `java.lang.Record`,
+  `kotlin.Any`, `kotlin.Enum`) and enum constant bodies (JLS 8.9.1). For
+  a qualified Java anonymous creation (`outer.new Inner() {}`), whose
+  supertype depends on the inferred type of `outer`,
+  `resolved_superclass` returns `None`, never falling back to resolving
+  `Inner` in the creating class's lexical scope; inference and analysis
+  callers read the creating body's inferred supertype through
+  `vlie_infer::{resolve_name_in_body, resolve_name_in_body_any, resolve_callee_in_body}`.
 - **Capture site (`capture_site`)**: A member of a class declared in a
   body reads the locals in scope at the declaration of the outermost
   class around it in that body. Name resolution and inference share this
@@ -892,12 +913,11 @@ Key entry-point invariants:
   together with whether a conditional `Pattern` scope declares the name.
   A lookup reads its name's answer and then, at the use, judges a
   conditional local with `introduction_in_force` and consults the
-  anonymous and local class chain with the caller's
-  `InnerClassSupertypes`, which outranks the memoized layers; a name the
-  HIR does not use there, such as a synthesized one, is answered
-  directly. Memo entries are bounded by the uses per scope, not by the
-  occurrences of a name, and repeated occurrences of a name in a scope
-  cost one lookup of the layers after the locals, which the
+  anonymous and local class chain, which outranks the memoized layers; a
+  name the HIR does not use there, such as a synthesized one, is
+  answered directly. Memo entries are bounded by the uses per scope, not
+  by the occurrences of a name, and repeated occurrences of a name in a
+  scope cost one lookup of the layers after the locals, which the
   `nonlocal_lookups` counter counts. Both queries carry
   `unsafe(non_salsa_values)`, because their keys and values hold
   `la_arena` scope and binding indices; they compare structurally so
@@ -916,18 +936,19 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
    counts only where `introduction_in_force` holds.
 2. **Anonymous and local class chain** (`anonymous_class_scope`): If
    `func` belongs to a local or anonymous class declared inside a
-   creating method, walks each nested body-local class layer (own
-   members, then inherited members via `InnerClassSupertypes`), then
-   captured locals (`ResolvedName::Captured`) from the creating body
-   outward. In Kotlin the captured locals of every body around come
-   before the members of these classes, of implicit receivers and of
-   enclosing classes (`captured`), as kotlinc orders them (REQ-6912),
-   and completion lists them in that order (`resolve/visible_names.rs`).
-   The resolver and Java inference share `class_layers` so both visit
-   member classes of local and anonymous classes in the same order.
-   Inference checks the selected member against the nearest class that
-   declares or inherits it and reports a missing instance across a
-   static boundary (`SPC-1160`).
+   creating method, walks each nested body-local class layer (own and
+   inherited members via `members_over_type_closure`, backed by
+   `resolved_superclass` and `resolved_interfaces`), then captured
+   locals (`ResolvedName::Captured`) from the creating body outward. In
+   Kotlin the captured locals of every body around come before the
+   members of these classes, of implicit receivers and of enclosing
+   classes (`captured`), as kotlinc orders them (REQ-6912), and
+   completion lists them in that order (`resolve/visible_names.rs`). The
+   resolver and Java inference share `class_layers` so both visit member
+   classes of local and anonymous classes in the same order. Inference
+   checks the selected member against the nearest class that declares or
+   inherits it and reports a missing instance across a static boundary
+   (`SPC-1160`).
 3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by
    Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches
    the receivers the function's declaration gives,
@@ -1003,9 +1024,8 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
 
 #### Multi-segment path resolution (`resolve_path`)
 
-1. Resolves segment 0 with
-   `resolve_name_in_body(..., Namespace::Both, supertypes)` and follows
-   the **first** candidate.
+1. Resolves segment 0 with `resolve_name_in_body(..., Namespace::Both)`
+   and follows the **first** candidate.
 2. For each remaining segment, `resolve_path` classifies directly by
    matching on the previous segment's `ResolvedName` rather than
    maintaining a separate `PathClassification` enum, because
@@ -1219,11 +1239,10 @@ inside it:
    scope counting only where `introduction_in_force` holds), then, in a
    member of a local or anonymous class, the names of each creating
    body's locals in scope at the class's declaration, inner body first.
-   Each such name offers what `anonymous_class_scope` resolves it to
-   with `WrittenSupertypes`, so a class layer's own or inherited field
-   of the name shadows the captured local exactly as it does for a
-   variable use; a captured local itself is
-   `CompletionCandidateKind::Captured`.
+   Each such name offers what `anonymous_class_scope` resolves it to, so
+   a class layer's own or inherited field of the name shadows the
+   captured local exactly as it does for a variable use; a captured
+   local itself is `CompletionCandidateKind::Captured`.
 2. In a Kotlin or Kotlin script file and outside `Namespace::Type`, the
    members of the implicit receivers in force that the file can access
    (`collect_implicit_receiver_members` over `receivers_in_force`), so
@@ -1284,9 +1303,9 @@ source.
 - Multi-candidate first segments in `resolve_path` follow only the first
   candidate.
 - Callers below inference (such as JLS 15.29 constant folding in
-  `crates/vlie-resolve/src/constant.rs`) pass `WrittenSupertypes` and
-  therefore see no inherited constants inside a qualified anonymous
-  class.
+  `crates/vlie-resolve/src/constant.rs`) read only the tracked hierarchy
+  queries and therefore see no inherited constants inside a qualified
+  Java anonymous class (`outer.new Inner() {}`).
 - A `@DslMarker` annotation class absent from the workspace or classpath
   index is skipped, failing toward false negatives (`REQ-2526`).
 - `type_decl` on a missing, anonymous, or error origin returns

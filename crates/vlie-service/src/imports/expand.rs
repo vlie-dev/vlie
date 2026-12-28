@@ -429,7 +429,6 @@ impl<'db> Naming<'_, 'db> {
                 cursor.scope,
                 name,
                 ns,
-                &vlie_resolve::WrittenSupertypes,
             )
             .into_vec();
         }

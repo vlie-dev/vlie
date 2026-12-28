@@ -336,6 +336,7 @@ persistent stub caches by toolchain identity with bounded eviction.
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/crate_graph.rs,
   crates/vlie-resolve/tests/hierarchy.rs,
+  crates/vlie-resolve/tests/body_hierarchy.rs,
   crates/vlie-resolve/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict

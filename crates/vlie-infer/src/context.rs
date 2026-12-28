@@ -3081,11 +3081,7 @@ fn member_type_path<'a, 'db>(
 ) -> Option<vlie_salsa::TypeId<'db>> {
     let mut current = start;
     for seg in segments {
-        current = match vlie_def::resolve_nested_type_in(db, view, current, seg.as_str()) {
-            vlie_def::NestedLookup::Declared(child)
-            | vlie_def::NestedLookup::Inherited { type_id: child, .. } => child,
-            vlie_def::NestedLookup::Absent => return None,
-        };
+        current = crate::supertypes::nested_type_in(db, view, current, seg.as_str())?;
     }
     Some(current)
 }
@@ -3301,7 +3297,21 @@ fn resolve_signature_type_ref<'db>(
                 {
                     return resolve(&aliased);
                 }
-                nested.or_else(|| {
+                let qualified_local = (!qualifier.is_empty())
+                    .then(|| {
+                        let head = qualifier.first()?;
+                        match local_lookup?(head.as_str())? {
+                            BodyTypeName::Class(start) => member_type_path(
+                                db,
+                                view,
+                                start,
+                                qualifier[1..].iter().chain([name]),
+                            ),
+                            BodyTypeName::TypeVariable { .. } => None,
+                        }
+                    })
+                    .flatten();
+                nested.or(qualified_local).or_else(|| {
                     vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(
                         || {
                             enclosing
@@ -3440,7 +3450,7 @@ pub(crate) fn resolve_type_arg<'db>(
 }
 
 /// Preserve wildcard variance while resolving a signature's type arguments.
-fn resolve_signature_type_arg<'db>(
+pub(crate) fn resolve_signature_type_arg<'db>(
     type_ref: &vlie_def::TypeRef,
     resolve: &impl Fn(&vlie_def::TypeRef) -> Type<'db>,
 ) -> TypeArg<'db> {

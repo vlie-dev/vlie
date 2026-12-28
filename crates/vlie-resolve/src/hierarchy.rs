@@ -6,6 +6,7 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
+use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_def::{ClassKind, ClassViewKey, DeclKind, NestedLookup, TypeRef, Visibility};
@@ -29,6 +30,12 @@ pub fn resolved_interfaces<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Arc<[Typ
     direct_edges(db, view_of(db, owner), owner).interfaces
 }
 
+/// Whether every written direct supertype edge of `owner` resolved.
+#[salsa::tracked(returns(copy))]
+pub fn resolved_supertypes_complete<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> bool {
+    direct_edges(db, view_of(db, owner), owner).complete
+}
+
 /// The unique member type declared or inherited by `owner` under `name`.
 /// An inaccessible, missing or ambiguous inherited name has no answer.
 #[salsa::tracked(returns(copy))]
@@ -41,6 +48,36 @@ pub fn resolved_nested_type<'db>(
         [(id, _)] => Some(*id),
         _ => None,
     }
+}
+
+/// Every distinct member type declared or inherited by `owner` under `name`.
+/// A declared member returns a single entry; more than one entry indicates
+/// an ambiguous inherited member type (JLS 8.5).
+#[salsa::tracked(returns(clone))]
+pub fn resolved_nested_types<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    name: Name<'db>,
+) -> Arc<[TypeId<'db>]> {
+    nested_candidates(db, view_of(db, owner), owner, name)
+        .iter()
+        .map(|&(id, _)| id)
+        .collect()
+}
+
+/// Direct superclass followed by direct interfaces of `owner`.
+pub(crate) fn resolved_direct_supertypes<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+) -> SmallVec<[TypeId<'db>; 2]> {
+    let edges = direct_edges(db, view_of(db, owner), owner);
+    let mut out =
+        SmallVec::with_capacity(usize::from(edges.superclass.is_some()) + edges.interfaces.len());
+    if let Some(superclass) = edges.superclass {
+        out.push(superclass);
+    }
+    out.extend(edges.interfaces.iter().copied());
+    out
 }
 
 fn source_file(db: &dyn Db, owner: TypeId<'_>) -> Option<FileId> {
@@ -60,6 +97,7 @@ fn view_of<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> ClassViewKey<'db> {
 struct DirectEdges<'db> {
     superclass: Option<TypeId<'db>>,
     interfaces: Arc<[TypeId<'db>]>,
+    complete: bool,
 }
 
 fn edges_initial<'db>(
@@ -91,9 +129,13 @@ fn direct_edges<'db>(
 ) -> DirectEdges<'db> {
     let Some(file) = source_file(db, owner) else {
         let decl = vlie_def::type_decl_in(db, view, owner);
+        let superclass = decl.superclass(db);
+        let interfaces = decl.interfaces(db);
+        let complete = decl.all_supertypes_resolved(superclass, &interfaces);
         return DirectEdges {
-            superclass: decl.superclass(db),
-            interfaces: decl.interfaces(db),
+            superclass,
+            interfaces,
+            complete,
         };
     };
     let Some(sf) = db.lookup_file(file) else {
@@ -160,10 +202,12 @@ fn written_edges<'db>(
     let kotlin = map.language.is_kotlin();
     let mut class = superclass.and_then(&resolve);
     let mut implemented: Vec<_> = interfaces.iter().filter_map(&resolve).collect();
+    let complete =
+        (superclass.is_none() || class.is_some()) && implemented.len() == interfaces.len();
     // In Kotlin any written entry can name the superclass. An unresolved
     // entry leaves that edge unknown unless another entry resolves to a class.
     let can_supply_implicit = if kotlin {
-        (superclass.is_none() || class.is_some()) && implemented.len() == interfaces.len()
+        complete
     } else {
         superclass.is_none()
     };
@@ -197,6 +241,7 @@ fn written_edges<'db>(
     DirectEdges {
         superclass: class,
         interfaces: implemented.into(),
+        complete,
     }
 }
 
@@ -266,9 +311,11 @@ fn body_edges<'db>(
                 return DirectEdges::default();
             };
             if info.is_enum_constant_body() {
+                let superclass = vlie_hir::inner_class_type_id(db, func)
+                    .or_else(|| crate::enclosing_type_ids(db, func).first().copied());
                 return DirectEdges {
-                    superclass: vlie_hir::inner_class_type_id(db, func)
-                        .or_else(|| crate::enclosing_type_ids(db, func).first().copied()),
+                    complete: superclass.is_some(),
+                    superclass,
                     interfaces: Arc::from([]),
                 };
             }
@@ -277,12 +324,19 @@ fn body_edges<'db>(
             }
             let scopes = body_scopes(db, func, owner);
             let resolve = |ty: &TypeRef| resolve_body_clause(db, map, owner, &scopes, &[], ty);
+            // A bare Kotlin `object {}` lowers with `base_type = TypeRef::Error`
+            // and no other supertypes; treat it as having no written supertype
+            // so `written_edges` supplies the implicit `kotlin.Any` root.
+            let superclass = (!(map.language.is_kotlin()
+                && matches!(info.base_type, TypeRef::Error)
+                && info.other_supertypes.is_empty()))
+            .then_some(&info.base_type);
             let mut edges = written_edges(
                 db,
                 map,
                 owner,
                 ClassKind::Class,
-                Some(&info.base_type),
+                superclass,
                 &info.other_supertypes,
                 resolve,
             );
@@ -399,7 +453,19 @@ fn body_scope_name<'db>(
     if let Some(local) = local {
         return ScopeName::Class(local);
     }
-    if let Some(file) = db.lookup_file(func.file(db))
+    if func.inner_class(db).is_some() {
+        if let Some((class, member_index)) = vlie_hir::inner_method_member(db, func)
+            && let Some(members) = vlie_hir::local_or_anon_members(db, class)
+            && let Some(params) = match members.get(member_index as usize) {
+                Some(vlie_def::MemberItem::Method(f)) => Some(&f.type_params),
+                Some(vlie_def::MemberItem::Constructor(c)) => Some(&c.type_params),
+                _ => None,
+            }
+            && params.iter().any(|tp| tp.name.as_str() == head)
+        {
+            return ScopeName::Shadowed;
+        }
+    } else if let Some(file) = db.lookup_file(func.file(db))
         && let Some(method) = func.declaration(db, vlie_def::queries::item_tree(db, file))
         && method.type_params.iter().any(|tp| tp.name.as_str() == head)
     {

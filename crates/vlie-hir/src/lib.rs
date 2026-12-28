@@ -36,13 +36,12 @@ pub use java_body_class_signature::{
     BodyClassSignaturePlace, BodyClassSignatureType, java_body_class_signatures,
 };
 pub use local_anon_lookup::{
-    anonymous_class_type_id, anonymous_member_type_index, body_class_type_id, class_type_params,
-    declaring_body, enclosing_anonymous_index, inner_class_type_id, inner_member_function,
-    inner_method_member, inner_method_owner_class, inner_method_type_params, is_inner_body_class,
-    is_local_or_anonymous, local_class_item, local_class_type_id, local_field_type_ref,
-    local_member_type_index, local_or_anon_member_field, local_or_anon_member_method,
-    local_or_anon_member_type, local_or_anon_members, local_or_anon_method_item,
-    local_or_anon_methods,
+    anonymous_class_type_id, body_class_type_id, class_type_params, declaring_body,
+    inner_class_type_id, inner_member_function, inner_method_member, inner_method_owner_class,
+    inner_method_type_params, is_inner_body_class, is_local_or_anonymous, local_class_item,
+    local_class_type_id, local_field_type_ref, local_or_anon_member_field,
+    local_or_anon_member_method, local_or_anon_member_type, local_or_anon_members,
+    local_or_anon_method_item, local_or_anon_methods,
 };
 pub use lower::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,

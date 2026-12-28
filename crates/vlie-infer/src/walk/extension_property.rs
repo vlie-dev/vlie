@@ -322,7 +322,6 @@ fn in_scope<'db>(
             scope: super::resolve::path_scope(ctx, expr),
         },
         name,
-        &crate::InferredSupertypes,
         &|candidate| {
             let (ResolvedName::Member { owner, .. }
             | ResolvedName::Extension {

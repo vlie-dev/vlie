@@ -17,9 +17,8 @@ use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{Namespace, ResolvedName};
 
 use super::{
-    InnerClassSupertypes, anonymous_class_scope, capture_site, enclosing_class_members,
-    kotlin_call_locals, resolve_name_via_import_map, shared, walk_implicit_receivers,
-    walk_scope_tower_locals,
+    anonymous_class_scope, capture_site, enclosing_class_members, kotlin_call_locals,
+    resolve_name_via_import_map, shared, walk_implicit_receivers, walk_scope_tower_locals,
 };
 
 type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
@@ -54,8 +53,8 @@ impl Mode {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Answer<'db> {
     Local(vlie_hir::BindingId<'db>),
-    /// A conditional local is judged at the use. Caller-supplied inner
-    /// supertypes also take precedence over these reusable layers.
+    /// A conditional local is judged at the use. Enclosing local and anonymous
+    /// class scopes also take precedence over these reusable layers.
     Outer {
         conditional: bool,
         names: Names<'db>,
@@ -165,11 +164,7 @@ pub(super) struct Lookup<'a, 'db> {
 }
 
 impl<'db> Lookup<'_, 'db> {
-    pub(super) fn resolve(
-        &self,
-        name: &str,
-        supertypes: &dyn InnerClassSupertypes<'db>,
-    ) -> Names<'db> {
+    pub(super) fn resolve(&self, name: &str) -> Names<'db> {
         let db = self.db;
         let _span =
             vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Resolution);
@@ -211,15 +206,9 @@ impl<'db> Lookup<'_, 'db> {
                 return captured;
             }
         }
-        let inner = anonymous_class_scope(
-            db,
-            self.imports,
-            self.func,
-            name,
-            self.mode,
-            supertypes,
-            &|c| self.keep(shared::filter_ns(c, self.mode.namespace())),
-        );
+        let inner = anonymous_class_scope(db, self.imports, self.func, name, self.mode, &|c| {
+            self.keep(shared::filter_ns(c, self.mode.namespace()))
+        });
         if inner.is_empty() { names } else { inner }
     }
 
