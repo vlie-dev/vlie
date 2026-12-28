@@ -5,11 +5,20 @@
 //! own make files, not Maven or Gradle, so `vlie sync` can't ask its build,
 //! and the harness writes `.vlie/project.json` itself: one module for each
 //! unit the JDK build compiles, each compiled on an installed JDK of the
-//! tree's own feature version.
+//! tree's own feature version. A module's extra javac options and the sources
+//! its build leaves out are read from the tree's make files.
+
+mod jdk;
+mod make;
+mod settings;
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+
+use jdk::installed_jdk;
+pub(crate) use settings::make_files;
+use settings::{BuildSettings, read_build_settings};
 
 /// Writes the model of the OpenJDK tree at `tree`, whose Java feature version
 /// is `feature`, into its `.vlie/project.json`, compiled on the JDK of that
@@ -28,14 +37,15 @@ pub(crate) fn ensure_model(tree: &Path, feature: u8) -> Result<()> {
             installs.display()
         );
     };
-    let units = units(&tree, feature, Os::host(), &jdk.modules);
+    let mut units = units(&tree, feature, Os::host(), &jdk.modules);
     if units.is_empty() {
         bail!(
             "{} holds no sources of a JDK {feature} tree",
             tree.display()
         );
     }
-    let config = model(&units, feature, &jdk.home)?;
+    read_build_settings(&mut units, &tree, feature, Os::host())?;
+    let config = model(&units, &tree, feature, &jdk.home)?;
     vlie_project::write_project_config(&tree, &config)?;
     println!(
         "Modeled {}: {} unit(s) on {}",
@@ -60,6 +70,14 @@ impl Os {
             Os::Macos
         } else {
             Os::Linux
+        }
+    }
+
+    /// The name the build's make files give the operating system.
+    fn make_name(self) -> &'static str {
+        match self {
+            Os::Linux => "linux",
+            Os::Macos => "macosx",
         }
     }
 
@@ -126,6 +144,7 @@ struct Unit {
     roots: Vec<PathBuf>,
     /// Whether the unit is a module of the JDK's own, which its sources patch.
     patched: bool,
+    build: BuildSettings,
 }
 
 /// The units of the tree at `tree` with Java feature version `feature`, for
@@ -147,6 +166,7 @@ fn units(tree: &Path, feature: u8, os: Os, image: &[String]) -> Vec<Unit> {
                         .collect(),
                 ),
                 patched: false,
+                build: BuildSettings::default(),
             })
             .filter(|u| !u.roots.is_empty())
             .collect();
@@ -165,6 +185,7 @@ fn units(tree: &Path, feature: u8, os: Os, image: &[String]) -> Vec<Unit> {
                     .collect(),
             ),
             patched: true,
+            build: BuildSettings::default(),
         })
         .filter(|u| !u.roots.is_empty())
         .collect()
@@ -195,7 +216,12 @@ fn java_files(root: &Path) -> Vec<String> {
 /// The model of `units`, compiled at `feature` on the JDK at `jdk`. Each
 /// unit is a module of its own with no edge to another, because the build
 /// compiles each against the JDK's image of the others.
-fn model(units: &[Unit], feature: u8, jdk: &Path) -> Result<vlie_project::ProjectConfig> {
+fn model(
+    units: &[Unit],
+    tree: &Path,
+    feature: u8,
+    jdk: &Path,
+) -> Result<vlie_project::ProjectConfig> {
     // JDK 8 ships tool, generated, and extension classes outside `rt.jar`.
     let jdk8_jars: Vec<serde_json::Value> = if feature < 9 {
         [
@@ -249,18 +275,7 @@ fn model(units: &[Unit], feature: u8, jdk: &Path) -> Result<vlie_project::Projec
                     } else {
                         Vec::new()
                     };
-                    // OpenJDK 11's `CompileJavaModules.gmk` excludes GraalVM's
-                    // mx test, JTT, and microbenchmark subprojects from
-                    // `jdk.internal.vm.compiler`.
-                    if unit.name == "jdk.internal.vm.compiler" {
-                        excludes.extend([
-                            "*.test/**".to_string(),
-                            "*.jtt/**".to_string(),
-                            "*.microbenchmarks/**".to_string(),
-                            "*.micro.benchmarks/**".to_string(),
-                            "*.bench/**".to_string(),
-                        ]);
-                    }
+                    excludes.extend(unit.build.root_excludes(tree, root));
                     // OpenJDK 8's `CompileJavaClasses.gmk` excludes the
                     // closed-source SNMP and Ductus packages when closed
                     // sources are absent, as well as Solaris-only NIO classes
@@ -273,6 +288,11 @@ fn model(units: &[Unit], feature: u8, jdk: &Path) -> Result<vlie_project::Projec
                             "sun/nio/fs/Solaris*.java".to_string(),
                         ]);
                     }
+                    // A file the build leaves out hides no later one.
+                    let files: Vec<String> = files
+                        .into_iter()
+                        .filter(|f| !vlie_project::sync::excluded_by(&excludes, Path::new(f)))
+                        .collect();
                     excludes.extend(
                         files
                             .iter()
@@ -299,7 +319,13 @@ fn model(units: &[Unit], feature: u8, jdk: &Path) -> Result<vlie_project::Projec
             } else {
                 Vec::new()
             };
-            if unit.name == "jdk.incubator.vector" && feature >= 21 {
+            args.extend(unit.build.args.iter().cloned());
+            // No make file says so: the build's javac lets the JDK's own
+            // modules use preview APIs.
+            if unit.name == "jdk.incubator.vector"
+                && feature >= 21
+                && !args.iter().any(|a| a == "--enable-preview")
+            {
                 args.push("--enable-preview".to_string());
             }
             serde_json::json!({
@@ -326,50 +352,6 @@ fn model(units: &[Unit], feature: u8, jdk: &Path) -> Result<vlie_project::Projec
         "module_edges_complete": true,
     });
     serde_json::from_value(config).context("the OpenJDK model doesn't fit project.json")
-}
-
-/// An installed JDK: its home and the modules its image holds.
-#[derive(Debug)]
-struct InstalledJdk {
-    home: PathBuf,
-    modules: Vec<String>,
-}
-
-/// The JDK of feature version `feature` installed under `installs`, the
-/// first by name among the distinct homes there, which mise links under
-/// several version aliases. Its `release` file gives its version, as
-/// `JAVA_VERSION="25.0.5.1"` or JDK 8's `"1.8.0_472"`, and the modules its
-/// image holds.
-fn installed_jdk(installs: &Path, feature: u8) -> Option<InstalledJdk> {
-    let mut entries: Vec<PathBuf> = std::fs::read_dir(installs)
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .collect();
-    entries.sort();
-    let mut seen = std::collections::BTreeSet::new();
-    entries.into_iter().find_map(|entry| {
-        let home = entry.canonicalize().ok()?;
-        if !seen.insert(home.clone()) || !home.join("bin/java").is_file() {
-            return None;
-        }
-        let release = std::fs::read_to_string(home.join("release")).ok()?;
-        let value = |key: &str| {
-            release.lines().find_map(|line| {
-                line.strip_prefix(key)?
-                    .strip_prefix("=")
-                    .map(|v| v.trim().trim_matches('"').to_string())
-            })
-        };
-        let version = value("JAVA_VERSION")?;
-        let version = version.strip_prefix("1.").unwrap_or(&version);
-        let found: u8 = version.split(['.', '_']).next()?.parse().ok()?;
-        (found == feature).then(|| InstalledJdk {
-            home,
-            modules: value("MODULES")
-                .map(|m| m.split_whitespace().map(str::to_string).collect())
-                .unwrap_or_default(),
-        })
-    })
 }
 
 #[cfg(test)]
@@ -472,7 +454,7 @@ mod tests {
         let jdk = tree.path().join("jdk-25");
 
         let units = units(tree.path(), 25, Os::Linux, &image);
-        let config = model(&units, 25, &jdk).unwrap();
+        let config = model(&units, tree.path(), 25, &jdk).unwrap();
 
         let module = &config.modules[0];
         assert_eq!(module.id, "java.base");
@@ -528,50 +510,13 @@ mod tests {
         let jdk = tree.path().join("jdk-8");
 
         let units = units(tree.path(), 8, Os::Linux, &[]);
-        let config = model(&units, 8, &jdk).unwrap();
+        let config = model(&units, tree.path(), 8, &jdk).unwrap();
 
         let compilation = &config.modules[0].compilations[0];
         assert_eq!(compilation.java_source, Some(8));
         assert_eq!(compilation.java_home, Some(jdk.display().to_string()));
         assert_eq!(compilation.java_compiler_args, Some(vec![]));
         assert!(config.modules[0].source_roots[0].excludes.is_empty());
-    }
-
-    /// The JDK a tree compiles on is an installed one of its own feature
-    /// version, read from the `release` file every JDK carries.
-    #[test]
-    fn a_tree_compiles_on_an_installed_jdk_of_its_feature_version() {
-        let installs = tempfile::tempdir().unwrap();
-        for (dir, version) in [
-            ("temurin-21", "21.0.13.1"),
-            ("temurin-25.0.5.1+2", "25.0.5.1"),
-            ("zulu-8", "1.8.0_472"),
-        ] {
-            let home = installs.path().join(dir);
-            std::fs::create_dir_all(home.join("bin")).unwrap();
-            std::fs::write(home.join("bin/java"), "").unwrap();
-            std::fs::write(
-                home.join("release"),
-                format!("JAVA_VERSION=\"{version}\"\nMODULES=\"java.base java.logging\"\n"),
-            )
-            .unwrap();
-        }
-
-        let jdk = installed_jdk(installs.path(), 25).unwrap();
-        assert_eq!(
-            jdk.home,
-            installs
-                .path()
-                .join("temurin-25.0.5.1+2")
-                .canonicalize()
-                .unwrap()
-        );
-        assert_eq!(jdk.modules, ["java.base", "java.logging"]);
-        assert_eq!(
-            installed_jdk(installs.path(), 8).unwrap().home,
-            installs.path().join("zulu-8").canonicalize().unwrap()
-        );
-        assert!(installed_jdk(installs.path(), 11).is_none());
     }
 
     #[test]
@@ -593,7 +538,7 @@ mod tests {
         std::fs::write(jdk8.join("jre/lib/jce.jar"), b"").unwrap();
 
         let units8 = units(tree.path(), 8, Os::Linux, &[]);
-        let config8 = model(&units8, 8, &jdk8).unwrap();
+        let config8 = model(&units8, tree.path(), 8, &jdk8).unwrap();
         assert_eq!(config8.modules.len(), 2);
         let jdk_mod = &config8.modules[0];
         assert!(
@@ -629,38 +574,19 @@ mod tests {
             }
         }
 
-        let tree11 = tempfile::tempdir().unwrap();
-        write(&tree11.path().join(
-            "src/jdk.internal.vm.compiler/share/classes/org.graalvm.compiler.core.test/src/T.java",
-        ));
+        let tree21 = tempfile::tempdir().unwrap();
         write(
-            &tree11.path().join(
+            &tree21.path().join(
                 "src/jdk.incubator.vector/share/classes/jdk/incubator/vector/ByteVector.java",
             ),
         );
-        let units11 = units(
-            tree11.path(),
-            11,
-            Os::Linux,
-            &["jdk.internal.vm.compiler".to_string()],
-        );
-        let config11 = model(&units11, 11, &tree11.path().join("jdk-11")).unwrap();
-        assert!(
-            config11.modules[0].source_roots[0]
-                .excludes
-                .iter()
-                .any(|e| e == "*.test/**"),
-            "JDK 11 jdk.internal.vm.compiler must exclude *.test/**: {:?}",
-            config11.modules[0].source_roots[0].excludes
-        );
-
         let units21 = units(
-            tree11.path(),
+            tree21.path(),
             21,
             Os::Linux,
             &["jdk.incubator.vector".to_string()],
         );
-        let config21 = model(&units21, 21, &tree11.path().join("jdk-21")).unwrap();
+        let config21 = model(&units21, tree21.path(), 21, &tree21.path().join("jdk-21")).unwrap();
         assert!(
             config21.modules[0].compilations[0]
                 .java_compiler_args
@@ -669,5 +595,221 @@ mod tests {
             "JDK 21 jdk.incubator.vector must pass --enable-preview: {:?}",
             config21.modules[0].compilations[0].java_compiler_args
         );
+    }
+
+    fn write_text(path: &Path, text: &str) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    /// The model of the tree at `tree` with its make files read for `os`.
+    fn modeled(tree: &Path, feature: u8, os: Os, image: &[&str]) -> vlie_project::ProjectConfig {
+        let image: Vec<String> = image.iter().map(|m| (*m).to_string()).collect();
+        let mut units = units(tree, feature, os, &image);
+        read_build_settings(&mut units, tree, feature, os).unwrap();
+        model(&units, tree, feature, &tree.join("jdk")).unwrap()
+    }
+
+    fn args(module: &vlie_project::ModuleConfig) -> Vec<String> {
+        module.compilations[0]
+            .java_compiler_args
+            .clone()
+            .unwrap_or_default()
+    }
+
+    /// The `--add-*` and `--enable-preview` options after `--patch-module`.
+    fn options(module: &vlie_project::ModuleConfig) -> Vec<String> {
+        args(module).split_off(2)
+    }
+
+    const SHARED_FIXTURE: &str = r#"
+# Module specific build settings
+java.base_ADD_JAVAC_FLAGS += -Xdoclint:all/protected '-Xdoclint/package:java.*,javax.*'
+java.base_EXCLUDE_FILES += \
+  $(TOPDIR)/src/java.base/share/classes/jdk/internal/module/ModuleLoaderMap.java
+java.base_EXCLUDES += java/lang/doc-files
+ifeq ($(call isTargetOs, solaris), false)
+  java.base_EXCLUDE_FILES += \
+      SolarisSystem.java \
+      #
+endif
+ifeq ($(call isTargetOs, solaris macosx aix), false)
+  java.base_EXCLUDE_FILES += sun/nio/fs/PollingWatchService.java
+else
+  java.base_EXCLUDES += not/on/linux
+endif
+ifdef BUILD_HEADLESS_ONLY
+  java.base_EXCLUDES += sun/applet
+endif
+
+jdk.internal.vm.compiler_ADD_JAVAC_FLAGS += -parameters -XDstringConcat=inline \
+    --add-exports jdk.internal.vm.ci/jdk.vm.ci.code=jdk.internal.vm.compiler \
+    --add-exports=jdk.internal.vm.ci/jdk.vm.ci.meta=jdk.internal.vm.compiler,jdk.aot \
+    --add-reads jdk.internal.vm.compiler=ALL-UNNAMED \
+    --add-exports $(UNKNOWN) --enable-preview $(DISABLE_WARNINGS),-overrides \
+    #
+jdk.internal.vm.compiler_EXCLUDES += \
+    org.graalvm.compiler.processor \
+    org.graalvm.compiler.core.test \
+    #
+
+$(eval $(call SetupJavaCompilation, $(MODULE), \
+    SETUP := GENERATE_JDKBYTECODE, \
+))
+"#;
+
+    /// Up to JDK 16 every module's options and exclusions are in
+    /// `CompileJavaModules.gmk`, under its name.
+    #[test]
+    fn a_shared_make_file_gives_each_module_its_options_and_exclusions() {
+        let tree = tempfile::tempdir().unwrap();
+        let src = tree.path().join("src");
+        write_text(
+            &tree.path().join("make/CompileJavaModules.gmk"),
+            SHARED_FIXTURE,
+        );
+        write(&src.join("java.base/share/classes/A.java"));
+        write(&src.join("jdk.internal.vm.compiler/share/classes/B.java"));
+
+        let config = modeled(
+            tree.path(),
+            11,
+            Os::Linux,
+            &["java.base", "jdk.internal.vm.compiler"],
+        );
+
+        let base = &config.modules[0];
+        assert!(options(base).is_empty(), "{:?}", options(base));
+        assert_eq!(
+            base.source_roots[0].excludes,
+            [
+                "module-info.java",
+                "**/snippet-files/**",
+                "java/lang/doc-files/**",
+                "jdk/internal/module/ModuleLoaderMap.java",
+                "**/*SolarisSystem.java",
+                "**/*sun/nio/fs/PollingWatchService.java",
+            ]
+        );
+        let compiler = &config.modules[1];
+        assert_eq!(
+            options(compiler),
+            [
+                "--add-exports",
+                "jdk.internal.vm.ci/jdk.vm.ci.code=jdk.internal.vm.compiler",
+                "--add-exports",
+                "jdk.internal.vm.ci/jdk.vm.ci.meta=jdk.internal.vm.compiler,jdk.aot",
+                "--add-reads",
+                "jdk.internal.vm.compiler=ALL-UNNAMED",
+                "--enable-preview",
+            ]
+        );
+        assert_eq!(
+            compiler.source_roots[0].excludes[2..],
+            [
+                "org.graalvm.compiler.processor/**",
+                "org.graalvm.compiler.core.test/**",
+            ]
+        );
+
+        let mac = modeled(tree.path(), 11, Os::Macos, &["java.base"]);
+        let excludes = &mac.modules[0].source_roots[0].excludes;
+        assert!(excludes.iter().any(|e| e == "not/on/linux/**"));
+        assert!(!excludes.iter().any(|e| e.contains("PollingWatchService")));
+    }
+
+    const MODULE_FIXTURE: &str = r#"
+DOCLINT += -Xdoclint:all/protected
+JAVAC_FLAGS += -XDstringConcat=inline \
+    --add-exports java.base/jdk.internal.misc=java.desktop
+SCTP_IMPL_CLASSES = \
+    $(TOPDIR)/src/java.desktop/unix/classes/sctp/Impl.java
+
+EXCLUDE_FILES += .template
+EXCLUDE_FILES += $(TOPDIR)/src/java.desktop/unix/classes/Generated.java
+ifeq ($(call isTargetOs, macosx), true)
+  EXCLUDES += \
+      sun/awt/X11 \
+      #
+  EXCLUDE_FILES += \
+      $(wildcard $(TOPDIR)/src/java.desktop/unix/classes/sun/awt/*.java) \
+      $(SCTP_IMPL_CLASSES) \
+      #
+else
+  EXCLUDE_FILES += sun/awt/X11/XArc.java
+endif
+ifeq ($(call isTargetOsType, unix), true)
+  ifeq ($(call isTargetOs, macosx aix), false)
+    EXCLUDE_FILES += $(TOPDIR)/src/java.desktop/share/classes/Unused.java
+  endif
+endif
+"#;
+
+    /// From JDK 17 each module has a `Java.gmk` of its own, whose conditions
+    /// follow the target operating system, and a file it leaves out of one
+    /// root hides no file of a later one.
+    #[test]
+    fn a_module_make_file_gives_its_module_options_and_exclusions() {
+        let tree = tempfile::tempdir().unwrap();
+        let src = tree.path().join("src/java.desktop");
+        write_text(
+            &tree.path().join("make/modules/java.desktop/Java.gmk"),
+            MODULE_FIXTURE,
+        );
+        write(&src.join("unix/classes/Generated.java"));
+        write(&src.join("share/classes/Generated.java"));
+        write(&src.join("unix/classes/Unused.java"));
+        write(&src.join("unix/classes/sun/awt/X11/XArc.java"));
+        write(&src.join("share/classes/Unused.java"));
+        write(&src.join("share/classes/sun/awt/X11/XArc.java"));
+        write(&tree.path().join("src/java.base/share/classes/A.java"));
+        let image = ["java.base", "java.desktop"];
+
+        let config = modeled(tree.path(), 25, Os::Linux, &image);
+
+        assert_eq!(args(&config.modules[0]).len(), 2);
+        let desktop = &config.modules[1];
+        assert_eq!(
+            options(desktop),
+            ["--add-exports", "java.base/jdk.internal.misc=java.desktop"]
+        );
+        let unix = &desktop.source_roots[0];
+        let share = &desktop.source_roots[1];
+        assert_eq!(
+            unix.excludes[2..],
+            [
+                "**/*.template",
+                "Generated.java",
+                "**/*sun/awt/X11/XArc.java"
+            ]
+        );
+        // `unix`'s `Generated.java` is left out, so `share`'s is compiled;
+        // `unix`'s `Unused.java` is compiled and hides `share`'s, which the
+        // make file leaves out too.
+        assert_eq!(
+            share.excludes[2..],
+            ["**/*.template", "**/*sun/awt/X11/XArc.java", "Unused.java",]
+        );
+
+        let mac = modeled(tree.path(), 25, Os::Macos, &image);
+        // A directory is left out of every root.
+        let share = &mac.modules[1].source_roots[1];
+        assert!(share.excludes.iter().any(|e| e == "sun/awt/X11/**"));
+        let unix = &mac.modules[1].source_roots[0];
+        assert!(unix.excludes.iter().any(|e| e == "sun/awt/*.java"));
+        assert!(unix.excludes.iter().any(|e| e == "sctp/Impl.java"));
+    }
+
+    /// A tree from JDK 9 on without its make files has no model, so its
+    /// modules are never compiled without the options their build passes.
+    #[test]
+    fn a_tree_without_make_files_is_an_error() {
+        let tree = tempfile::tempdir().unwrap();
+        write(&tree.path().join("src/java.base/share/classes/A.java"));
+        let image = ["java.base".to_string()];
+        for feature in [11, 25] {
+            let mut units = units(tree.path(), feature, Os::Linux, &image);
+            assert!(read_build_settings(&mut units, tree.path(), feature, Os::Linux).is_err());
+        }
     }
 }

@@ -849,10 +849,11 @@ releases exercise the language-level gates on one code base.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/main.rs,
-  crates/vlie-corpus/src/check_corpus/openjdk.rs]
+  crates/vlie-corpus/src/check_corpus/openjdk.rs,
+  crates/vlie-corpus/src/check_corpus/download.rs]
 
 The model of an OpenJDK corpus tree MUST compile each source file that
 the JDK build compiles for the host's operating system, once and on an
