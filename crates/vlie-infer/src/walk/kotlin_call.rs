@@ -7,14 +7,16 @@
 //! within a level, and the next level is queried only after an applicability miss.
 
 mod diagnostics;
+mod mapping;
 mod selection;
 
 pub(super) use diagnostics::{
-    KotlinChoice, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
-    diagnose_kt_named_arguments, diagnose_kt_spread_errors, fixed_value_param_refs, kotlin_choice,
-    kotlin_overload_ambiguity, kt_argument_mapping, kt_arguments_are_judged, kt_candidate_params,
-    mentions_function_type, report_kotlin_overload, required_parameters,
+    KotlinChoice, diagnose_kt_call_application, diagnose_kt_mapping_errors,
+    diagnose_refused_java_named_arguments, fixed_value_param_refs, kotlin_choice,
+    kotlin_overload_ambiguity, kt_arguments_are_judged, mentions_function_type,
+    report_kotlin_overload,
 };
+pub(super) use mapping::{apply_expected_argument_mapping, kt_candidate_params, map_arguments};
 pub(super) use selection::{KotlinSelection, select_reference};
 
 use vlie_hir::ExprId;
@@ -24,7 +26,7 @@ use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
 
-use super::candidate::{Candidate, KotlinArgumentMapping, Receiver, Site};
+use super::candidate::{Candidate, Receiver, Site};
 
 /// One method of a Kotlin call through a receiver, as a member of the
 /// receiver's type, with the enclosing type the supertype clause that
@@ -262,7 +264,7 @@ fn overrides_java_method<'db>(
 /// overrides the `contains(java.lang.Integer)` its type argument gives
 /// `ClosedRange`. The JVM tells a primitive from its box, which Kotlin reads
 /// as one class: so do two Java methods, and Kotlin's `Int` and `Int?`.
-fn is_same_parameter<'db>(
+pub(super) fn is_same_parameter<'db>(
     ctx: &InferenceContext<'db>,
     index: usize,
     (a_method, a): (&ResolvedName<'db>, Type<'db>),
@@ -481,6 +483,21 @@ pub(super) fn type_receiver_call<'db>(
         ArityFallback::Refused => selection.applicable_candidate(),
         ArityFallback::Allowed => selection.typed_candidate(effective_arg_tys.len()),
     };
+    if fallback == ArityFallback::Allowed
+        && selection.applicable_candidate().is_none()
+        && super::call::is_written_receiver_call(ctx, call.expr_id)
+        && super::resolve::supertypes_fully_resolved(ctx, lookup.site)
+        && super::mapped_members::java_receiver(ctx, lookup.site, call.method_name).is_none()
+    {
+        diagnose_kt_mapping_errors(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            &selection,
+            call.args,
+            call.arg_tys,
+        );
+    }
     let Some(candidate) = chosen.cloned() else {
         return match fallback {
             ArityFallback::Refused => {
@@ -543,138 +560,6 @@ pub(super) fn type_receiver_call<'db>(
         }
         result => result,
     })
-}
-
-/// Put a scope-resolved Kotlin candidate's formals in argument order before
-/// applicability. Omitted defaults supply no formal at the call site. A
-/// vararg supplies its element to each positional argument or spread and its
-/// array to an unspread named argument. Returns whether the arguments map
-/// to the declaration's parameters. Where parameter names are unavailable,
-/// positional arguments proceed to the ordinary applicability check.
-pub(super) fn apply_argument_mapping<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &mut Candidate<'db>,
-    call: vlie_hir::ExprId<'db>,
-    args: &[vlie_hir::ExprId<'db>],
-) -> bool {
-    let last_argument = super::call::last_argument_of(ctx, call);
-    map_arguments(ctx, candidate, call, args, last_argument)
-}
-
-/// [`apply_argument_mapping`] for a call whose last argument is passed as
-/// `last_argument` says.
-pub(super) fn map_arguments<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &mut Candidate<'db>,
-    call: vlie_hir::ExprId<'db>,
-    args: &[vlie_hir::ExprId<'db>],
-    last_argument: vlie_def::LastArgument,
-) -> bool {
-    let arg_names = super::call::call_arg_names(ctx, call);
-    let source = kt_candidate_params(ctx, &candidate.name);
-    let from_source = source.is_some();
-    let constructor = candidate.method_name == vlie_def::CONSTRUCTOR_NAME;
-    let params = match source.or_else(|| classpath_parameters(ctx, &candidate.name)) {
-        Some(params) => params,
-        None if constructor && arg_names.iter().all(Option::is_none) => {
-            // Java constructors supply positional parameters, with a possible
-            // trailing vararg and no Kotlin defaults or named arguments.
-            (0..candidate.params.len())
-                .map(|index| vlie_def::KotlinValueParam {
-                    name: smol_str::SmolStr::default(),
-                    has_default: false,
-                    is_vararg: candidate.varargs && index == candidate.fixed_arity(),
-                })
-                .collect()
-        }
-        None => return arg_names.iter().all(Option::is_none),
-    };
-    if params.len() != candidate.params.len() {
-        return false;
-    }
-    let Some(mapping) =
-        vlie_def::map_kotlin_call_args(&params, args.len(), &arg_names, last_argument)
-    else {
-        return false;
-    };
-    let vararg = params.iter().position(|param| param.is_vararg);
-    let fixed = vararg.unwrap_or(params.len());
-    if constructor
-        && mapping.iter().zip(args).any(|(parameter, &arg)| {
-            if let vlie_hir::Expr::Spread(inner) = ctx.bwsm.body.exprs[arg] {
-                parameter.is_some()
-                    || matches!(ctx.expr_ty(inner), InferTy::Resolved(ty)
-                        if ty.nullability(ctx.db) == Nullability::Nullable
-                        || (!ty.has_error(ctx.db)
-                            && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_none()))
-            } else {
-                false
-            }
-        })
-    {
-        return false;
-    }
-    // Ordered positional calls already fit the formals of a fixed-arity
-    // declaration or a function with a trailing vararg. Constructors need
-    // element formals for every supplied vararg argument because Kotlin's
-    // phased applicability check otherwise leaves those elements unchecked.
-    let ordered = mapping
-        .iter()
-        .enumerate()
-        .all(|(index, param)| *param == (index < fixed).then_some(index));
-    if ordered
-        && candidate.takes_arity(args.len())
-        && (vararg.is_none()
-            || !constructor && candidate.varargs && arg_names.iter().all(Option::is_none))
-    {
-        return true;
-    }
-
-    let vararg_is_bound = mapping.contains(&None);
-    let omitted_defaults = params
-        .iter()
-        .enumerate()
-        .filter(|(index, param)| {
-            let bound = if param.is_vararg {
-                vararg_is_bound
-            } else {
-                mapping.contains(&Some(*index))
-            };
-            param.has_default && !bound
-        })
-        .count();
-    let Some(mapped_params) = mapping
-        .into_iter()
-        .enumerate()
-        .map(|(index, parameter)| {
-            let spread = matches!(ctx.bwsm.body.exprs[args[index]], vlie_hir::Expr::Spread(_));
-            if let Some(parameter) = parameter {
-                return (!spread).then_some(candidate.params[parameter]);
-            }
-            let formal = candidate.params[vararg?];
-            let element = if from_source {
-                formal
-            } else {
-                crate::kotlin_view::array_element(ctx.db, ctx.view, formal)?
-            };
-            let named = arg_names.get(index).is_some_and(Option::is_some);
-            Some(if named && !spread {
-                crate::kotlin_view::vararg_parameter(ctx.db, ctx.view, element)
-            } else {
-                element
-            })
-        })
-        .collect::<Option<Vec<_>>>()
-    else {
-        return false;
-    };
-    candidate.params = mapped_params;
-    candidate.kotlin_mapping = Some(KotlinArgumentMapping {
-        omitted_defaults,
-        varargs: vararg.is_some(),
-    });
-    candidate.varargs = false;
-    true
 }
 
 /// The value parameters of a Kotlin library function, excluding its receiver.

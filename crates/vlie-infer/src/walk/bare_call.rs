@@ -224,7 +224,7 @@ fn nearer_extensions<'db>(
 
 /// The candidates of the bare call `expr` to `name` with `args`, before the
 /// types of its lambda arguments are known: those of the nearest layer that
-/// has one the call can invoke by the number and shape of its arguments.
+/// has one the call can invoke by the mapped shape of its arguments.
 pub(super) fn candidates_by_shape<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -477,44 +477,14 @@ fn map_candidate_for_shape<'db>(
     mut candidate: Candidate<'db>,
 ) -> Option<Candidate<'db>> {
     if !super::flow::is_java(ctx) {
-        if !super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, call, args) {
+        if !super::kotlin_call::apply_expected_argument_mapping(ctx, &mut candidate, call, args) {
             return None;
         }
         if candidate.kotlin_mapping.is_some() {
             return Some(candidate);
         }
     }
-    takes_count(ctx, call, &candidate, args.len()).then_some(candidate)
-}
-
-/// Whether the call `call` can give `candidate` its `count` arguments, fewer
-/// than it has parameters where some of those have default values. Where the
-/// names and defaults of its parameters are known, each argument must map to
-/// one of them.
-fn takes_count<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    candidate: &Candidate<'db>,
-    count: usize,
-) -> bool {
-    if let Some(mapping) = argument_mapping(ctx, call, candidate, count) {
-        return mapping.is_some();
-    }
-    candidate.takes_arity(count)
-        || (count < candidate.params.len()
-            && super::kotlin_call::required_parameters(ctx, &candidate.name)
-                .is_some_and(|required| required <= count))
-}
-
-/// [`super::kotlin_call::kt_argument_mapping`] of the `count` arguments of `call`.
-fn argument_mapping<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    candidate: &Candidate<'db>,
-    count: usize,
-) -> Option<Option<Vec<Option<usize>>>> {
-    let arg_names = super::call::call_arg_names(ctx, call);
-    super::kotlin_call::kt_argument_mapping(ctx, call, &candidate.name, &arg_names, count)
+    candidate.takes_arity(args.len()).then_some(candidate)
 }
 
 /// Whether the bare call `call` can invoke `name`.
@@ -542,8 +512,7 @@ fn is_applicable<'db>(
                 .into_iter()
                 .any(|actual| super::extension::receiver_accepts(ctx, formal, actual))
         });
-        return receiver_supplied
-            && super::call::local_accepts(ctx, *binding, params, call.expr_id, call.arg_tys);
+        return receiver_supplied && super::call::local_accepts(ctx, *binding, params, call);
     }
     let candidates = candidates_for_bare(ctx, call.expr_id, name);
     if candidates.is_empty() {

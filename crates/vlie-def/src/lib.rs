@@ -102,7 +102,9 @@ pub use item_tree::{
     TypeAliasItem, TypeParam, TypeRef, Variance, Visibility, WildcardBound,
 };
 /// Kotlin call-argument-to-parameter mapping.
-pub use kotlin_args::{LastArgument, map_kotlin_call_args};
+pub use kotlin_args::{
+    ArgumentMappingError, LastArgument, MappedParam, map_kotlin_arguments, map_kotlin_call_args,
+};
 pub use module_imports::{archive_module_named, module_import_packages};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
 pub use override_visibility::overridden_visibility;

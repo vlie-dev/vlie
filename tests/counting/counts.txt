@@ -296,6 +296,7 @@ check K11007 7
 check K11008 7
 check K11009 7
 check K11010 4
+check K11011 7
 check K04001 10
 check K04002 7
 check K04003 7

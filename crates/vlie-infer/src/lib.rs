@@ -794,6 +794,7 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KUnsafeInfixCall,
         K::KUnsafeOperatorCall,
         K::KValReassignment,
+        K::KVarargOutsideParentheses,
         K::KVariableExpected,
     ]
 };

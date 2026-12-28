@@ -389,7 +389,10 @@ fn a_delegating_overload_keeps_callable_references_valid() {
     let answer = scenario.commit(change);
     assert_eq!(answer["tx"]["status"], "rolled_back", "{answer}");
     assert!(
-        answer.to_string().contains("No parameter named"),
+        answer.to_string().contains("K11006")
+            && answer
+                .to_string()
+                .contains("Named arguments are not allowed"),
         "{answer}"
     );
     assert_eq!(scenario.read("src/p/Job.java"), JOB);

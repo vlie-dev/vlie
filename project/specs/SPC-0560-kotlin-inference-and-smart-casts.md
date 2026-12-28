@@ -622,16 +622,19 @@ kotlin.jvm.functions.Function2<
   callers see the raw JVM `FunctionN` signature with `Continuation` as
   an ordinary parameter.
 - **Trailing-lambda alignment and Phase 1 argument mapping
-  (`walk/func.rs`, `walk/bare_call.rs`)**: Both `resolve_call_signature`
-  and `positions_candidates_disagree_on` share the same mapped candidate
+  (`walk/kotlin_call/mapping.rs`, `walk/func.rs`,
+  `walk/bare_call.rs`)**: Both `resolve_call_signature` and
+  `positions_candidates_disagree_on` share the same mapped candidate
   collector (`call_candidates` / `receiver_member_candidates`),
   projecting Kotlin bare, member, inherited-member, extension, and
-  constructor candidates (across both source declarations and bytecode
-  metadata) into call-argument order through
-  `kotlin_call::apply_argument_mapping` before arity/applicability
+  constructor candidates (across both source `ParamItem` declarations
+  and Kotlin bytecode `@kotlin.Metadata` records) into call-argument
+  order through `kotlin_call::apply_expected_argument_mapping` (backed
+  by `vlie_def::map_kotlin_arguments`) before arity/applicability
   filtering, disagreement comparison, and Phase 1 solving
   (`generic_param_types`). Named and reordered arguments, omitted
-  defaulted parameters, non-trailing `vararg` spans, and trailing
+  defaulted parameters, non-trailing `vararg` spans (supplying array
+  expected types to named or `*spread` `vararg` arguments), and trailing
   lambdas therefore align with their formal types across signature
   resolution and overload disagreement detection (including the recovery
   fallback), and concrete plain-argument types narrow potentially

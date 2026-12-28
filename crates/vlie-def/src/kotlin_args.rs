@@ -19,6 +19,216 @@ pub enum LastArgument {
     ToLastParameter,
 }
 
+/// Which parameter slot one call argument binds to.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum MappedParam {
+    /// A regular (non-`vararg`) value parameter at the 0-based index.
+    Regular(usize),
+    /// A `vararg` value parameter at the 0-based index.
+    Vararg(usize),
+}
+
+impl MappedParam {
+    /// Returns the 0-based value-parameter index this argument binds to.
+    pub fn index(self) -> usize {
+        match self {
+            Self::Regular(idx) | Self::Vararg(idx) => idx,
+        }
+    }
+
+    /// Returns whether the target parameter is declared `vararg`.
+    pub fn is_vararg(self) -> bool {
+        matches!(self, Self::Vararg(_))
+    }
+}
+
+/// Why a Kotlin call's arguments cannot map onto a candidate's value parameters.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ArgumentMappingError {
+    /// A positional argument inside parentheses follows a named argument that
+    /// is not in its own parameter's position (Kotlin 1.4+ mixed rule).
+    MixingNamedAndPositional {
+        /// 0-based index of the misplaced positional argument.
+        arg_index: usize,
+    },
+    /// A named argument's label does not match any parameter of the callee.
+    UnknownNamedArgument {
+        /// 0-based index of the unknown named argument.
+        arg_index: usize,
+        /// The unrecognized parameter name written at the call site.
+        name: SmolStr,
+    },
+    /// A parameter was already bound by a positional or earlier named argument.
+    ArgumentPassedTwice {
+        /// 0-based index of the duplicate argument.
+        arg_index: usize,
+        /// The name of the parameter bound more than once.
+        name: SmolStr,
+    },
+    /// A positional argument or trailing lambda exceeds the available parameters.
+    TooManyArguments {
+        /// 0-based index of the first excess argument.
+        arg_index: usize,
+    },
+    /// A trailing lambda outside parentheses targets a last parameter already
+    /// bound inside the parentheses.
+    TrailingLambdaAlreadyBound {
+        /// 0-based index of the trailing lambda argument.
+        arg_index: usize,
+        /// The name of the already-bound last parameter.
+        name: SmolStr,
+    },
+    /// A required parameter (no default, not `vararg`) received no argument.
+    NoValueForParameter {
+        /// 0-based index of the first unfilled required parameter.
+        param_index: usize,
+        /// The name of the unfilled required parameter.
+        name: SmolStr,
+    },
+    /// A trailing lambda outside parentheses targets a `vararg` parameter.
+    VarargOutsideParentheses {
+        /// 0-based index of the trailing lambda argument.
+        arg_index: usize,
+        /// The name of the `vararg` parameter.
+        name: SmolStr,
+    },
+}
+
+/// Maps each of the `arg_count` arguments of a Kotlin call to its target
+/// [`MappedParam`] in `params`, returning a structured [`ArgumentMappingError`]
+/// describing the first shape violation when the call cannot bind to `params`.
+///
+/// Supports named arguments, Kotlin 1.4+ mixed positional-and-named arguments
+/// (positional arguments may follow named arguments that remain in their own
+/// parameter positions), defaulted parameters in any position, non-trailing
+/// `vararg` parameters, and a trailing argument bound to the last parameter
+/// via [`LastArgument::ToLastParameter`].
+///
+/// # Errors
+///
+/// Returns an [`ArgumentMappingError`] when an argument name is unknown or
+/// duplicated, a positional argument follows a reordered named argument, an
+/// excess argument or trailing lambda cannot bind, a trailing lambda targets a
+/// `vararg` parameter, or a required parameter is left unfilled.
+pub fn map_kotlin_arguments(
+    params: &[KotlinValueParam],
+    arg_count: usize,
+    arg_names: &[Option<SmolStr>],
+    last_argument: LastArgument,
+) -> Result<Vec<MappedParam>, ArgumentMappingError> {
+    let param_count = params.len();
+    let paren_end = match last_argument {
+        LastArgument::ToLastParameter => {
+            if arg_count == 0 {
+                return Err(ArgumentMappingError::TooManyArguments { arg_index: 0 });
+            }
+            if arg_names
+                .get(arg_count - 1)
+                .and_then(|n| n.as_ref())
+                .is_some()
+            {
+                return Err(ArgumentMappingError::TooManyArguments {
+                    arg_index: arg_count - 1,
+                });
+            }
+            arg_count - 1
+        }
+        LastArgument::InOrder => arg_count,
+    };
+
+    let mut mapping = Vec::with_capacity(arg_count);
+    let mut param_filled = vec![false; param_count];
+
+    let mut next_param = 0usize;
+    let mut in_vararg: Option<usize> = None;
+    let mut seen_reordered_named = false;
+
+    for arg_idx in 0..paren_end {
+        if let Some(name) = arg_names.get(arg_idx).and_then(|n| n.as_deref()) {
+            in_vararg = None;
+            let Some(p_idx) = params.iter().position(|p| p.name.as_str() == name) else {
+                return Err(ArgumentMappingError::UnknownNamedArgument {
+                    arg_index: arg_idx,
+                    name: SmolStr::new(name),
+                });
+            };
+            if param_filled[p_idx] {
+                return Err(ArgumentMappingError::ArgumentPassedTwice {
+                    arg_index: arg_idx,
+                    name: SmolStr::new(name),
+                });
+            }
+            if !seen_reordered_named && p_idx == next_param {
+                next_param += 1;
+            } else {
+                seen_reordered_named = true;
+            }
+            param_filled[p_idx] = true;
+            mapping.push(if params[p_idx].is_vararg {
+                MappedParam::Vararg(p_idx)
+            } else {
+                MappedParam::Regular(p_idx)
+            });
+        } else {
+            if seen_reordered_named {
+                return Err(ArgumentMappingError::MixingNamedAndPositional { arg_index: arg_idx });
+            }
+            if let Some(v_idx) = in_vararg {
+                param_filled[v_idx] = true;
+                mapping.push(MappedParam::Vararg(v_idx));
+                continue;
+            }
+            if next_param >= param_count || param_filled[next_param] {
+                return Err(ArgumentMappingError::TooManyArguments { arg_index: arg_idx });
+            }
+            if params[next_param].is_vararg {
+                in_vararg = Some(next_param);
+                param_filled[next_param] = true;
+                mapping.push(MappedParam::Vararg(next_param));
+            } else {
+                param_filled[next_param] = true;
+                mapping.push(MappedParam::Regular(next_param));
+                next_param += 1;
+            }
+        }
+    }
+
+    if last_argument == LastArgument::ToLastParameter {
+        let trailing_idx = arg_count - 1;
+        if param_count == 0 {
+            return Err(ArgumentMappingError::TooManyArguments {
+                arg_index: trailing_idx,
+            });
+        }
+        let last_param = param_count - 1;
+        if params[last_param].is_vararg {
+            return Err(ArgumentMappingError::VarargOutsideParentheses {
+                arg_index: trailing_idx,
+                name: params[last_param].name.clone(),
+            });
+        }
+        if param_filled[last_param] {
+            return Err(ArgumentMappingError::TrailingLambdaAlreadyBound {
+                arg_index: trailing_idx,
+                name: params[last_param].name.clone(),
+            });
+        }
+        param_filled[last_param] = true;
+        mapping.push(MappedParam::Regular(last_param));
+    }
+
+    for (idx, p) in params.iter().enumerate() {
+        if !param_filled[idx] && !p.has_default && !p.is_vararg {
+            return Err(ArgumentMappingError::NoValueForParameter {
+                param_index: idx,
+                name: p.name.clone(),
+            });
+        }
+    }
+
+    Ok(mapping)
+}
+
 /// Maps each of the `arg_count` arguments of a Kotlin call to its 0-based
 /// non-`vararg` parameter index in `params`, returning `None` when the call's
 /// argument shape cannot bind to `params` (unknown or duplicate named argument,
@@ -34,91 +244,17 @@ pub fn map_kotlin_call_args(
     arg_names: &[Option<SmolStr>],
     last_argument: LastArgument,
 ) -> Option<Vec<Option<usize>>> {
-    let param_count = params.len();
-    if param_count == 0 {
-        return (arg_count == 0).then(Vec::new);
-    }
-
-    let mut mapping = vec![None; arg_count];
-    let mut param_filled = vec![false; param_count];
-
-    let paren_end = match last_argument {
-        LastArgument::ToLastParameter => {
-            if arg_count == 0 {
-                return None;
-            }
-            if arg_names
-                .get(arg_count - 1)
-                .and_then(|n| n.as_ref())
-                .is_some()
-            {
-                return None;
-            }
-            let last_param = param_count - 1;
-            if params[last_param].is_vararg {
-                // Kotlin forbids passing a trailing lambda alongside
-                // parenthesized vararg elements.
-                if arg_count > 1 {
-                    return None;
-                }
-                param_filled[last_param] = true;
-                mapping[arg_count - 1] = None;
-            } else {
-                param_filled[last_param] = true;
-                mapping[arg_count - 1] = Some(last_param);
-            }
-            arg_count - 1
-        }
-        LastArgument::InOrder => arg_count,
-    };
-
-    let mut next_param = 0usize;
-    let mut in_vararg: Option<usize> = None;
-    let mut seen_reordered_named = false;
-
-    for (arg_idx, slot) in mapping.iter_mut().enumerate().take(paren_end) {
-        if let Some(name) = arg_names.get(arg_idx).and_then(|n| n.as_deref()) {
-            in_vararg = None;
-            let p_idx = params.iter().position(|p| p.name.as_str() == name)?;
-            if param_filled[p_idx] {
-                return None;
-            }
-            if !seen_reordered_named && p_idx == next_param {
-                next_param += 1;
-            } else {
-                seen_reordered_named = true;
-            }
-            param_filled[p_idx] = true;
-            *slot = (!params[p_idx].is_vararg).then_some(p_idx);
-        } else {
-            if seen_reordered_named {
-                return None;
-            }
-            if let Some(v_idx) = in_vararg {
-                param_filled[v_idx] = true;
-                *slot = None;
-                continue;
-            }
-            if next_param >= param_count || param_filled[next_param] {
-                return None;
-            }
-            if params[next_param].is_vararg {
-                in_vararg = Some(next_param);
-                param_filled[next_param] = true;
-                *slot = None;
-            } else {
-                param_filled[next_param] = true;
-                *slot = Some(next_param);
-                next_param += 1;
-            }
-        }
-    }
-
-    let all_satisfied = params
-        .iter()
-        .enumerate()
-        .all(|(idx, p)| param_filled[idx] || p.has_default || p.is_vararg);
-    all_satisfied.then_some(mapping)
+    map_kotlin_arguments(params, arg_count, arg_names, last_argument)
+        .ok()
+        .map(|slots| {
+            slots
+                .into_iter()
+                .map(|slot| match slot {
+                    MappedParam::Regular(idx) => Some(idx),
+                    MappedParam::Vararg(_) => None,
+                })
+                .collect()
+        })
 }
 
 #[cfg(test)]
@@ -205,6 +341,135 @@ mod tests {
                 LastArgument::ToLastParameter,
             ),
             None
+        );
+    }
+
+    #[test]
+    fn reports_structured_mapping_errors_for_all_forms() {
+        let defaulted = [
+            param("a", false, false),
+            param("b", true, false),
+            param("c", false, false),
+        ];
+        assert_eq!(
+            map_kotlin_arguments(
+                &defaulted,
+                2,
+                &[Some(SmolStr::new("a")), Some(SmolStr::new("c"))],
+                LastArgument::InOrder,
+            ),
+            Ok(vec![MappedParam::Regular(0), MappedParam::Regular(2)])
+        );
+        assert_eq!(
+            map_kotlin_arguments(&defaulted, 0, &[], LastArgument::InOrder),
+            Err(ArgumentMappingError::NoValueForParameter {
+                param_index: 0,
+                name: SmolStr::new("a"),
+            })
+        );
+        assert_eq!(
+            map_kotlin_arguments(
+                &defaulted,
+                4,
+                &[None, None, None, None],
+                LastArgument::InOrder
+            ),
+            Err(ArgumentMappingError::TooManyArguments { arg_index: 3 })
+        );
+        assert_eq!(
+            map_kotlin_arguments(
+                &defaulted,
+                2,
+                &[Some(SmolStr::new("c")), None],
+                LastArgument::InOrder,
+            ),
+            Err(ArgumentMappingError::MixingNamedAndPositional { arg_index: 1 })
+        );
+        // Kotlin 1.4+: positional argument after in-position named argument is accepted.
+        assert_eq!(
+            map_kotlin_arguments(
+                &defaulted,
+                3,
+                &[Some(SmolStr::new("a")), None, None],
+                LastArgument::InOrder,
+            ),
+            Ok(vec![
+                MappedParam::Regular(0),
+                MappedParam::Regular(1),
+                MappedParam::Regular(2),
+            ])
+        );
+        assert_eq!(
+            map_kotlin_arguments(
+                &defaulted,
+                1,
+                &[Some(SmolStr::new("missing"))],
+                LastArgument::InOrder,
+            ),
+            Err(ArgumentMappingError::UnknownNamedArgument {
+                arg_index: 0,
+                name: SmolStr::new("missing"),
+            })
+        );
+        assert_eq!(
+            map_kotlin_arguments(
+                &defaulted,
+                2,
+                &[None, Some(SmolStr::new("a"))],
+                LastArgument::InOrder,
+            ),
+            Err(ArgumentMappingError::ArgumentPassedTwice {
+                arg_index: 1,
+                name: SmolStr::new("a"),
+            })
+        );
+
+        let trailing_vararg = [param("blocks", false, true)];
+        assert_eq!(
+            map_kotlin_arguments(&trailing_vararg, 1, &[None], LastArgument::ToLastParameter),
+            Err(ArgumentMappingError::VarargOutsideParentheses {
+                arg_index: 0,
+                name: SmolStr::new("blocks"),
+            })
+        );
+        let trailing_dup = [param("a", true, false), param("block", false, false)];
+        assert_eq!(
+            map_kotlin_arguments(
+                &trailing_dup,
+                2,
+                &[Some(SmolStr::new("block")), None],
+                LastArgument::ToLastParameter,
+            ),
+            Err(ArgumentMappingError::TrailingLambdaAlreadyBound {
+                arg_index: 1,
+                name: SmolStr::new("block"),
+            })
+        );
+
+        let non_trailing_vararg = [param("xs", false, true), param("tag", false, false)];
+        assert_eq!(
+            map_kotlin_arguments(
+                &non_trailing_vararg,
+                2,
+                &[None, None],
+                LastArgument::InOrder
+            ),
+            Err(ArgumentMappingError::NoValueForParameter {
+                param_index: 1,
+                name: SmolStr::new("tag"),
+            })
+        );
+        assert_eq!(
+            map_kotlin_arguments(
+                &non_trailing_vararg,
+                3,
+                &[None, Some(SmolStr::new("xs")), Some(SmolStr::new("tag"))],
+                LastArgument::InOrder,
+            ),
+            Err(ArgumentMappingError::ArgumentPassedTwice {
+                arg_index: 1,
+                name: SmolStr::new("xs"),
+            })
         );
     }
 }

@@ -33,13 +33,17 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/LeadingVarargThenNamedIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownReceiverIgnoresPlainFunction.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedConstructorBesideFunctionIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/DefaultedAndVarargArityIsFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt,
   tests/diagnostics/kotlin/11-call-application/TrailingLambdaAfterArgumentsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt]
 
-When no candidate of a scope-resolved Kotlin call, none having vararg or
-defaulted parameters, has a fixed parameter count equal to the argument
-count, the type inference MUST report K11002 InvalidArgumentCount.
+When every candidate of a Kotlin call fails argument mapping with too
+many arguments or a missing required parameter (across fixed, defaulted,
+and vararg parameters), the type inference MUST report K11002
+InvalidArgumentCount.
 
 Where a constructible class shares the callee's name, its constructors
 are candidates too, and the type inference MUST NOT report a call from
@@ -49,7 +53,7 @@ the functions' parameters alone.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
@@ -74,64 +78,80 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/IntegerLiteralTakesIntegralParameterTypeIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/IntegerLiteralTakesIntegralParameterTypeIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/RigidTypeVariableArgumentSkipsFunctionTypedOverloadIsClean.kt]
+  tests/diagnostics/kotlin/11-call-application/RigidTypeVariableArgumentSkipsFunctionTypedOverloadIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/SpreadArrayCompatibilityIsChecked.kt,
+  tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/MixedJavaAndKotlinNamedArgumentPrecedence.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
 on the mapped argument types, type inference MUST report K11003
 InapplicableCandidate if a non-generic candidate or multiple generic
-candidates match the arity. If just one generic candidate matches the
-arity, generic inference owns constraint diagnostics. A scope-resolved
-Kotlin candidate whose supplied arguments map to its value parameters
-MUST remain eligible when all unbound parameters are defaulted or empty
-varargs.
+candidates accept the call's argument mapping. If just one generic
+candidate accepts the call's argument mapping, generic inference owns
+constraint diagnostics. A scope-resolved Kotlin candidate whose supplied
+arguments map to its value parameters MUST remain eligible when all
+unbound parameters are defaulted (including inherited defaults on
+overrides) or empty varargs.
 
 ## REQ-6104
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentOnMemberIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentSecondArgIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/LibraryExtensionUnknownNamedArgumentIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/LibraryExtensionNamedArgumentsAreClean.kt]
+  tests/diagnostics/kotlin/11-call-application/LibraryExtensionNamedArgumentsAreClean.kt,
+  tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt]
 
 When a named argument's label matches no declared parameter of the
-single Kotlin candidate of a call, the type inference MUST report K11004
+single Kotlin candidate (or of every candidate at the same argument
+index and label) of a call, the type inference MUST report K11004
 UnknownNamedArgument.
 
 ## REQ-6105
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceByNameIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceOnMemberIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwicePositionalThenNamedIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/LibraryExtensionRepeatedNamedArgumentIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/LibraryExtensionNamedArgumentsAreClean.kt]
+  tests/diagnostics/kotlin/11-call-application/LibraryExtensionNamedArgumentsAreClean.kt,
+  tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/DefaultedAndVarargArityIsFlagged.kt]
 
-When a named argument in a Kotlin call targets a parameter already bound
-by a positional or another named argument, the type inference MUST
-report K11005 ArgumentPassedTwice.
+When a named argument or trailing lambda in a Kotlin call targets a
+parameter already bound by a positional or another named argument, the
+type inference MUST report K11005 ArgumentPassedTwice.
 
 ## REQ-6106
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaMethodIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaMethodSecondArgIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaMethodViaInterfaceIsFlagged.kt]
+  tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaMethodViaInterfaceIsFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/NamedArgumentsNotAllowedOnJavaBytecodeIsFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/MixedJavaAndKotlinNamedArgumentPrecedence.kt]
 
-When a Kotlin call passes a named argument to a candidate declared in a
-Java source file, the type inference MUST report K11006
+When a Kotlin call passes a named argument to a candidate declared in
+Java (source file or bytecode without Kotlin metadata) and no applicable
+Kotlin candidate accepts the call, the type inference MUST report K11006
 NamedArgumentsNotAllowed.
 
 ## REQ-6107
@@ -158,28 +178,34 @@ positional argument.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/NonVarargSpreadFixedParamIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/NonVarargSpreadIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/NonVarargSpreadOnMemberIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
+  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
+  tests/diagnostics/kotlin/11-call-application/NonTrailingVarargAndSpreadIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt]
 
 When a spread argument in a Kotlin call to a single resolvable candidate
-falls outside that candidate's vararg parameter, the type inference MUST
-report K11008 NonVarargSpread.
+(or to a call whose candidates declare no vararg parameter or all reject
+the spread as non-vararg) falls outside that candidate's vararg
+parameter, the type inference MUST report K11008 NonVarargSpread.
 
 ## REQ-6109
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/SpreadOfNullableArrayFixedThenVarargIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/SpreadOfNullableArrayIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/SpreadOfNullableArrayOnMemberIsFlagged.kt]
+  tests/diagnostics/kotlin/11-call-application/SpreadOfNullableArrayOnMemberIsFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/VarargNamedAndSpreadErrorsAreFlagged.kt,
+  tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt]
 
 When a spread argument targeting a Kotlin candidate's vararg parameter
 has a nullable array type, the type inference MUST report K11009
@@ -198,3 +224,16 @@ SpreadOfNullableArray.
 
 When a tailrec Kotlin function calls itself inside a try block, the flow
 analysis MUST report K11010 TailRecursionInTry.
+
+## REQ-6111
+
+- class: functional
+- status: approved
+- revised: 2026-12-27
+- verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/11-call-application/DefaultedAndVarargArityIsFlagged.kt]
+
+When a trailing lambda outside parentheses in a Kotlin call targets a
+vararg parameter on every candidate, the type inference MUST report
+K11011 VarargOutsideParentheses.

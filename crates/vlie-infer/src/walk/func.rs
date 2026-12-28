@@ -13,7 +13,7 @@ use crate::context::{
 };
 
 use super::call::{mint_postponed_var_id, substitute_type_params, type_arg_inner};
-use super::candidate::{Candidate, CandidateResult, Receiver, Site, expression_body_result};
+use super::candidate::{Candidate, CandidateResult, Site, expression_body_result};
 use super::drive::{PostStep, Step, push_post};
 use super::entry::object_type;
 use super::expr::infer_expr;
@@ -4386,17 +4386,16 @@ fn extension_callback_candidates<'db>(
     method_name: &str,
     args: &[ExprId<'db>],
 ) -> Vec<Candidate<'db>> {
-    let site = Site::Receiver(Receiver::written(receiver));
     super::call::extensions_in_scope(ctx, expr_id, method_name, receiver)
         .iter()
         .filter_map(|name| {
             let candidate = Candidate {
                 called_on: Some(receiver),
-                ..Candidate::of(ctx, name, site)?
+                ..super::extension::candidate(ctx, expr_id, name)?
             };
             map_kotlin_candidate(ctx, expr_id, args, candidate)
         })
-        .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
+        .filter(|c| potentially_applicable(ctx, c, args))
         .collect()
 }
 
@@ -4768,7 +4767,7 @@ fn candidate_fits_known_args<'db>(
             };
             let actual = if !super::flow::is_java(ctx)
                 && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
-                && !matches!(param.kind(ctx.db), TypeKind::Array(_))
+                && crate::kotlin_view::array_element(ctx.db, ctx.view, param).is_none()
                 && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, actual)
             {
                 element
@@ -4788,7 +4787,7 @@ fn map_kotlin_candidate<'db>(
     mut candidate: Candidate<'db>,
 ) -> Option<Candidate<'db>> {
     if !super::flow::is_java(ctx)
-        && !super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr_id, args)
+        && !super::kotlin_call::apply_expected_argument_mapping(ctx, &mut candidate, expr_id, args)
     {
         return None;
     }
@@ -4885,9 +4884,9 @@ fn expected_from_overloads<'db>(
 }
 
 /// The expected type at each argument of a call to `candidate`: its
-/// parameter types, a generic method's own type parameters solved from what
-/// the call already says ([`generic_param_types`]), aligned to the
-/// arguments.
+/// parameter types (already mapped into call-site order for Kotlin calls),
+/// with a generic method's own type parameters solved from what the call
+/// already says ([`generic_param_types`]).
 fn candidate_expected_types<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -4895,14 +4894,13 @@ fn candidate_expected_types<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Expected<'db>> {
-    let params = match &candidate.type_params {
+    match &candidate.type_params {
         Some(own) => generic_param_types(ctx, expr_id, candidate, own, args, known_arg_tys),
         None => expected_per_argument(ctx, candidate, args, known_arg_tys)
             .into_iter()
             .map(|p| Expected::of_argument(p.map(InferTy::Resolved)))
             .collect(),
-    };
-    align_expected_to_args(ctx, args, params)
+    }
 }
 
 /// The parameter type each argument of a call to `candidate` meets, a Java
@@ -5274,25 +5272,6 @@ fn explicit_witnesses<'db>(
         .collect()
 }
 
-/// Re-align a *parameter*-indexed expected-type list onto the *argument*
-/// list, for a Kotlin call that supplies fewer arguments than the callee
-/// has parameters and passes its last one as a lambda.
-///
-/// Callers index the result by argument position, so a shorter argument
-/// list otherwise pairs the trailing lambda with parameter 0. Kotlin binds
-/// a trailing lambda to the **last** parameter, the omitted leading ones
-/// taking their defaults — and a classfile records no default information
-/// at all (Kotlin encodes defaults in a synthetic `$default` bridge plus
-/// `@Metadata` flags, neither of which is decoded), so the arity gap is
-/// the only signal available. For valid code it is a sufficient one: the
-/// omitted parameters must have had defaults, or the call would not
-/// compile.
-///
-/// `runBlocking { … }` is the shape this exists for —
-/// `runBlocking(context = …, block)` called with one argument, where the
-/// lambda was being matched against `CoroutineContext` and so never
-/// constrained the callee's own type parameter (mockito's `SuspendTest`,
-/// K11003).
 /// `declared` re-aligned to one entry per *argument*, expanding a trailing
 /// vararg parameter into its own element type once per argument that lands in
 /// it.
@@ -5463,7 +5442,7 @@ fn generic_param_types<'db>(
             let mut actual = (*known)?;
             if !super::flow::is_java(ctx)
                 && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
-                && !matches!(param.kind(ctx.db), TypeKind::Array(_))
+                && crate::kotlin_view::array_element(ctx.db, ctx.view, param).is_none()
                 && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, actual)
             {
                 actual = element;

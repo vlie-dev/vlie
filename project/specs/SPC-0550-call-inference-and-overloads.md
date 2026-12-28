@@ -231,9 +231,26 @@ uses the selected recovery candidate.
 #### Kotlin calls (`walk/call.rs`)
 
 Kotlin calls use two-stage callback scheduling in `call::schedule_call`.
-Both receiver-member and scope-resolved overload selection map named
-arguments, omitted defaults, and varargs to the call’s argument order
-before comparing applicability:
+`walk/kotlin_call/mapping.rs` runs `vlie_def::map_kotlin_arguments` for
+pre-typing expected-type propagation
+(`apply_expected_argument_mapping`), `KotlinCandidate` applicability
+(`map_candidate_arguments`), and check-phase typing — covering named
+arguments, Kotlin 1.4+ mixed positional-named arguments, defaulted
+parameters (including non-trailing defaults, defaults inherited from
+overridden source or bytecode declarations via
+`effective_kotlin_parameters`, and named arguments after a default),
+`vararg` parameters (including non-trailing `vararg` and `*spread`,
+checking spread compatibility against `kotlin_view::vararg_parameter`),
+trailing lambdas outside `(...)`, local functions (which route through
+`Callee::Function` rather than positional `Callee::Value`, and validate
+via `KotlinSelection`), function-type `invoke` (which selects built-in
+`invoke` forms through `KotlinSelection` and falls back to extension
+`invoke` candidates when the built-in forms do not apply), operator
+convention calls (`operator_selection` consumes `map_arguments`'s
+boolean outcome), and rejection of named arguments to Java source and
+bytecode callees (`K11006`). A candidate whose mapping fails is
+inapplicable; the selected candidate passes its mapped call-site-ordered
+formal types once to the check phase:
 
 1. Evaluate the receiver standalone, with no expected type.
 2. Pre-resolve per-argument expected types via `resolve_call_signature`
@@ -242,11 +259,15 @@ before comparing applicability:
    argument-mapped candidate collector (`call_candidates` /
    `receiver_member_candidates` / `extension_callback_candidates`,
    walking supertypes with override deduplication for inherited members
-   across source and bytecode metadata, REQ-2301, REQ-5776). Candidates
-   are filtered by `potentially_applicable` (excluding non-functional
-   primitive, array, and non-`Any`/`Object` class parameters per
-   REQ-5770, and in Kotlin a parameter that is a Kotlin interface
-   declared without `fun`, so `value { v -> v.length }` beside
+   across source and bytecode metadata, REQ-2301, REQ-5776, and mapping
+   each Kotlin candidate's formals into call-site argument order via
+   `apply_expected_argument_mapping`, giving array expected types to
+   named or `*spread` `vararg` arguments and propagating expected types
+   to named arguments after omitted defaults and trailing lambdas).
+   Candidates are filtered by `potentially_applicable` (excluding
+   non-functional primitive, array, and non-`Any`/`Object` class
+   parameters per REQ-5770, and in Kotlin a parameter that is a Kotlin
+   interface declared without `fun`, so `value { v -> v.length }` beside
    `value(handler: Handler)` takes `value(handler: (String) -> Int)`)
    and `usable_for_lambdas`. Disagreement detection compares projected
    argument-order parameter types at each supplied argument (including
@@ -322,26 +343,31 @@ types, and a `Double` beats a `Float`
   constructs a `fun interface` or a Java functional interface.
 - **Constructor calls (`infer_constructor_call`)**: The accessible
   primary and secondary constructors compete using the mapped argument
-  types. `map_kotlin_call_args` handles named arguments, omitted
-  defaults, varargs and trailing lambdas for Kotlin declarations with
-  known parameters. Local Kotlin classes read their constructor
-  declarations from the enclosing body. Kotlin annotation classes supply
-  their primary constructor. Java source and class-file constructors
-  without Kotlin parameter metadata take positional arguments, including
-  Java record constructors. A Kotlin class file supplies the
-  constructors its metadata declares. Each supplied vararg element is
-  checked against its element type, including elements supplied by
-  spreads. Specificity chooses among applicable candidates and prefers
-  fixed arity and fewer omitted defaults when the types are equally
-  specific. A unique winning constructor member supplies its owner and
-  member index to `constructor_resolutions`. Calls without a unique
-  applicable constructor member supply no constructor target. An
-  implicit default construction of a source class records the class as
-  the callee in `path_resolutions` and supplies the class type. The
-  class's type parameters are inferred from the arguments and the
-  expected type as a function's are. A constructor that would take the
-  arguments but isn't visible reports `K04002`, in a call, a supertype's
-  constructor call and `super(...)` alike.
+  types. `vlie_def::map_kotlin_arguments` handles named arguments,
+  Kotlin 1.4+ mixed positional-named arguments, omitted defaults,
+  varargs, and trailing lambdas for Kotlin declarations with known
+  parameters. Local Kotlin classes read their constructor declarations
+  from the enclosing body. Kotlin annotation classes supply their
+  primary constructor. Java source and class-file constructors without
+  Kotlin parameter metadata take positional arguments, including Java
+  record constructors. A Kotlin class file supplies the constructors its
+  metadata declares. Each positional vararg element is checked against
+  its element type, while named and `*spread` vararg arguments check
+  compatibility against the vararg parameter's Kotlin array type
+  (`kotlin_view::vararg_parameter`). Specificity chooses among
+  applicable candidates and prefers fixed arity and fewer omitted
+  defaults when the types are equally specific. A unique winning
+  constructor member supplies its owner and member index to
+  `constructor_resolutions`. Calls without a unique applicable
+  constructor member supply no constructor target and emit argument-
+  mapping diagnostics (`K11002`–`K11009`) via
+  `diagnose_kt_mapping_errors` when no constructor is hidden by
+  visibility. An implicit default construction of a source class records
+  the class as the callee in `path_resolutions` and supplies the class
+  type. The class's type parameters are inferred from the arguments and
+  the expected type as a function's are. A constructor that would take
+  the arguments but isn't visible reports `K04002`, in a call, a
+  supertype's constructor call and `super(...)` alike.
 
 ### Package-qualified calls
 

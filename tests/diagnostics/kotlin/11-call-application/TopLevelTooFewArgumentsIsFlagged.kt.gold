@@ -6,4 +6,4 @@ fun f() { g() }
 
 ## Diagnostics
   (count: 1)
-K11002    KInvalidArgumentCount                'g' expects 1 argument(s), but 0 were supplied. Correct the number of arguments.  3:11..3:14    "g()"
+K11002    KInvalidArgumentCount                'g' expects a value for parameter 'x', but none was supplied. Add or remove arguments to match 'g'.  3:11..3:14    "g()"

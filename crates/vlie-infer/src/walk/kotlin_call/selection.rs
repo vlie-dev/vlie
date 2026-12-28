@@ -14,23 +14,22 @@ use crate::walk::candidate::Candidate;
 use crate::walk::overload::{arg_type, callback_shapes_fit, candidate_generics, lambda_arity_fits};
 use crate::walk::solve::{self, Problem};
 
-use super::{
-    ConvertedParameters, apply_argument_mapping, classpath_parameters, kt_candidate_params,
-    with_explicit_type_args,
-};
+use super::mapping::{CandidateMapping, effective_kotlin_parameters, map_candidate_arguments};
+use super::{ConvertedParameters, with_explicit_type_args};
 
 /// The declaration and its call-site view in a Kotlin overload set. The
 /// signature retains the chosen result's implicit-return dependency and the
 /// type parameters needed for the eventual inference problem.
-struct KotlinCandidate<'db> {
-    signature: Candidate<'db>,
+pub(super) struct KotlinCandidate<'db> {
+    pub(super) signature: Candidate<'db>,
     dispatch_receiver: Option<Type<'db>>,
     extension_receiver: Option<Type<'db>>,
     extension_receiver_has_error: bool,
     context_parameters: Vec<Type<'db>>,
     modifiers: Modifiers,
-    parameters: Option<Vec<KotlinValueParam>>,
-    vararg_index: Option<usize>,
+    pub(super) parameters: Option<Vec<KotlinValueParam>>,
+    pub(super) vararg_index: Option<usize>,
+    pub(super) mapping: CandidateMapping,
     effective_params: Option<Vec<Type<'db>>>,
     converted_params: Option<ConvertedParameters<'db>>,
 }
@@ -44,9 +43,8 @@ impl<'db> KotlinCandidate<'db> {
         arity: usize,
         witnesses: &[Type<'db>],
     ) -> Self {
-        let source = kt_candidate_params(ctx, &signature.name);
-        let source_parameters = source.is_some();
-        let parameters = source.or_else(|| classpath_parameters(ctx, &signature.name));
+        let (parameters, vararg_is_element) = effective_kotlin_parameters(ctx, &signature.name)
+            .map_or((None, false), |(params, is_elem)| (Some(params), is_elem));
         let (dispatch_receiver, context_parameters, modifiers) =
             declaration_metadata(ctx, &signature.name);
         let extension_receiver = extension_receiver(ctx, call, &signature).map(|receiver| {
@@ -77,50 +75,15 @@ impl<'db> KotlinCandidate<'db> {
                     .then(|| signature.params.len().checked_sub(1))
                     .flatten()
             });
-        let mut valid = true;
-        if let Some(call) = call
-            && signature.kotlin_mapping.is_none()
-        {
-            if let Some(parameters) = &parameters {
-                let names = crate::walk::call::call_arg_names(ctx, call);
-                valid = vlie_def::map_kotlin_call_args(
-                    parameters,
-                    arity,
-                    &names,
-                    crate::walk::call::last_argument_of(ctx, call),
-                )
-                .is_some_and(|mapping| {
-                    mapping.iter().zip(args).all(|(param, arg)| {
-                        param.is_none()
-                            || !matches!(ctx.bwsm.body.exprs[*arg], vlie_hir::Expr::Spread(_))
-                    })
-                });
-            }
-            let mapped = apply_argument_mapping(ctx, &mut signature, call, args);
-            if signature.method_name == vlie_def::CONSTRUCTOR_NAME {
-                valid &= mapped;
-            }
-        }
-        let effective_params = valid
-            .then(|| {
-                if signature.varargs {
-                    let (last, fixed) = signature.params.split_last()?;
-                    if arity < fixed.len() {
-                        return None;
-                    }
-                    let element = if source_parameters {
-                        *last
-                    } else {
-                        crate::kotlin_view::array_element(ctx.db, ctx.view, *last).unwrap_or(*last)
-                    };
-                    let mut params = fixed.to_vec();
-                    params.resize(arity, element);
-                    Some(params)
-                } else {
-                    (arity == signature.params.len()).then(|| signature.params.clone())
-                }
-            })
-            .flatten();
+        let (mapping, effective_params) = map_candidate_arguments(
+            ctx,
+            &mut signature,
+            parameters.as_deref(),
+            vararg_is_element,
+            call,
+            args,
+            arity,
+        );
         Self {
             signature,
             dispatch_receiver,
@@ -130,6 +93,7 @@ impl<'db> KotlinCandidate<'db> {
             modifiers,
             parameters,
             vararg_index,
+            mapping,
             effective_params,
             converted_params: None,
         }
@@ -648,6 +612,11 @@ impl<'db> KotlinSelection<'db> {
         self.candidates.iter().map(|c| &c.signature)
     }
 
+    /// The evaluated candidates of the level, including their argument mapping outcomes.
+    pub(super) fn entries(&self) -> &[KotlinCandidate<'db>] {
+        &self.candidates
+    }
+
     /// Applicable candidates of the winning level.
     pub(super) fn applicable(&self) -> Vec<&Candidate<'db>> {
         self.applicable
@@ -700,6 +669,17 @@ impl<'db> KotlinSelection<'db> {
     /// The candidate for typing, including recovery when none applies.
     pub(in crate::walk) fn typed_candidate(&self, count: usize) -> Option<&Candidate<'db>> {
         self.applicable_candidate()
+            .or_else(|| {
+                self.candidates
+                    .iter()
+                    .find(|c| {
+                        matches!(
+                            c.mapping,
+                            CandidateMapping::Mapped | CandidateMapping::Unmapped
+                        )
+                    })
+                    .map(|c| &c.signature)
+            })
             .or_else(|| self.candidates().find(|c| c.takes_arity(count)))
     }
 

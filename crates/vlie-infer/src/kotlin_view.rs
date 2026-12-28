@@ -421,6 +421,15 @@ pub(crate) fn array_element<'db>(
             if element.is_empty() {
                 return match args.as_ref() {
                     [TypeArg::Invariant(element) | TypeArg::Covariant(element)] => Some(*element),
+                    [TypeArg::Star | TypeArg::Contravariant(_)] => Some(Type::new(
+                        db,
+                        TypeKind::Applied {
+                            base: vlie_def::kotlin_builtin_type_id_in_view(db, view, "Any")?,
+                            args: Box::default(),
+                            outer: None,
+                        },
+                        Nullability::Nullable,
+                    )),
                     _ => None,
                 };
             }
