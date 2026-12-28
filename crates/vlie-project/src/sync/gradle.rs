@@ -1250,6 +1250,8 @@ fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
 mod failure_tests;
 
 #[cfg(test)]
+mod kmp_export_tests;
+#[cfg(test)]
 mod output_tests;
 #[cfg(test)]
 mod resolution_tests;
@@ -2769,6 +2771,7 @@ mod tests {
     fn module(id: &str, path: &str) -> ModuleConfig {
         ModuleConfig {
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
             id: id.to_string(),
             display_name: None,

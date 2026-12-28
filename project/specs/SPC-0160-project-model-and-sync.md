@@ -644,7 +644,7 @@ and leaves the model on disk as it was.
 | Type                | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ProjectConfig`     | `version`, `synced_at`, `build_system` (`"gradle"` or `"maven"`), `modules`, `jar_pool` (deduplicated shared `DependencyConfig` pool, REQ-8701), `working_set` (module IDs or `*` globs, preserved by `write_project_config`), `module_edges_complete`, `failed_builds` (failed builds, unresolved Maven modules and builds with unresolved Gradle dependencies, giving `.` for the project root; `unresolved_only` marks a build that succeeded, REQ-7067, REQ-8661, REQ-8698), transient `included_builds` (deserialized only during sync, not written to `project.json`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `ModuleConfig`      | `id`, `display_name`, `path`, `source_roots`, `dependencies` (inline list, supported alongside `jar_pool`), `dependency_refs` (`{ ref, scope }` indices into `jar_pool`), `module_deps`, `compiler`, `compilations`, `java_module` (`SourcePath` or `Patch`, REQ-6782), `declared_java_module` (plugin-declared JPMS name when no `module-info.java` exists, REQ-6964).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `ModuleConfig`      | `id`, `display_name`, `path`, `source_roots`, `dependencies` (inline list, supported alongside `jar_pool`), `dependency_refs` (`{ ref, scope }` indices into `jar_pool`), `module_deps`, `exported_classpath` (consumer-visible Gradle `Usage.JAVA_API` / `jvmApiElements` classpath), `exported_classpath_incomplete` (omitted when `false`; `true` when resolving the exported API variant failed or dropped unresolved artifacts), `unresolved_dependencies`, `compiler`, `compilations`, `java_module` (`SourcePath` or `Patch`, REQ-6782), `declared_java_module` (plugin-declared JPMS name when no `module-info.java` exists, REQ-6964).                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `SourceRootConfig`  | `path` (root-relative), `kind` (`source`, `test`, `resource`, `test-resource`), `language` (`java` or `kotlin`, omitted for resources), `generated` (default `false`), `package_prefix`, `excludes` (Ant-style patterns, REQ-9903).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `DependencyConfig`  | `id` (GAV or absolute path for coordinate-less file dependencies), `group`, `artifact`, `version`, `classifier`, `path` (absolute JAR or class directory), `source_path`, `scope` (default `"compile"`), `direct` (default `true`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `ModuleDepConfig`   | `id`, `scope` (default `"compile"`), `exported` (default `false`), `compilation` (optional target compilation such as `testFixtures`; defaults to `main`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
@@ -661,12 +661,12 @@ compilation. Omitted values default to JVM, inherited compiler
 arguments, empty edge lists, no variant record, and `false`, including
 in version 2 models; `false` boolean flags are not written.
 `ProjectConfig::is_complete` requires an empty `failed_builds`, empty
-`unresolved_dependencies` on every module, and both
-`classpath_incomplete` and `generated_sources_incomplete` `false` on
-every compilation, so partial models are never reported as synced or
-cached as complete templates (REQ-8698).
-`ProjectConfig::incomplete_compilations` computes the effective
-incomplete `(module, compilation)` set from explicit flags,
+`unresolved_dependencies` and `exported_classpath_incomplete` `false` on
+every module, and both `classpath_incomplete` and
+`generated_sources_incomplete` `false` on every compilation, so partial
+models are never reported as synced or cached as complete templates
+(REQ-8698). `ProjectConfig::incomplete_compilations` computes the
+effective incomplete `(module, compilation)` set from explicit flags,
 `unresolved_dependencies`, normalized failed nested build paths,
 transitive dependents of `generated_sources_incomplete` producers (along
 `depends_on`, `friend_compilations`, `kmp_depends_on`, `module_deps`,
@@ -1197,15 +1197,19 @@ drop):
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
   The init script collects each module's `unresolvedModuleDependencies`,
   the failures of the lenient artifact view, classpath and
-  processor-path files and directories that do not exist, and the
-  exceptions caught while it reads a source set's configurations,
-  compile classpath, processor path and compile arguments; an exception
-  already explained by another entry for the source set adds none. A
-  missing file that a source set of this build writes, or one under the
-  build directory of a project of this build, is that project's unbuilt
-  output and is not reported; one under an included build's directory,
-  on a `build` path, is reported as that build's unbuilt output, because
-  no module edge leads to it. Entries are deduplicated per module by
+  processor-path files and directories that do not exist, exported API
+  variant (`apiElements` / `jvmApiElements`) resolution failures
+  (recorded under `exportedApi` and setting
+  `exported_classpath_incomplete: true` without marking the producer's
+  own `main` or `jvmMain` compilation incomplete), and the exceptions
+  caught while it reads a source set's configurations, compile
+  classpath, processor path and compile arguments; an exception already
+  explained by another entry for the source set adds none. A missing
+  file that a source set of this build writes, or one under the build
+  directory of a project of this build, is that project's unbuilt output
+  and is not reported; one under an included build's directory, on a
+  `build` path, is reported as that build's unbuilt output, because no
+  module edge leads to it. Entries are deduplicated per module by
   dependency across Gradle APIs and source sets, and a configuration
   that fails as a whole is one entry, `<configuration> resolution`. The
   script writes one line per module, in project-path order, naming each
@@ -1637,6 +1641,26 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   compilations only. The merge drops edges to removed siblings and
   preserves edges to surviving siblings, including source sets declared
   without roots.
+- When an outer Gradle build encloses a nested Maven build,
+  `wire_nested_maven_to_outer_gradle`
+  (`crates/vlie-project/src/sync/nested/wire.rs`) wires direct and
+  Maven-reactor-sibling-transitive unresolved snapshot dependencies
+  (reconciling POM and model sibling edges so optional, excluded,
+  `test`, and `provided` transitive edges never leak) whose coordinates
+  match a single outer Gradle module to that module's consumer-visible
+  JVM API variant (`exported_classpath` populated by Gradle sync from
+  `Usage.JAVA_API` for standard JVM modules and from `jvmMain` /
+  `jvmApiElements` with `TargetJvmEnvironment.STANDARD_JVM` for Kotlin
+  Multiplatform producers). Direct matches replace absent retained
+  archives in-place or insert in Maven POM order, and transitive matches
+  stay anchored immediately after their introducing reactor sibling
+  (`REQ-9759`, `REQ-9995`). Unwired coordinates — including artifact
+  names shared by multiple outer Gradle modules, outer producers without
+  a JVM compilation, producers whose `exported_classpath_incomplete` is
+  set, and unmatched transitive unresolved coordinates inherited from
+  reactor siblings — stay recorded in `unresolved_dependencies`, emit
+  sync warnings, and keep affected compilations marked
+  `classpath_incomplete: true` (`REQ-8661`).
 
 ### Compilations, classpath scoping, and module placement
 

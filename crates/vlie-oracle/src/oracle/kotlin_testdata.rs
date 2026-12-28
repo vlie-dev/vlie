@@ -435,6 +435,7 @@ fn write_bundle_project(
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }
         })
