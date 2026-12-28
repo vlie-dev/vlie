@@ -509,13 +509,13 @@ corpus downloads or checks (`REQ-9401`).
    `vlie-corpus check-corpus --list --language <lang>` (filtering to
    `inputs.projects` or `all`).
 2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per
-   project):** for `java` runs other than projects whose Gradle builds
-   include Android subprojects (`grpc-java`, `nullaway`), frees the
-   runner's preinstalled Android SDK (~10 GB) for extra disk space while
-   keeping it for `kotlin`, `mixed`, and those Android-bearing Java
-   projects (`REQ-7079`); installs `mise` tools (`java`, `gradle`,
-   `maven`, plus `kotlin` for Kotlin and Mixed), runs
-   `vlie-corpus corpus toolchains`, runs
+   project):** for `java` runs other than projects whose sync runs an
+   Android Gradle subproject or nested build (`commonmark-java`,
+   `grpc-java`, `nullaway`), frees the runner's preinstalled Android SDK
+   (~10 GB) for extra disk space while keeping it for `kotlin`, `mixed`,
+   and those Android-bearing Java projects (`REQ-7079`); installs `mise`
+   tools (`java`, `gradle`, `maven`, plus `kotlin` for Kotlin and
+   Mixed), runs `vlie-corpus corpus toolchains`, runs
    `check-corpus --project <p> --vlie target/release/vlie --no-cache`,
    and uploads the run artifact and log.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`

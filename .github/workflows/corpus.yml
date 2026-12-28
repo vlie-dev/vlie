@@ -104,12 +104,14 @@ jobs:
         project: ${{ fromJSON(needs.build.outputs.projects) }}
     steps:
       # Java jobs free the runner's preinstalled Android SDK (~10 GB) for extra
-      # disk space, except Java projects whose Gradle builds include Android
-      # subprojects (`grpc-java`, `nullaway`). Kotlin and Mixed jobs keep it so
-      # Android and Compose projects can sync (REQ-7079).
+      # disk space, except Java projects whose sync runs an Android Gradle
+      # subproject or nested build (`commonmark-java`, `grpc-java`, `nullaway`).
+      # Kotlin, Mixed, and those Java jobs keep it so Android and Compose
+      # projects can sync (REQ-7079).
       - name: Free the Android SDK
         if: >-
           inputs.language == 'java' &&
+          matrix.project != 'commonmark-java' &&
           matrix.project != 'grpc-java' &&
           matrix.project != 'nullaway'
         uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
