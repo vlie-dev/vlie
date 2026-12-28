@@ -315,8 +315,9 @@ pub fn ensure_model_current(
     let first_sync = config.is_none();
     // A sibling worktree's model of the same build files stands for a sync,
     // and for a failure recorded here too. `--resync` asks for the build.
+    let configured = options.configured(root)?;
     if !options.resync {
-        match template::reuse(&sync_lock, root, options, build_system) {
+        match template::reuse(&sync_lock, root, &configured, build_system) {
             Ok(Some(reused)) => {
                 let modules = reused.modules.len();
                 return Ok(if first_sync {
@@ -336,10 +337,12 @@ pub fn ensure_model_current(
     }
     if let Some(RunRecord {
         build_files,
+        request,
         state: RunState::Failed { error },
         ..
     }) = run::load_run(root)
         && build_files == current
+        && request.same_settings(&configured)
     {
         return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
     }
@@ -405,7 +408,8 @@ pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, Sy
     if build_system == BuildSystem::Unknown {
         return Ok(false);
     }
-    Ok(template::reuse(&sync_lock, root, options, build_system)?.is_some())
+    let options = options.configured(root)?;
+    Ok(template::reuse(&sync_lock, root, &options, build_system)?.is_some())
 }
 
 /// Sync the project with the build tool `options` names, else the one the
@@ -478,7 +482,8 @@ fn sync_locked(
     options.check_cancelled()?;
     let published = load_project_config(root).ok().flatten();
     let build_system = select(published.as_ref());
-    let request = SyncRequest::of(build_system, options);
+    let configured = options.configured(root)?;
+    let request = SyncRequest::of(build_system, &configured);
     if let Some(outcome) = ended_while_waiting(root, seen.as_ref(), &request, published.as_ref()) {
         return outcome;
     }
@@ -549,11 +554,13 @@ fn run_sync(
     if build_system == BuildSystem::Unknown {
         return Err(SyncError::NoBuild);
     }
-    let (options, uncaptured) = capture_policy::with_capture(options, build_system)?;
-    if matches!(uncaptured, Some(capture_policy::Uncaptured::Disabled)) {
-        options.report_info(capture_policy::DISABLED_NOTE);
-    }
+    let base_options = options;
     for _ in 0..MAX_SYNC_ATTEMPTS {
+        let configured = base_options.configured(root)?;
+        let (options, uncaptured) = capture_policy::with_capture(&configured, build_system)?;
+        if matches!(uncaptured, Some(capture_policy::Uncaptured::Disabled)) {
+            options.report_info(capture_policy::DISABLED_NOTE);
+        }
         let mut flight = InFlight::starting();
         // Read before the build reads the files, and checked against what it
         // published before a template is filed under it.
@@ -582,6 +589,9 @@ fn run_sync(
                         unresolved_only: false,
                     });
                 }
+            }
+            if base_options.configured(root)?.settings != options.settings {
+                return Ok(Built::Stale(config));
             }
             publish(sync_lock, root, config, &flight)
         });

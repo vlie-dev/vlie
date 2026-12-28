@@ -72,7 +72,24 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
 
     let mut collector = BuildFileCollector::new(canonical_root);
     collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
-    collector.collect_tree(&collector.canonical_root.clone());
+    let root = collector.canonical_root.clone();
+    collector.collect_tree(&root);
+    collector.expect_file(&root.join(crate::config::CONFIG_FILE_NAME));
+    if let Some(path) = crate::config::find_config_file(&root) {
+        collector.expect_file(&path);
+        if let Ok(settings) = crate::config::load_sync(&path) {
+            if settings != crate::config::SyncSection::default() {
+                collector.record_sync_settings(&path, &settings);
+            }
+            for script in settings.gradle.init_scripts {
+                let script = root.join(script);
+                collector.expect_file(&script);
+                collector.record_file(&script, &root);
+            }
+        } else {
+            collector.record_file(&path, &root);
+        }
+    }
 
     if let Some(cfg) = config {
         for module in &cfg.modules {
@@ -234,6 +251,19 @@ impl BuildFileCollector {
             if !entry.file_type().is_dir() {
                 self.record_file(entry.path(), build_root);
             }
+        }
+    }
+
+    /// Record the semantic sync table, keeping the configuration path watched.
+    fn record_sync_settings(&mut self, path: &Path, settings: &crate::config::SyncSection) {
+        let canonical = resolved(path);
+        self.inputs.add_file(path.to_path_buf());
+        self.inputs.add_file(canonical.clone());
+        if let Ok(bytes) = serde_json::to_vec(settings) {
+            let digest = xxhash_rust::xxh3::xxh3_64(&bytes);
+            self.hashes
+                .insert(self.format_key(&canonical), format!("{digest:016x}"));
+            self.visited_files.insert(canonical);
         }
     }
 
@@ -503,11 +533,13 @@ fn is_gradle_script(name: &str) -> bool {
 /// Whether the file at `relative`, a path inside a workspace, is by its place
 /// and name an input whose digest a sync records: a build or settings script,
 /// a POM, Gradle properties, a version catalog, the wrapper properties,
-/// Maven's `.mvn` configuration, or any file of a `buildSrc` outside its
+/// Maven's `.mvn` configuration, `.vlie.toml`, or any file of a `buildSrc` outside its
 /// output directories. [`referenced_build_inputs`] finds the inputs that
 /// other build files name.
 pub fn is_build_input(relative: &Path) -> bool {
-    if is_tracked_build_file(relative, Path::new("")) {
+    if relative == Path::new(crate::config::CONFIG_FILE_NAME)
+        || is_tracked_build_file(relative, Path::new(""))
+    {
         return true;
     }
     let mut inside_buildsrc = false;
@@ -523,7 +555,8 @@ pub fn is_build_input(relative: &Path) -> bool {
 
 /// The inputs inside `root` that the Gradle scripts and POMs among
 /// `build_files`, paths relative to `root`, lead to by naming them: declared
-/// version catalogs, applied scripts and parent POMs. The result is relative
+/// version catalogs, applied scripts and parent POMs, plus configured Gradle
+/// init scripts. The result is relative
 /// to `root` and also holds the files of `build_files` that were read. No
 /// directory is walked.
 pub fn referenced_build_inputs<'a>(
@@ -535,6 +568,11 @@ pub fn referenced_build_inputs<'a>(
     };
     let mut collector = BuildFileCollector::new(root.clone());
     collector.walks_trees = false;
+    if let Ok(settings) = crate::config::load_sync_from(&root) {
+        for script in settings.gradle.init_scripts {
+            collector.record_file(&root.join(script), &root);
+        }
+    }
     for relative in build_files {
         let name = relative.file_name().and_then(|name| name.to_str());
         if name.is_some_and(|name| {

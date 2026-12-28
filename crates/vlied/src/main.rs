@@ -417,6 +417,12 @@ fn run_command(
             project_dir,
             build_system,
             offline,
+            online,
+            timeout_secs,
+            maven_profile,
+            maven_property,
+            gradle_property,
+            gradle_init_script,
             build,
             resync,
             capture,
@@ -447,12 +453,23 @@ fn run_command(
 
             let mut options = vlie_project::SyncOptions::new(project_dir.clone())
                 .verbose_if(verbose)
-                .offline_if(offline)
                 .resync_if(resync)
                 .capture_mode(capture_mode(capture))
                 .with_build_system(build_system.map(self::build_system))
                 .with_progress(|line| report(format_args!("{}", project_cli::plain(line))));
             options.build = build;
+            options = options.with_offline_override(if offline {
+                Some(true)
+            } else if online {
+                Some(false)
+            } else {
+                None
+            });
+            options.settings.timeout_secs = timeout_secs;
+            options.settings.maven.profiles = maven_profile;
+            options.settings.maven.properties = maven_property.into_iter().collect();
+            options.settings.gradle.properties = gradle_property.into_iter().collect();
+            options.settings.gradle.init_scripts = gradle_init_script;
 
             if !quiet && vlie_project::is_workspace_trusted(&project_dir) {
                 report(format_args!(

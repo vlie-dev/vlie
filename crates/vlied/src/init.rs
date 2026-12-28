@@ -134,18 +134,30 @@ mod tests {
         for key in [
             "enable = []",
             "disable = []",
+            "[sync.maven]",
+            "[sync.gradle]",
+            "profiles = []",
+            "properties = {}",
+            "init_scripts = []",
             "[lint.groups]",
             "[lint.categories]",
             "[lint.rules]",
         ] {
             assert!(text.lines().any(|line| line == key), "{key}");
         }
+        assert_eq!(
+            text.lines()
+                .filter(|line| *line == "properties = {}")
+                .count(),
+            2
+        );
         // No `..`: a new field fails to compile until this test covers it.
         // Workspace keys must be in the template; user-only settings must not be.
         let Config {
             schema_version,
             daemon_ignored,
             refactor,
+            sync,
             project:
                 ProjectSection {
                     java_version,
@@ -187,6 +199,13 @@ mod tests {
                 },
         } = parse_text(&text);
 
+        assert_eq!(
+            sync.timeout_secs,
+            Some(vlie_project::sync::DEFAULT_BUILD_TIMEOUT.as_secs())
+        );
+        assert_eq!(sync.offline, Some(false));
+        assert_eq!(sync.maven, Default::default());
+        assert_eq!(sync.gradle, Default::default());
         assert_eq!(schema_version, Some(vlie_project::SUPPORTED_SCHEMA_VERSION));
         let rename = defaults::RenameOptions::default();
         assert_eq!(

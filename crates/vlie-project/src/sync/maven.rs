@@ -680,6 +680,12 @@ pub(super) fn maven_run(
     if let Some(repo) = super::process::fallback_maven_local_repo() {
         command.arg(format!("-Dmaven.repo.local={}", repo.display()));
     }
+    if !options.settings.maven.profiles.is_empty() {
+        command.arg(format!("-P{}", options.settings.maven.profiles.join(",")));
+    }
+    for (name, value) in &options.settings.maven.properties {
+        command.arg(format!("-D{name}={value}"));
+    }
     let started = std::time::Instant::now();
     let output = tool::run(command, BuildTool::Maven, options);
     options.report_info(&run_line(args, started.elapsed().as_secs_f64()));

@@ -104,6 +104,30 @@ pub enum Commands {
         #[arg(long)]
         offline: bool,
 
+        /// Allow downloads even when workspace sync is configured offline.
+        #[arg(long, conflicts_with = "offline")]
+        online: bool,
+
+        /// Maximum seconds per build-tool invocation.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..=u64::from(u32::MAX)))]
+        timeout_secs: Option<u64>,
+
+        /// Maven profile (repeatable, replaces configured profiles).
+        #[arg(long, value_parser = parse_maven_profile)]
+        maven_profile: Vec<String>,
+
+        /// Maven user property (repeatable NAME=VALUE).
+        #[arg(long, value_parser = parse_sync_property)]
+        maven_property: Vec<(String, String)>,
+
+        /// Gradle project property (repeatable NAME=VALUE).
+        #[arg(long, value_parser = parse_sync_property)]
+        gradle_property: Vec<(String, String)>,
+
+        /// Workspace-relative Gradle init script (repeatable).
+        #[arg(long, value_parser = parse_gradle_init_script)]
+        gradle_init_script: Vec<PathBuf>,
+
         /// Compile the whole Maven project, even one built since it last
         /// changed or with no annotation processor.
         #[arg(long)]
@@ -131,7 +155,7 @@ pub enum Commands {
         #[arg(
             long,
             hide = true,
-            conflicts_with_all = ["build_system", "offline", "build", "resync", "capture", "trust"]
+            conflicts_with_all = ["build_system", "offline", "online", "timeout_secs", "maven_profile", "maven_property", "gradle_property", "gradle_init_script", "build", "resync", "capture", "trust"]
         )]
         if_stale: bool,
     },
@@ -1089,6 +1113,25 @@ fn parse_overlay(value: &str) -> Result<(PathBuf, PathBuf), &'static str> {
     }
 }
 
+fn parse_maven_profile(value: &str) -> Result<String, &'static str> {
+    vlie_config::sync::valid_profile(value)
+        .then(|| value.to_owned())
+        .ok_or("expected an individual nonempty Maven profile name")
+}
+
+fn parse_sync_property(value: &str) -> Result<(String, String), &'static str> {
+    let (name, value) = parse_script_arg(value)?;
+    if !vlie_config::sync::valid_property(&name, &value) {
+        return Err("expected a valid build property NAME=VALUE");
+    }
+    Ok((name, value))
+}
+
+fn parse_gradle_init_script(value: &str) -> Result<PathBuf, &'static str> {
+    vlie_config::sync::validate_init_script(value)?;
+    Ok(PathBuf::from(value))
+}
+
 fn parse_script_arg(value: &str) -> Result<(String, String), &'static str> {
     match value.split_once('=') {
         Some((name, value)) if !name.is_empty() => Ok((name.to_owned(), value.to_owned())),
@@ -1314,6 +1357,31 @@ pub fn print_version(json: bool, editor_features: Option<&serde_json::Value>, da
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sync_settings_flags_reject_invalid_values_and_if_stale_conflicts() {
+        for (flag, value) in [
+            ("--maven-profile", "a,b"),
+            ("--maven-property", "bad name=value"),
+            ("--gradle-property", "bad name=value"),
+            ("--gradle-init-script", "../escape.gradle"),
+        ] {
+            assert!(Cli::try_parse_from(["vlie", "sync", "--trust", flag, value]).is_err());
+        }
+        for (flag, value) in [
+            ("--maven-profile", "extra"),
+            ("--maven-property", "feature=enabled"),
+            ("--gradle-property", "feature=enabled"),
+            ("--gradle-init-script", "setup.gradle"),
+            ("--timeout-secs", "5"),
+        ] {
+            assert!(Cli::try_parse_from(["vlie", "sync", flag, value]).is_ok());
+            assert!(Cli::try_parse_from(["vlie", "sync", "--if-stale", flag, value]).is_err());
+        }
+        for flag in ["--offline", "--online"] {
+            assert!(Cli::try_parse_from(["vlie", "sync", "--if-stale", flag]).is_err());
+        }
+    }
 
     /// REQ-0735: a `--stdin` check at a terminal is refused, not waited on.
     #[test]

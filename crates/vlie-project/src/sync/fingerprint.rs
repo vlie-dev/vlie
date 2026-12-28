@@ -43,6 +43,7 @@ pub(super) struct Inputs {
     kotlin: Vec<KotlinVersion>,
     /// The digest of the bytes of `.vlie.toml`.
     settings: Option<blake3::Hash>,
+    sync_settings: Option<String>,
     /// The digest of each build file, by path.
     build_files: BTreeMap<String, String>,
 }
@@ -59,7 +60,9 @@ impl Inputs {
         options: &SyncOptions,
     ) -> Result<Self, SyncError> {
         let jdk = jdk::find(root, tool, options)?.ok();
-        Ok(Self::read(root, tool, jdk.as_deref()))
+        let mut inputs = Self::read(root, tool, jdk.as_deref());
+        inputs.sync_settings = options.settings_digest();
+        Ok(inputs)
     }
 
     /// The inputs of the build at `root` as `tool` would sync it on the JDK
@@ -82,6 +85,7 @@ impl Inputs {
             settings: crate::find_config_file(root)
                 .and_then(|path| std::fs::read(path).ok())
                 .map(|bytes| blake3::hash(&bytes)),
+            sync_settings: None,
             build_files: collect_build_file_hashes(root, None),
         }
     }
@@ -99,6 +103,7 @@ impl Inputs {
         field(&format!("{:?}", self.jdk));
         field(&format!("{:?}", self.kotlin));
         field(&format!("{:?}", self.settings));
+        field(&format!("{:?}", self.sync_settings));
         for (path, digest) in &self.build_files {
             field(path);
             field(digest);

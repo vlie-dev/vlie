@@ -146,7 +146,7 @@ preserves the root project's existing `.vlie/project.json` and
 ### Command-line interface
 
 ```text
-vlie sync [--project-dir <dir>] [--build-system gradle|maven] [--offline] [--verbose] [--build] [--resync] [--trust]
+vlie sync [--project-dir <dir>] [--build-system gradle|maven] [--offline|--online] [--timeout-secs <N>] [--maven-profile <NAME>] [--maven-property <NAME=VALUE>] [--gradle-property <NAME=VALUE>] [--gradle-init-script <PATH>] [--verbose] [--build] [--resync] [--trust]
 vlie trust [--grant [<dir>] | --revoke [<dir>]]
 vlie check [--no-sync] [--project <dir>] [PATHS...]
 ```
@@ -185,8 +185,17 @@ resync also discards an interrupted run's `.vlie/sync-output.json` and
 runs the Gradle model again, takes no model template (below), and it
 runs Maven's source generation and the captured compile of every
 annotation-processor module even when the compile records say the
-project is built. Each build-tool run has a timeout,
-`DEFAULT_BUILD_TIMEOUT` (60 minutes, `SyncOptions::timeout`).
+project is built. Each build-tool run has a timeout, defaulting to 60
+minutes (`DEFAULT_BUILD_TIMEOUT`). The `[sync]` table in `.vlie.toml`
+sets `timeout_secs`, `offline`, Maven profiles and properties, and
+Gradle properties and init scripts for explicit and automatic syncs
+(including the language server). Flags override the settings for one
+run; repeatable profile and init script flags replace their configured
+lists, and property flags override individual keys. Every Maven
+invocation receives `-P` and `-D` arguments and every Gradle build
+invocation receives `-P` and `--init-script` arguments for the
+corresponding configured entries. Effective settings distinguish
+interrupted or concurrent sync requests and model templates.
 
 A model is complete when `failed_builds` is empty
 (`ProjectConfig::is_complete`). A sync that kept a model from a build
@@ -305,7 +314,13 @@ target. The inputs include
 - all non-output files under `buildSrc/`, every included build's build
   and settings files (`includeBuild`), and every transitive local script
   applied via `apply from:` or `apply(from = ...)`;
-- `.mvn/maven.config` and `.mvn/extensions.xml`.
+- `.mvn/maven.config` and `.mvn/extensions.xml`;
+- the parsed nondefault `[sync]` settings of the discovered `.vlie.toml`
+  and the Gradle init scripts they name. The settings digest ignores
+  unrelated tables and comments; malformed TOML, an unsupported schema
+  or invalid sync settings are hashed as raw bytes. Sync loads the build
+  settings independently of analysis and formatting values. The
+  configuration path is watched even when it has no sync settings.
 
 Vlie follows the local Maven parent chain even outside the workspace.
 Each parent path is relative to the POM that declares it. An omitted
@@ -343,7 +358,7 @@ share one build-then-publish path (`run_sync`):
 - **Run record (`sync/run.rs`)**: Each build root a sync reads, the
   outermost and every nested one, has `.vlie/sync-run.json`, written
   atomically:
-  `{ run, request: { build_system, build, offline, resync, capture }, build_files, state }`.
+  `{ run, request: { build_system, build, offline, settings_digest, resync, capture }, build_files, state }`.
   `capture` is `enabled` or `disabled` and defaults to `enabled` in a
   record that names none. `build_files` is the snapshot of the root's
   build-file hashes taken before the build tool starts, and `state` is
@@ -445,20 +460,21 @@ share one build-then-publish path (`run_sync`):
   `.vlie/project.json` again (so waiting concurrent callers never
   double-sync) and reads the run record (returning `FailedSyncCached`
   with the recorded error while the build files still match the snapshot
-  the failed run began with), and otherwise runs a fresh sync returning
-  `Synced` or `SyncFailed`. A model template (below) is looked up before
-  the recorded failure and the build. `SyncFailed` and
-  `FailedSyncCached` carry the build files that differ from the model
-  read under the lock, the one a failure leaves in use, none for a first
-  sync. With `SyncCheckMode::AutoSyncIncludingFirst` (used by
-  `vlie check`), a missing model at a Maven or Gradle build descriptor
-  triggers the same lock, model recheck, and failure reuse. A first
-  successful publish returns `FirstSynced`. If the workspace is
-  untrusted, this mode returns `UntrustedUnsynced` with the detected
-  build tool before locking or invoking the tool. `SyncFailed` carries
-  the sync's error text, including the record-write reason of a
-  `FailureUnrecorded` or `RunUnrecorded` failure, so a check that can't
-  cache a failure says why the build runs again.
+  the failed run began with and the effective sync settings agree), and
+  otherwise runs a fresh sync returning `Synced` or `SyncFailed`. A
+  model template (below) is looked up before the recorded failure and
+  the build. `SyncFailed` and `FailedSyncCached` carry the build files
+  that differ from the model read under the lock, the one a failure
+  leaves in use, none for a first sync. With
+  `SyncCheckMode::AutoSyncIncludingFirst` (used by `vlie check`), a
+  missing model at a Maven or Gradle build descriptor triggers the same
+  lock, model recheck, and failure reuse. A first successful publish
+  returns `FirstSynced`. If the workspace is untrusted, this mode
+  returns `UntrustedUnsynced` with the detected build tool before
+  locking or invoking the tool. `SyncFailed` carries the sync's error
+  text, including the record-write reason of a `FailureUnrecorded` or
+  `RunUnrecorded` failure, so a check that can't cache a failure says
+  why the build runs again.
 
 ### Model templates shared by sibling worktrees (`sync/fingerprint.rs`, `sync/template.rs`)
 
@@ -467,11 +483,11 @@ its model without running Maven or Gradle (REQ-6223).
 
 - **Fingerprint**: BLAKE3 over the Vlie version, the build tool the sync
   would run, the JDK discovery selects (feature version and `release`
-  file digest), the bytes of `.vlie.toml`, the Kotlin version
-  (`[project].kotlin_version`, else what convention detection reads from
-  the build files) and the sorted `(path, hash)` pairs of
-  `collect_build_file_hashes` from a walk of the checkout alone, which a
-  checkout with no model computes too.
+  file digest), the bytes of `.vlie.toml`, the effective sync settings
+  digest, the Kotlin version (`[project].kotlin_version`, else what
+  convention detection reads from the build files) and the sorted
+  `(path, hash)` pairs of `collect_build_file_hashes` from a walk of the
+  checkout alone, which a checkout with no model computes too.
 - **Store**: After a sync publishes a complete model, it writes the
   model to
   `<cache root>/repos/<repository group id>/models/<fingerprint>.json`.

@@ -708,11 +708,12 @@ and takes no lock.
 
 - **Build files**: Gradle scripts, and the inputs whose digests a sync
   records (`SPC-0160`): those known by place and name (`is_build_input`,
-  which includes every file of a `buildSrc` outside its output
-  directories) and those that a settings script, build script or POM of
-  either tree names (`referenced_build_inputs`: declared version
-  catalogs, applied scripts and parent POMs inside the root). Finding
-  them reads those scripts and POMs.
+  which includes `.vlie.toml` and every file of a `buildSrc` outside its
+  output directories) and those that a settings script, build script or
+  POM of either tree names (`referenced_build_inputs`: declared version
+  catalogs, applied scripts, parent POMs inside the root and configured
+  Gradle init scripts). Finding them reads those scripts, POMs and
+  workspace settings.
 - **Candidates**: the paths the readable Git indexes track, the files a
   parallel walk of each root finds under the ignore rules, the named
   build inputs, and `listed`, the files the caller holds for `base`,

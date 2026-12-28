@@ -299,6 +299,7 @@ pub(super) fn built_since_last_change(dir: &Path, build_dir: &Path, roots: &[Pat
         inputs.push(dir.join("src"));
     }
     let Some(newest_input) = std::iter::once(dir.join("pom.xml"))
+        .chain(crate::config::find_config_file(dir))
         .chain(inputs)
         .filter_map(|p| newest_modified(&p))
         .max()

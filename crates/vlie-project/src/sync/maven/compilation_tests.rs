@@ -14,8 +14,15 @@ const DOWNLOAD_TRIES: usize = 3;
 
 /// A project that a Maven sync compiled with the capture plugin.
 struct CapturedBuild {
+    workspace: tempfile::TempDir,
     config: ProjectConfig,
     captured: crate::sync::capture::CapturedModel,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum GeneratedClass {
+    Malformed,
+    Valid,
 }
 
 /// Syncs the project of [`write_processor_project`] offline, so no
@@ -26,54 +33,68 @@ struct CapturedBuild {
 /// each request and it goes on to the next plugin after a failed one, so a
 /// stalled repository can hold a build for minutes. The sync's limit on each
 /// Maven run ends it, and the next try asks again for what is still missing.
-fn captured_build(java_home: &Path) -> CapturedBuild {
+fn captured_build(java_home: &Path, generated: GeneratedClass) -> CapturedBuild {
     let mut failures = Vec::new();
     for _ in 0..DOWNLOAD_TRIES {
-        match sync_processor_project(java_home, true) {
+        match sync_processor_project(java_home, true, generated) {
             Ok(build) => return build,
             Err(error) => failures.push(format!("offline: {error}")),
         }
-        if let Err(error) = sync_processor_project(java_home, false) {
+        if let Err(error) = sync_processor_project(java_home, false, generated) {
             failures.push(format!("downloading: {error}"));
         }
     }
-    sync_processor_project(java_home, true)
+    sync_processor_project(java_home, true, generated)
         .unwrap_or_else(|error| panic!("{error}, after {failures:#?}"))
 }
 
 /// Syncs a new copy of the project of [`write_processor_project`], and
 /// fails when the sync does or when its compile captured nothing.
-fn sync_processor_project(java_home: &Path, offline: bool) -> Result<CapturedBuild, String> {
+fn sync_processor_project(
+    java_home: &Path,
+    offline: bool,
+    generated: GeneratedClass,
+) -> Result<CapturedBuild, String> {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
-    write_processor_project(&root, java_home);
-    let mut options = SyncOptions::new(root.clone())
-        .with_trust_policy(crate::TrustPolicy::ClientTrusted)
-        .timeout(RUN_LIMIT);
-    options.offline = offline;
-    options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
-    assert!(options.capture.is_some(), "the capture plugin didn't build");
-    let config = crate::sync::sync(&root, &options).map_err(|error| error.to_string())?;
+    write_processor_project(&root, java_home, generated);
+    let config = sync_in(&root, java_home, crate::sync::CaptureMode::Enabled, offline)?;
     let captured = crate::sync::capture::load_captured(&root)
         .filter(|captured| !captured.compilations.is_empty() || !captured.off.is_empty())
         .ok_or_else(|| format!("no compile was captured: {:?}", config.failed_builds))?;
-    Ok(CapturedBuild { config, captured })
+    Ok(CapturedBuild {
+        workspace: tmp,
+        config,
+        captured,
+    })
 }
 
 /// Writes a Maven project whose annotation processor warns on `App` and
-/// generates a class file that javac can't read.
-fn write_processor_project(root: &Path, java_home: &Path) {
+/// generates a class file, either valid or malformed for the diagnostic test.
+fn write_processor_project(root: &Path, java_home: &Path, generated: GeneratedClass) {
     let write = |p: &str, text: &str| {
         let path = root.join(p);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
+    // Each Maven invocation is a short-lived JVM compiling a tiny fixture.
+    // Avoid competing with parallel build fixtures for compiler and GC threads,
+    // and avoid optimizing methods that will never run long enough to benefit.
+    write(
+        ".mvn/jvm.config",
+        "-Xms64m\n-Xmx512m\n-XX:ActiveProcessorCount=1\n-XX:+UseSerialGC\n-XX:TieredStopAtLevel=1\n",
+    );
+    // The single-repository fixture needs no remote repository prefix index.
+    // Maven Resolver otherwise parses its large auto-discovered index on every
+    // invocation, even for an offline build with no project dependencies.
+    write(
+        ".mvn/maven.config",
+        "-Daether.remoteRepositoryFilter.prefixes=false\n",
+    );
     // The processor warns on each root element and, in its first round,
     // writes `Gen.class`: an interface of version 51.0 with a default
     // method, which javac's `ClassReader` rejects.
-    write(
-        "proc-src/proc/Gen.java",
-        "package proc;\n\
+    let processor = "package proc;\n\
          import java.io.*;\n\
          import java.util.Set;\n\
          import javax.annotation.processing.*;\n\
@@ -112,8 +133,16 @@ fn write_processor_project(root: &Path, java_home: &Path) {
          \x20   }\n\
          \x20   public SourceVersion getSupportedSourceVersion() { return \
              SourceVersion.latest(); }\n\
-         }\n",
-    );
+         }\n";
+    // The successful variant emits a legal abstract interface method instead
+    // of a malformed default method. The diagnostic fixture still emits the
+    // malformed class and tests the compiler's error.
+    let processor = if generated == GeneratedClass::Valid {
+        processor.replace("out.writeShort(0x0001)", "out.writeShort(0x0401)")
+    } else {
+        processor.to_owned()
+    };
+    write("proc-src/proc/Gen.java", &processor);
     let classes = root.join("proc-classes");
     let built = Command::new(java_home.join("bin").join("javac"))
         .arg("-d")
@@ -122,25 +151,51 @@ fn write_processor_project(root: &Path, java_home: &Path) {
         .output()
         .unwrap();
     assert!(built.status.success(), "{built:?}");
-    write(
-        "pom.xml",
-        "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n\
+    // Pin the fixture's build and model plugins so the repeated offline Maven
+    // invocations can resolve their versions directly from the project. The
+    // fixture has no resources to copy in either compilation.
+    let pom = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n\
          <modelVersion>4.0.0</modelVersion>\n\
          <groupId>t</groupId><artifactId>app</artifactId><version>1</version>\n\
          <properties>\n\
          <maven.compiler.release>17</maven.compiler.release>\n\
          <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n\
          </properties>\n\
-         <build><plugins><plugin>\n\
-         <groupId>org.apache.maven.plugins</groupId>\n\
+         <build><plugins>\n\
+         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
+         <artifactId>maven-help-plugin</artifactId><version>3.5.1</version></plugin>\n\
+         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
+         <artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version></plugin>\n\
+         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
+         <artifactId>maven-resources-plugin</artifactId><version>3.3.1</version>\n\
+         <executions>\n\
+         <execution><id>default-resources</id><phase>none</phase></execution>\n\
+         <execution><id>default-testResources</id><phase>none</phase></execution>\n\
+         </executions></plugin>\n\
+         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
          <artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version>\n\
          <configuration><compilerArgs>\n\
          <arg>-processorpath</arg><arg>${project.basedir}/proc-classes</arg>\n\
          <arg>-processor</arg><arg>proc.Gen</arg>\n\
          </compilerArgs></configuration>\n\
          </plugin></plugins></build>\n\
-         </project>\n",
-    );
+         </project>\n";
+    let pom = if generated == GeneratedClass::Valid {
+        // A successful main and test compile leave genuine compile records.
+        // The test source needs no processor, since the main compile already
+        // generated its class and warning.
+        write(
+            "src/test/java/app/AppTest.java",
+            "package app; class AppTest {}\n",
+        );
+        pom.replace(
+            "</compilerArgs></configuration>",
+            "</compilerArgs></configuration><executions><execution><id>default-testCompile</id><configuration><proc>none</proc></configuration></execution></executions>",
+        )
+    } else {
+        pom.to_owned()
+    };
+    write("pom.xml", &pom);
     write(
         "src/main/java/app/App.java",
         "package app;\n\nclass App {}\n",
@@ -160,7 +215,9 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    let CapturedBuild { config, captured } = captured_build(&java_home);
+    let CapturedBuild {
+        config, captured, ..
+    } = captured_build(&java_home, GeneratedClass::Malformed);
 
     assert!(captured.off.is_empty(), "{:?}", captured.off);
     let module = &config.modules[0];
@@ -198,22 +255,29 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
     );
 }
 
-/// Syncs the project of [`write_processor_project`] in `root`, offline,
-/// with `mode`.
+/// Syncs the project of [`write_processor_project`] in `root` with `mode`
+/// and the selected network policy. Include each Maven invocation in failures.
 fn sync_in(
     root: &Path,
     java_home: &Path,
     mode: crate::sync::CaptureMode,
+    offline: bool,
 ) -> Result<crate::sync::ProjectConfig, String> {
+    let progress = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
+    let sink = std::sync::Arc::clone(&progress);
     let mut options = SyncOptions::new(root.to_path_buf())
         .with_trust_policy(crate::TrustPolicy::ClientTrusted)
         .capture_mode(mode)
-        .timeout(RUN_LIMIT);
-    options.offline = true;
+        .timeout(RUN_LIMIT)
+        .with_progress(move |line| sink.lock().push(line.to_owned()));
+    options.offline = offline;
+    options.build = mode == crate::sync::CaptureMode::Disabled;
     if mode == crate::sync::CaptureMode::Enabled {
         options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
+        assert!(options.capture.is_some(), "the capture plugin didn't build");
     }
-    crate::sync::sync(root, &options).map_err(|error| error.to_string())
+    crate::sync::sync(root, &options)
+        .map_err(|error| format!("{error}\n{}", progress.lock().join("\n")))
 }
 
 /// REQ-6951: a Maven sync with capture off imports the model a capturing
@@ -229,13 +293,20 @@ fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    // A local repository holding the build's plugins, for the offline syncs.
-    let CapturedBuild { config: on, .. } = captured_build(&java_home);
-
-    let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
-    write_processor_project(&root, &java_home);
-    let off = sync_in(&root, &java_home, crate::sync::CaptureMode::Disabled).unwrap();
+    // Toggle capture on the same successfully compiled project. Keep the
+    // compiler's genuine build records, but remove every main class so the
+    // capture-off sync must actually invoke javac and recreate Gen.class.
+    let CapturedBuild {
+        workspace,
+        config: on,
+        ..
+    } = captured_build(&java_home, GeneratedClass::Valid);
+    let root = workspace.path().canonicalize().unwrap();
+    let classes = root.join("target/classes");
+    assert!(classes.join("Gen.class").is_file());
+    std::fs::remove_dir_all(&classes).unwrap();
+    assert!(!classes.join("Gen.class").exists());
+    let off = sync_in(&root, &java_home, crate::sync::CaptureMode::Disabled, true).unwrap();
     let shape = |config: &crate::sync::ProjectConfig| {
         config
             .modules
@@ -255,7 +326,7 @@ fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
     let record = crate::sync::capture::load_captured(&root).unwrap();
     assert!(record.disabled && record.compilations.is_empty() && record.off.is_empty());
 
-    sync_in(&root, &java_home, crate::sync::CaptureMode::Enabled).unwrap();
+    sync_in(&root, &java_home, crate::sync::CaptureMode::Enabled, true).unwrap();
     let record = crate::sync::capture::load_captured(&root).unwrap();
     assert!(!record.disabled, "capture is on again: {record:?}");
     assert!(
