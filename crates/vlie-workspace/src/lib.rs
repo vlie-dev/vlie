@@ -46,9 +46,9 @@ pub use attach::{
 };
 pub use bootstrap::{
     BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, ReadFile, SourceLayout,
-    UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,
-    bootstrap_classpath_roots, bootstrap_without_sources, bootstrap_workspace, discover_workspace,
-    scan_classpath, scan_workspace,
+    UnreadableToolchain, WorkingSet, WorkspaceScan, apply_classpath, apply_workspace_scan,
+    bootstrap_classpath, bootstrap_classpath_roots, bootstrap_without_sources, bootstrap_workspace,
+    discover_workspace, scan_classpath, scan_workspace,
 };
 pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,

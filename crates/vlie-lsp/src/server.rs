@@ -133,6 +133,58 @@ impl UriMapper {
     }
 }
 
+/// Per-workspace-root working-set selection installed from the accepted scan,
+/// kept outside Salsa so delivery and background jobs can consult it without
+/// mutating tracked inputs (`REQ-9907`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct WorkingSets {
+    roots: Vec<PathBuf>,
+    selections: Vec<vlie_workspace::WorkingSet>,
+}
+
+impl WorkingSets {
+    pub(crate) fn clear(&mut self) {
+        self.roots.clear();
+        self.selections.clear();
+    }
+
+    pub(crate) fn push(&mut self, root: PathBuf, selection: vlie_workspace::WorkingSet) {
+        self.roots.push(root);
+        self.selections.push(selection);
+    }
+
+    pub(crate) fn patterns(&self) -> Vec<String> {
+        self.selections
+            .iter()
+            .flat_map(|selection| selection.patterns().iter().cloned())
+            .collect()
+    }
+
+    pub(crate) fn contains_file(&self, db: &VlieDatabase, file: FileId, path: &Path) -> bool {
+        if self
+            .selections
+            .iter()
+            .all(vlie_workspace::WorkingSet::is_unrestricted)
+        {
+            return true;
+        }
+        let Some(owner) = crate::workspace::folder_holding(&self.roots, path) else {
+            return true;
+        };
+        let Some(index) = self.roots.iter().position(|root| *root == owner) else {
+            return true;
+        };
+        let selection = &self.selections[index];
+        if selection.is_unrestricted() {
+            return true;
+        }
+        let module = db
+            .module_assignments()
+            .and_then(|assignments| assignments.module_of(db, file));
+        selection.includes_module(module.as_deref())
+    }
+}
+
 /// Metadata retained for each workspace folder whose disk-only `SiblingBase`
 /// was published to the daemon host, so post-bootstrap disk updates can
 /// refresh the snapshot without losing model fingerprints or generated roots.
@@ -163,6 +215,8 @@ pub struct WorkspaceData {
     /// How indexing found the folders' modules claim a source file, so a
     /// file created later belongs to every compilation that compiles it.
     pub(crate) layout: vlie_workspace::SourceLayout,
+    /// Per-workspace-root working-set selections in workspace-folder order.
+    pub(crate) working_sets: WorkingSets,
     /// Local watch sources and the generation they report under.
     pub(crate) watch: crate::watch::Watch,
     /// Discovery and directory reads waiting on the disk.
@@ -234,6 +288,7 @@ impl Default for WorkspaceData {
             source_roots: Vec::new(),
             workspace_warnings: Vec::new(),
             layout: vlie_workspace::SourceLayout::default(),
+            working_sets: WorkingSets::default(),
             watch: crate::watch::Watch::default(),
             membership: crate::disk_sync::Membership::default(),
             usages: crate::usages::Collector::default(),
@@ -526,6 +581,19 @@ impl ServerState {
     /// The Salsa input of file `file`, if the workspace has it.
     pub fn source_file(&self, file: FileId) -> Option<SourceFile> {
         self.workspace.db.lookup_file(file)
+    }
+
+    /// Whether `file`'s module belongs to its owning workspace root's active
+    /// working set (`REQ-9907`).
+    ///
+    /// Resolves the deepest owning workspace folder and the file's module
+    /// outside tracked Salsa queries. Returns `true` when the owning root is
+    /// unrestricted or when the file lies outside every indexed root.
+    pub fn file_in_working_set(&self, file: FileId) -> bool {
+        let path = self.workspace.vfs.file_path(file);
+        self.workspace
+            .working_sets
+            .contains_file(&self.workspace.db, file, path)
     }
 
     /// The URI of `file` in the client's own form.

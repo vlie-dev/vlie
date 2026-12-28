@@ -18,8 +18,8 @@ use super::snapshot::{
 };
 use super::{AttachReport, SiblingBase};
 use crate::bootstrap::{
-    BootstrapReport, ModuleRoots, SourceLayout, WorkspaceInputs, install_workspace_inputs,
-    intern_into_db_with_shared, map_language, resolve_modules,
+    BootstrapReport, ModuleRoots, SourceLayout, WorkingSet, WorkspaceInputs,
+    install_workspace_inputs, intern_into_db_with_shared, map_language, resolve_modules,
 };
 use crate::delta::UnchangedFileStats;
 use crate::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
@@ -49,6 +49,7 @@ pub(super) struct FastAttach {
     pub(super) module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
     pub(super) synced: bool,
     pub(super) model_warning: Option<String>,
+    pub(super) working_set: WorkingSet,
     pub(super) base_root: PathBuf,
     pub(super) layout_header: SourceLayout,
     pub(super) source_root_rels: Vec<PathBuf>,
@@ -195,6 +196,7 @@ pub(super) fn try_fast_rebase_attach(
             module_dependencies: template.module_dependencies.clone(),
             synced: template.synced,
             model_warning: resolved.model_warning,
+            working_set: resolved.working_set,
             base_root: base.root.clone(),
             layout_header: template.layout_header.clone(),
             source_root_rels: target_source_root_rels,
@@ -233,6 +235,7 @@ pub(super) fn apply_fast_attach<D: Db>(
         module_dependencies,
         synced,
         model_warning,
+        working_set,
         base_root,
         layout_header,
         source_root_rels,
@@ -411,6 +414,7 @@ pub(super) fn apply_fast_attach<D: Db>(
             files_indexed: file_ids,
             model_warning,
             layout,
+            working_set,
         },
         sibling_base,
         retention,

@@ -74,6 +74,7 @@ states:
     REQ-9942,
     REQ-0756,
     REQ-0757,
+    REQ-9907,
     REQ-9953,
   ]
 ---
@@ -1060,12 +1061,20 @@ The server advertises
   output), and resolve library documents through the same
   `document::locate` and `on_document` path.
 - `vlie/metrics` returns `availability`, `files`, `openDocuments`,
-  `semanticTokenDocuments`, `libraryDocuments`, `workCounts` (relaxed
-  atomic counters from `vlie_analysis::counters`), and `phaseTimesMs`
-  (`null` unless `VLIE_PHASES` is set). Protocol 2 reports availability,
-  files, and query memory from the shared workspace actor for attached
-  editors. Open-document, semantic-token, and library-document counts
-  describe the requesting connection.
+  `semanticTokenDocuments`, `libraryDocuments`, `workingSet`,
+  `workCounts` (relaxed atomic counters from `vlie_analysis::counters`),
+  and `phaseTimesMs` (`null` unless `VLIE_PHASES` is set). `workingSet`
+  lists the active working-set patterns across workspace folders in
+  workspace-folder order (`[]` when unrestricted, `REQ-9907`). The
+  server installs each root's `WorkingSet` with the accepted scan,
+  replaces it on reload and workspace-folder changes, and resolves file
+  membership outside tracked Salsa queries through the deepest owning
+  workspace root (`folder_holding`) and `ModuleAssignments::module_of`,
+  keeping duplicate module IDs in different roots independent. Protocol
+  2 reports availability, files, working-set patterns, and query memory
+  from the shared workspace actor for attached editors. Open-document,
+  semantic-token, and library-document counts describe the requesting
+  connection.
 - With `memory: true`, `vlie/metrics` adds `memory` when RSS is
   available and the database has no snapshots, indexing, usage
   collection, or build sync in flight. Its `rssBytes` and optional

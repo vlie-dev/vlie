@@ -1740,7 +1740,13 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   `all_diagnostics` drops `Error`-level diagnostics for them while
   keeping them navigable (REQ-9760). `ProjectConfig::in_working_set`
   supports exact module IDs and `*` globs for working-set scoping
-  (REQ-9907).
+  (REQ-9907). Workspace bootstrap captures each root's `WorkingSet`
+  (active patterns and matched module IDs) from the validated model in
+  `resolve_modules` and carries it as owned data through `WorkspaceScan`
+  and `BootstrapReport`, distinguishing unrestricted roots (no model or
+  empty `working_set`) from a nonempty pattern list that matches no
+  module; when restricted, unclaimed catch-all sources outside any named
+  module are excluded.
 
 ### Integration with Salsa and availability levels
 
