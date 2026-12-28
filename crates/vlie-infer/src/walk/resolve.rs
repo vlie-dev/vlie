@@ -4750,33 +4750,32 @@ pub(super) fn infer_field_access<'db>(
 }
 
 /// Whether the simple name `head`, read at `expr_id`, means a value or a
-/// type, which hides a package of that name. An extension, as `kotlin.jvm`'s
-/// `java` property is, has no meaning without a receiver.
+/// type, which hides a package of that name. Kotlin properties can also be
+/// supplied by the implicit receiver tower.
 pub(super) fn names_a_value_or_type<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     head: &str,
 ) -> bool {
-    let scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&expr_id)
-        .copied()
-        .unwrap_or(ctx.bwsm.scopes.root);
-    let is_value = crate::resolve_name_in_body(
-        ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
-        head,
-        vlie_resolve::Namespace::Value,
-        &ctx.resolution_facts(),
-    )
-    .iter()
-    .any(|name| !super::callable_ref::is_extension(ctx, name));
-    is_value || resolve_name_as_type_id(ctx, head, ctx.expr_position(expr_id)).is_some()
+    let candidates = path_candidates(ctx, path_scope(ctx, expr_id), head);
+    if candidates
+        .iter()
+        .any(|name| !super::callable_ref::is_extension(ctx, name))
+        || resolve_name_as_type_id(ctx, head, ctx.expr_position(expr_id)).is_some()
+    {
+        return true;
+    }
+    !super::flow::is_java(ctx)
+        && ctx.reads_if(|| {
+            super::extension_property::before(ctx, expr_id, head, &candidates).is_some()
+                || super::receivers::implicit_receivers(ctx, expr_id)
+                    .into_iter()
+                    .any(|receiver| {
+                        !kotlin_property_hidden(ctx, receiver, head)
+                            && super::receivers::member_property(ctx, receiver, head).is_some()
+                    })
+                || super::extension_property::on_implicit_receiver(ctx, expr_id, head).is_some()
+        })
 }
 
 /// The `TypeId` of the fully-qualified `package.Name` a `FIELD_ACCESS_EXPR`

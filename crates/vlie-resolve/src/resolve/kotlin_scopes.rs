@@ -146,6 +146,11 @@ impl<'db> KotlinScopes<'_, 'db> {
                 .map(ResolvedName::Type)
                 .find(|class| self.is_visible(class))
                 .or_else(|| {
+                    vlie_def::classpath_type_id_from(db, self.from_file, package, name)
+                        .map(ResolvedName::Type)
+                        .filter(|class| self.is_visible(class))
+                })
+                .or_else(|| {
                     let alias = vlie_def::package_type_alias(db, self.from_file, package, name)?;
                     aliased_class(db, self.from_file, alias).map(ResolvedName::Type)
                 });

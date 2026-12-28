@@ -485,7 +485,12 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachInAndroidConsumerIsClean.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineAcrossPlatformViewsIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineInAndroidConsumerIsFlagged.kt,
-  tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs]
+  tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs,
+  crates/vlie-infer/tests/kotlin_constructors.rs,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and

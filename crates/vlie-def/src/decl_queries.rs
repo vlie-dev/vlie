@@ -1881,8 +1881,15 @@ pub fn classpath_package_members<'db>(
     package: &str,
     name: &str,
 ) -> impl Iterator<Item = (TypeId<'db>, u32)> + use<'db> {
-    let members =
-        classpath_facade_members(db, vlie_salsa::Name::new(db, SmolStr::new(package)), view);
+    // Avoid interning arbitrary receiver text and creating a facade memo for
+    // a name that no archive can declare as a Kotlin package.
+    let members: &[(Box<str>, TypeId<'db>, u32)] = if db.classpath().is_some_and(|classpath| {
+        vlie_stubs::classpath_class_index(db, classpath).may_have_kotlin_facades(package)
+    }) {
+        classpath_facade_members(db, vlie_salsa::Name::new(db, SmolStr::new(package)), view)
+    } else {
+        &[]
+    };
     let start = members.partition_point(|(member, ..)| &**member < name);
     let rest = &members[start..];
     let count = rest.partition_point(|(member, ..)| &**member == name);

@@ -128,7 +128,7 @@ pub(super) fn bare_java_property_call<'db>(
 
 /// Whether a value of type `value` is a function or has an `invoke` of its
 /// own that takes the arguments of `call`.
-fn invokes_itself<'db>(
+pub(super) fn invokes_itself<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
@@ -178,6 +178,15 @@ fn invokes_itself<'db>(
                 &lookup.supers,
                 ConventionName::Invoke.as_str(),
             )
+            .into_iter()
+            .filter(move |member| {
+                member.candidate.accessible
+                    && !matches!(
+                        &member.candidate.name,
+                        ResolvedName::Member { owner, member_index }
+                            if super::resolve::kotlin_member_hidden(ctx, lookup.tid, *owner, *member_index)
+                    )
+            })
         })
         .any(|invoke| super::bare_call::takes_arguments(ctx, call, invoke.candidate))
 }

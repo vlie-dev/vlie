@@ -255,6 +255,10 @@ filesystem metadata.
   binary names by package and adds each name once, at its first
   classpath copy. Package and module imports and name completion use
   this index.
+- `may_have_kotlin_facades(package)`: checks whether a module mapping
+  names the Kotlin package or an unmapped archive may supply a facade
+  among its direct classes. The declaration lookup uses this check
+  before creating package-scoped facade query keys.
 - `kotlin_facade_candidates(package)`: the sorted full binary names from
   Kotlin module mappings for the package, including mappings that
   relocate classes to a different JVM package, and the direct entries in
