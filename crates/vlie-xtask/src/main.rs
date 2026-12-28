@@ -25,6 +25,7 @@ mod codegen;
 mod contribution;
 mod editor_protocol;
 mod editor_test;
+mod guide;
 mod license_headers;
 mod release;
 mod server_notices;
@@ -66,6 +67,9 @@ enum Command {
     EditorTest(editor_test::EditorTestArgs),
     /// Check the Zed extension against the grammar pins and the server version.
     CheckZed(check_zed::CheckZedArgs),
+    /// Run the verified shell blocks of the user guide on a Maven and a Gradle
+    /// project.
+    GuideTest(guide::GuideTestArgs),
     /// Check or add SPDX headers on the source files Git selects.
     LicenseHeaders(license_headers::LicenseHeadersArgs),
     /// Read release version metadata.
@@ -134,6 +138,10 @@ fn main() -> Result<ExitCode> {
         Command::CheckEditorProtocol(args) => editor_protocol::run(&args),
         Command::EditorTest(args) => editor_test::run(args),
         Command::CheckZed(args) => check_zed::run(args),
+        Command::GuideTest(args) => {
+            guide::run(args)?;
+            Ok(ExitCode::SUCCESS)
+        }
         Command::LicenseHeaders(args) => license_headers::run(&args),
         Command::ReleaseVersion(args) => release_result(release::version::run(&args)),
         Command::ReleaseNotes(args) => release_result(release::notes::run(args)),

@@ -165,6 +165,43 @@ jobs:
             --dir "$RUNNER_TEMP/published" --pattern 'vlie-*' --pattern SHA256SUMS
           tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/published" "$GITHUB_REPOSITORY"
 
+  # Publishes the user guide of the released commit to https://vlie.dev, after
+  # the GitHub release is public. It is off until the repository variable
+  # PUBLISH_SITE is `true`, which needs GitHub Pages with the Actions source and
+  # the `vlie.dev` domain.
+  site:
+    name: User guide site
+    needs: [release]
+    if: vars.PUBLISH_SITE == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install github:rust-lang/mdBook lychee
+      - run: mise run guide-links
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: target/guide
+      - id: deploy
+        uses: actions/deploy-pages@cd2ce8fcbc39b97be8ca5fce6e763baed58fa128 # v5.0.0
+      - name: Check that the published pages answer
+        run: curl --fail --silent --show-error --retry 10 --retry-delay 15 --retry-all-errors --output /dev/null https://vlie.dev/getting-started
+
   # Publishes coc-vlie after its matching GitHub release is public. It
   # bundles the release archives and drives the tarball in headless Vim against
   # the released server, publishes the same file by npm trusted publishing and

@@ -2,7 +2,7 @@
 id: SPC-0884
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-0902,
@@ -30,14 +30,14 @@ states:
   ]
 ---
 
-# Packaging and Publishing the Visual Studio Code Extension
+# Packaging and Publishing the Visual Studio Code Extension and the User Guide
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs` |
 
 ## Scope
 
@@ -47,7 +47,8 @@ This specification defines how the Visual Studio Code extension in
 forbidden artifacts. Runtime editor behavior belongs to `SPC-0882`, and
 the server LSP contract belongs to `SPC-0880`. Building, signing, and
 packaging the eight Rust `vlie` and `vlied` archives is owned by
-`.github/workflows/release.yml`.
+`.github/workflows/release.yml`. It also defines how the user guide in
+`guide/` is built, checked and published.
 
 ## Boundary
 
@@ -451,6 +452,57 @@ A recipient verifies one download with
 and the whole release by placing every asset and `SHA256SUMS` in one
 directory and running `tools/verify-release.sh v<version> <directory>`.
 
+### User guide site
+
+The user guide is the Markdown tree `guide/src/`, which mdBook builds
+into `target/guide/` as `guide/book.toml` says. `SUMMARY.md` lists the
+pages, and an entry with no page fails the build. A page
+`guide/src/<path>.md` is served at `https://vlie.dev/<path>`.
+`mise.toml` pins mdBook and lychee.
+
+`mise run guide-links` builds the site and runs lychee over the HTML
+offline, so a link or fragment within the site that resolves to nothing
+fails it. Links to other hosts are not checked.
+
+`cargo xtask guide-test` runs the fenced blocks marked
+`console verified` with the `vlie` of `--vlie` (by default
+`target/debug/vlie`, with `vlied` beside it). The pages reach it by the
+name `vlie` on `PATH`, so it must be an executable of that name with an
+executable `vlied` beside it. Before the pages run, a copy of each
+project is built (`mvn -B -q compile`, `gradle -q classes`), and a
+project that does not build fails the run.
+
+- Each page runs in a fresh copy of the Maven project and of the Gradle
+  project under `guide/projects/`, its blocks in page order. Each run
+  has its own home and XDG directories and no daemon. The Maven
+  repository and the Gradle user home are shared by the whole run.
+- A line that starts with `$ ` is a command for `sh`, continued while it
+  ends with `\`. The lines after it are its marked output, which must
+  match everything the command writes to stdout and stderr, apart from
+  trailing whitespace. `...` matches any text, and a line of only `...`
+  any number of lines. A command with no marked output may print
+  anything.
+- Every command exits 0, except that `exit=N` in the fence states the
+  status of the block's last command. A command has ten minutes.
+- A verified block in a language other than `console`, a word other than
+  `verified` and `exit=N` after a `console`, `sh`, `bash` or `shell`
+  language, a block with no command, and a guide with no verified block
+  are errors.
+
+`.github/workflows/guide.yml` runs the link check and the verified
+commands against the `vlie` the commit builds. `ci.yml` calls it for a
+pull request that changes `guide/` or the workflow, for a merge group
+that changes any of those, `mise.toml`, `ci.yml` or what the Rust checks
+read, and for a full run. `nightly.yml` calls it each night.
+
+The `site` job of `release-publish.yml` builds the site of the tagged
+commit, checks its links and deploys it with GitHub Pages after the
+`release` job, then requires `https://vlie.dev/getting-started` to
+answer. It runs while the repository variable `PUBLISH_SITE` is `true`.
+That needs GitHub Pages with the GitHub Actions source, the custom
+domain `vlie.dev`, and a `github-pages` environment that admits `v*`
+tags. A manual release run does not publish.
+
 ## Failure paths
 
 | Condition                                                                                                   | Behavior                                                                                                |
@@ -465,4 +517,6 @@ directory and running `tools/verify-release.sh v<version> <directory>`.
 | Package contains `.jar`, JDK/JRE binary, or extension dependencies                                          | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                          |
 | Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                   | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                              |
 | Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                     | `bundle`, `verify`, or the verification in `draft` fails before the release is public (`REQ-0964`)      |
+| Broken internal link, or a table of contents entry with no page, in the user guide                          | `guide-links` fails in CI and in the `site` job, before anything is deployed                            |
+| A verified command's exit status or marked output changes                                                   | `cargo xtask guide-test` fails, naming the page, project and command                                    |
 | Tag differs from root `Cargo.toml` version                                                                  | `.github/workflows/release.yml` stops before building server archives (`REQ-0953`)                      |
