@@ -337,14 +337,11 @@ pub(super) fn read_log_tail(file: &mut File) -> String {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use std::fs;
-    use std::os::unix::fs::PermissionsExt;
-    use std::path::Path;
 
-    fn write_script(path: &Path, body: &str) -> Result<()> {
-        fs::write(path, body)?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
-        Ok(())
+    /// Spawn an inline POSIX shell stub directly through `/bin/sh -c`,
+    /// avoiding temporary executable files and Linux `ETXTBSY` races.
+    fn spawn_sh(script: &str, framing: Framing, timeout: Duration) -> Result<JsonRpcServer> {
+        JsonRpcServer::spawn(OsStr::new("/bin/sh"), ["-c", script], &[], framing, timeout)
     }
 
     fn stub_binary() -> Result<std::ffi::OsString> {
@@ -422,29 +419,16 @@ mod tests {
 
     #[test]
     fn malformed_frames_and_timeout_fail_receive() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-
-        let bad_header = dir.path().join("bad-header");
-        write_script(
-            &bad_header,
-            "#!/bin/sh\nprintf 'not-a-header\\r\\n\\r\\n'\n",
-        )?;
-        let mut s1 = JsonRpcServer::spawn(
-            bad_header.as_os_str(),
-            std::iter::empty::<&str>(),
-            &[],
+        let mut s1 = spawn_sh(
+            "printf 'not-a-header\\r\\n\\r\\n'",
             Framing::ContentLength,
             Duration::from_secs(5),
         )?;
         let err1 = s1.receive("bad-header").unwrap_err();
         assert!(err1.to_string().contains("invalid header"), "{err1:#}");
 
-        let bad_json = dir.path().join("bad-json");
-        write_script(&bad_json, "#!/bin/sh\nprintf '{not json\\n'\n")?;
-        let mut s2 = JsonRpcServer::spawn(
-            bad_json.as_os_str(),
-            std::iter::empty::<&str>(),
-            &[],
+        let mut s2 = spawn_sh(
+            "printf '{not json\\n'",
             Framing::NewlineDelimited,
             Duration::from_secs(5),
         )?;
@@ -454,12 +438,8 @@ mod tests {
             "{err2:#}"
         );
 
-        let silent = dir.path().join("silent");
-        write_script(&silent, "#!/bin/sh\nsleep 10\n")?;
-        let mut s3 = JsonRpcServer::spawn(
-            silent.as_os_str(),
-            std::iter::empty::<&str>(),
-            &[],
+        let mut s3 = spawn_sh(
+            "sleep 10",
             Framing::NewlineDelimited,
             Duration::from_millis(100),
         )?;
@@ -470,20 +450,12 @@ mod tests {
 
     #[test]
     fn finish_and_drop_do_not_block_on_descendant_holding_stdout() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let holder = dir.path().join("holder");
         // Spawn a background descendant that retains stdout open for 30s while
         // the server itself exits immediately (modeling a static BOLT writer).
-        write_script(&holder, "#!/bin/sh\n(sleep 30) &\nexit 0\n")?;
+        let holder = "(sleep 30) &\nexit 0";
 
         let started = Instant::now();
-        let server = JsonRpcServer::spawn(
-            holder.as_os_str(),
-            std::iter::empty::<&str>(),
-            &[],
-            Framing::ContentLength,
-            Duration::from_secs(5),
-        )?;
+        let server = spawn_sh(holder, Framing::ContentLength, Duration::from_secs(5))?;
         server.finish()?;
         assert!(
             started.elapsed() < Duration::from_secs(3),
@@ -492,13 +464,7 @@ mod tests {
         );
 
         let started_drop = Instant::now();
-        let server_drop = JsonRpcServer::spawn(
-            holder.as_os_str(),
-            std::iter::empty::<&str>(),
-            &[],
-            Framing::ContentLength,
-            Duration::from_secs(5),
-        )?;
+        let server_drop = spawn_sh(holder, Framing::ContentLength, Duration::from_secs(5))?;
         drop(server_drop);
         assert!(
             started_drop.elapsed() < Duration::from_secs(3),
