@@ -37,16 +37,6 @@
     },
     {
       "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
-      "line": 462,
-      "code": "K10006"
-    },
-    {
-      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
-      "line": 462,
-      "code": "K10006"
-    },
-    {
-      "file": "spring-integration-core/src/main/kotlin/org/springframework/integration/dsl/KotlinIntegrationFlowDefinition.kt",
       "line": 474,
       "code": "K10004"
     },
