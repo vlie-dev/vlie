@@ -128,6 +128,7 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
                 output,
                 no_sync,
                 base,
+                baseline,
                 overlay,
                 session_probe,
                 ..
@@ -162,6 +163,9 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
             }
             if let Some(file) = file {
                 read(file)?;
+            }
+            if let Some(baseline) = baseline {
+                read(baseline)?;
             }
             if let Some(output) = output {
                 workspace(output)?;

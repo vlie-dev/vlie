@@ -944,12 +944,16 @@ tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-workspace/src/baseline.rs, tests/it/check_cli.rs,
+  tests/it/daemon/address/mapped.rs]
 
 Baseline suppression MUST match a diagnostic to a baseline entry by
 `(file, code, message)`, not by line number, so an unrelated refactor
-does not invalidate the baseline.
+does not invalidate the baseline. Each entry MUST suppress at most one
+matching diagnostic in deterministic file and position order. Files
+under the project root MUST be matched by project-relative paths.
 
 ## REQ-3222
 

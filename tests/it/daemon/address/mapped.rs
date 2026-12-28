@@ -97,6 +97,24 @@ fn mapped_check_and_scoped_token() {
                 .is_some_and(|message| message.contains(client_root.to_str().unwrap()))),
         "{saved}"
     );
+    // REQ-3221: read the mapped report using the same client-side message
+    // spelling that was written to it.
+    let (_client, mut command) = client(&address, TOKEN);
+    let suppressed = command
+        .current_dir(&client_root)
+        .env("VLIE_PATH_MAP", mapping(&root_a))
+        .args([
+            "check",
+            "--quiet",
+            "--format",
+            "json",
+            "--baseline",
+            "diagnostics.json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(suppressed.status.code(), Some(0), "{suppressed:?}");
+    assert!(suppressed.stdout.is_empty(), "{suppressed:?}");
     let (_client, mut command) = client(&address, TOKEN);
     let refused = command
         .current_dir(&client_root)
@@ -191,18 +209,20 @@ fn mapped_check_refuses_an_outside_file_and_symlink() {
     let client_root = container.path().canonicalize().unwrap();
     let mapping = format!("{}:{}", client_root.display(), root_a.display());
     std::os::unix::fs::symlink(&root_b, root_a.join("outside")).unwrap();
-    for target in [root_b.join("B.java"), client_root.join("outside/B.java")] {
-        let (_client, mut command) = client(&address, TOKEN);
-        let refused = command
-            .current_dir(&client_root)
-            .env("VLIE_PATH_MAP", &mapping)
-            .args(["check", "--quiet", "--file"])
-            .arg(target)
-            .output()
-            .unwrap();
-        assert_eq!(refused.status.code(), Some(2), "{refused:?}");
-        assert!(refused.stdout.is_empty());
-        assert!(stderr(&refused).contains("refused"), "{refused:?}");
+    for flag in ["--file", "--baseline"] {
+        for target in [root_b.join("B.java"), client_root.join("outside/B.java")] {
+            let (_client, mut command) = client(&address, TOKEN);
+            let refused = command
+                .current_dir(&client_root)
+                .env("VLIE_PATH_MAP", &mapping)
+                .args(["check", "--quiet", flag])
+                .arg(target)
+                .output()
+                .unwrap();
+            assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+            assert!(refused.stdout.is_empty());
+            assert!(stderr(&refused).contains("refused"), "{refused:?}");
+        }
     }
 }
 

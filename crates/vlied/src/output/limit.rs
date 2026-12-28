@@ -96,7 +96,7 @@ pub fn cut(diagnostics: &mut Vec<FileDiagnostic>, limit: Option<NonZeroUsize>) -
 
 /// The order the formatters print in. Byte offsets order as the line and
 /// column they resolve to, so no line index is built here.
-fn report_order(a: &FileDiagnostic, b: &FileDiagnostic) -> Ordering {
+pub(super) fn report_order(a: &FileDiagnostic, b: &FileDiagnostic) -> Ordering {
     let (first, second) = (a.diagnostic.range, b.diagnostic.range);
     a.path
         .cmp(&b.path)

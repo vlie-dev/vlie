@@ -19,10 +19,13 @@
 //! | Configured Git filters cannot rewrite returned HEAD bytes | configuration, project-model or command-line parsing | REQ-0734 | `git_scope::tests::raw_head_and_git_failure` |
 //! | A read-only ref overlay shares unchanged working-tree texts, decodes ref blobs, and omits files absent at the ref | pure data structure or algorithm | REQ-6223 | `ref_overlay::tests::ref_overlay_shares_unchanged_texts_applies_blobs_and_omits_absent_files` |
 //! | A ref overlay refuses differing build files and names every differing path | error path that no source file can reach | REQ-6223 | `ref_overlay::tests::ref_overlay_refuses_differing_build_files_naming_all` |
+//! | Baseline keys consume recorded counts and normalize file paths | pure data structure or algorithm | REQ-3221 | `baseline::tests::baseline_counts_keys_and_normalizes_paths` |
+//! | A malformed baseline reports its record line | configuration, project-model or command-line parsing | REQ-3221 | `baseline::tests::baseline_rejects_malformed_records_and_accepts_metadata` |
 //! | A failed write that reaches rollback restores all files and reports the rollback outcome. | an error path that no source file can reach | REQ-0648 | `write::tests::failure_after_first_rename_rolls_back_all_files` |
 //! | Parsed `[lint.rules]` parameters flow into `DiagnosticsConfig` and are readable through `vlie_salsa` | configuration, project-model or command-line parsing | REQ-1285 | `config::tests::diagnostics_config_copies_rule_params` |
 
 mod attach;
+mod baseline;
 mod bootstrap;
 mod changes;
 mod config;
@@ -45,6 +48,7 @@ pub use attach::{
     attach_sibling_workspace, bootstrap_workspace_interned, prepare_sibling_attach,
     prepare_sibling_attach_with_progress, refresh_sibling_base,
 };
+pub use baseline::Baseline;
 pub use bootstrap::{
     BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, ReadFile, SourceLayout,
     UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,

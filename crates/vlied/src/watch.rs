@@ -141,6 +141,9 @@ pub fn run_check_watch(
         return Ok(());
     }
 
+    if let Some(baseline) = options.baseline {
+        crate::output::suppress_baseline(&mut initial, baseline)?;
+    }
     let omitted = crate::output::limit::cut(&mut initial, options.limit);
     emit_watch_output(
         &crate::output::render_watch_check(
@@ -191,6 +194,9 @@ pub fn run_check_watch(
         let Some(mut diagnostics) = session.check(&batch.affected, &interrupted)? else {
             break;
         };
+        if let Some(baseline) = options.baseline {
+            crate::output::suppress_baseline(&mut diagnostics, baseline)?;
+        }
         let omitted = crate::output::limit::cut(&mut diagnostics, options.limit);
         emit_watch_output(
             &crate::output::render_watch_check(
@@ -350,6 +356,7 @@ mod tests {
         std::fs::write(tmp.path().join(".vlie.toml"), "[analysis]\njobs = 3\n").unwrap();
         let threads = |jobs| {
             let options = WatchOptions {
+                baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,

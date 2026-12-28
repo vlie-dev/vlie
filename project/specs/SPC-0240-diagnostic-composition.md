@@ -324,6 +324,10 @@ is a compiler error. Unmatched names have no effect (REQ-8765).
   class-file findings resolve with written source origin. The service
   includes completed class-file findings and `-Werror` from CLI
   analysis; open-file LSP delivery uses compilation-option findings.
+- **CLI baseline suppression**: After consumer severity resolution, a
+  check with `--baseline` filters recorded occurrences from the report
+  using the workspace baseline matcher (`SPC-0760`). The baseline is
+  independent of memoized analysis diagnostics and source suppressions.
 - **LSP availability gating (`SPC-0262`)**: For clients supporting
   dynamic capability registration, `vlie-lsp/src/registration.rs`
   registers `textDocument/diagnostic` once
