@@ -1,0 +1,98 @@
+## Source
+package p
+
+import kotlin.reflect.KFunction1
+
+interface Node
+class Box(val value: Int, var mutableValue: Int)
+fun withDefault(x: Int, y: Int = 0): String = "$x:$y"
+fun withVararg(vararg xs: Int): String = xs.size.toString()
+fun nonTrail(vararg xs: Int, suffix: String): String = suffix
+fun makeStr(): String = "text"
+fun <T> combine(consume: (T) -> Int, produce: () -> T): Int = consume(produce())
+private fun String.tr(block: Node.() -> Unit): Node = TODO()
+private fun String.tr(f: KFunction1<Node, Sequence<Node>>) = f(TODO())
+private fun Node.children(): Sequence<Node> = TODO()
+
+fun test(list: List<String>, ints: List<Int>, s: String, code: String) {
+    val lengths = list.map(String::length)
+    val chars = ints.map(s::get)
+    val defaulted = ints.map(::withDefault)
+    val vararged = ints.map(::withVararg)
+    val combined = combine({ it.length }, ::makeStr)
+    val body = code.tr(Node::children)
+    val firstChild = body.first()
+    val readProp = Box::value
+    val mutProp = Box::mutableValue
+    val nonTrailRef = ::nonTrail
+}
+
+## Inference: Box.<init>
+  (no expressions)
+
+## Inference: withDefault
+  141..143    " 0"                  Literal             Int
+  157..158    "x"                   Path                Int
+  <no range>  <?>                   Literal             String
+  160..161    "y"                   Path                Int
+  154..162    " \"$x:$y\""          StringConcat        String
+
+## Inference: withVararg
+  203..206    " xs"                 Path                IntArray
+  203..211    " xs.size"            FieldAccess         Int
+  203..222    " xs.size.toString()"  Call                String
+
+## Inference: nonTrail
+  277..284    " suffix"             Path                String
+
+## Inference: makeStr
+  <no range>  <?>                   Literal             String
+  308..315    " \"text\""           StringConcat        String
+
+## Inference: combine
+  386..395    "produce()"           Call                T0
+  377..396    " consume(produce())"  Call                Int
+
+## Inference: tr
+  450..457    " TODO()"             Call                Nothing
+
+## Inference: tr
+  521..527    "TODO()"              Call                Nothing
+  518..528    " f(TODO())"          Call                Sequence<Node>
+
+## Inference: children
+  574..581    " TODO()"             Call                Nothing
+
+## Inference: test
+  673..678    " list"               Path                List<String>
+  683..689    "String"              Path                String
+  683..697    "String::length"      MethodRef           (String) -> Int
+  673..698    " list.map(String::length)"  Call                List<Int>
+  714..719    " ints"               Path                List<Int>
+  724..725    "s"                   Path                String
+  724..730    "s::get"              MethodRef           (Int) -> Char
+  714..731    " ints.map(s::get)"   Call                List<Char>
+  751..756    " ints"               Path                List<Int>
+  761..774    "::withDefault"       MethodRef           (Int) -> String
+  751..775    " ints.map(::withDefault)"  Call                List<String>
+  794..799    " ints"               Path                List<Int>
+  804..816    "::withVararg"        MethodRef           (Int) -> String
+  794..817    " ints.map(::withVararg)"  Call                List<String>
+  846..849    " it"                 Path                String
+  846..856    " it.length"          FieldAccess         Int
+  846..856    " it.length"          Block               Int
+  845..858    "{ it.length }"       Lambda              (String) -> Int
+  859..869    " ::makeStr"          MethodRef           () -> String
+  836..870    " combine({ it.length }, ::makeStr)"  Call                Int
+  885..890    " code"               Path                String
+  894..898    "Node"                Path                Node
+  894..908    "Node::children"      MethodRef           KFunction1<Node, Sequence<Node>>
+  885..909    " code.tr(Node::children)"  Call                Sequence<Node>
+  930..935    " body"               Path                Sequence<Node>
+  930..943    " body.first()"       Call                Node
+  962..966    " Box"                Path                Box
+  962..973    " Box::value"         MethodRef           (Box) -> Int
+  991..995    " Box"                Path                Box
+  991..1009   " Box::mutableValue"  MethodRef           (Box) -> Int
+  1031..1042  " ::nonTrail"         MethodRef           (IntArray, String) -> String
+  653..1044   " {"                  Block               Unit

@@ -11,9 +11,10 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
 use crate::walk::candidate::Candidate;
-use crate::walk::overload::{arg_type, callback_shapes_fit, candidate_generics, lambda_arity_fits};
+use crate::walk::overload::{arg_type, callback_shapes_fit};
 use crate::walk::solve::{self, Problem};
 
+use super::applicability::is_no_function_for;
 use super::mapping::{CandidateMapping, effective_kotlin_parameters, map_candidate_arguments};
 use super::{ConvertedParameters, with_explicit_type_args};
 
@@ -23,15 +24,16 @@ use super::{ConvertedParameters, with_explicit_type_args};
 pub(in crate::walk) struct KotlinCandidate<'db> {
     pub(super) signature: Candidate<'db>,
     dispatch_receiver: Option<Type<'db>>,
-    extension_receiver: Option<Type<'db>>,
-    extension_receiver_has_error: bool,
+    pub(super) extension_receiver: Option<Type<'db>>,
+    pub(super) extension_receiver_has_error: bool,
     context_parameters: Vec<Type<'db>>,
     modifiers: Modifiers,
     pub(super) parameters: Option<Vec<KotlinValueParam>>,
     pub(super) vararg_index: Option<usize>,
     pub(super) mapping: CandidateMapping,
-    effective_params: Option<Vec<Type<'db>>>,
+    pub(super) effective_params: Option<Vec<Type<'db>>>,
     converted_params: Option<ConvertedParameters<'db>>,
+    pub(super) adapted_callable_refs: bool,
     pub(super) postponed: super::PostponedAtoms,
 }
 
@@ -98,6 +100,7 @@ impl<'db> KotlinCandidate<'db> {
             mapping,
             effective_params,
             converted_params: None,
+            adapted_callable_refs: false,
             postponed: super::PostponedAtoms::of(ctx, args),
         }
     }
@@ -121,107 +124,6 @@ impl<'db> KotlinCandidate<'db> {
                 )
             },
         )
-    }
-
-    fn applies(
-        &self,
-        ctx: &InferenceContext<'db>,
-        args: &[Type<'db>],
-        expressions: &[ExprId<'db>],
-    ) -> bool {
-        let Some(params) = &self.effective_params else {
-            return false;
-        };
-        if !self.signature.type_args_fit() {
-            return false;
-        }
-        let generics = candidate_generics(ctx, &self.signature);
-        let mut rigid = SubtypeChecker::with_rigid(
-            ctx.db,
-            ctx.view,
-            crate::walk::resolve::rigid_type_param_owners(ctx).clone(),
-        );
-        let mut lenient = SubtypeChecker::new(ctx.db, ctx.view);
-        let mut open = Vec::new();
-        let mut joined = Vec::new();
-        for (index, (&param, &arg)) in params.iter().zip(args).enumerate() {
-            if !lambda_arity_fits(ctx, param, arg) || is_no_function_for(ctx, arg, param) {
-                return false;
-            }
-            let nested = expressions
-                .get(index)
-                .and_then(|expr| ctx.nested_calls.get(expr));
-            if generics
-                .as_ref()
-                .is_some_and(|(owner, _)| param.mentions_type_param_of(ctx.db, *owner))
-            {
-                if let Some(&expr) = expressions.get(index)
-                    && let Some(kind) = super::joint_argument(ctx, expr, param)
-                {
-                    joined.push(solve::Joined {
-                        pair: open.len(),
-                        kind,
-                    });
-                }
-                open.push((param, arg));
-                continue;
-            }
-            if let Some(nested) = nested {
-                let fits = !solve::solve_joint(
-                    ctx,
-                    &Problem {
-                        owner: nested.owner,
-                        declared_bounds: nested.declared_bounds.clone(),
-                        pairs: nested.pairs.clone(),
-                        return_target: Some((nested.ret, param)),
-                        lower: nested.lower.clone(),
-                        exact: nested.exact.clone(),
-                        mode: crate::infer::CompletionMode::Kotlin(
-                            crate::infer::KotlinCompletionMode::Full,
-                        ),
-                        exceptions: Default::default(),
-                    },
-                    &nested.joined,
-                    solve::Retry::Never,
-                )
-                .inconsistent;
-                if !fits {
-                    return false;
-                }
-                continue;
-            }
-            let checker = if matches!(arg.kind(ctx.db), TypeKind::TypeParam { .. }) {
-                &mut lenient
-            } else {
-                &mut rigid
-            };
-            if !checker.is_assignable(arg, param) {
-                return false;
-            }
-        }
-        match generics {
-            Some((owner, declared_bounds)) if !open.is_empty() => {
-                !solve::solve_for_kotlin_applicability(
-                    ctx,
-                    &Problem {
-                        owner,
-                        declared_bounds,
-                        pairs: open,
-                        return_target: None,
-                        lower: Vec::new(),
-                        exact: Vec::new(),
-                        mode: crate::infer::CompletionMode::Kotlin(
-                            crate::infer::KotlinCompletionMode::Partial,
-                        ),
-                        exceptions: Default::default(),
-                    },
-                    &joined,
-                    self.signature.result.probe(),
-                )
-                .inconsistent
-            }
-            _ => true,
-        }
     }
 
     fn uses_sam_conversion(&self) -> bool {
@@ -418,31 +320,6 @@ fn extension_receiver<'db>(
     Some(ty)
 }
 
-/// Whether `ty` is known to be no function where the Kotlin parameter type
-/// `param` is a function type, which only a function's value meets. A
-/// library class counts only when it is a Kotlin builtin, since another one
-/// may implement a function type the walk can't read.
-fn is_no_function_for<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, param: Type<'db>) -> bool {
-    if !matches!(param.kind(ctx.db), TypeKind::Function { .. }) {
-        return false;
-    }
-    match ty.kind(ctx.db) {
-        TypeKind::Applied { .. }
-            if crate::kotlin_view::primitive_of(ctx.db, ty).is_some()
-                || crate::kotlin_view::is_unit(ctx.db, ctx.view, ty)
-                || crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some() =>
-        {
-            true
-        }
-        TypeKind::IntegerLiteral(_) => true,
-        TypeKind::TypeParam { .. } => crate::walk::receivers::member_classes(ctx, ty)
-            .into_iter()
-            .all(|bound| is_no_function_for(ctx, bound, param)),
-        TypeKind::Applied { .. } => crate::walk::resolve::member_closure_complete(ctx, ty),
-        _ => false,
-    }
-}
-
 /// The dispatch receiver, context parameters and modifiers of a declaration.
 fn declaration_metadata<'db>(
     ctx: &InferenceContext<'db>,
@@ -571,7 +448,7 @@ impl<'db> KotlinSelection<'db> {
             .collect();
         let known_shape = shapes.iter().any(|&matches| matches);
         let mut applicable: Vec<_> = candidates
-            .iter()
+            .iter_mut()
             .enumerate()
             .filter_map(|(i, candidate)| {
                 ctx.db.unwind_if_revision_cancelled();
@@ -583,6 +460,16 @@ impl<'db> KotlinSelection<'db> {
             .any(|&i| candidates[i].signature.accessible)
         {
             applicable.retain(|&i| candidates[i].signature.accessible);
+        }
+        // K2 prefers candidates that accept callable references directly over
+        // candidates requiring callable-reference adaptation (defaults,
+        // `vararg`, `Unit` coercion, or `suspend` conversion).
+        if applicable.len() > 1
+            && applicable
+                .iter()
+                .any(|&i| !candidates[i].adapted_callable_refs)
+        {
+            applicable.retain(|&i| !candidates[i].adapted_callable_refs);
         }
         if applicable.len() > 1 {
             for &i in &applicable {

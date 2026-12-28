@@ -427,10 +427,16 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   `ASSIGN_OPERATOR_AMBIGUITY` (`SPC-0560`). A call that lowering adds
   for a convention, such as a loop's `iterator()`, reports `K06015`
   alone. (REQ-6457)
+- Callable references: an overloaded Kotlin callable reference
+  (`walk/callable_ref.rs`) whose complete, known candidate set has two
+  or more matching candidates with no unique most-specific winner after
+  direct-over-adapted, member-over-extension, omitted-defaults, and
+  specificity tie-breaking reports at the reference expression.
 - Message:
   `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`); FIR
+  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs` and
+  `crates/vlie-infer/src/walk/callable_ref.rs`); FIR
   `OVERLOAD_RESOLUTION_AMBIGUITY`.
 
 ### K06009 NoCompanionObject
@@ -512,14 +518,14 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 ### K06012 CallableReferenceLhsNotAClass
 
-- Trigger: in `infer_method_ref_combine`, a `::Name` callable reference
+- Trigger: in `infer_kotlin_callable_ref`, a `::Name` callable reference
   with no receiver and no type qualifier resolves to an annotation class
   (`DeclKind::AnnotationDecl`); a plain `::ClassName` for a normal class
   is a valid constructor reference. (REQ-5862)
 - Message:
   `"The left-hand side of '::' must be a class, or a value that declares the referenced member. Provide a class or a receiver that declares the member."`
-- Emission: inference (`crates/vlie-infer/src/walk/func.rs`); FIR
-  `CALLABLE_REFERENCE_LHS_NOT_A_CLASS`,
+- Emission: inference (`crates/vlie-infer/src/walk/callable_ref.rs`);
+  FIR `CALLABLE_REFERENCE_LHS_NOT_A_CLASS`,
   `CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR`.
 
 ### K06013 DeserializationError

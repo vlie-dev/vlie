@@ -144,6 +144,11 @@ impl<'db> JavaProperty<'db> {
         self.getter.result(ctx)
     }
 
+    /// The owner and member index of the getter backing this property.
+    pub(super) fn getter_member(&self) -> (TypeId<'db>, u32) {
+        self.getter.member
+    }
+
     /// Whether a write to the property at `expr` has a setter to call.
     /// `None` when it finds none and a supertype that doesn't resolve may
     /// declare it.

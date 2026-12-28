@@ -48,6 +48,15 @@ pub(super) fn infer_method_ref_combine<'db>(
     type_ref: Option<&TypeRef>,
     method_name: &str,
 ) -> InferTy<'db> {
+    if !super::flow::is_java(ctx) {
+        return super::callable_ref::infer_kotlin_callable_ref(
+            ctx,
+            expr_id,
+            receiver,
+            type_ref,
+            method_name,
+        );
+    }
     // An array constructor reference, `T[]::new`, is the function `int -> T[]`
     // (JLS 15.13.1): an array type has no constructor members to look up, so
     // the owner search below would find nothing and type it `Object`.
@@ -83,35 +92,6 @@ pub(super) fn infer_method_ref_combine<'db>(
         .filter(|site| resolved == Some(site.self_ty))
         .or_else(|| ReferenceSite::compute(ctx, expr_id, resolved));
     let Some(site) = site else {
-        // K06012: a `::Name` callable reference (no receiver, no type qualifier)
-        // whose name resolves to an **annotation** class references that
-        // annotation's constructor — which is not allowed.
-        if receiver.is_none()
-            && type_ref.is_none()
-            && matches!(
-                ctx.fim().language,
-                vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-            )
-        {
-            let named = TypeRef::Named {
-                qualifier: Box::new([]),
-                name: vlie_def::Name::new(method_name),
-                type_args: Box::new([]),
-                qualifier_args: Box::default(),
-                nullable: Nullability::NotNull,
-            };
-            if let Some(t) = vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &named)
-                && ctx.type_decl(t).kind(ctx.db) == vlie_def::DeclKind::AnnotationDecl
-            {
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::new(
-                        vlie_common::DiagnosticKind::KCallableReferenceLhsNotAClass,
-                        ctx.expr_diagnostic_range(expr_id),
-                    ));
-            }
-            return super::callable_ref::infer_unqualified_reference(ctx, expr_id, method_name);
-        }
         return ctx.error_ty();
     };
 
@@ -381,17 +361,8 @@ pub(super) fn infer_method_ref_combine<'db>(
     // method of the name. An inexact one waits for its target, so it is not
     // typed by whichever overload a search happens to meet first, such as
     // `ArrayList`'s private three-parameter `add` for `result::add`.
-    if super::flow::is_java(ctx) && method_name != "new" && !site.is_exact() {
+    if method_name != "new" && !site.is_exact() {
         return InferTy::Resolved(Type::new_error(ctx.db));
-    }
-    if !super::flow::is_java(ctx) && method_name != "new" && site.candidates.len() > 1 {
-        return super::callable_ref::infer_overloaded_reference(
-            ctx,
-            expr_id,
-            site.self_ty,
-            bound,
-            &site.candidates,
-        );
     }
     match member_signature(ctx, tid, method_name) {
         Some(RefMember {
@@ -435,22 +406,6 @@ pub(super) fn infer_method_ref_combine<'db>(
             } else {
                 params
             };
-            if !super::flow::is_java(ctx) {
-                let name = member_idx.map(|member_index| ResolvedName::Member {
-                    owner: owner_tid,
-                    member_index,
-                });
-                let name = name.as_ref();
-                return super::callable_ref::reference_type(
-                    ctx,
-                    super::callable_ref::Referenced {
-                        params,
-                        ret,
-                        omissible: name.and_then(|n| super::callable_ref::omissible(ctx, n)),
-                        suspend: name.and_then(|n| super::callable_ref::is_suspend(ctx, n)),
-                    },
-                );
-            }
             InferTy::Resolved(Type::new(
                 ctx.db,
                 TypeKind::Function {
@@ -579,7 +534,7 @@ pub(super) fn method_ref_owner<'db>(
 /// receiver expression's type, or the type its qualifier names, type
 /// arguments included, with whether an expression supplies the receiver.
 /// `None` for an array type, or a receiver whose type isn't known yet.
-fn method_ref_qualifier<'db>(
+pub(super) fn method_ref_qualifier<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     resolved_receiver: Option<Type<'db>>,
@@ -1880,7 +1835,10 @@ fn owner_chain<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<TypeId
 /// bound to anything. Only then is it worth describing a method reference by
 /// its own signature rather than by the target type (see
 /// [`infer_method_ref_combine`]).
-fn sam_return_is_unsolved<'db>(ctx: &InferenceContext<'db>, expected: Type<'db>) -> bool {
+pub(super) fn sam_return_is_unsolved<'db>(
+    ctx: &InferenceContext<'db>,
+    expected: Type<'db>,
+) -> bool {
     let Some((_, ret)) = extract_sam_signature(expected, ctx) else {
         return false;
     };
@@ -1892,7 +1850,7 @@ fn sam_return_is_unsolved<'db>(ctx: &InferenceContext<'db>, expected: Type<'db>)
 /// parameter, or a postponed inference variable. Rigid type parameters of
 /// enclosing classes or the enclosing method are fixed in scope and
 /// therefore solved.
-fn type_is_unsolved<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
+pub(super) fn type_is_unsolved<'db>(ctx: &InferenceContext<'db>, t: Type<'db>) -> bool {
     let rigid = super::resolve::rigid_type_param_owners(ctx);
     t.has_error(ctx.db)
         || t.has_infer_var(ctx.db)
@@ -4990,15 +4948,22 @@ fn expected_from_overloads<'db>(
     // expected to be unknown at this point. A Kotlin function type gives a
     // lambda its receiver and its parameters, a functional interface its
     // method's parameters.
-    let lambda_params = |p: Type<'db>| -> Option<Vec<Type<'db>>> {
+    let lambda_params = |a: ExprId<'db>, p: Type<'db>| -> Option<Vec<Type<'db>>> {
+        if matches!(ctx.bwsm.body.exprs[a], Expr::MethodRef { .. }) {
+            let (receiver, params) = super::callable_ref::expected_callable_inputs(
+                ctx,
+                &Expected::Type(InferTy::Resolved(p)),
+            )?;
+            return Some(receiver.into_iter().chain(params).collect());
+        }
         match extract_function_type(&InferTy::Resolved(p), ctx) {
             Some((receiver, params, _, _)) => Some(receiver.into_iter().chain(params).collect()),
             None => extract_sam_signature(p, ctx).map(|(params, _)| params),
         }
     };
-    let usable = |param: Option<&Expected<'db>>| {
+    let usable = |a: ExprId<'db>, param: Option<&Expected<'db>>| {
         matches!(param, Some(Expected::Type(InferTy::Resolved(p)))
-        if lambda_params(*p).is_some_and(|lambda_params| {
+        if lambda_params(a, *p).is_some_and(|lambda_params| {
             !lambda_params
                 .iter()
                 .any(|lp| lp.has_error(ctx.db))
@@ -5007,7 +4972,7 @@ fn expected_from_overloads<'db>(
     let usable_for_lambdas = |params: &[Expected<'db>]| {
         args.iter()
             .enumerate()
-            .all(|(i, a)| !functional(a) || usable(params.get(i)))
+            .all(|(i, a)| !functional(a) || usable(*a, params.get(i)))
     };
     // A parameter that makes no function of a lambda, `Any` or an uninformed
     // `T`, says of the one function the call can mean that `{ it }` has no
@@ -5024,7 +4989,7 @@ fn expected_from_overloads<'db>(
     };
     let settled = |params: &[Expected<'db>]| {
         args.iter().enumerate().all(|(i, a)| {
-            !functional(a) || usable(params.get(i)) || gives_no_target(*a, params.get(i))
+            !functional(a) || usable(*a, params.get(i)) || gives_no_target(*a, params.get(i))
         })
     };
     let mut fallback = None;
@@ -5185,8 +5150,14 @@ pub(super) fn potentially_applicable<'db>(
             || crate::kotlin_view::array_element(ctx.db, ctx.view, param).is_some()
             // `value(p: Handler)`, for an interface declared without `fun`,
             // leaves `value { v -> .. }` to a `value(p: (String) -> Int)`
-            // beside it, whose parameter then types `v`.
-            || super::functional::takes_no_lambda(param, ctx)
+            // beside it, whose parameter then types `v`. Reflective callable
+            // interfaces (`KFunctionN`, `KPropertyN`, `KCallable`) still accept
+            // callable references.
+            || if lambda.is_some() {
+                super::functional::takes_no_lambda(param, ctx)
+            } else {
+                super::functional::takes_no_callable_ref(param, ctx)
+            }
             // A concrete class other than `Any`/`Object` (such as `String` in
             // `Thread(String)` beside `Thread(Runnable)`) never takes a lambda
             // or callable reference.

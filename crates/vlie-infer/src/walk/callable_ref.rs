@@ -1,26 +1,56 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The types of Kotlin callable references that name no single member of a
-//! receiver: `::f`, and `x::f` or `T::f` where `f` is overloaded.
+//! Kotlin callable references (`::f`, `x::f`, `T::f`, properties, extensions,
+//! and constructors) resolved as postponed atoms against the expected callable
+//! type.
 //!
-//! `::f` denotes the function `f` in scope, a local one, a top-level one or
-//! a member of the enclosing class, and its type is the function's own
-//! function type (Kotlin specification, "Callable references"). An
-//! overloaded name waits for the function type the context expects. What
-//! this module can't read, a property, a constructor or a generic function,
-//! has an unknown type and never `Any`, which would fail against the
-//! function type the context expects.
+//! Bound, unbound, unqualified, generic, and adapted references (omitted
+//! default arguments, `vararg` expansion, `Unit` return coercion, `suspend`
+//! conversion, and receiver-to-first-parameter alignment) resolve against the
+//! expected function, reflection, or SAM type once the enclosing call supplies
+//! its input types.
+
+mod candidates;
+mod declarations;
+mod matching;
+mod target;
 
 use smallvec::SmallVec;
-use vlie_def::{Item, MemberItem};
-use vlie_hir::ExprId;
+use smol_str::SmolStr;
+use vlie_def::{Item, MemberItem, TypeRef};
+use vlie_hir::{Expr, ExprId};
 use vlie_resolve::{Namespace, ResolvedName};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
-use super::candidate::{Candidate, Receiver, Site};
-use crate::context::InferenceContext;
+use crate::SubtypeChecker;
+use crate::context::{CallableRefMeta, Expected, InferenceContext};
+
+use self::candidates::{
+    CallableCandidates, CallableKind, RefCandidate, RefSite, collect_candidates,
+};
+use self::matching::{
+    MatchedCandidate, SelectionOutcome, is_concrete_type, match_candidate, result_type_for,
+    select_matched, single_candidate_fallback_type, standalone_params,
+};
+use self::target::{
+    ExpectedCallable, TargetKind, current_expected_callable, expected_callable_of, peel_alias,
+};
+
+/// How a Kotlin callable reference matches a candidate parameter's target type.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum CallableRefFit<'db> {
+    /// Matches without callable-reference adaptation.
+    Direct(Type<'db>),
+    /// Matches with adaptation (omitted defaults, `vararg`, `Unit`, `suspend`).
+    Adapted(Type<'db>),
+    /// Proven inapplicable against the target type.
+    Inapplicable,
+    /// Cannot be decided (unresolved qualifier, candidate, or target type, or
+    /// ambiguous overload set).
+    Unknown,
+}
 
 /// What the name of a Kotlin reference with no receiver resolves to in the
 /// scope of the reference `expr_id`.
@@ -48,119 +78,512 @@ pub(super) fn referenced_names<'db>(
     )
 }
 
-/// The type of the Kotlin reference `::name` at `expr_id`, whose function is
-/// recorded as its resolution, or the error type when the reference denotes
-/// nothing this module types.
-pub(super) fn infer_unqualified_reference<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    name: &str,
-) -> InferTy<'db> {
-    let unknown = InferTy::Resolved(Type::new_error(ctx.db));
-    let names = referenced_names(ctx, expr_id, name);
-    if let Some(ResolvedName::Local(binding)) = names.first() {
-        return match ctx.binding_types.get(binding) {
-            Some(InferTy::Resolved(ty)) => match ty.kind(ctx.db) {
-                TypeKind::Function { params, ret, .. } => {
-                    let function = Referenced {
-                        params: params.to_vec(),
-                        ret: *ret,
-                        omissible: None,
-                        suspend: None,
-                    };
-                    reference_type(ctx, function)
-                }
-                _ => unknown,
-            },
-            _ => unknown,
-        };
+/// Extract the expected input types `(receiver, params)` for postponed-atom
+/// readiness checks (`walk/kotlin_call/postponed.rs`) and overload usability
+/// checks (`walk/func.rs`).
+pub(super) fn expected_callable_inputs<'db>(
+    ctx: &InferenceContext<'db>,
+    target: &Expected<'db>,
+) -> Option<(Option<Type<'db>>, Vec<Type<'db>>)> {
+    match target {
+        Expected::CallbackInputs(inputs) => Some((inputs.receiver, inputs.params.to_vec())),
+        Expected::Type(InferTy::Resolved(ty)) => {
+            let expected = expected_callable_of(ctx, *ty)?;
+            let mut params = expected.params?;
+            let receiver = if expected.takes_receiver && !params.is_empty() {
+                Some(params.remove(0))
+            } else {
+                None
+            };
+            Some((receiver, params))
+        }
+        _ => None,
     }
-    let functions: Vec<Candidate<'db>> = names
-        .iter()
-        .filter(|name| !is_extension(ctx, name))
-        .filter_map(|name| Candidate::of(ctx, name, Site::ImplicitSelf))
-        .collect();
-    let expected = expected_parameters(ctx);
-    let Some(function) = select(ctx, functions, expected.as_deref()) else {
-        return unknown;
-    };
-    record(ctx, expr_id, &function);
-    function_type(ctx, None, &function)
 }
 
-/// The type of the Kotlin reference at `expr_id` to one of the overloads
-/// `names` of a member of `receiver`, `x::f` when `bound` and `T::f`
-/// otherwise: the overload the function type the context expects selects,
-/// recorded as the reference's resolution. The error type when the context
-/// expects none, or it selects none.
-pub(super) fn infer_overloaded_reference<'db>(
+/// The return type of a callable parameter type `ty`, covering `Function`,
+/// `KFunctionN`, `KProperty*`, and SAM interfaces.
+pub(super) fn callable_target_return<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+) -> Option<Type<'db>> {
+    expected_callable_of(ctx, ty).and_then(|e| e.ret)
+}
+
+/// Resolve and type a Kotlin callable reference (`::f`, `x::f`, `T::f`)
+/// against the expected callable type on the context stack.
+pub(super) fn infer_kotlin_callable_ref<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
-    receiver: Type<'db>,
-    bound: bool,
-    names: &[ResolvedName<'db>],
+    receiver: Option<ExprId<'db>>,
+    type_ref: Option<&TypeRef>,
+    method_name: &str,
 ) -> InferTy<'db> {
-    let unknown = InferTy::Resolved(Type::new_error(ctx.db));
-    let Some(expected) = expected_parameters(ctx) else {
-        return unknown;
-    };
-    let functions = |is_static: bool| -> Vec<Candidate<'db>> {
-        names
-            .iter()
-            .filter(|name| {
-                bound
-                    || member_of(ctx, name).is_some_and(|(owner, index)| {
-                        super::func::member_is_static_ref(ctx, owner, index) == is_static
-                    })
-            })
-            .filter_map(|name| {
-                Candidate::of(ctx, name, Site::Receiver(Receiver::written(receiver)))
-            })
-            .collect()
-    };
-    // An unbound reference to an instance member takes its receiver first.
-    let instance = (!bound)
-        .then(|| expected.split_first())
-        .flatten()
-        .and_then(|(_, rest)| select(ctx, functions(false), Some(rest)));
-    let (function, receiver) = match instance {
-        Some(function) => (function, Some(receiver)),
-        None => match select(ctx, functions(true), Some(&expected)) {
-            Some(function) => (function, None),
-            None => return unknown,
-        },
-    };
-    record(ctx, expr_id, &function);
-    function_type(ctx, receiver, &function)
+    // K06012: `::AnnotationClass` references an annotation constructor.
+    if receiver.is_none() && type_ref.is_none() {
+        let named = TypeRef::Named {
+            qualifier: Box::new([]),
+            name: vlie_def::Name::new(method_name),
+            type_args: Box::new([]),
+            qualifier_args: Box::default(),
+            nullable: Nullability::NotNull,
+        };
+        if let Some(t) = vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &named)
+            && ctx.type_decl(t).kind(ctx.db) == vlie_def::DeclKind::AnnotationDecl
+        {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::new(
+                    vlie_common::DiagnosticKind::KCallableReferenceLhsNotAClass,
+                    ctx.expr_diagnostic_range(expr_id),
+                ));
+            return ctx.error_ty();
+        }
+    }
+    let expected = current_expected_callable(ctx);
+    infer_with_expected(
+        ctx,
+        expr_id,
+        receiver,
+        type_ref,
+        method_name,
+        expected.as_ref(),
+        true,
+    )
 }
 
-/// Record `function` as what the reference `expr_id` resolves to.
-fn record<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>, function: &Candidate<'db>) {
-    if let Some(member) = member_of(ctx, &function.name) {
+/// Finalize any Kotlin callable-reference arguments of a call against the
+/// winning candidate's mapped parameter types once overload selection finishes.
+pub(super) fn finalize_callable_ref_args<'db>(
+    ctx: &mut InferenceContext<'db>,
+    params: &[Type<'db>],
+    is_vararg: bool,
+    args: &[ExprId<'db>],
+) {
+    let hir = std::sync::Arc::clone(&ctx.bwsm);
+    for (index, &arg) in args.iter().enumerate() {
+        let Expr::MethodRef {
+            receiver,
+            type_ref,
+            method_name,
+            ..
+        } = &hir.body.exprs[arg]
+        else {
+            continue;
+        };
+        let Some(formal) = formal_for_arg(ctx, params, is_vararg, index) else {
+            continue;
+        };
+        if formal.has_error(ctx.db) || formal.has_infer_var(ctx.db) {
+            continue;
+        }
+        let Some(expected) = expected_callable_of(ctx, formal) else {
+            continue;
+        };
+        let current = ctx.expr_ty(arg);
+        let fits_formal = matches!(
+            current,
+            InferTy::Resolved(t)
+                if !t.has_error(ctx.db)
+                    && SubtypeChecker::new(ctx.db, ctx.view).is_assignable(t, formal)
+        );
+        let needs_retype = !fits_formal
+            || expected.kind.is_reflection()
+            || matches!(expected.kind, TargetKind::Sam(_))
+            || ctx.in_progress.method_ref_resolutions.get(arg).is_none();
+        if !needs_retype {
+            continue;
+        }
+        let ty = infer_with_expected(
+            ctx,
+            arg,
+            *receiver,
+            type_ref.as_ref(),
+            method_name,
+            Some(&expected),
+            false,
+        );
+        if !matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db)) {
+            ctx.in_progress.record_expr(arg, ty);
+        }
+    }
+}
+
+fn formal_for_arg<'db>(
+    ctx: &InferenceContext<'db>,
+    params: &[Type<'db>],
+    is_vararg: bool,
+    index: usize,
+) -> Option<Type<'db>> {
+    if let Some(&ty) = params.get(index) {
+        if is_vararg && index + 1 == params.len() {
+            return Some(crate::kotlin_view::array_element(ctx.db, ctx.view, ty).unwrap_or(ty));
+        }
+        return Some(ty);
+    }
+    if is_vararg && let Some(&last) = params.last() {
+        return Some(crate::kotlin_view::array_element(ctx.db, ctx.view, last).unwrap_or(last));
+    }
+    None
+}
+
+/// Lift an unadapted Kotlin callable reference's function type to its exact
+/// reflective class (`KFunctionN` / `KSuspendFunctionN` / `KPropertyN` /
+/// `KMutablePropertyN`). Adapted references stay plain function types.
+pub(super) fn reflected_type_of_reference<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    if let Some(meta) = ctx.kotlin_callable_refs.get(&expr_id) {
+        if meta.adapted {
+            return ty;
+        }
+        if let Some(mutable) = meta.property_mutable {
+            return property_reflected_class_from_fn(ctx, ty, mutable).unwrap_or(ty);
+        }
+    }
+    crate::subtype_checker::reflected_function_class(ctx.db, ctx.view, ty).unwrap_or(ty)
+}
+
+fn property_reflected_class_from_fn<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    mutable: bool,
+) -> Option<Type<'db>> {
+    let TypeKind::Function {
+        receiver,
+        params,
+        ret,
+        ..
+    } = ty.kind(ctx.db)
+    else {
+        return None;
+    };
+    let mut all = receiver.iter().chain(params.iter()).copied();
+    let recv = all.next();
+    if all.next().is_some() {
+        return None;
+    }
+    crate::subtype_checker::reflected_property_class(ctx.db, ctx.view, recv, *ret, mutable)
+}
+
+/// Lift an unadapted callable-reference `TypeKind::Function` to its reflective
+/// `KFunctionN` / `KSuspendFunctionN` / `KPropertyN` / `KMutablePropertyN`
+/// class when the formal parameter expects a reflective callable type.
+pub(super) fn reflected_type_for_target<'db>(
+    ctx: &InferenceContext<'db>,
+    arg: ExprId<'db>,
+    param: Type<'db>,
+    actual: Type<'db>,
+) -> Type<'db> {
+    if !matches!(ctx.bwsm.body.exprs[arg], Expr::MethodRef { .. }) {
+        return actual;
+    }
+    let param = peel_alias(ctx.db, param);
+    let TypeKind::Applied { base, .. } = param.kind(ctx.db) else {
+        return actual;
+    };
+    if !crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base) {
+        return actual;
+    }
+    super::branches::reference_type(ctx, arg, actual)
+}
+
+/// Read-only check of whether the Kotlin callable reference `expr_id` fits a
+/// candidate parameter type `target_ty`, distinguishing direct matches from
+/// adapted ones.
+pub(super) fn check_against_target<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    target_ty: Type<'db>,
+) -> CallableRefFit<'db> {
+    let Expr::MethodRef {
+        receiver,
+        type_ref,
+        method_name,
+        ..
+    } = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return CallableRefFit::Unknown;
+    };
+    let target_ty = peel_alias(ctx.db, target_ty);
+    if target_ty.has_error(ctx.db) || target_ty.has_infer_var(ctx.db) {
+        return CallableRefFit::Unknown;
+    }
+    let Some(expected) = expected_callable_of(ctx, target_ty) else {
+        if crate::kotlin_view::primitive_of(ctx.db, target_ty).is_some()
+            || crate::kotlin_view::array_element(ctx.db, ctx.view, target_ty).is_some()
+            || super::functional::is_non_object_class(target_ty, ctx)
+            || super::functional::takes_no_callable_ref(target_ty, ctx)
+        {
+            return CallableRefFit::Inapplicable;
+        }
+        return CallableRefFit::Unknown;
+    };
+    let expected_first = expected.params.as_deref().and_then(|p| p.first().copied());
+    let collected = collect_candidates(
+        ctx,
+        &RefSite {
+            expr_id,
+            receiver: *receiver,
+            resolved_receiver: None,
+            type_ref: type_ref.as_ref(),
+            method_name,
+            expected_first_param: expected_first,
+        },
+    );
+    if collected.candidates.is_empty() || !collected.candidates_complete {
+        return CallableRefFit::Unknown;
+    }
+    let all_candidates_known = collected.candidates.iter().all(|c| c.signature_known);
+    let generic_base_reflection =
+        expected.params.is_none() && collected.candidates.iter().any(|c| c.type_params.is_some());
+    let matched: Vec<_> = collected
+        .candidates
+        .into_iter()
+        .filter_map(|c| match_candidate(ctx, c, &expected))
+        .collect();
+    match select_matched(ctx, matched) {
+        SelectionOutcome::Unique(best) => {
+            let ty = result_type_for(ctx, &best, Some(&expected));
+            if best.adapted {
+                CallableRefFit::Adapted(ty)
+            } else {
+                CallableRefFit::Direct(ty)
+            }
+        }
+        SelectionOutcome::Ambiguous => CallableRefFit::Unknown,
+        SelectionOutcome::None => {
+            // Every subtyping check in `match_candidate` skips unsolved type
+            // parameters, so an empty match set with complete, known
+            // candidates proves no instantiation of `target_ty` can match.
+            if all_candidates_known
+                && !generic_base_reflection
+                && !matches!(expected.kind, TargetKind::CallbackInputs)
+            {
+                CallableRefFit::Inapplicable
+            } else {
+                CallableRefFit::Unknown
+            }
+        }
+    }
+}
+
+/// Whether the Kotlin callable reference `expr_id` has a fully resolved
+/// qualifier and candidate set so an inapplicable call can soundly report
+/// `K11003`.
+pub(super) fn is_judgeable<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+    let Expr::MethodRef {
+        receiver,
+        type_ref,
+        method_name,
+        ..
+    } = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return false;
+    };
+    let collected = collect_candidates(
+        ctx,
+        &RefSite {
+            expr_id,
+            receiver: *receiver,
+            resolved_receiver: None,
+            type_ref: type_ref.as_ref(),
+            method_name,
+            expected_first_param: None,
+        },
+    );
+    collected.candidates_complete
+        && !collected.candidates.is_empty()
+        && collected.candidates.iter().all(|c| c.signature_known)
+}
+
+fn infer_with_expected<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Option<ExprId<'db>>,
+    type_ref: Option<&TypeRef>,
+    method_name: &str,
+    expected: Option<&ExpectedCallable<'db>>,
+    diagnose: bool,
+) -> InferTy<'db> {
+    let resolved_receiver = receiver.map(|r| {
+        let ty = ctx.expr_ty(r);
+        ctx.table.resolve_completely(ty, None, ctx.db)
+    });
+    let expected_first = expected
+        .and_then(|e| e.params.as_deref())
+        .and_then(|p| p.first().copied());
+    let CallableCandidates {
+        candidates,
+        candidates_complete,
+    } = collect_candidates(
+        ctx,
+        &RefSite {
+            expr_id,
+            receiver,
+            resolved_receiver,
+            type_ref,
+            method_name,
+            expected_first_param: expected_first,
+        },
+    );
+
+    if candidates.is_empty() {
+        return ctx.error_ty();
+    }
+
+    let Some(expected) = expected else {
+        return infer_standalone(ctx, expr_id, candidates);
+    };
+
+    let candidate_count = candidates.len();
+    let all_known = candidates.iter().all(|c| c.signature_known);
+    let fallback_single = (candidate_count == 1).then(|| candidates[0].clone());
+
+    let matched: Vec<_> = candidates
+        .into_iter()
+        .filter_map(|c| match_candidate(ctx, c, expected))
+        .collect();
+
+    match select_matched(ctx, matched) {
+        SelectionOutcome::Unique(winner) => {
+            record_winner(ctx, expr_id, &winner);
+            return InferTy::Resolved(result_type_for(ctx, &winner, Some(expected)));
+        }
+        SelectionOutcome::Ambiguous => {
+            if diagnose && candidates_complete && all_known {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KOverloadResolutionAmbiguity,
+                        ctx.expr_diagnostic_range(expr_id),
+                        [SmolStr::new(method_name)],
+                    ));
+            }
+            return ctx.error_ty();
+        }
+        SelectionOutcome::None => {}
+    }
+
+    // Single non-generic candidate that didn't match the expected type:
+    // return its best-effort signature so callers (initializer K08001, generic
+    // call K10004, integer-literal adaptation, or call-site K11003) diagnose
+    // or solve against it accurately.
+    if let Some(single) = fallback_single
+        && single.type_params.is_none()
+    {
+        let _ret = single.ret.read(ctx);
+        if let Some(member) = single.member {
+            ctx.in_progress
+                .method_ref_resolutions
+                .insert(expr_id, Some(member));
+        }
+        ctx.kotlin_callable_refs
+            .insert(expr_id, meta_of_candidate(&single, false));
+        return InferTy::Resolved(single_candidate_fallback_type(ctx, &single, expected));
+    }
+
+    // Overloaded callable reference where concrete candidates fit no overload
+    // of a concrete expected function type: report K11003 (`NONE_APPLICABLE`).
+    if diagnose
+        && candidate_count > 1
+        && candidates_complete
+        && all_known
+        && target_is_concrete(ctx, expected)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KInapplicableCandidate,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(method_name)],
+            ));
+    }
+
+    ctx.error_ty()
+}
+
+fn target_is_concrete<'db>(ctx: &InferenceContext<'db>, expected: &ExpectedCallable<'db>) -> bool {
+    let params_concrete = expected
+        .params
+        .as_deref()
+        .is_none_or(|ps| ps.iter().all(|p| is_concrete_type(ctx, *p)));
+    let ret_concrete = expected.ret.is_none_or(|r| {
+        is_concrete_type(ctx, r) || crate::kotlin_view::is_unit(ctx.db, ctx.view, r)
+    });
+    params_concrete && ret_concrete && !matches!(expected.kind, TargetKind::CallbackInputs)
+}
+
+fn record_winner<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    winner: &MatchedCandidate<'db>,
+) {
+    let _ret = winner.candidate.ret.read(ctx);
+    if let Some(member) = winner.candidate.member {
         ctx.in_progress
             .method_ref_resolutions
             .insert(expr_id, Some(member));
     }
+    ctx.kotlin_callable_refs.insert(
+        expr_id,
+        meta_of_candidate(&winner.candidate, winner.adapted),
+    );
 }
 
-/// The function type of a reference to `function`, which takes `receiver`
-/// first when it is given; the error type for a generic or variable-arity
-/// function, whose reference is typed from its context alone.
-fn function_type<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver: Option<Type<'db>>,
-    function: &Candidate<'db>,
-) -> InferTy<'db> {
-    if function.is_generic() || function.varargs {
-        return InferTy::Resolved(Type::new_error(ctx.db));
-    }
-    let function = Referenced {
-        params: receiver.iter().chain(&function.params).copied().collect(),
-        ret: function.result.read(ctx),
-        omissible: omissible(ctx, &function.name),
-        suspend: is_suspend(ctx, &function.name),
+fn meta_of_candidate(candidate: &RefCandidate<'_>, adapted: bool) -> CallableRefMeta {
+    let property_mutable = match candidate.kind {
+        CallableKind::Property { mutable } => Some(mutable),
+        CallableKind::Function | CallableKind::Constructor => None,
     };
-    reference_type(ctx, function)
+    CallableRefMeta {
+        property_mutable,
+        adapted,
+    }
+}
+
+fn infer_standalone<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    mut candidates: Vec<RefCandidate<'db>>,
+) -> InferTy<'db> {
+    if candidates.len() != 1 {
+        let members: Vec<_> = candidates
+            .iter()
+            .filter(|c| !c.is_extension)
+            .cloned()
+            .collect();
+        if members.len() == 1 {
+            candidates = members;
+        } else {
+            return ctx.error_ty();
+        }
+    }
+    let candidate = candidates.swap_remove(0);
+    if candidate.type_params.is_some() {
+        return ctx.error_ty();
+    }
+    let ret = candidate.ret.read(ctx);
+    if let Some(member) = candidate.member {
+        ctx.in_progress
+            .method_ref_resolutions
+            .insert(expr_id, Some(member));
+    }
+    ctx.kotlin_callable_refs
+        .insert(expr_id, meta_of_candidate(&candidate, false));
+    let params = standalone_params(ctx, &candidate);
+    InferTy::Resolved(Type::new(
+        ctx.db,
+        TypeKind::Function {
+            receiver: None,
+            params: params.into(),
+            ret,
+            suspend: candidate.suspend,
+        },
+        Nullability::NotNull,
+    ))
 }
 
 /// Whether the function `name` is a `suspend` one; `None` when neither its
@@ -179,180 +602,19 @@ pub(super) fn is_suspend<'db>(
     Some(member.modifiers.contains(vlie_def::Modifiers::SUSPEND))
 }
 
-/// The function a reference denotes, as its function type reads it.
-pub(super) struct Referenced<'db> {
-    /// Its parameter types, a receiver the reference leaves unbound first.
-    pub(super) params: Vec<Type<'db>>,
-    pub(super) ret: Type<'db>,
-    /// See [`omissible`].
-    pub(super) omissible: Option<usize>,
-    /// See [`is_suspend`].
-    pub(super) suspend: Option<bool>,
-}
-
-/// How many of the last parameters of the Kotlin source function `name` have
-/// a default value, which an adapted reference leaves out; `None` when the
-/// declaration can't be read.
-pub(super) fn omissible<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<usize> {
-    let params = super::kotlin_call::kt_candidate_params(ctx, name)?;
-    Some(params.iter().rev().take_while(|p| p.has_default).count())
-}
-
-/// The type of a Kotlin reference to `function`, adapted to the function type
-/// the context expects: one that takes fewer parameters leaves out up to
-/// `omissible` of the last ones, one that returns `Unit` drops the result, a
-/// `suspend` one takes a function that isn't, and one with a receiver takes
-/// the first parameter as it. The error type when a parameter may have to be
-/// left out and `omissible` is unknown.
-pub(super) fn reference_type<'db>(
-    ctx: &InferenceContext<'db>,
-    function: Referenced<'db>,
-) -> InferTy<'db> {
-    let Referenced {
-        mut params,
-        mut ret,
-        omissible,
-        suspend,
-    } = function;
-    let mut suspend = suspend.unwrap_or(false);
-    let mut takes_receiver = false;
-    if let Some(expected) = expected_function(ctx) {
-        suspend |= expected.suspend;
-        takes_receiver = expected.takes_receiver;
-        let (expected, expected_ret) = (expected.params, expected.ret);
-        let extra = params.len().saturating_sub(expected.len());
-        match omissible {
-            None if extra > 0 => return InferTy::Resolved(Type::new_error(ctx.db)),
-            Some(omissible) if extra <= omissible => params.truncate(expected.len()),
-            _ => {}
-        }
-        if crate::kotlin_view::is_unit(ctx.db, ctx.view, expected_ret) {
-            ret = expected_ret;
-        }
-    }
-    let mut params = params.into_iter();
-    let receiver = takes_receiver.then(|| params.next()).flatten();
-    InferTy::Resolved(Type::new(
-        ctx.db,
-        TypeKind::Function {
-            receiver,
-            params: params.collect(),
-            ret,
-            suspend,
-        },
-        Nullability::NotNull,
-    ))
-}
-
-/// The one function of `functions`, or, of several, the most specific that
-/// accepts the `expected` parameter types: its own parameters fit every
-/// other's (Kotlin specification, "Choosing the most specific candidate").
-/// One that has to leave out parameters is taken only when no other accepts
-/// them.
-/// Of an override and the function it overrides, the first listed.
-fn select<'db>(
-    ctx: &InferenceContext<'db>,
-    mut functions: Vec<Candidate<'db>>,
-    expected: Option<&[Type<'db>]>,
-) -> Option<Candidate<'db>> {
-    if functions.len() > 1 {
-        let expected = expected?;
-        let whole = functions.iter().any(|f| takes(ctx, f, expected));
-        functions.retain(|function| {
-            if whole {
-                return takes(ctx, function, expected);
-            }
-            let extra = function.params.len().saturating_sub(expected.len());
-            omissible(ctx, &function.name).is_some_and(|count| extra <= count)
-                && accepts(ctx, function, expected)
-        });
-    }
-    let selected = functions.iter().position(|function| {
-        functions
-            .iter()
-            .all(|other| takes(ctx, other, &function.params))
-    });
-    if functions.len() == 1 {
-        return functions.pop();
-    }
-    Some(functions.swap_remove(selected?))
-}
-
-/// The parameter types of the function type the context expects, its
-/// receiver first; `None` when it expects no function type.
-fn expected_parameters<'db>(ctx: &InferenceContext<'db>) -> Option<Vec<Type<'db>>> {
-    expected_function(ctx).map(|function| function.params)
-}
-
-/// A function type the context expects.
-struct ExpectedFunction<'db> {
-    /// Its parameter types, its receiver first.
-    params: Vec<Type<'db>>,
-    ret: Type<'db>,
-    takes_receiver: bool,
-    suspend: bool,
-}
-
-/// The function type the context expects.
-fn expected_function<'db>(ctx: &InferenceContext<'db>) -> Option<ExpectedFunction<'db>> {
-    let InferTy::Resolved(expected) = ctx.current_expected()? else {
-        return None;
-    };
-    let TypeKind::Function {
-        receiver,
-        params,
-        ret,
-        suspend,
-    } = expected.kind(ctx.db)
-    else {
-        return None;
-    };
-    Some(ExpectedFunction {
-        params: receiver.iter().chain(params.iter()).copied().collect(),
-        ret: *ret,
-        takes_receiver: receiver.is_some(),
-        suspend: *suspend,
-    })
-}
-
-/// Whether `function` has exactly as many parameters as `expected` has
-/// types, and accepts a value of each.
-fn takes<'db>(
-    ctx: &InferenceContext<'db>,
-    function: &Candidate<'db>,
-    expected: &[Type<'db>],
-) -> bool {
-    function.params.len() == expected.len() && accepts(ctx, function, expected)
-}
-
-/// Whether the first parameters of `function` accept a value of each of the
-/// `expected` types.
-fn accepts<'db>(
-    ctx: &InferenceContext<'db>,
-    function: &Candidate<'db>,
-    expected: &[Type<'db>],
-) -> bool {
-    let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
-    !function.varargs
-        && function.params.len() >= expected.len()
-        && expected
-            .iter()
-            .zip(&function.params)
-            .all(|(&given, &param)| checker.is_subtype(given, param))
-}
-
 /// The class and member index a call of `function` records: a top-level
 /// function is a member of its file's facade class.
-fn member_of<'db>(
+pub(super) fn member_of<'db>(
     ctx: &InferenceContext<'db>,
     function: &ResolvedName<'db>,
 ) -> Option<(TypeId<'db>, u32)> {
     match *function {
         ResolvedName::Member {
             owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
             member_index,
         } => Some((owner, member_index)),
         ResolvedName::TopLevelFn { file, item_index } => {

@@ -57,17 +57,18 @@ pub(super) fn each_result_fits<'db>(
 }
 
 /// The type of the callable reference `value` where it isn't converted to a
-/// function type: `KFunction1<Int, String>` for `::f`, whose own type here
-/// is `(Int) -> String`.
+/// function type: `KFunction1<Int, String>` for `::f`, `KProperty1<T, V>` or
+/// `KMutableProperty1<T, V>` for a property reference, and the plain function
+/// type when callable-reference adaptation was applied.
 pub(super) fn reference_type<'db>(
     ctx: &InferenceContext<'db>,
     value: ExprId<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
-    let reference = matches!(ctx.bwsm.body.exprs[value], Expr::MethodRef { .. })
-        && matches!(ty.kind(ctx.db), TypeKind::Function { .. });
-    reference
-        .then(|| crate::subtype_checker::reflected_function_class(ctx.db, ctx.view, ty))
-        .flatten()
-        .unwrap_or(ty)
+    if !matches!(ctx.bwsm.body.exprs[value], Expr::MethodRef { .. })
+        || !matches!(ty.kind(ctx.db), TypeKind::Function { .. })
+    {
+        return ty;
+    }
+    super::callable_ref::reflected_type_of_reference(ctx, value, ty)
 }

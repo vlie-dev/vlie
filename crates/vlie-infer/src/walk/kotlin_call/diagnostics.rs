@@ -196,11 +196,18 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
         )
     });
     if let Some(first) = mapped.next() {
-        // Generic inference owns the failure when one generic candidate takes
-        // the mapped arguments. Siblings rejected by argument mapping cannot
-        // take part in this check.
+        // Generic inference owns the failure when one source generic candidate
+        // takes the mapped arguments. Classpath generic candidates skip
+        // K10003-K10009, so a cleanly resolved inapplicable callable-reference
+        // argument still reports K11003 here.
         if first.signature.is_generic() && mapped.next().is_none() {
-            return false;
+            let classpath_ref_mismatch = first.signature.declared_in_class_file(ctx)
+                && args
+                    .iter()
+                    .any(|a| matches!(ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. }));
+            if !classpath_ref_mismatch {
+                return false;
+            }
         }
         if !kt_arguments_are_judged(ctx, args, arg_tys) {
             return false;
@@ -616,14 +623,13 @@ pub(in crate::walk) fn kt_arguments_are_judged<'db>(
     args: &[ExprId<'db>],
     arg_tys: &[InferTy<'db>],
 ) -> bool {
-    // An argument expression that is a callable reference (`::f`) is out of
-    // scope: method-reference values are not yet modeled as `TypeKind::Function`
-    // during inference, so any applicability check against one would be
-    // structurally unsound.
-    if args
-        .iter()
-        .any(|a| matches!(&ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. }))
-    {
+    // A callable-reference argument (`::f`, `x::f`, `T::f`) is judgeable only
+    // when its qualifier and candidate set resolved cleanly; unresolved
+    // references or incomplete qualifiers skip K11003.
+    if args.iter().any(|a| {
+        matches!(&ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. })
+            && !crate::walk::callable_ref::is_judgeable(ctx, *a)
+    }) {
         return false;
     }
     // An argument that denotes a static type reference (a bare classifier name
@@ -638,28 +644,34 @@ pub(in crate::walk) fn kt_arguments_are_judged<'db>(
     let arg_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
     // An argument that is already `Error` can never soundly be judged
     // inapplicable — its "true" type is unknowable, so applicability against it
-    // can't be decided. A partially completed nested call held in
-    // `ctx.nested_calls` is NOT erroneous (its constraints are joined directly
-    // during overload applicability); its own child arguments are still
-    // checked below by `arg_subtree_has_error_expr`.
+    // can't be decided. Exceptions:
+    // - A partially completed nested call held in `ctx.nested_calls` is NOT
+    //   erroneous (its constraints are joined directly during overload
+    //   applicability); its own child arguments are still checked below by
+    //   `arg_subtree_has_error_expr`.
+    // - A direct `Expr::MethodRef` that already passed `callable_ref::is_judgeable`
+    //   above may carry a provisional `Error` type when its overload set saw
+    //   disagreeing call targets; its own qualifier/receiver is still checked
+    //   below.
     if arg_types.iter().enumerate().any(|(i, t)| {
         matches!(t.kind(ctx.db), TypeKind::Error)
-            && !args
-                .get(i)
-                .is_some_and(|a| ctx.nested_calls.contains_key(a))
+            && !args.get(i).is_some_and(|a| {
+                ctx.nested_calls.contains_key(a)
+                    || matches!(ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. })
+            })
     }) {
         return false;
     }
-    // A function-typed argument (a lambda or anonymous function), or one
-    // with a function type inside, such as a `Pair` of a callable reference,
-    // is out of scope: structural function-type applicability against a *declared*
-    // parameter type still has representation gaps this card cannot soundly
-    // resolve on its own (mirrors the theme's documented reservation rationale —
-    // see the Kotlin call application theme specification's status note,
-    // `project/specs/SPC-1620-kotlin-call-application-diagnostics.md`). Skip
-    // rather than risk a false positive on a genuinely applicable lambda
-    // argument.
-    if arg_types.iter().any(|t| mentions_function_type(ctx.db, *t)) {
+    // A lambda or anonymous function argument, or a compound value with a
+    // function type inside (such as a `Pair` of a callable reference), stays
+    // skipped for K11003; a direct callable-reference argument already passed
+    // `callable_ref::is_judgeable` above.
+    if arg_types.iter().enumerate().any(|(i, t)| {
+        let is_method_ref = args
+            .get(i)
+            .is_some_and(|a| matches!(ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. }));
+        !is_method_ref && mentions_function_type(ctx.db, *t)
+    }) {
         return false;
     }
     // An argument whose *subtree* contains an already-`Error`-typed
@@ -721,7 +733,14 @@ fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>
             // `ctx.nested_calls` carries placeholder `Error` type arguments
             // until the enclosing call completes it; keep inspecting its own
             // subexpressions instead of treating the call itself as erroneous.
+            // Likewise, a direct judgeable `Expr::MethodRef` argument may carry
+            // a provisional `Error` when its overloaded targets disagreed; its
+            // receiver child is still inspected.
+            let is_judgeable_root_method_ref = id == arg
+                && matches!(body.exprs[id], vlie_hir::Expr::MethodRef { .. })
+                && crate::walk::callable_ref::is_judgeable(ctx, id);
             if !ctx.nested_calls.contains_key(&id)
+                && !is_judgeable_root_method_ref
                 && matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db))
             {
                 return true;

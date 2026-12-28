@@ -71,6 +71,14 @@ fn inputs_ready<'db>(
     let input_known = |ty: Type<'db>| {
         !ty.has_error(ctx.db) && !super::super::call::type_contains_any_postponed(ctx, ty)
     };
+    if matches!(ctx.bwsm.body.exprs[arg], Expr::MethodRef { .. }) {
+        let Some((receiver, params)) =
+            super::super::callable_ref::expected_callable_inputs(ctx, target)
+        else {
+            return matches!(target, Expected::Nothing);
+        };
+        return receiver.is_none_or(input_known) && params.into_iter().all(input_known);
+    }
     let (receiver, params) = match target {
         Expected::Nothing => return true,
         Expected::CallbackInputs(inputs) => (inputs.receiver, inputs.params.to_vec()),

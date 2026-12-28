@@ -75,7 +75,7 @@ pub(crate) enum Descriptor<'db> {
     Unknown,
 }
 
-/// Whether `ty` is an interface that no lambda or callable reference of the
+/// Whether `ty` is an interface that no lambda of the
 /// body's language implements: a Kotlin interface declared without `fun`
 /// (`SamRule::Kotlin`), or an interface whose complete hierarchy is known to
 /// declare zero or more than one abstract method (`NoAbstracts` /
@@ -94,6 +94,30 @@ pub(crate) fn takes_no_lambda<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -
                 )
             )
     )
+}
+
+/// Whether `ty` is an interface that no callable reference of the body's
+/// language implements: the same rule as [`takes_no_lambda`], except Kotlin
+/// reflective callable interfaces (`KFunctionN`, `KPropertyN`, `KCallable`,
+/// `kotlin.Function`) accept callable references even though lambdas cannot
+/// target them.
+pub(crate) fn takes_no_callable_ref<'db>(mut ty: Type<'db>, ctx: &InferenceContext<'db>) -> bool {
+    let mut depth = 0u8;
+    while let TypeKind::Alias { expansion, .. } = ty.kind(ctx.db) {
+        if depth >= 16 {
+            break;
+        }
+        depth += 1;
+        ty = *expansion;
+    }
+    if matches!(
+        ty.kind(ctx.db),
+        TypeKind::Applied { base, .. }
+            if crate::subtype_checker::is_kotlin_reflection_callable_class(ctx.db, *base)
+    ) {
+        return false;
+    }
+    takes_no_lambda(ty, ctx)
 }
 
 /// Whether `ty` is a class, value class, enum, record, or annotation other

@@ -121,7 +121,10 @@ fn is_serializable_builtin<'db>(db: &'db dyn Db, class: vlie_salsa::TypeId<'db>)
     matches!(&fqn.class_path[..], [name] if vlie_def::is_serializable_builtin(&fqn.package, name))
 }
 
-pub(crate) use self::functions::{function_class, reflected_function_class};
+pub(crate) use self::functions::{
+    function_class, is_kotlin_reflection_callable_class, reflected_function_class,
+    reflected_property_class,
+};
 use self::primitives::{boxed_type, can_widen_primitive, is_boxed_class};
 use crate::supertypes;
 

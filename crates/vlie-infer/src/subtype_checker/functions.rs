@@ -90,6 +90,76 @@ pub(crate) fn reflected_function_class<'db>(
     Some(Type::new(db, kind, ty.nullability(db)))
 }
 
+/// The Kotlin reflective property class for a property reference:
+/// `KProperty0<V>` / `KMutableProperty0<V>` when bound, or
+/// `KProperty1<T, V>` / `KMutableProperty1<T, V>` when unbound.
+pub(crate) fn reflected_property_class<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    receiver: Option<Type<'db>>,
+    value: Type<'db>,
+    mutable: bool,
+) -> Option<Type<'db>> {
+    let prefix = if mutable {
+        "KMutableProperty"
+    } else {
+        "KProperty"
+    };
+    let name = match receiver {
+        Some(_) => format!("{prefix}1"),
+        None => format!("{prefix}0"),
+    };
+    let base = vlie_def::resolve_type_id_in_view(db, view, "kotlin.reflect", &name)?;
+    let args: Box<[TypeArg<'db>]> = receiver
+        .into_iter()
+        .chain([value])
+        .map(TypeArg::Invariant)
+        .collect();
+    Some(Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args,
+            outer: None,
+        },
+        vlie_types::Nullability::NotNull,
+    ))
+}
+
+/// Whether `class` is a Kotlin reflective callable interface (`KFunctionN`,
+/// `KSuspendFunctionN`, `KProperty*`, `KMutableProperty*`, `KCallable`,
+/// `KFunction`, or `kotlin.Function`) that a callable reference can target
+/// even though a lambda cannot.
+pub(crate) fn is_kotlin_reflection_callable_class(db: &dyn Db, class: TypeId<'_>) -> bool {
+    let fqn = class.fqn_ref(db);
+    let [name] = &*fqn.class_path else {
+        return false;
+    };
+    let name = name.as_str();
+    match fqn.package.as_str() {
+        "kotlin" => name == "Function",
+        "kotlin.reflect" => {
+            matches!(
+                name,
+                "KCallable"
+                    | "KFunction"
+                    | "KProperty"
+                    | "KMutableProperty"
+                    | "KProperty0"
+                    | "KProperty1"
+                    | "KProperty2"
+                    | "KMutableProperty0"
+                    | "KMutableProperty1"
+                    | "KMutableProperty2"
+            ) || name
+                .strip_prefix("KFunction")
+                .or_else(|| name.strip_prefix("KSuspendFunction"))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        }
+        _ => false,
+    }
+}
+
 impl<'db> super::SubtypeChecker<'db> {
     /// Whether the function type `sub` is a subtype of the class type `sup`,
     /// as `(Int) -> String` is one of `kotlin.Function<Any>`.

@@ -175,18 +175,26 @@ moving a trailing lambda inside parentheses, or restructuring
   Applicability checks supplied arguments against their mapped types,
   with a Kotlin array type (`kotlin_view::vararg_parameter`) for a named
   or `*spread` `vararg` argument and the element type for a positional
-  `vararg` argument. Skipped for a callable-reference argument, any
-  argument whose type is a function type or has one among its type
-  arguments (a lambda, an anonymous function, a `Pair` of a callable
-  reference), a static-type-reference argument, and any argument whose
-  type depends on an expression containing `Error`, except that a
-  partially completed nested Kotlin call recorded in `ctx.nested_calls`
-  is still judged unless one of its own child arguments contains an
-  `Error` expression. This check includes initializers of referenced
-  immutable locals with inferred types. When the only mapping-compatible
-  candidate is generic, inference handles contradictory constraints
-  through `K10004` or `K10005`. Candidates rejected by argument mapping
-  do not affect that decision. (REQ-6103)
+  `vararg` argument. Direct callable-reference arguments whose
+  qualifier, enclosing supertypes, and candidate set resolved cleanly
+  participate in applicability diagnosis (including single-candidate
+  classpath generic calls, overloaded callable-reference arguments whose
+  provisional type is `Error` due to disagreeing call targets, and
+  overloaded callable references whose complete concrete candidates fit
+  no overload of a concrete expected callable type in
+  `walk/callable_ref.rs`). Skipped for unresolved or incomplete
+  callable-reference arguments, lambda or anonymous-function arguments,
+  compound arguments whose type arguments contain a function type (such
+  as a `Pair` of a callable reference), static-type-reference arguments,
+  and any argument whose type depends on an expression containing
+  `Error`, except that a partially completed nested Kotlin call recorded
+  in `ctx.nested_calls` or a direct judgeable `Expr::MethodRef` is still
+  judged unless one of its own child expressions contains an `Error`
+  expression. This check includes initializers of referenced immutable
+  locals with inferred types. When the only mapping-compatible candidate
+  is a source generic declaration, inference handles contradictory
+  constraints through `K10004` or `K10005`. Candidates rejected by
+  argument mapping do not affect that decision. (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and
   no extension in scope takes, where two or more extension functions of
   the name in scopes other than the default imports all take other
@@ -200,7 +208,8 @@ moving a trailing lambda inside parentheses, or restructuring
 - Message:
   `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference
-  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`, and
+  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`,
+  `crates/vlie-infer/src/walk/callable_ref.rs`, and
   `crates/vlie-infer/src/walk/call.rs` for the receiver form); FIR
   `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
 
@@ -355,6 +364,21 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                       |
 | `K11002` | `unclosed-list-too-many`                           | an unclosed list whose last open place is one argument too many                                           |
 | `K11003` | `byte-literal-out-of-range`                        | an integer literal out of `Byte` range passed to a `Byte` parameter                                       |
+| `K11003` | `callable-ref-arity-mismatch`                      | a callable reference whose parameter count does not match the callee's function parameter                 |
+| `K11003` | `callable-ref-bound-mismatch`                      | a bound callable reference whose parameter type does not fit a generic extension call                     |
+| `K11003` | `callable-ref-inapplicable`                        | a callable reference whose parameter type does not match a single callee overload                         |
+| `K11003` | `callable-ref-none-applicable`                     | a callable reference that fits none of several competing callee overloads                                 |
+| `K11003` | `callable-ref-overloaded-arg-mismatch`             | an overloaded callable reference passed to an overloaded call where no overload fits                      |
+| `K11003` | `callable-ref-overloaded-mismatch`                 | an overloaded callable reference whose candidates fit none of the expected function type                  |
+| `K11003` | `callable-ref-property-mismatch`                   | an unbound property reference whose receiver type does not match the expected parameter type              |
+| `K11003` | `callable-ref-recovery`                            | recovery: a valid inapplicable callable-reference call still reports after earlier unresolved errors      |
+| `K11003` | `callable-ref-reflection-invariance-mismatch`      | a mutable property reference whose value type violates `KMutableProperty1` invariance                     |
+| `K11003` | `callable-ref-reflection-kind-mismatch`            | a function passed for `KProperty1` or a property passed for `KFunction1`                                  |
+| `K11003` | `callable-ref-reflection-mutability-mismatch`      | a read-only `val` property reference passed for `KMutableProperty1`                                       |
+| `K11003` | `callable-ref-unbound-mismatch`                    | an unbound member callable reference whose receiver type does not fit a generic extension call            |
+| `K11003` | `callable-ref-unknown-input`                       | unknown: a generic call with an unresolved type argument suppresses `K11003` on its callable reference    |
+| `K11003` | `callable-ref-unknown-qualifier`                   | unknown: an unresolved callable-reference qualifier or receiver suppresses `K11003`                       |
+| `K11003` | `callable-ref-unknown-supertype`                   | unknown: an enclosing class with an unresolved supertype suppresses `K11003` on an unqualified reference  |
 | `K11003` | `capture-without-smart-cast`                       | an object expression capturing a nullable local without preserving the outer smart cast                   |
 | `K11003` | `check-after-the-object-expression`                | a smart cast checked after an object expression does not reach inside it                                  |
 | `K11003` | `compare-to`                                       | an inapplicable `compareTo` operator operand type                                                         |
