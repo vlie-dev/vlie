@@ -149,7 +149,8 @@ the failure and still check the project with the classpath available.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/sync.rs,
-  crates/vlie-corpus/src/check_corpus/check.rs]
+  crates/vlie-corpus/src/check_corpus/check.rs,
+  crates/vlie-corpus/src/check_corpus/projects/mod.rs]
 
 `check-corpus` MUST NOT download or sync two projects at the same time,
 because both mutate shared caches; only the checks run concurrently. A
@@ -763,9 +764,9 @@ record the build's path and the start of its build tool's error, which
 `cargo xtask oracle --project` prints and reports as a build that failed
 upstream.
 
-spoon's `spoon-dataflow` fails in its own wrapper, Gradle 9.9.1 with
-Shadow 8.1.1, so its files keep the outer model and a measurement over
-it read nothing that said why.
+A nested build such as Spoon's `spoon-dataflow` has its own wrapper and
+can fail independently of the outer build. Recording that failure
+explains why its files use the outer model during measurement.
 
 ## REQ-7069
 

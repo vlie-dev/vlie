@@ -195,7 +195,7 @@ pub(super) fn model_status(config: &vlie_project::ProjectConfig) -> &'static str
 }
 
 /// Runs the sync `options` describe and stamps the model it writes with
-/// [`SYNC_FINGERPRINT`]. The stamp is removed first, and a resync discards
+/// `project_stamp(project)`. The stamp is removed first, and a resync discards
 /// the stale model itself, so a failed sync leaves neither behind for the
 /// check run to misread as a current synced model. The sync prints nothing
 /// itself; each build run, build phase and partial-sync warning it reports

@@ -205,6 +205,26 @@ mod tests {
         assert_eq!(all().count(), JAVA_PROJECTS + 2 * PROJECTS_PER_CATEGORY);
     }
 
+    /// REQ-3751: every declared build property needs a name and a reason.
+    #[test]
+    fn build_properties_have_names_and_reasons() {
+        for project in all() {
+            for property in project.build_properties {
+                assert!(
+                    !property.name.trim().is_empty(),
+                    "{} has a build property without a name",
+                    project.name
+                );
+                assert!(
+                    !property.reason.trim().is_empty(),
+                    "{} build property {} needs a reason",
+                    project.name,
+                    property.name
+                );
+            }
+        }
+    }
+
     #[test]
     fn project_names_and_repos_are_unique() {
         let total = all().count();
