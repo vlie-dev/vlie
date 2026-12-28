@@ -1,0 +1,758 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Source Kotlin `contract { ... }` block reader.
+//!
+//! Extracts normalized [`vlie_def::ContractEffect`]s from the leading
+//! `kotlin.contracts.contract { ... }` statement of a Kotlin function body.
+//! Files that neither import `kotlin.contracts` nor qualify
+//! `kotlin.contracts` return empty without triggering a full parse.
+
+use std::sync::Arc;
+
+use rustc_hash::FxHashMap;
+use vlie_common::Language;
+use vlie_def::queries::item_tree;
+use vlie_def::{
+    ContractCond, ContractEffect, ContractParam, ContractReturn, ImportItem, InvocationKind, Item,
+    ItemTree, Name,
+};
+use vlie_salsa::BodyOwner;
+
+use crate::{BindingId, Body, BodyScopes, Expr, ExprId, FunctionLoc, LiteralKind, Pat, Stmt};
+
+/// Recursion cap when parsing nested `&&`/`||`/`!` contract expressions
+/// (`REQ-9889`).
+const MAX_CONTRACT_DEPTH: u32 = 64;
+
+/// Set the LRU capacity for `function_contract`.
+pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
+    function_contract::set_lru_capacity(db, cap);
+}
+
+/// Extract normalized Kotlin contract effects from the leading
+/// `contract { ... }` block of `func`, if it is a source Kotlin function with
+/// a block body.
+///
+/// Backdates across body edits that leave the contract unchanged because the
+/// returned slice compares structurally.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn function_contract<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: FunctionLoc<'db>,
+) -> Arc<[ContractEffect]> {
+    if func.inner_path(db).is_some() || !matches!(func.owner(db), BodyOwner::Member(_)) {
+        return Arc::from([]);
+    }
+    let Some(source_file) = db.lookup_file(func.file(db)) else {
+        return Arc::from([]);
+    };
+    if !matches!(
+        source_file.language(db),
+        Language::Kotlin | Language::KotlinScript
+    ) {
+        return Arc::from([]);
+    }
+    let tree = item_tree(db, source_file);
+    let Some(func_item) = func.function_item(db, tree) else {
+        return Arc::from([]);
+    };
+    if !func_item.has_body || func_item.has_expression_body {
+        return Arc::from([]);
+    }
+
+    let allows_bare = allows_unqualified_contract(tree);
+    let content = source_file.content(db);
+    let has_qualified = content.contains("kotlin.contracts");
+    if !has_qualified && (!allows_bare || !content.contains("contract")) {
+        return Arc::from([]);
+    }
+
+    let bwsm = crate::function_body(db, func);
+    let body = &bwsm.body;
+    let scopes = &bwsm.scopes;
+    let Some(body_expr) = body.body_expr else {
+        return Arc::from([]);
+    };
+    let Some(first_expr) = first_block_expr(body, body_expr) else {
+        return Arc::from([]);
+    };
+    let first_expr = unwrap_annotated(body, first_expr);
+    let Expr::Call {
+        receiver,
+        method_name,
+        args,
+        ..
+    } = &body.exprs[first_expr]
+    else {
+        return Arc::from([]);
+    };
+
+    let is_contract_call = match receiver {
+        None => {
+            allows_bare
+                && method_name.as_str() == "contract"
+                && scopes.local_named(first_expr, "contract").is_none()
+        }
+        Some(recv) => {
+            method_name.as_str() == "contract"
+                && path_matches(body, *recv, &["kotlin", "contracts"])
+        }
+    };
+    if !is_contract_call || args.len() != 1 {
+        return Arc::from([]);
+    }
+
+    let lambda_expr = unwrap_annotated(body, args[0]);
+    let Expr::Lambda {
+        params: lambda_params,
+        body: lambda_body,
+        ..
+    } = &body.exprs[lambda_expr]
+    else {
+        return Arc::from([]);
+    };
+    if !lambda_params.is_empty() {
+        return Arc::from([]);
+    }
+
+    let mut param_map: FxHashMap<BindingId<'db>, usize> =
+        FxHashMap::with_capacity_and_hasher(body.params.len(), Default::default());
+    for (idx, &pat_id) in body.params.iter().enumerate() {
+        if let Pat::Bind { binding, .. } = body.pats[pat_id] {
+            param_map.insert(binding, idx);
+        }
+    }
+
+    let enclosing_class_name = func
+        .item_loc(db)
+        .and_then(|loc| vlie_def::navigate_class_item(tree, loc))
+        .and_then(|class| class.name.as_ref().map(Name::as_str));
+
+    let reader = ContractReader {
+        body,
+        scopes,
+        param_map,
+        has_ext_receiver: func_item.receiver_type.is_some(),
+        func_name: func_item.name.as_str(),
+        enclosing_class_name,
+    };
+
+    let mut effects = Vec::new();
+    match &body.exprs[*lambda_body] {
+        Expr::Block { stmts, tail, .. } => {
+            for &stmt in stmts.iter() {
+                if let Stmt::Expr(expr) = body.stmts[stmt]
+                    && let Some(effect) = reader.parse_effect(expr)
+                {
+                    effects.push(effect);
+                }
+            }
+            if let Some(tail_expr) = *tail
+                && let Some(effect) = reader.parse_effect(tail_expr)
+            {
+                effects.push(effect);
+            }
+        }
+        _ => {
+            if let Some(effect) = reader.parse_effect(*lambda_body) {
+                effects.push(effect);
+            }
+        }
+    }
+    Arc::from(effects)
+}
+
+/// Whether unqualified `contract { ... }` resolves to
+/// `kotlin.contracts.contract` in `tree`. Aliased imports (`import
+/// kotlin.contracts.contract as c`) are ignored to match kotlinc, which
+/// recognizes only a call named `contract`.
+fn allows_unqualified_contract(tree: &ItemTree) -> bool {
+    let in_contracts_pkg = tree
+        .package
+        .as_ref()
+        .is_some_and(|p| segments_eq(p.segments(), &["kotlin", "contracts"]));
+    if in_contracts_pkg {
+        return true;
+    }
+
+    let shadowed_top_level = tree
+        .items
+        .iter()
+        .any(|item| matches!(item, Item::Function(f) if f.name.as_str() == "contract"));
+
+    tree.imports.iter().any(|import| match import {
+        ImportItem::Named { path, alias } => {
+            alias.is_none() && segments_eq(path, &["kotlin", "contracts", "contract"])
+        }
+        ImportItem::Star { path } => {
+            !shadowed_top_level && segments_eq(path, &["kotlin", "contracts"])
+        }
+        _ => false,
+    })
+}
+
+fn segments_eq(segments: &[Name], expected: &[&str]) -> bool {
+    segments.len() == expected.len()
+        && segments
+            .iter()
+            .zip(expected)
+            .all(|(seg, exp)| seg.as_str() == *exp)
+}
+
+fn first_block_expr<'db>(body: &Body<'db>, expr: ExprId<'db>) -> Option<ExprId<'db>> {
+    let Expr::Block { stmts, tail, .. } = &body.exprs[expr] else {
+        return None;
+    };
+    if let Some(&first_stmt) = stmts.first() {
+        match body.stmts[first_stmt] {
+            Stmt::Expr(e) => Some(e),
+            Stmt::Let { .. } => None,
+        }
+    } else {
+        *tail
+    }
+}
+
+fn unwrap_annotated<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
+    while let Expr::Annotated { expr: inner, .. } = &body.exprs[expr] {
+        expr = *inner;
+    }
+    expr
+}
+
+fn path_matches<'db>(body: &Body<'db>, expr: ExprId<'db>, expected: &[&str]) -> bool {
+    let mut parts = Vec::new();
+    let mut cur = unwrap_annotated(body, expr);
+    loop {
+        match &body.exprs[cur] {
+            Expr::FieldAccess { receiver, name } => {
+                parts.push(name.as_str());
+                cur = unwrap_annotated(body, *receiver);
+            }
+            Expr::Path(path) => {
+                for seg in path.segments.iter().rev() {
+                    parts.push(seg.as_str());
+                }
+                break;
+            }
+            _ => return false,
+        }
+        if parts.len() > expected.len() {
+            return false;
+        }
+    }
+    parts.len() == expected.len()
+        && parts
+            .iter()
+            .rev()
+            .zip(expected)
+            .all(|(actual, exp)| actual == exp)
+}
+
+fn is_none_or_this<'db>(body: &Body<'db>, receiver: Option<ExprId<'db>>) -> bool {
+    match receiver {
+        None => true,
+        Some(recv) => matches!(body.exprs[unwrap_annotated(body, recv)], Expr::This { .. }),
+    }
+}
+
+struct ContractReader<'a, 'db> {
+    body: &'a Body<'db>,
+    scopes: &'a BodyScopes<'db>,
+    param_map: FxHashMap<BindingId<'db>, usize>,
+    has_ext_receiver: bool,
+    func_name: &'a str,
+    enclosing_class_name: Option<&'a str>,
+}
+
+impl<'a, 'db> ContractReader<'a, 'db> {
+    fn parse_effect(&self, expr: ExprId<'db>) -> Option<ContractEffect> {
+        let expr = unwrap_annotated(self.body, expr);
+        let Expr::Call {
+            receiver,
+            method_name,
+            args,
+            arg_names,
+            ..
+        } = &self.body.exprs[expr]
+        else {
+            return None;
+        };
+
+        match method_name.as_str() {
+            "callsInPlace" if is_none_or_this(self.body, *receiver) => {
+                self.parse_calls_in_place(args, arg_names)
+            }
+            "implies" if args.len() == 1 => {
+                let outcome = self.parse_returns((*receiver)?)?;
+                let conclusion = self.parse_cond(args[0], 0)?;
+                Some(ContractEffect::ReturnsImplies {
+                    outcome,
+                    conclusion,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    fn parse_calls_in_place(
+        &self,
+        args: &[ExprId<'db>],
+        arg_names: &[Option<smol_str::SmolStr>],
+    ) -> Option<ContractEffect> {
+        if args.is_empty() || args.len() > 2 {
+            return None;
+        }
+        let mut lambda_expr = None;
+        let mut kind_expr = None;
+        for (idx, &arg) in args.iter().enumerate() {
+            match arg_names.get(idx).and_then(|n| n.as_deref()) {
+                Some("lambda") => lambda_expr = Some(arg),
+                Some("kind") => kind_expr = Some(arg),
+                Some(_) => return None,
+                None if idx == 0 => lambda_expr = Some(arg),
+                None if idx == 1 => kind_expr = Some(arg),
+                None => return None,
+            }
+        }
+        let param = self.parse_param(lambda_expr?)?;
+        let kind = match kind_expr {
+            None => None,
+            Some(expr) => self.parse_invocation_kind(expr)?,
+        };
+        Some(ContractEffect::CallsInPlace { param, kind })
+    }
+
+    /// Returns `Some(Some(kind))` for `EXACTLY_ONCE`/`AT_LEAST_ONCE`/`AT_MOST_ONCE`,
+    /// `Some(None)` for `UNKNOWN`, and `None` for any unrecognized expression.
+    fn parse_invocation_kind(&self, expr: ExprId<'db>) -> Option<Option<InvocationKind>> {
+        let expr = unwrap_annotated(self.body, expr);
+        let name = match &self.body.exprs[expr] {
+            Expr::FieldAccess { name, .. } => name.as_str(),
+            Expr::Path(path) => path.segments.last()?.as_str(),
+            _ => return None,
+        };
+        match name {
+            "EXACTLY_ONCE" => Some(Some(InvocationKind::ExactlyOnce)),
+            "AT_LEAST_ONCE" => Some(Some(InvocationKind::AtLeastOnce)),
+            "AT_MOST_ONCE" => Some(Some(InvocationKind::Optional)),
+            "UNKNOWN" => Some(None),
+            _ => None,
+        }
+    }
+
+    fn parse_returns(&self, expr: ExprId<'db>) -> Option<ContractReturn> {
+        let expr = unwrap_annotated(self.body, expr);
+        let Expr::Call {
+            receiver,
+            method_name,
+            args,
+            ..
+        } = &self.body.exprs[expr]
+        else {
+            return None;
+        };
+        if !is_none_or_this(self.body, *receiver) {
+            return None;
+        }
+        match method_name.as_str() {
+            "returns" => match &args[..] {
+                [] => Some(ContractReturn::Normal),
+                [arg] => {
+                    let arg = unwrap_annotated(self.body, *arg);
+                    match &self.body.exprs[arg] {
+                        Expr::Literal(lit) => match lit.kind {
+                            LiteralKind::Bool(true) => Some(ContractReturn::True),
+                            LiteralKind::Bool(false) => Some(ContractReturn::False),
+                            LiteralKind::Null => Some(ContractReturn::Null),
+                            _ => None,
+                        },
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
+            "returnsNotNull" if args.is_empty() => Some(ContractReturn::NotNull),
+            _ => None,
+        }
+    }
+
+    fn parse_cond(&self, expr: ExprId<'db>, depth: u32) -> Option<ContractCond> {
+        if depth >= MAX_CONTRACT_DEPTH {
+            return None;
+        }
+        let expr = unwrap_annotated(self.body, expr);
+        match &self.body.exprs[expr] {
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op: crate::BinaryOp::And,
+            } => Some(ContractCond::And(Box::new([
+                self.parse_cond(*lhs, depth + 1)?,
+                self.parse_cond(*rhs, depth + 1)?,
+            ]))),
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op: crate::BinaryOp::Or,
+            } => Some(ContractCond::Or(Box::new([
+                self.parse_cond(*lhs, depth + 1)?,
+                self.parse_cond(*rhs, depth + 1)?,
+            ]))),
+            Expr::UnaryOp {
+                expr: inner,
+                op: crate::UnaryOp::Not,
+            } => Some(ContractCond::Not(Box::new(
+                self.parse_cond(*inner, depth + 1)?,
+            ))),
+            Expr::Call {
+                receiver: Some(lhs),
+                method_name,
+                args,
+                ..
+            } => match (method_name.as_str(), &args[..]) {
+                ("and", [rhs]) => Some(ContractCond::And(Box::new([
+                    self.parse_cond(*lhs, depth + 1)?,
+                    self.parse_cond(*rhs, depth + 1)?,
+                ]))),
+                ("or", [rhs]) => Some(ContractCond::Or(Box::new([
+                    self.parse_cond(*lhs, depth + 1)?,
+                    self.parse_cond(*rhs, depth + 1)?,
+                ]))),
+                ("not", []) => Some(ContractCond::Not(Box::new(
+                    self.parse_cond(*lhs, depth + 1)?,
+                ))),
+                _ => None,
+            },
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op:
+                    op @ (crate::BinaryOp::Eq
+                    | crate::BinaryOp::Ne
+                    | crate::BinaryOp::RefEq
+                    | crate::BinaryOp::RefNe),
+            } => {
+                let param = if self.is_null(*rhs) {
+                    self.parse_param(*lhs)?
+                } else if self.is_null(*lhs) {
+                    self.parse_param(*rhs)?
+                } else {
+                    return None;
+                };
+                let negated = matches!(op, crate::BinaryOp::Ne | crate::BinaryOp::RefNe);
+                Some(ContractCond::IsNull { param, negated })
+            }
+            Expr::TypeCheck {
+                expr: operand,
+                target_type,
+                negated,
+                ..
+            } => {
+                let param = self.parse_param(*operand)?;
+                Some(ContractCond::IsType {
+                    param,
+                    target_type: Box::new(target_type.clone()),
+                    negated: *negated,
+                })
+            }
+            _ => self.parse_param(expr).map(ContractCond::BoolParam),
+        }
+    }
+
+    fn is_null(&self, expr: ExprId<'db>) -> bool {
+        let expr = unwrap_annotated(self.body, expr);
+        matches!(
+            &self.body.exprs[expr],
+            Expr::Literal(lit) if matches!(lit.kind, LiteralKind::Null)
+        )
+    }
+
+    fn parse_param(&self, expr: ExprId<'db>) -> Option<ContractParam> {
+        let expr = unwrap_annotated(self.body, expr);
+        match &self.body.exprs[expr] {
+            Expr::LocalRef(binding) => self
+                .param_map
+                .get(binding)
+                .copied()
+                .map(ContractParam::Value),
+            Expr::Path(path) if path.segments.len() == 1 => self
+                .scopes
+                .local_named(expr, path.segments[0].as_str())
+                .and_then(|binding| self.param_map.get(&binding).copied())
+                .map(ContractParam::Value),
+            Expr::This {
+                qualifier: Some(qualifier),
+            } => {
+                // Inside `contract { ... }`, unqualified `this` is `ContractBuilder`;
+                // the function's extension or dispatch receiver must be qualified.
+                let matches_receiver = if self.has_ext_receiver {
+                    qualifier.as_str() == self.func_name
+                } else {
+                    self.enclosing_class_name == Some(qualifier.as_str())
+                };
+                matches_receiver.then_some(ContractParam::Receiver)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{
+        ContractCond, ContractEffect, ContractParam, ContractReturn, InvocationKind, TypeRef,
+    };
+    use vlie_salsa::TestDb;
+
+    use super::function_contract;
+
+    fn effects_of(source: &str) -> Vec<ContractEffect> {
+        let (mut db, file) = TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let db = db.db();
+        let func = crate::file_functions(db, file)[0];
+        function_contract(db, func).to_vec()
+    }
+
+    #[test]
+    fn reads_returns_implies_and_calls_in_place_from_source() {
+        let source = "\
+import kotlin.contracts.*
+
+class Foo
+
+@OptIn(ExperimentalContracts::class)
+fun checkAll(x: Any?, cond: Boolean, block: () -> Unit): Boolean {
+    contract {
+        returns() implies (x is Foo && cond)
+        returns(true) implies (x != null)
+        returnsNotNull() implies (x !is String)
+        callsInPlace(block, InvocationKind.EXACTLY_ONCE)
+    }
+    block()
+    return x != null
+}";
+        let (mut db, file) = TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let db = db.db();
+        let tree = vlie_def::queries::item_tree(db, file);
+        let func = crate::file_functions(db, file)
+            .into_iter()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == "checkAll")
+            })
+            .expect("checkAll function");
+        let effects = function_contract(db, func);
+        assert_eq!(effects.len(), 4);
+        assert!(matches!(
+            &effects[0],
+            ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::Normal,
+                conclusion: ContractCond::And(ops),
+            } if matches!(
+                &ops[..],
+                [
+                    ContractCond::IsType {
+                        param: ContractParam::Value(0),
+                        target_type,
+                        negated: false,
+                    },
+                    ContractCond::BoolParam(ContractParam::Value(1)),
+                ] if matches!(target_type.as_ref(), TypeRef::Named { name, .. } if name.as_str() == "Foo")
+            )
+        ));
+        assert_eq!(
+            effects[1],
+            ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::True,
+                conclusion: ContractCond::IsNull {
+                    param: ContractParam::Value(0),
+                    negated: true,
+                },
+            }
+        );
+        assert!(matches!(
+            &effects[2],
+            ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::NotNull,
+                conclusion: ContractCond::IsType {
+                    param: ContractParam::Value(0),
+                    negated: true,
+                    ..
+                },
+            }
+        ));
+        assert_eq!(
+            effects[3],
+            ContractEffect::CallsInPlace {
+                param: ContractParam::Value(2),
+                kind: Some(InvocationKind::ExactlyOnce),
+            }
+        );
+    }
+
+    #[test]
+    fn reads_receiver_contract_and_qualified_contract_call() {
+        let source = "\
+fun CharSequence?.isNotNull(): Boolean {
+    kotlin.contracts.contract {
+        returns(true) implies (this@isNotNull != null)
+    }
+    return this != null
+}";
+        let effects = effects_of(source);
+        assert_eq!(
+            effects,
+            vec![ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::True,
+                conclusion: ContractCond::IsNull {
+                    param: ContractParam::Receiver,
+                    negated: true,
+                },
+            }]
+        );
+    }
+
+    #[test]
+    fn ignores_non_first_statement_and_unimported_contract() {
+        let non_first = "\
+import kotlin.contracts.*
+fun f(x: Any?) {
+    val a = 1
+    contract { returns() implies (x != null) }
+}";
+        assert!(effects_of(non_first).is_empty());
+
+        let unimported = "\
+fun contract(block: () -> Unit) {}
+fun f(x: Any?) {
+    contract { returns() implies (x != null) }
+}";
+        assert!(effects_of(unimported).is_empty());
+
+        let aliased = "\
+import kotlin.contracts.contract as c
+fun f(x: Any?) {
+    c { returns() implies (x != null) }
+}";
+        assert!(effects_of(aliased).is_empty());
+    }
+
+    #[test]
+    fn reads_returns_null_and_class_member_this_contract() {
+        let source = "\
+import kotlin.contracts.*
+open class Base {
+    fun isSub(): Boolean {
+        contract { returns(true) implies (this@Base is Sub) }
+        return this is Sub
+    }
+    fun nullWhenSub(x: Any?): Int? {
+        contract { returns(null) implies (x is Sub) }
+        return if (x is Sub) null else 1
+    }
+}
+class Sub : Base()";
+        let (mut db, file) = TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let db = db.db();
+        let tree = vlie_def::queries::item_tree(db, file);
+        let find = |name: &str| {
+            crate::file_functions(db, file)
+                .into_iter()
+                .find(|f| {
+                    f.function_item(db, tree)
+                        .is_some_and(|item| item.name.as_str() == name)
+                })
+                .expect(name)
+        };
+        assert!(matches!(
+            &*function_contract(db, find("isSub")),
+            [ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::True,
+                conclusion: ContractCond::IsType {
+                    param: ContractParam::Receiver,
+                    negated: false,
+                    ..
+                },
+            }]
+        ));
+        assert!(matches!(
+            &*function_contract(db, find("nullWhenSub")),
+            [ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::Null,
+                conclusion: ContractCond::IsType {
+                    param: ContractParam::Value(0),
+                    negated: false,
+                    ..
+                },
+            }]
+        ));
+    }
+
+    #[test]
+    fn body_edit_outside_contract_preserves_effects_and_contract_edit_updates_them() {
+        let before = "\
+import kotlin.contracts.*
+fun f(x: Any?) {
+    contract { returns() implies (x != null) }
+    if (x == null) throw IllegalArgumentException()
+}";
+        let (mut db, file) = TestDb::single_kotlin(before);
+        db.seal_workspace();
+        let first = {
+            let func = crate::file_functions(db.db(), file)[0];
+            function_contract(db.db(), func)
+        };
+        assert_eq!(
+            &*first,
+            &[ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::Normal,
+                conclusion: ContractCond::IsNull {
+                    param: ContractParam::Value(0),
+                    negated: true,
+                },
+            }]
+        );
+
+        let body_edited = "\
+import kotlin.contracts.*
+fun f(x: Any?) {
+    contract { returns() implies (x != null) }
+    if (x == null) error(\"null\")
+}";
+        db.set_file_text(file, body_edited);
+        let after_body_edit = {
+            let func = crate::file_functions(db.db(), file)[0];
+            function_contract(db.db(), func)
+        };
+        assert_eq!(first, after_body_edit);
+
+        let contract_edited = "\
+import kotlin.contracts.*
+fun f(x: Any?) {
+    contract { returns() implies (x is String) }
+    if (x !is String) error(\"not string\")
+}";
+        db.set_file_text(file, contract_edited);
+        let after_contract_edit = {
+            let func = crate::file_functions(db.db(), file)[0];
+            function_contract(db.db(), func)
+        };
+        assert_ne!(first, after_contract_edit);
+        assert!(matches!(
+            &after_contract_edit[..],
+            [ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::Normal,
+                conclusion: ContractCond::IsType {
+                    param: ContractParam::Value(0),
+                    negated: false,
+                    ..
+                },
+            }]
+        ));
+    }
+}

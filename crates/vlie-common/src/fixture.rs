@@ -125,7 +125,7 @@ impl FixtureFile {
         let relative = self.class_path_relative()?;
         if relative.ends_with(".java") {
             None
-        } else if relative.ends_with(".class") {
+        } else if relative.ends_with(".class") || relative.ends_with(".kotlin_module") {
             hex_bytes(&self.content)
         } else {
             Some(self.content.clone().into_bytes())

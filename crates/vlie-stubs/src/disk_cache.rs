@@ -110,7 +110,8 @@ use crate::jdk_modules::ModuleDescriptor;
 // 65: a named context parameter is no longer also a legacy context receiver.
 // 66: `ClassStub` and `MemberStub` record Java nullability/mutability
 //     annotation provenance for Kotlin mode-aware enhancement.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 66;
+// 67: `KotlinEffect` guards non-zero `ProtoBuf.Effect.condition_kind` values.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 67;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -424,7 +425,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (66, 58, 6_219_366_150_813_927_696)
+            (67, 58, 6_219_366_150_813_927_696)
         );
     }
 

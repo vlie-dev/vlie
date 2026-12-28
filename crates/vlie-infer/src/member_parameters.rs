@@ -119,6 +119,40 @@ pub fn resolve_member_type_ref<'db>(
     })
 }
 
+/// Resolves a Kotlin `type_ref` (such as a contract `is T` target type) in the
+/// scope of member `member_index` of `owner`, preserving Kotlin nullability
+/// (`NotNull` / `Nullable`) rather than stripping it to platform `Unknown`.
+pub(crate) fn resolve_kotlin_member_type_ref<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    type_ref: &TypeRef,
+) -> Option<Type<'db>> {
+    let view = vlie_def::ClassViewKey::of_file(db, fim.file);
+    let decl = vlie_def::type_decl_in(db, view, owner);
+    let member_name = decl.member(db, member_index)?.name;
+    let signature = declared_signature(db, view, owner, member_index)?;
+    let reading = OwnerReading::new(db, view, owner, owner)?;
+    let method_owner = vlie_def::method_type_param_owner_in_view(
+        db,
+        view,
+        owner,
+        member_index,
+        member_name.as_str(),
+    );
+    let method_names: Vec<(&str, u16)> = signature
+        .type_params
+        .iter()
+        .enumerate()
+        .map(|(i, (name, _))| (name.as_str(), i as u16))
+        .collect();
+    let class_names = reading.class_names();
+    let ty = reading.resolve_declared(type_ref, &class_names, &method_names, method_owner);
+    let ty = crate::platform_reading::canonicalize_type_in_view(db, view, ty);
+    (!mentions_error(db, ty)).then_some(ty)
+}
+
 /// Identifies a source member declaration for cross-hierarchy type adaptation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MemberRef<'db> {

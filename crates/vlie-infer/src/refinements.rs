@@ -514,8 +514,9 @@ fn apply_narrowing<'db>(
 pub(crate) type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
 
 /// The facts that hold once `expr` gave a non-null value: the place it names
-/// isn't null, the selector of a safe call ran, and the operand of a safe cast
-/// `v as? T` gave a `T`, which proves the operand's own facts too.
+/// isn't null, the selector of a safe call ran, the operand of a safe cast
+/// `v as? T` gave a `T` (which proves the operand's own facts too), and any
+/// `returnsNotNull() implies` contract recorded on a call (or safe call) holds.
 /// The cast target refines only the place its operand reads. A cast of
 /// another cast result proves that result non-null.
 pub(crate) fn non_null_facts<'db>(
@@ -526,14 +527,20 @@ pub(crate) fn non_null_facts<'db>(
     let mut facts = Vec::new();
     let mut value = expr;
     loop {
+        if let Some(contract) = ctx.call_contract_narrowings.get(&value) {
+            facts.extend(contract.on_not_null.iter().cloned());
+        }
         if let Some(target) = resolve_narrow_target(ctx, value) {
             facts.push((target, Narrowing::NotNull));
             return facts;
         }
         match &body.exprs[value] {
-            Expr::SafeCall { .. } => {
+            Expr::SafeCall { call, .. } => {
                 if let Some(proved) = ctx.refinements.safe_call_facts.get(&value) {
                     facts.extend(proved.iter().cloned());
+                }
+                if let Some(contract) = ctx.call_contract_narrowings.get(call) {
+                    facts.extend(contract.on_not_null.iter().cloned());
                 }
                 return facts;
             }
@@ -747,6 +754,26 @@ pub(crate) fn extract_narrowings<'db>(
                 } else if is_null_expr(*rhs, &body.exprs) {
                     *lhs
                 } else {
+                    if let Some((subject, expected_bool)) = match (
+                        bool_literal(*lhs, &body.exprs),
+                        bool_literal(*rhs, &body.exprs),
+                    ) {
+                        (Some(b), None) => Some((*rhs, b)),
+                        (None, Some(b)) => Some((*lhs, b)),
+                        _ => None,
+                    } {
+                        for (target, fact) in non_null_facts(ctx, subject) {
+                            record(target, fact, equal);
+                        }
+                        if is_non_null_bool(ctx, subject) {
+                            pending.push((subject, equal != expected_bool, on_true, on_false));
+                        } else if equal && on_true {
+                            pending.push((subject, !expected_bool, true, false));
+                        } else if !equal && on_false {
+                            pending.push((subject, expected_bool, false, true));
+                        }
+                        continue;
+                    }
                     // A value that equals a literal is no `null`.
                     let is_value = |operand: ExprId<'db>| {
                         matches!(
@@ -770,6 +797,35 @@ pub(crate) fn extract_narrowings<'db>(
                 if let Some(target) = resolve_narrow_target(ctx, subject) {
                     record(target, Narrowing::Null, equal);
                 }
+                if let Some(facts) = ctx.call_contract_narrowings.get(&subject) {
+                    for (target, narrowing) in &facts.on_null {
+                        record(target.clone(), narrowing.clone(), equal);
+                    }
+                }
+            }
+            Expr::Call { .. } => {
+                if let Some(facts) = ctx.call_contract_narrowings.get(&id) {
+                    for (target, narrowing) in &facts.on_true {
+                        record(target.clone(), narrowing.clone(), !negated);
+                    }
+                    for (target, narrowing) in &facts.on_false {
+                        record(target.clone(), narrowing.clone(), negated);
+                    }
+                }
+            }
+            Expr::SafeCall { call, .. } => {
+                // Reached when comparing a safe call against a boolean literal
+                // (`a?.f() == true` / `== false`), where the matching outcome
+                // (selected by the single active polarity `on_true != on_false`)
+                // proves the call's matching return contract.
+                if let Some(facts) = ctx.call_contract_narrowings.get(call) {
+                    for (target, narrowing) in &facts.on_true {
+                        record(target.clone(), narrowing.clone(), !negated);
+                    }
+                    for (target, narrowing) in &facts.on_false {
+                        record(target.clone(), narrowing.clone(), negated);
+                    }
+                }
             }
             Expr::NotNullAssert(inner) => {
                 for (target, fact) in non_null_facts(ctx, *inner) {
@@ -780,6 +836,31 @@ pub(crate) fn extract_narrowings<'db>(
         }
     }
     (positive, negative)
+}
+
+fn bool_literal<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -> Option<bool> {
+    match &exprs[expr_id] {
+        Expr::Literal(lit) => match lit.kind {
+            vlie_hir::LiteralKind::Bool(b) => Some(b),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether `expr` has a resolved, non-null Kotlin `Boolean` type (so a failed
+/// `== true` test guarantees `false`, and a failed `== false` test guarantees
+/// `true`).
+pub(crate) fn is_non_null_bool<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> bool {
+    let db = ctx.db;
+    matches!(
+        ctx.expr_ty(expr),
+        vlie_types::InferTy::Resolved(t)
+            if !t.has_error(db)
+                && t.nullability(db) == vlie_types::Nullability::NotNull
+                && crate::kotlin_view::primitive_of(db, t)
+                    == Some(vlie_types::PrimitiveType::Boolean)
+    )
 }
 
 /// Resolve an expression to the local binding it references directly against

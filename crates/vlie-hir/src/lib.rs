@@ -25,6 +25,7 @@
 mod binding;
 mod bodies;
 mod call_labels;
+mod contracts;
 pub mod counters;
 mod def_id;
 mod expr;
@@ -61,6 +62,7 @@ pub use bodies::{
     annotation_sites, class_init_property_values, declared_bodies, file_annotation_bodies,
     file_field_initializers, file_functions, inner_class_bodies,
 };
+pub use contracts::function_contract;
 pub use def_id::{DefId, DefKind, MemberId};
 pub use expr::{
     BinaryOp, ClassRefTarget, Expr, ForEachOp, FunctionSignature, Literal, LiteralKind,
@@ -1342,6 +1344,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
         return;
     };
     function_body::set_lru_capacity(db, cap);
+    contracts::set_memo_capacity(db, cap);
     body_sites::set_lru_capacity(db, cap);
     decl_name_ranges::set_lru_capacity(db, cap);
 }

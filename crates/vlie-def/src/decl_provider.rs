@@ -474,16 +474,10 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     ) -> Option<Vec<vlie_stubs::KotlinValueParam>> {
         None
     }
-    /// Unconditional Kotlin `callsInPlace` invocation kind for the 0-based
-    /// Kotlin value parameter `param_index` (excluding any extension receiver)
-    /// of the member at `member_index`.
-    fn member_calls_in_place(
-        &self,
-        _db: &dyn Db,
-        _member_index: u32,
-        _param_index: usize,
-    ) -> Option<vlie_stubs::InvocationKind> {
-        None
+    /// Decoded Kotlin contract effects from `@kotlin.Metadata` for the member
+    /// at `member_index`. Empty when the member carries no metadata contract.
+    fn member_contract(&self, _db: &dyn Db, _member_index: u32) -> Arc<[crate::ContractEffect]> {
+        Arc::from([])
     }
     /// Whether passing a lambda to the 0-based Kotlin value parameter
     /// `param_index` of the bytecode member at `member_index` allows non-local
@@ -3525,37 +3519,18 @@ impl DeclProvider for BytecodeTypeDecl {
         )
     }
 
-    fn member_calls_in_place(
-        &self,
-        _db: &dyn Db,
-        member_index: u32,
-        param_index: usize,
-    ) -> Option<vlie_stubs::InvocationKind> {
-        use vlie_stubs::{InvocationKind, KotlinEffectKind, KotlinInvocationKind};
-        let func = self
+    fn member_contract(&self, _db: &dyn Db, member_index: u32) -> Arc<[crate::ContractEffect]> {
+        let Some(contract) = self
             .stub
             .members
-            .get(member_index as usize)?
-            .kotlin_info
-            .as_ref()?
-            .function()?;
-        let parameter = u32::try_from(param_index).ok()?.checked_add(1)?;
-        func.contract.as_ref()?.effects.iter().find_map(|effect| {
-            let [arg] = effect.arguments.as_slice() else {
-                return None;
-            };
-            if effect.kind != KotlinEffectKind::CallsInPlace
-                || effect.conclusion.is_some()
-                || arg.value_parameter != Some(parameter)
-            {
-                return None;
-            }
-            Some(match effect.invocation_kind? {
-                KotlinInvocationKind::AtMostOnce => InvocationKind::Optional,
-                KotlinInvocationKind::ExactlyOnce => InvocationKind::ExactlyOnce,
-                KotlinInvocationKind::AtLeastOnce => InvocationKind::AtLeastOnce,
-            })
-        })
+            .get(member_index as usize)
+            .and_then(|m| m.kotlin_info.as_ref())
+            .and_then(|info| info.function())
+            .and_then(|func| func.contract.as_ref())
+        else {
+            return Arc::from([]);
+        };
+        crate::contracts::from_kotlin_contract(contract)
     }
 
     fn member_param_allows_non_local_return(
@@ -4204,6 +4179,34 @@ impl TypeDecl {
     /// library on the classpath declares.
     pub(crate) fn kotlin_builtin(decl: KotlinBuiltinDecl) -> Self {
         Self::of(0, TypeDeclKind::KotlinBuiltin(decl))
+    }
+
+    /// For a source-declared method (class member or top-level file-facade
+    /// function) with a block body, return `(file, item_loc, member_index)`
+    /// suitable for constructing a function body location.
+    pub fn source_block_function_address(
+        &self,
+        member_index: u32,
+    ) -> Option<(FileId, ItemLoc, u32)> {
+        match &self.kind {
+            TypeDeclKind::Source(source) => matches!(
+                source.class.members.get(member_index as usize)?,
+                crate::item_tree::MemberItem::Method(f) if f.has_body && !f.has_expression_body
+            )
+            .then(|| (source.file, source.item_loc.clone(), member_index)),
+            TypeDeclKind::Facade(facade) => matches!(
+                facade.item(member_index)?,
+                crate::item_tree::Item::Function(f) if f.has_body && !f.has_expression_body
+            )
+            .then(|| (facade.file, ItemLoc::top_level(member_index), 0)),
+            _ => None,
+        }
+    }
+
+    /// Whether this declaration is a Kotlin source file facade holding
+    /// top-level functions and properties.
+    pub fn is_source_facade(&self) -> bool {
+        matches!(self.kind, TypeDeclKind::Facade(_))
     }
 
     fn member_index(&self, db: &dyn Db) -> &MemberIndex {

@@ -26,6 +26,7 @@ mod ast_ids;
 mod canonical;
 mod collector;
 mod compact_unit;
+mod contracts;
 pub mod counters;
 mod decl_provider;
 mod decl_queries;
@@ -64,6 +65,7 @@ pub use collector::{
     kotlin_type_arg_list, kotlin_type_params, kotlin_type_ref,
 };
 pub use compact_unit::item_tree_of_text;
+pub use contracts::{ContractCond, ContractEffect, ContractParam, ContractReturn};
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, ItemLoc, JavaMemberNullabilityInfo,
     KotlinBuiltinDecl, MemberDecl, MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl,

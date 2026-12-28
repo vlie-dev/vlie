@@ -64,7 +64,7 @@ Core declaration methods:
   `member_declares_type_params`, `member_generic_signature`,
   `member_throws`, `member_constant`, `member_is_kotlin_property`,
   `member_kotlin_param_shape`, `member_kotlin_value_params`,
-  `member_calls_in_place`, `member_param_allows_non_local_return`,
+  `member_contract`, `member_param_allows_non_local_return`,
   `member_deprecation`, `member_preview_api`, `member_restricted`,
   `member_safe_varargs`, `member_polymorphic_signature`,
   `member_param_requires_identity`.

@@ -195,6 +195,29 @@ fn member_def_id<'db>(
     vlie_hir::DefId::new(kind)
 }
 
+/// Conditional narrowings implied by a Kotlin call's `returns(...) implies`
+/// contract, keyed by the call's `ExprId` on [`InferenceContext`].
+#[derive(Default)]
+pub(crate) struct CallContractNarrowings<'db> {
+    /// Facts implied when the call returns `true` (`returns(true) implies ...`).
+    pub(crate) on_true: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+    /// Facts implied when the call returns `false` (`returns(false) implies ...`).
+    pub(crate) on_false: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+    /// Facts implied when the call returns `null` (`returns(null) implies ...`).
+    pub(crate) on_null: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+    /// Facts implied when the call returns non-null (`returnsNotNull() implies ...`).
+    pub(crate) on_not_null: Vec<(vlie_hir::NarrowTarget<'db>, vlie_hir::Narrowing<'db>)>,
+}
+
+impl<'db> CallContractNarrowings<'db> {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.on_true.is_empty()
+            && self.on_false.is_empty()
+            && self.on_null.is_empty()
+            && self.on_not_null.is_empty()
+    }
+}
+
 /// Deferred lambda waiting for more type info before its body can be inferred.
 pub(crate) struct DeferredLambda<'db> {
     pub(crate) expr_id: ExprId<'db>,
@@ -766,6 +789,9 @@ pub(crate) struct InferenceContext<'db> {
     /// The loop lambda arguments whose resolved parameters allow non-local
     /// jumps at the file's language level.
     pub(crate) inline_loop_lambdas: FxHashSet<ExprId<'db>>,
+    /// Conditional narrowings recorded for Kotlin calls whose callee carries
+    /// `returns(true | false | null)` or `returnsNotNull()` contract effects.
+    pub(crate) call_contract_narrowings: FxHashMap<ExprId<'db>, CallContractNarrowings<'db>>,
     /// The smart-cast facts in force where each Kotlin call with arguments
     /// reads its callee: after its receiver, before its arguments, whose own
     /// casts and writes don't reach the callee.
@@ -1152,6 +1178,7 @@ impl<'db> InferenceContext<'db> {
             in_place_closures: FxHashSet::default(),
             loop_lambda_args: FxHashSet::default(),
             inline_loop_lambdas: FxHashSet::default(),
+            call_contract_narrowings: FxHashMap::default(),
             callee_facts: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),

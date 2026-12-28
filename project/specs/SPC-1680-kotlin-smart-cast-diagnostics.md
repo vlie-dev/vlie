@@ -21,13 +21,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                    |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                            |
-| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                  |
-| Gold fixtures     | `94` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
-| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                           |
+| Metric            | Value                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                     |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                             |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                   |
+| Gold fixtures     | `114` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
+| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                            |
 
 ## Scope
 
@@ -344,12 +344,14 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   captured local into a class declared in the body, wherever the closure
   is.
 - **In-place lambdas**: a write in a lambda that runs in place, through
-  a `callsInPlace` contract or an inlined parameter, captures nothing
-  when every lambda around it runs in place, including a direct
-  anonymous-object `init` block or property initializer inside an
-  in-place lambda (`run { object { init { x = null } } }`), so `K17005`
-  reports no read after `run { x = "a" }`, as kotlinc reports none.
-  Receiverless in-place calls are preclassified before the walk, and
+  a `callsInPlace` contract (from `@kotlin.Metadata` or a source
+  `contract { ... }` block, including `InvocationKind.UNKNOWN`) or an
+  inlined parameter, captures nothing when every lambda around it runs
+  in place, including a direct anonymous-object `init` block or property
+  initializer inside an in-place lambda
+  (`run { object { init { x = null } } }`), so `K17005` reports no read
+  after `run { x = "a" }`, as kotlinc reports none. Receiverless
+  in-place calls are preclassified before the walk, and
   `K17005`/`K17006` stability settles at `fixup` once
   `in_place_closures` covers every call in the body.
 - **Stage and range**: type inference
