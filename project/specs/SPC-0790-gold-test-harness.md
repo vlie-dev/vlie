@@ -185,15 +185,19 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   two gold shards run independently from prebuilt artifacts so a
   workspace test failure cannot hide the gold verdict (`REQ-9446`). The
   Gradle model tests in `vlie-project` run offline on Gradle 5.5.1 with
-  JDK 11 and on the current Gradle toolchain. The Maven sync test in
-  `vlie-project` syncs offline. When the local Maven repository lacks
-  the build's plugins, the test first runs syncs that may download them,
-  with a limit on each Maven run. The test shards restore that
-  repository from a cache saved on `main`. The second gold shard runs
-  `layers` once. Both run `diagnostics` with `VLIE_GOLD_SHARD=i/2`. The
-  `build` job restores `kotlin-stdlib-2.4.20.jar` and the pinned kotlinx
-  jars from a cache saved on `main`, or downloads them from Maven
-  Central with its Google-hosted mirror as fallback, verifies each
+  JDK 11 and on the current Gradle toolchain. The Maven compile capture
+  tests in `vlie-project` sync offline, once.
+  `cargo xtask maven-test-repository` (`mise run maven-test-repository`)
+  downloads the plugins their fixture POM pins, falling back to
+  Central's Google-hosted mirror, and proves that they serve an offline
+  run; each test shard runs it before the tests. When the local Maven
+  repository lacks a plugin, those tests skip, and fail on CI. The test
+  shards restore the repository from a cache, and the first shard of a
+  run on `main` saves it after the fill succeeds. The second gold shard
+  runs `layers` once. Both run `diagnostics` with `VLIE_GOLD_SHARD=i/2`.
+  The `build` job restores `kotlin-stdlib-2.4.20.jar` and the pinned
+  kotlinx jars from a cache saved on `main`, or downloads them from
+  Maven Central with its Google-hosted mirror as fallback, verifies each
   SHA-256 checksum, and uploads them for both suites, which export
   `KOTLIN_STDLIB` (`REQ-7908`). The same job provisions
   `kotlin-stdlib-sources.jar` beside the standard library jar, where the

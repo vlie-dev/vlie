@@ -162,6 +162,10 @@ run = [
 ]
 description = "Run all tests: nextest, the doctests, the combined layer gold suite, then the diagnostics gold suite"
 
+[tasks.maven-test-repository]
+run = "cargo xtask maven-test-repository"
+description = "Download the Maven plugins the offline Maven sync tests of vlie-project build with"
+
 [tasks.doc]
 run = "cargo doc --workspace --no-deps"
 env = { RUSTDOCFLAGS = "-D warnings" }

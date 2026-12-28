@@ -30,6 +30,7 @@ mod editor_test;
 mod executable;
 mod guide;
 mod license_headers;
+mod maven_repository;
 mod release;
 mod server_notices;
 mod slots;
@@ -73,6 +74,8 @@ enum Command {
     /// Run the verified shell blocks of the user guide on a Maven and a Gradle
     /// project.
     GuideTest(guide::GuideTestArgs),
+    /// Download the Maven plugins the offline Maven sync tests build with.
+    MavenTestRepository,
     /// Check or add SPDX headers on the source files Git selects.
     LicenseHeaders(license_headers::LicenseHeadersArgs),
     /// Read release version metadata.
@@ -145,6 +148,10 @@ fn main() -> Result<ExitCode> {
         Command::CheckZed(args) => check_zed::run(args),
         Command::GuideTest(args) => {
             guide::run(args)?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::MavenTestRepository => {
+            maven_repository::run(&workspace::workspace_root()?)?;
             Ok(ExitCode::SUCCESS)
         }
         Command::LicenseHeaders(args) => license_headers::run(&args),

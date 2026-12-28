@@ -1,0 +1,26 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+<modelVersion>4.0.0</modelVersion>
+<groupId>t</groupId><artifactId>app</artifactId><version>1</version>
+<properties>
+<maven.compiler.release>17</maven.compiler.release>
+<project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+</properties>
+<build><plugins>
+<plugin><groupId>org.apache.maven.plugins</groupId>
+<artifactId>maven-help-plugin</artifactId><version>3.5.1</version></plugin>
+<plugin><groupId>org.apache.maven.plugins</groupId>
+<artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version></plugin>
+<plugin><groupId>org.apache.maven.plugins</groupId>
+<artifactId>maven-resources-plugin</artifactId><version>3.3.1</version>
+<executions>
+<execution><id>default-resources</id><phase>none</phase></execution>
+<execution><id>default-testResources</id><phase>none</phase></execution>
+</executions></plugin>
+<plugin><groupId>org.apache.maven.plugins</groupId>
+<artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version>
+<configuration><compilerArgs>
+<arg>-processorpath</arg><arg>${project.basedir}/proc-classes</arg>
+<arg>-processor</arg><arg>proc.Gen</arg>
+</compilerArgs></configuration>
+</plugin></plugins></build>
+</project>

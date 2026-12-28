@@ -391,16 +391,21 @@ fn found_no_jvm(output: &Output) -> bool {
         .any(|line| NO_JVM.iter().any(|words| line.contains(words)))
 }
 
+/// Maven's words for a goal prefix, such as `help`, whose plugin no
+/// repository could give it. Offline, that is a plugin it never downloaded;
+/// online, the build may name a prefix that doesn't exist.
+const NO_OFFLINE_PLUGIN: &str = "No plugin found for prefix";
+
 /// The network failure a build tool's `output` reports, from the first line
 /// that names one; `offline` says whether the sync ran offline, which
 /// changes what the failure suggests (REQ-1140). `None` when it names none.
 pub(super) fn network_failure(output: &Output, offline: bool) -> Option<SyncError> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let line = stderr
-        .lines()
-        .chain(stdout.lines())
-        .find(|line| NO_NETWORK.iter().any(|words| line.contains(words)))?;
+    let line = stderr.lines().chain(stdout.lines()).find(|line| {
+        NO_NETWORK.iter().any(|words| line.contains(words))
+            || offline && line.contains(NO_OFFLINE_PLUGIN)
+    })?;
     let detail = line
         .trim()
         .trim_start_matches("[ERROR]")
@@ -647,5 +652,15 @@ mod tests {
             Some(SyncError::NetworkUnavailable { offline: false, .. })
         ));
         assert!(network_failure(&output("", "error: cannot find symbol\n"), false).is_none());
+        // Maven 3.10 offline on a repository that holds no plugin.
+        let prefix = "[ERROR] No plugin found for prefix 'help' in the current project and in the \
+                      plugin groups [org.apache.maven.plugins, org.codehaus.mojo] available from \
+                      the repositories [local (/tmp/repository), central \
+                      (https://repo.maven.apache.org/maven2)]\n";
+        assert!(matches!(
+            network_failure(&output(prefix, ""), true),
+            Some(SyncError::NetworkUnavailable { offline: true, .. })
+        ));
+        assert!(network_failure(&output(prefix, ""), false).is_none());
     }
 }

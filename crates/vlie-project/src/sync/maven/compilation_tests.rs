@@ -4,13 +4,11 @@
 use super::toolchain::JarArtifact;
 use super::*;
 
-/// How long one Maven run of [`captured_build`] may take. A run takes a few
-/// seconds, or about 15 when it downloads its plugins.
-const RUN_LIMIT: std::time::Duration = std::time::Duration::from_secs(40);
-
-/// How often [`captured_build`] tries to fill a cold local repository. Every
-/// try stays within the time limit of one test.
-const DOWNLOAD_TRIES: usize = 3;
+/// The project's POM. It pins the build and model plugins, so an offline
+/// Maven run resolves their versions from the project, and it runs no
+/// resources goal, since there are no resources to copy. `cargo xtask
+/// maven-test-repository` downloads the plugins it names.
+const POM: &str = include_str!("../../../tests/fixtures/maven-processor/pom.xml");
 
 /// A project that a Maven sync compiled with the capture plugin.
 struct CapturedBuild {
@@ -25,27 +23,35 @@ enum GeneratedClass {
     Valid,
 }
 
-/// Syncs the project of [`write_processor_project`] offline, so no
-/// repository's answer reaches the result.
+/// Why a sync of these tests failed.
+#[derive(Debug)]
+struct Unbuilt {
+    /// Whether an offline sync stopped at an artifact that the local Maven
+    /// repository lacks.
+    lacks_an_artifact: bool,
+    /// What the sync reported.
+    report: String,
+}
+
+/// Syncs the project of [`write_processor_project`] once, offline, so no
+/// repository's answer or speed reaches the result.
 ///
-/// A local repository that lacks the build's plugins is filled first, by a
-/// sync of the same project that may download. Maven's own timeouts apply to
-/// each request and it goes on to the next plugin after a failed one, so a
-/// stalled repository can hold a build for minutes. The sync's limit on each
-/// Maven run ends it, and the next try asks again for what is still missing.
-fn captured_build(java_home: &Path, generated: GeneratedClass) -> CapturedBuild {
-    let mut failures = Vec::new();
-    for _ in 0..DOWNLOAD_TRIES {
-        match sync_processor_project(java_home, true, generated) {
-            Ok(build) => return build,
-            Err(error) => failures.push(format!("offline: {error}")),
+/// The local Maven repository must hold the build's plugins, which `cargo
+/// xtask maven-test-repository` downloads before the tests run. Without
+/// them this is `None` off CI and a failure on CI, as for any prerequisite.
+fn captured_build(java_home: &Path, generated: GeneratedClass) -> Option<CapturedBuild> {
+    match sync_processor_project(java_home, true, generated) {
+        Ok(build) => Some(build),
+        Err(failure) if failure.lacks_an_artifact => {
+            let what = format!(
+                "Maven plugins of the test build (run `mise run maven-test-repository`): {}",
+                failure.report
+            );
+            vlie_common::testing::lacks(&what, false);
+            None
         }
-        if let Err(error) = sync_processor_project(java_home, false, generated) {
-            failures.push(format!("downloading: {error}"));
-        }
+        Err(failure) => panic!("{}", failure.report),
     }
-    sync_processor_project(java_home, true, generated)
-        .unwrap_or_else(|error| panic!("{error}, after {failures:#?}"))
 }
 
 /// Syncs a new copy of the project of [`write_processor_project`], and
@@ -54,16 +60,30 @@ fn sync_processor_project(
     java_home: &Path,
     offline: bool,
     generated: GeneratedClass,
-) -> Result<CapturedBuild, String> {
+) -> Result<CapturedBuild, Unbuilt> {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     write_processor_project(&root, java_home, generated);
+    captured_sync(tmp, java_home, offline)
+}
+
+/// Syncs the project in `workspace` with capture on, and reads what its
+/// compile captured.
+fn captured_sync(
+    workspace: tempfile::TempDir,
+    java_home: &Path,
+    offline: bool,
+) -> Result<CapturedBuild, Unbuilt> {
+    let root = workspace.path().canonicalize().unwrap();
     let config = sync_in(&root, java_home, crate::sync::CaptureMode::Enabled, offline)?;
     let captured = crate::sync::capture::load_captured(&root)
         .filter(|captured| !captured.compilations.is_empty() || !captured.off.is_empty())
-        .ok_or_else(|| format!("no compile was captured: {:?}", config.failed_builds))?;
+        .ok_or_else(|| Unbuilt {
+            lacks_an_artifact: false,
+            report: format!("no compile was captured: {:?}", config.failed_builds),
+        })?;
     Ok(CapturedBuild {
-        workspace: tmp,
+        workspace,
         config,
         captured,
     })
@@ -151,35 +171,6 @@ fn write_processor_project(root: &Path, java_home: &Path, generated: GeneratedCl
         .output()
         .unwrap();
     assert!(built.status.success(), "{built:?}");
-    // Pin the fixture's build and model plugins so the repeated offline Maven
-    // invocations can resolve their versions directly from the project. The
-    // fixture has no resources to copy in either compilation.
-    let pom = "<project xmlns=\"http://maven.apache.org/POM/4.0.0\">\n\
-         <modelVersion>4.0.0</modelVersion>\n\
-         <groupId>t</groupId><artifactId>app</artifactId><version>1</version>\n\
-         <properties>\n\
-         <maven.compiler.release>17</maven.compiler.release>\n\
-         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>\n\
-         </properties>\n\
-         <build><plugins>\n\
-         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
-         <artifactId>maven-help-plugin</artifactId><version>3.5.1</version></plugin>\n\
-         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
-         <artifactId>maven-dependency-plugin</artifactId><version>3.8.1</version></plugin>\n\
-         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
-         <artifactId>maven-resources-plugin</artifactId><version>3.3.1</version>\n\
-         <executions>\n\
-         <execution><id>default-resources</id><phase>none</phase></execution>\n\
-         <execution><id>default-testResources</id><phase>none</phase></execution>\n\
-         </executions></plugin>\n\
-         <plugin><groupId>org.apache.maven.plugins</groupId>\n\
-         <artifactId>maven-compiler-plugin</artifactId><version>3.13.0</version>\n\
-         <configuration><compilerArgs>\n\
-         <arg>-processorpath</arg><arg>${project.basedir}/proc-classes</arg>\n\
-         <arg>-processor</arg><arg>proc.Gen</arg>\n\
-         </compilerArgs></configuration>\n\
-         </plugin></plugins></build>\n\
-         </project>\n";
     let pom = if generated == GeneratedClass::Valid {
         // A successful main and test compile leave genuine compile records.
         // The test source needs no processor, since the main compile already
@@ -188,12 +179,12 @@ fn write_processor_project(root: &Path, java_home: &Path, generated: GeneratedCl
             "src/test/java/app/AppTest.java",
             "package app; class AppTest {}\n",
         );
-        pom.replace(
+        POM.replace(
             "</compilerArgs></configuration>",
             "</compilerArgs></configuration><executions><execution><id>default-testCompile</id><configuration><proc>none</proc></configuration></execution></executions>",
         )
     } else {
-        pom.to_owned()
+        POM.to_owned()
     };
     write("pom.xml", &pom);
     write(
@@ -215,9 +206,12 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
         vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
         return;
     };
-    let CapturedBuild {
+    let Some(CapturedBuild {
         config, captured, ..
-    } = captured_build(&java_home, GeneratedClass::Malformed);
+    }) = captured_build(&java_home, GeneratedClass::Malformed)
+    else {
+        return;
+    };
 
     assert!(captured.off.is_empty(), "{:?}", captured.off);
     let module = &config.modules[0];
@@ -255,20 +249,57 @@ fn a_maven_compile_captures_a_processors_warning_and_generated_class() {
     );
 }
 
+/// A repository without the build's plugins ends the offline sync as a
+/// missing artifact, which [`captured_build`] takes for a missing
+/// prerequisite.
+#[test]
+fn an_offline_sync_names_a_repository_without_the_plugins() {
+    if vlie_common::testing::lacks("mvn on PATH", which::which("mvn").is_ok()) {
+        return;
+    }
+    let Some(java_home) = std::env::var_os("JAVA_HOME").map(PathBuf::from) else {
+        vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        return;
+    };
+    let tmp = tempfile::TempDir::new().unwrap();
+    let repository = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    write_processor_project(&root, &java_home, GeneratedClass::Valid);
+    // A build setting reaches Maven after any repository the sync picks
+    // itself, so it wins under a read-only home too.
+    std::fs::write(
+        root.join(".vlie.toml"),
+        format!(
+            "[sync.maven.properties]\n\"maven.repo.local\" = '{}'\n",
+            repository.path().display()
+        ),
+    )
+    .unwrap();
+
+    let failure = captured_sync(tmp, &java_home, true)
+        .err()
+        .expect("an empty repository holds no plugin");
+
+    assert!(failure.lacks_an_artifact, "{}", failure.report);
+}
+
 /// Syncs the project of [`write_processor_project`] in `root` with `mode`
 /// and the selected network policy. Include each Maven invocation in failures.
+///
+/// No Maven run has a limit of its own: a loaded machine takes many times as
+/// long as an idle one, and the test's limit (`.config/nextest.toml`) ends a
+/// run that hangs.
 fn sync_in(
     root: &Path,
     java_home: &Path,
     mode: crate::sync::CaptureMode,
     offline: bool,
-) -> Result<crate::sync::ProjectConfig, String> {
+) -> Result<crate::sync::ProjectConfig, Unbuilt> {
     let progress = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
     let sink = std::sync::Arc::clone(&progress);
     let mut options = SyncOptions::new(root.to_path_buf())
         .with_trust_policy(crate::TrustPolicy::ClientTrusted)
         .capture_mode(mode)
-        .timeout(RUN_LIMIT)
         .with_progress(move |line| sink.lock().push(line.to_owned()));
     options.offline = offline;
     options.build = mode == crate::sync::CaptureMode::Disabled;
@@ -276,8 +307,10 @@ fn sync_in(
         options.capture = crate::sync::capture::CaptureKit::prepare(java_home);
         assert!(options.capture.is_some(), "the capture plugin didn't build");
     }
-    crate::sync::sync(root, &options)
-        .map_err(|error| format!("{error}\n{}", progress.lock().join("\n")))
+    crate::sync::sync(root, &options).map_err(|error| Unbuilt {
+        lacks_an_artifact: matches!(error, SyncError::NetworkUnavailable { offline: true, .. }),
+        report: format!("{error}\n{}", progress.lock().join("\n")),
+    })
 }
 
 /// REQ-6951: a Maven sync with capture off imports the model a capturing
@@ -296,11 +329,14 @@ fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
     // Toggle capture on the same successfully compiled project. Keep the
     // compiler's genuine build records, but remove every main class so the
     // capture-off sync must actually invoke javac and recreate Gen.class.
-    let CapturedBuild {
+    let Some(CapturedBuild {
         workspace,
         config: on,
         ..
-    } = captured_build(&java_home, GeneratedClass::Valid);
+    }) = captured_build(&java_home, GeneratedClass::Valid)
+    else {
+        return;
+    };
     let root = workspace.path().canonicalize().unwrap();
     let classes = root.join("target/classes");
     assert!(classes.join("Gen.class").is_file());
