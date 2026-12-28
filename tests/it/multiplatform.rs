@@ -570,8 +570,10 @@ fn a_shared_java_file_owns_its_declarations_in_each_compilation() {
     assert!(!message.contains("[only in"), "{message}");
 }
 
-/// Two classes of one name in the source sets a compilation reads are a real
-/// ambiguity, which one identity per declaration must not hide.
+/// Two classes of one name in the source sets a compilation reads redeclare
+/// each other (`K05002`, only in the compilation that sees both) and remain a
+/// real import ambiguity (`K03007`), which one identity per declaration must
+/// not hide.
 #[test]
 fn an_import_of_two_declared_classes_stays_ambiguous() {
     let dir = project(
@@ -585,7 +587,21 @@ fn an_import_of_two_declared_classes_stays_ambiguous() {
             ),
         ],
     );
-    assert_eq!(check(dir.path()), ["app/jvmMain/J.kt:2 K03007"]);
+    assert_eq!(
+        check(dir.path()),
+        [
+            "app/commonMain/A.kt:2 K05002",
+            "app/jvmMain/A.kt:2 K05002",
+            "app/jvmMain/J.kt:2 K03007",
+        ]
+    );
+    let found = diagnostics(dir.path());
+    let common_redecl = found
+        .iter()
+        .find(|d| d["file"] == "app/commonMain/A.kt" && d["code"] == "K05002")
+        .expect("commonMain/A.kt should report K05002");
+    let message = common_redecl["message"].as_str().unwrap();
+    assert!(message.contains("[only in jvmMain]"), "{message}");
 }
 
 /// An `actual` extension stands for its `expect`, so a call neither takes has
