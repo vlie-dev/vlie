@@ -1,0 +1,175 @@
+{
+  "entries": [
+    {
+      "file": "retrofit-converters/kotlinx-serialization/src/test/java/retrofit2/converter/kotlinx/serialization/KotlinxSerializationConverterFactoryContextualListTest.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "retrofit-converters/kotlinx-serialization/src/test/java/retrofit2/converter/kotlinx/serialization/KotlinxSerializationConverterFactoryContextualListTest.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "retrofit-converters/kotlinx-serialization/src/test/java/retrofit2/converter/kotlinx/serialization/KotlinxSerializationConverterFactoryContextualListTest.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "retrofit-converters/kotlinx-serialization/src/test/java/retrofit2/converter/kotlinx/serialization/KotlinxSerializationConverterFactoryContextualTest.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "retrofit-converters/kotlinx-serialization/src/test/java/retrofit2/converter/kotlinx/serialization/KotlinxSerializationConverterFactoryContextualTest.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "retrofit-converters/kotlinx-serialization/src/test/java/retrofit2/converter/kotlinx/serialization/KotlinxSerializationConverterFactoryContextualTest.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "retrofit-mock/src/test/java/retrofit2/mock/BehaviorDelegateKotlinTest.kt",
+      "line": 77,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit-mock/src/test/java/retrofit2/mock/BehaviorDelegateKotlinTest.kt",
+      "line": 91,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit-mock/src/test/java/retrofit2/mock/BehaviorDelegateKotlinTest.kt",
+      "line": 111,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit-mock/src/test/java/retrofit2/mock/BehaviorDelegateKotlinTest.kt",
+      "line": 133,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit-mock/src/test/java/retrofit2/mock/BehaviorDelegateKotlinTest.kt",
+      "line": 147,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit-mock/src/test/java/retrofit2/mock/BehaviorDelegateKotlinTest.kt",
+      "line": 167,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 83,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 99,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 118,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 135,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 159,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 174,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 190,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 206,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 216,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 224,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 232,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 246,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 292,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 345,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 350,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 374,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 398,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 420,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 442,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/kotlin-test/src/test/java/retrofit2/KotlinSuspendTest.kt",
+      "line": 473,
+      "code": "K06008"
+    },
+    {
+      "file": "retrofit/src/main/java/retrofit2/HttpServiceMethod.java",
+      "line": 208,
+      "code": "J11003"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
