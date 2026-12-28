@@ -146,7 +146,7 @@ the failure and still check the project with the classpath available.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/sync.rs,
   crates/vlie-corpus/src/check_corpus/check.rs]
@@ -156,6 +156,11 @@ because both mutate shared caches; only the checks run concurrently. A
 project whose build files changed since its model was written MUST be
 synced again in that same serial step, and each concurrent check MUST
 answer from the model the step left without starting a sync of its own.
+
+When a catalog entry declares a build property, all syncs of that
+project MUST pass it to the designated build tool. Each property MUST
+have a reason, and a change to the catalog properties MUST invalidate
+the previous model.
 
 ## REQ-3753
 
@@ -436,8 +441,9 @@ does not read the same as one on a synced project.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-corpus/src/check_corpus/cache.rs]
 
 When the `vlie` binary content, project tree, effective config,
 allowlist, measurement environment and harness-version salt all match an
@@ -887,17 +893,19 @@ names the version tells the reader which JDK to install.
 
 - class: functional
 - status: approved
-- revised: 2026-12-17
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/check_corpus/projects/mod.rs]
 
 `check-corpus` MUST organize its projects into three disjoint language
 categories — `java`, `kotlin`, and `mixed` — with 100 projects in each
-category (counting compiler and platform trees): `java` projects holding
-no `.kt` source files, `kotlin` projects holding no `.java` source
-files, and `mixed` projects holding both, all fetched on demand at
-pinned 40-character commits with no upstream source files committed to
-this repository.
+category (counting compiler and platform trees), except for projects
+whose builds cannot produce complete models at a buildable pin. The
+catalog MUST state the reason for each such exclusion. `java` projects
+MUST hold no `.kt` source files, `kotlin` projects no `.java` source
+files, and `mixed` projects both. All projects MUST be fetched on demand
+at pinned 40-character commits with no upstream source files committed
+to this repository.
 
 Separating pure-Java, pure-Kotlin, and mixed Java+Kotlin repositories
 keeps language-specific debugging free of cross-language noise while

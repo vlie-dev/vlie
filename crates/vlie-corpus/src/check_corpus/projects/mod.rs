@@ -5,10 +5,10 @@
 //! Each is downloaded on demand from GitHub at a recorded commit into
 //! `tests/.cache/check-corpus/<name>/` (gitignored) — see [`super::download`].
 //!
-//! The corpus holds three disjoint categories of 100 projects each (300 total,
-//! counting compiler and platform trees, ADR-0861, REQ-7078):
+//! The corpus holds three disjoint language categories (299 total, counting
+//! compiler and platform trees, REQ-7078):
 //!
-//! - [`Language::Java`]: 95 pure-Java Maven or Gradle libraries and frameworks
+//! - [`Language::Java`]: 94 pure-Java Maven or Gradle libraries and frameworks
 //!   holding no `.kt` sources, plus the 5 OpenJDK LTS trees (`openjdk-8`
 //!   through `openjdk-25`).
 //! - [`Language::Kotlin`]: 100 pure-Kotlin Maven or Gradle libraries,
@@ -43,7 +43,7 @@ pub(crate) struct Project {
     pub(crate) name: &'static str,
     /// GitHub `owner/repo`.
     pub(crate) repo: &'static str,
-    /// The upstream branch the commit was taken from, which a pin moves along.
+    /// The upstream branch or release tag the pinned commit was taken from.
     pub(crate) branch: &'static str,
     /// The commit the snapshot is fetched at (REQ-9711). A branch moves, so a
     /// baseline taken on one download couldn't be compared with the next.
@@ -52,6 +52,8 @@ pub(crate) struct Project {
     pub(crate) language: Language,
     /// Where the project's model comes from.
     pub(crate) model: Model,
+    /// Build properties required by this pin, with their upstream reasons.
+    pub(crate) build_properties: &'static [BuildProperty],
 }
 
 impl Project {
@@ -70,7 +72,17 @@ impl Project {
             commit,
             language,
             model: Model::Sync,
+            build_properties: &[],
         }
+    }
+
+    /// Set the build properties a pinned project requires.
+    pub(super) const fn with_build_properties(
+        mut self,
+        properties: &'static [BuildProperty],
+    ) -> Self {
+        self.build_properties = properties;
+        self
     }
 
     /// A Maven or Gradle project modeled by `vlie sync` whose checkout omits
@@ -91,6 +103,7 @@ impl Project {
             commit,
             language,
             model: Model::SyncExcluding(excludes),
+            build_properties: &[],
         }
     }
 
@@ -109,8 +122,22 @@ impl Project {
             commit,
             language: Language::Java,
             model: Model::OpenJdk { feature },
+            build_properties: &[],
         }
     }
+}
+
+/// A named build-tool property required to sync an upstream pin.
+#[derive(Debug)]
+pub(crate) struct BuildProperty {
+    /// The build tool whose user or project property receives the value.
+    pub(crate) tool: vlie_project::BuildSystemOverride,
+    /// The property name, without a command-line prefix.
+    pub(crate) name: &'static str,
+    /// The property value as accepted by the upstream build.
+    pub(crate) value: &'static str,
+    /// Why the pinned build needs this value.
+    pub(crate) reason: &'static str,
 }
 
 /// Where a corpus project's `.vlie/project.json` comes from.
@@ -142,7 +169,9 @@ pub(crate) fn all() -> impl Iterator<Item = &'static Project> {
 mod tests {
     use super::*;
 
-    /// Expected number of projects in each language category (REQ-7078).
+    /// Expected active Java projects, with the catalog's documented exclusion.
+    const JAVA_PROJECTS: usize = 99;
+    /// Expected projects in each of the other language categories (REQ-7078).
     const PROJECTS_PER_CATEGORY: usize = 100;
 
     /// REQ-9711: every project names a full commit, never a branch.
@@ -164,16 +193,16 @@ mod tests {
         }
     }
 
-    /// REQ-7078: each language category holds exactly 100 distinct projects.
+    /// REQ-7078: each language category holds its documented active project count.
     #[test]
-    fn each_language_category_holds_100_projects() {
+    fn each_language_category_holds_its_documented_project_count() {
         let java = all().filter(|p| p.language == Language::Java).count();
         let kotlin = all().filter(|p| p.language == Language::Kotlin).count();
         let mixed = all().filter(|p| p.language == Language::Mixed).count();
-        assert_eq!(java, PROJECTS_PER_CATEGORY);
+        assert_eq!(java, JAVA_PROJECTS);
         assert_eq!(kotlin, PROJECTS_PER_CATEGORY);
         assert_eq!(mixed, PROJECTS_PER_CATEGORY);
-        assert_eq!(all().count(), 3 * PROJECTS_PER_CATEGORY);
+        assert_eq!(all().count(), JAVA_PROJECTS + 2 * PROJECTS_PER_CATEGORY);
     }
 
     #[test]

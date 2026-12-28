@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The 100 pure-Java corpus projects: 95 Maven or Gradle projects holding no
+//! The 99 pure-Java corpus projects: 94 Maven or Gradle projects holding no
 //! `.kt` sources (smallest first by Java bytes) plus the 5 OpenJDK LTS trees.
 
 use super::{Language, Project};
@@ -28,13 +28,10 @@ pub(super) const JAVA_PROJECTS: &[Project] = &[
         "49a97e38beb06a70c233c815cfac53b2d449b0ed",
         Language::Java,
     ),
-    Project::sync(
-        "derive4j",
-        "derive4j/derive4j",
-        "master",
-        "3be949dec981d3353a7ead961d6f2e6fd6ab2892",
-        Language::Java,
-    ),
+    // derive4j is excluded: its releases require com.atlassian.fugue:fugue
+    // 2.6.1 or 2.7.0 in examples and processor tests. Neither is in Maven
+    // Central, and the declared JCenter repository is retired. The latest
+    // release, v1.1.1, still needs 2.7.0.
     Project::sync(
         "reactive-streams-jvm",
         "reactive-streams/reactive-streams-jvm",
@@ -360,8 +357,8 @@ pub(super) const JAVA_PROJECTS: &[Project] = &[
     Project::sync(
         "logback",
         "qos-ch/logback",
-        "master",
-        "021059efc4b7c3310d6290b6d59d6738185afdcb",
+        "v_1.5.38",
+        "d04984a41fce42977466f45a2f076f0ee5cc4207", // published SLF4J 2.0.17
         Language::Java,
     ),
     Project::sync(
@@ -493,8 +490,8 @@ pub(super) const JAVA_PROJECTS: &[Project] = &[
     Project::sync(
         "spoon",
         "INRIA/spoon",
-        "master",
-        "2af77da2b3329fdb9bc08c0769fb3dcd0fc5cc1b",
+        "v11.2.1",
+        "b96e317545e5810e6ff9f4aa1ea9e8e40c8a48c0", // JUnit 5 and Gradle 8
         Language::Java,
     ),
     Project::sync(
@@ -580,7 +577,23 @@ pub(super) const JAVA_PROJECTS: &[Project] = &[
         "master",
         "3a89f0c6f95a8e5be55bfc71b396a876b14e87b2",
         Language::Java,
-    ),
+    )
+    .with_build_properties(&[
+        super::BuildProperty {
+            tool: vlie_project::BuildSystemOverride::Gradle,
+            name: "skipCodegen",
+            value: "true",
+            reason: "Use checked-in generated protobuf sources instead of native C++ \
+                     code generators (COMPILING.md).",
+        },
+        super::BuildProperty {
+            tool: vlie_project::BuildSystemOverride::Gradle,
+            name: "skipAndroid",
+            value: "true",
+            reason: "Build the upstream non-Android configuration without SDK-dependent \
+                     Gradle variants (settings.gradle).",
+        },
+    ]),
     Project::sync(
         "maven",
         "apache/maven",
@@ -647,10 +660,16 @@ pub(super) const JAVA_PROJECTS: &[Project] = &[
     Project::sync(
         "poi",
         "apache/poi",
-        "trunk",
-        "dfa08541f18c3d11c0202d6f5887060329b55330",
+        "REL_5_2_1",
+        "3a19997a29d91f8fb6fe8bb2500400f3b20a5221", // published OSGi 4.3.1
         Language::Java,
-    ),
+    )
+    .with_build_properties(&[super::BuildProperty {
+        tool: vlie_project::BuildSystemOverride::Gradle,
+        name: "jdkVersion",
+        value: "17",
+        reason: "Select the upstream Java 17 toolchain for Gradle compilation and javac capture.",
+    }]),
     Project::sync(
         "jetty",
         "jetty/jetty.project",
