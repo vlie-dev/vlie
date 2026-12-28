@@ -1,0 +1,430 @@
+{
+  "entries": [
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/Settings.kt",
+      "line": 199,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/action/SwitchEngineAction.kt",
+      "line": 66,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/action/SwitchEngineAction.kt",
+      "line": 115,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/documentation/Documentations.kt",
+      "line": 154,
+      "code": "K11002"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/documentation/Documentations.kt",
+      "line": 220,
+      "code": "K12004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/documentation/TranslatableDocumentationTarget.kt",
+      "line": 120,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/documentation/actions/ShowTranslatedQuickDocInfoAction.kt",
+      "line": 56,
+      "code": "K10006"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/documentation/actions/ShowTranslatedQuickDocInfoAction.kt",
+      "line": 56,
+      "code": "K10006"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/documentation/actions/ShowTranslatedQuickDocInfoAction.kt",
+      "line": 56,
+      "code": "K10006"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/openapi/data/AsyncExpiringData.kt",
+      "line": 368,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/openapi/data/AsyncExpiringData.kt",
+      "line": 371,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/openapi/data/AsyncExpiringData.kt",
+      "line": 371,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/openapi/data/AsyncExpiringData.kt",
+      "line": 378,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/openapi/data/AsyncExpiringData.kt",
+      "line": 381,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/openapi/data/AsyncExpiringData.kt",
+      "line": 382,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/Languages.kt",
+      "line": 513,
+      "code": "K06016"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/TranslationNotifications.kt",
+      "line": 70,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/ali/AliTranslationResultException.kt",
+      "line": 8,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/ali/AliTranslator.kt",
+      "line": 126,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/baidu/BaiduTranslation.kt",
+      "line": 28,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/baidu/BaiduTranslation.kt",
+      "line": 29,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/deepl/DeeplSettingsDialog.kt",
+      "line": 140,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/deepl/DeeplTranslation.kt",
+      "line": 21,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/google/GoogleTranslator.kt",
+      "line": 203,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/microsoft/MicrosoftTranslationFactory.kt",
+      "line": 53,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/microsoft/MicrosoftTranslationFactory.kt",
+      "line": 66,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/openai/ui/OpenAISettingsDialog.kt",
+      "line": 492,
+      "code": "K07004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/openai/ui/OpenAISettingsDialog.kt",
+      "line": 493,
+      "code": "K07004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/openai/ui/OpenAISettingsDialog.kt",
+      "line": 494,
+      "code": "K07004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/openai/ui/OpenAISettingsDialog.kt",
+      "line": 497,
+      "code": "K07004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/openai/ui/OpenAISettingsDialog.kt",
+      "line": 498,
+      "code": "K07004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/openai/ui/OpenAISettingsDialog.kt",
+      "line": 499,
+      "code": "K07004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/youdao/YoudaoSettingsDialog.kt",
+      "line": 125,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/youdao/YoudaoTranslation.kt",
+      "line": 48,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/trans/youdao/YoudaoTranslation.kt",
+      "line": 49,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/tts/microsoft/EdgeTTSSettingsDialog.kt",
+      "line": 133,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/AppKeySettingsPanel.kt",
+      "line": 72,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/FixLangComponent.kt",
+      "line": 34,
+      "code": "K12004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TTSButton.kt",
+      "line": 39,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationBalloon.kt",
+      "line": 297,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 451,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 452,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 455,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 458,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 505,
+      "code": "K09003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 511,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 515,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationDialog.kt",
+      "line": 696,
+      "code": "K07003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationFailedComponent.kt",
+      "line": 107,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationPane.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationPane.kt",
+      "line": 337,
+      "code": "K12004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TranslationWidget.kt",
+      "line": 172,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/TypedComboBoxEditor.kt",
+      "line": 11,
+      "code": "K12004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/settings/SettingsPanel.kt",
+      "line": 93,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/settings/SettingsPanel.kt",
+      "line": 107,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/settings/SettingsUi.kt",
+      "line": 385,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/settings/WordbookStoragePathBrowser.kt",
+      "line": 96,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/util/CredentialEditor.kt",
+      "line": 108,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/util/ScrollSynchronizer.kt",
+      "line": 82,
+      "code": "K06011"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/ui/wordbook/WordDetailsDialog.kt",
+      "line": 163,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Colors.kt",
+      "line": 11,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Colors.kt",
+      "line": 11,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Colors.kt",
+      "line": 12,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Colors.kt",
+      "line": 12,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Colors.kt",
+      "line": 13,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Colors.kt",
+      "line": 13,
+      "code": "K11003"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Exceptions.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Exceptions.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Http.kt",
+      "line": 213,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Http.kt",
+      "line": 213,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Http.kt",
+      "line": 216,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/Images.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/UrlTrackingParametersProvider.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/concurrent/Promises.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/concurrent/Promises.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/concurrent/Promises.kt",
+      "line": 69,
+      "code": "K10004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/concurrent/Promises.kt",
+      "line": 80,
+      "code": "K10004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/util/concurrent/Promises.kt",
+      "line": 91,
+      "code": "K10004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/view/WebPages.kt",
+      "line": 185,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/view/utils/JsQueryDispatcher.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/view/utils/JsQueryDispatcher.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/wordbook/WordBookService.kt",
+      "line": 119,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/wordbook/WordBookService.kt",
+      "line": 150,
+      "code": "K06008"
+    },
+    {
+      "file": "src/main/kotlin/cn/yiiguxing/plugin/translate/wordbook/WordBookView.kt",
+      "line": 199,
+      "code": "K06008"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "330d1c1b1249aa309d33259ba67238d2",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
