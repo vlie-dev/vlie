@@ -238,6 +238,31 @@ jobs:
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
 
+  keystroke:
+    name: Keystroke latency
+    needs: changes
+    if: needs.changes.outputs.quick == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - name: Check keystroke latency budget
+        run: mise run bench-keystroke-check
+
   grammars:
     name: Grammars
     needs: changes
@@ -269,6 +294,7 @@ jobs:
       - code-checks
       - binaries
       - build-and-test
+      - keystroke
       - grammars
       - editors
       - guide
@@ -286,7 +312,7 @@ jobs:
           GUIDE: ${{ needs.changes.outputs.guide }}
         run: |
           expected=(changes)
-          if [ "$QUICK" = true ]; then expected+=(policies); fi
+          if [ "$QUICK" = true ]; then expected+=(policies keystroke); fi
           if [ "$RUST" = true ]; then expected+=(code-checks build-and-test); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ -n "$EDITORS" ]; then expected+=(editors); fi

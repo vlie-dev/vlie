@@ -279,6 +279,10 @@ description = "Download all corpora and run the unified corpus check"
 run = "cargo run --release -p vlie-bench -- bench check"
 description = "Time `vlie check` on the five-project probe set (minimum of N runs) and save the figures under target/bench/"
 
+[tasks.bench-keystroke-check]
+run = "cargo run --locked --release -p vlie-bench -- bench keystroke --check"
+description = "Check the 5 ms reparse budget for full and diet Java and Kotlin trees"
+
 [tasks.corpus-toolchains]
 run = "cargo xtask corpus toolchains"
 description = "Install corpus JDKs and Gradle 8 (8.14.2, then 8) before updating Maven toolchains"

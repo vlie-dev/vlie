@@ -214,8 +214,7 @@ On the next query evaluation:
 
 - In `full_cst`, an edit strictly inside a method, constructor, or
   function body reparses only that body (`REQ-9883`, target under 5 ms
-  on a 5,000-line file, measured locally by
-  `cargo xtask bench keystroke`).
+  on a 5,000-line file).
 - In `diet_cst`, an edit strictly inside a `BLOCK_STUB` (or an `inline`
   Kotlin `KT_BLOCK`) re-lexes and reparses only that body (`REQ-9912`,
   target under 5 ms), leaving the extracted `ItemTree` unchanged.
@@ -225,6 +224,11 @@ On the next query evaluation:
    falls back to a full `run_parser` invocation over `lexed`. Every
    incremental parse matches a fresh parse of the edited text
    (`REQ-1039`).
+
+CI checks both targets on every pull request with
+`mise run bench-keystroke-check` (SPC-0830). The release benchmark
+checks the minimum reparse time per language and tree mode on fixed
+5,000-line Java and Kotlin inputs.
 
 ### Diagnostic queries
 

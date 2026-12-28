@@ -170,7 +170,9 @@ flowchart LR
 Every spliced tree and diagnostic list must be byte-for-byte and
 error-for-error identical to a fresh parse of the same text (REQ-8081).
 Subtree splicing exists because keystroke profiling measures it faster
-than a full reparse.
+than a full reparse. CI checks the 5 ms budget for each of the full and
+diet trees on fixed 5,000-line Java and Kotlin files, using the minimum
+of 200 timed edits per file and mode (SPC-0830).
 
 1. **Base capture**: When an editor applies a single edit to an open
    document, `edit_open_document` snapshots the current `full_cst` and

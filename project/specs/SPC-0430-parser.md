@@ -112,7 +112,9 @@ Deterministic CI work-count gating lives in
 `crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and
 keystroke measurements run via `cargo xtask bench parse`,
 `cargo xtask bench keystroke`, and `cargo xtask bench compare`
-(`SPC-0830`, targeting 100 MB/s parser throughput).
+(`SPC-0830`, targeting 100 MB/s parser throughput). CI also checks the
+minimum keystroke reparse time against the 5 ms budget for both tree
+modes and languages on every pull request.
 
 ## Boundary
 
