@@ -419,10 +419,11 @@ Notes on Java vs. Kotlin lexical differences:
 - Unit tests in both lexer modules inject stalled token dispatches to
   check recovery, byte ranges, and the next token, including Java
   Unicode escapes and Kotlin string templates.
-- Local lossless libFuzzer targets in
+- Lossless libFuzzer targets in
   `fuzz/fuzz_targets/{java_parser,kotlin_parser}.rs` exercise both Java
-  and Kotlin lexers and parsers (`REQ-9442`), and corpus verification
-  holds zero panics and the lossless token-length invariant
+  and Kotlin lexers and parsers. Each runs for an hour at night in CI
+  (`REQ-8935`, `SPC-0790`) and can be run locally (`REQ-9442`). Corpus
+  verification holds zero panics and the lossless token-length invariant
   across >50,000 corpus files.
 
 ## Failure paths

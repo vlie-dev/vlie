@@ -506,7 +506,9 @@ The driver supports cancellation of in-flight batches in two modes
 - **Full-pipeline fuzzing (`REQ-9892`)**:
   `fuzz/fuzz_targets/full_pipeline.rs` (`fuzz/Cargo.toml`) exercises the
   complete pipeline from parse to semantic diagnostics under
-  `cargo fuzz` on mutated corpus inputs.
+  `cargo fuzz` on mutated source files. The nightly fuzzing workflow
+  runs it for an hour, seeded with the Java and Kotlin gold test sources
+  (`SPC-0790`).
 
 ## Failure paths
 

@@ -1,0 +1,124 @@
+# Fuzzes the lexers, the parsers, the class-file reader, the analysis pipeline
+# and the extension manifest parser, one target a job for an hour (REQ-8935).
+# `nightly.yml` calls it; it never runs on a pull request and blocks no merge.
+#
+# Each target keeps its corpus in the Actions cache. A job that fails uploads the
+# crashing, hanging or out-of-memory input. Every `[[bin]]` in `fuzz/Cargo.toml`
+# has a matrix entry.
+name: Fuzzing
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # `code-checks.yml` pins the same release.
+  FUZZ_TOOLCHAIN: nightly-2026-12-23
+
+jobs:
+  fuzz:
+    name: ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    # The hour of fuzzing, plus the instrumented build and the minimization.
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: java_parser
+          - target: kotlin_parser
+          - target: class_reader
+          - target: full_pipeline
+          - target: extension_manifest
+            # It needs no compiler crates.
+            features: --no-default-features
+    env:
+      TARGET: ${{ matrix.target }}
+      FEATURES: ${{ matrix.features }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+      - run: mise install rust cargo:cargo-fuzz
+      # Real inputs for libFuzzer to mutate, read beside the corpus (REQ-9892).
+      # The first byte of a `full_pipeline` input picks the language: even is
+      # Java, odd is Kotlin.
+      - name: Collect seed inputs
+        run: |
+          seeds="fuzz/target/seeds/$TARGET"
+          mkdir -p "$seeds"
+          sources() {
+            find tests/diagnostics -type f -name "*.$1" -print0
+          }
+          case "$TARGET" in
+            java_parser) sources java | xargs -0 cp --backup=numbered -t "$seeds" ;;
+            kotlin_parser) sources kt | xargs -0 cp --backup=numbered -t "$seeds" ;;
+            class_reader)
+              for jar in crates/vlie-stubs/tests/fixtures/*.jar; do
+                # 11: the jar holds no class.
+                unzip -q "$jar" '*.class' -d "$seeds/$(basename "$jar" .jar)" || [ $? -eq 11 ]
+              done
+              ;;
+            full_pipeline)
+              n=0
+              for pair in 'java \000' 'kt \001'; do
+                read -r extension selector <<< "$pair"
+                while IFS= read -r -d '' file; do
+                  n=$((n + 1))
+                  { printf '%b' "$selector"; cat "$file"; } > "$seeds/$n"
+                done < <(sources "$extension")
+              done
+              ;;
+            extension_manifest) cp fuzz/seeds/extension_manifest/* "$seeds" ;;
+            *)
+              echo "::error::no seed inputs are defined for $TARGET"
+              exit 1
+              ;;
+          esac
+      # A run saves under its own key and restores the newest one.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: fuzz-corpus-${{ matrix.target }}-
+      # The build comes first, so the hour is all fuzzing. An input that runs
+      # for a minute is a hang.
+      - name: Build the target
+        run: |
+          mkdir -p "fuzz/corpus/$TARGET"
+          mise exec cargo:cargo-fuzz -- rustup run "$FUZZ_TOOLCHAIN" \
+            cargo fuzz build ${FEATURES:+"$FEATURES"} "$TARGET"
+      - name: Fuzz for an hour
+        id: fuzz
+        run: |
+          mise exec cargo:cargo-fuzz -- rustup run "$FUZZ_TOOLCHAIN" \
+            cargo fuzz run ${FEATURES:+"$FEATURES"} "$TARGET" "fuzz/corpus/$TARGET" "fuzz/target/seeds/$TARGET" \
+            -- -max_total_time=3600 -timeout=60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && steps.fuzz.outcome == 'failure'
+        with:
+          name: fuzz-crash-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}/
+          retention-days: 30
+          if-no-files-found: error
+      # A finding keeps what the hour added to the corpus. `cmin` replaces the
+      # corpus only when it succeeds, so a failed one leaves it whole.
+      - name: Minimize the corpus
+        if: ${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}
+        run: |
+          mise exec cargo:cargo-fuzz -- rustup run "$FUZZ_TOOLCHAIN" \
+            cargo fuzz cmin ${FEATURES:+"$FEATURES"} "$TARGET" "fuzz/corpus/$TARGET" -- -timeout=60
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: ${{ !cancelled() && steps.fuzz.outcome != 'skipped' }}
+        with:
+          path: fuzz/corpus/${{ matrix.target }}
+          key: fuzz-corpus-${{ matrix.target }}-${{ github.run_id }}-${{ github.run_attempt }}

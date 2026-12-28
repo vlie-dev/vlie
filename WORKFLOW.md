@@ -73,10 +73,10 @@ passed the full CI.
 `nightly.yml` is the only scheduled workflow. When `main` has moved, it
 runs the full CI and everything the merge queue doesn't: the editors on
 Linux, macOS, and Windows, the grammars, local IPC and the daemon on the
-other systems, the latency budgets, the corpora, and the compiler
-oracle. The dependency policy runs every night, because advisories
-appear without new commits. The **Summary** job lists each part's
-result.
+other systems, the latency budgets, the corpora, the compiler oracle,
+and an hour of fuzzing for each target. The dependency policy runs every
+night, because advisories appear without new commits. The **Summary**
+job lists each part's result.
 
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
@@ -88,6 +88,7 @@ and you can start by hand:
 | `corpora.yml`        | Every corpus, one language after another           |
 | `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus  |
 | `policies.yml`       | Contribution, static checks, and dependencies      |
+| `fuzz.yml`           | An hour of fuzzing for each target in `fuzz/`      |
 | `editors.yml`        | Every editor integration, or the ones you name     |
 | `grammars.yml`       | The grammars and editing rules                     |
 | `guide.yml`          | The user guide's links and verified commands       |

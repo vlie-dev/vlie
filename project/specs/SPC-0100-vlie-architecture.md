@@ -707,9 +707,10 @@ packages), and each tool pin moves in a dedicated commit alongside any
 fixes required by the new release (or immediately if a pinned release
 becomes unavailable upstream).
 
-The manifest fuzz job in `build-and-test.yml` pins `nightly-2026-12-23`
-for sanitizer instrumentation alongside the stable toolchain and
-installs `cargo-fuzz` from `mise.toml`.
+The manifest fuzz job in `code-checks.yml` and the fuzzing jobs in
+`fuzz.yml` pin `nightly-2026-12-23` for sanitizer instrumentation
+alongside the stable toolchain and install `cargo-fuzz` from
+`mise.toml`.
 
 `mise run lint-workflows` runs `actionlint`, with `shellcheck` on `run:`
 scripts, over every file in `.github/workflows/`, at the versions

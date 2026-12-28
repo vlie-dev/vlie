@@ -26,7 +26,7 @@ helix = "editors/helix"
 sublime = "editors/sublime"
 
 # The stable Rust release and components come from `rust-toolchain.toml`.
-# The manifest fuzz job pins its additional nightly in build-and-test.yml.
+# The fuzz jobs pin their additional nightly in code-checks.yml and fuzz.yml.
 [settings]
 idiomatic_version_file_enable_tools = ["rust"]
 # Maven's binaries download from the Google-hosted mirror of Maven Central.
@@ -77,7 +77,7 @@ nfpm = "2.49.0"
 # GitHub backend, because the registry one has no mdBook for arm64 Linux.
 "github:rust-lang/mdBook" = "0.5.4"
 lychee = "0.24.1"
-# The manifest fuzz job and local reproduction use this release.
+# The fuzz jobs and local reproduction use this release.
 "cargo:cargo-fuzz" = "0.13.1"
 
 # Development helpers no check depends on, so they follow their latest
