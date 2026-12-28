@@ -210,6 +210,17 @@ impl TypeDecl {
         Some(index as u32)
     }
 
+    /// A multifile const field on the facade and its metadata on a part must
+    /// come from the same archive.
+    fn is_multifile_part_of(&self, db: &dyn Db, facade: &TypeDecl) -> bool {
+        let (TypeDeclKind::Bytecode(part), TypeDeclKind::Bytecode(facade_decl)) =
+            (&self.kind, &facade.kind)
+        else {
+            return false;
+        };
+        part.copy.jar_index == facade_decl.copy.jar_index && facade.is_kotlin_multifile_facade(db)
+    }
+
     /// A companion field and its metadata must come from the same archive.
     fn is_companion_of<'db>(&self, db: &'db dyn Db, owner: TypeId<'db>, outer: &TypeDecl) -> bool {
         let (TypeDeclKind::Bytecode(inner), TypeDeclKind::Bytecode(outer_decl)) =
@@ -242,18 +253,9 @@ impl TypeDecl {
             .and_then(|info| info.multifile_facade.as_deref())?;
         let (package, simple) = facade_fqn.rsplit_once('.').unwrap_or(("", facade_fqn));
         let view = crate::ClassViewKey::of_file(db, from);
-        let facade_id = crate::classpath_type_id(db, package, simple)?;
+        let facade_id = crate::classpath_type_id_from(db, from, package, simple)?;
         let facade = crate::type_decl_in(db, view, facade_id);
-        let TypeDeclKind::Bytecode(facade_decl) = &facade.kind else {
-            return None;
-        };
-        (facade_decl.copy.jar_index == part.copy.jar_index
-            && facade_decl
-                .stub
-                .kotlin_info
-                .as_ref()
-                .is_some_and(|info| info.container == 4))
-        .then_some(facade)
+        self.is_multifile_part_of(db, &facade).then_some(facade)
     }
 
     fn companion_decl<'db>(

@@ -593,6 +593,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/11-call-application/GeneratedCompanionSerializerSiblings.kt,
   tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs,
   crates/vlie-infer/tests/kotlin_constructors.rs,
+  crates/vlie-infer/tests/kotlin_multifile_overload.rs,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,

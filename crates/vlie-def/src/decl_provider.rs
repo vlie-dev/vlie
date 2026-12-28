@@ -354,6 +354,15 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
         false
     }
 
+    /// Whether this declaration is a Kotlin **multifile class facade**
+    /// (`@Metadata(k = 4)`). A multifile facade forwards JVM static calls to
+    /// its `@Metadata(k = 5)` part classes and carries no Kotlin package
+    /// metadata of its own, so Kotlin package-level lookups read its parts
+    /// instead.
+    fn is_kotlin_multifile_facade(&self, _db: &dyn Db) -> bool {
+        false
+    }
+
     /// Whether a classpath class was compiled from Kotlin, which its
     /// `@Metadata` says. Kotlin reads a Java getter as a property, and never
     /// a Kotlin one.
@@ -3344,6 +3353,13 @@ impl DeclProvider for BytecodeTypeDecl {
             .kotlin_info
             .as_ref()
             .is_some_and(|ki| ki.is_file_facade)
+    }
+
+    fn is_kotlin_multifile_facade(&self, _db: &dyn Db) -> bool {
+        self.stub
+            .kotlin_info
+            .as_ref()
+            .is_some_and(|ki| ki.container == 4)
     }
 
     fn is_kotlin_class(&self, _db: &dyn Db) -> bool {

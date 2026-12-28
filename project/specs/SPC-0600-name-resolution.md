@@ -1191,13 +1191,13 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
   functions and properties (such as `kotlin.StandardKt`'s
   `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`,
   and `run`, `REQ-2515`). Lookup accepts single-file facades (`k = 2`),
-  multi-file parts (`k = 5`), and built-ins facades while skipping
-  multi-file facade dispatchers (`k = 4`) — `is_kotlin_file_facade`
-  itself remains true for `{2, 4, 5}` — and never returns
-  `public static` members of ordinary Java classes (`REQ-2516`),
-  preventing unrelated Java utility methods in star-imported or
-  implicitly imported packages (such as `java.lang.*`) from answering
-  unqualified Kotlin calls.
+  multi-file parts (`k = 5`), and built-in or klib fragments while
+  skipping multi-file facade dispatchers (`k = 4`) through
+  `is_kotlin_multifile_facade` — `is_kotlin_file_facade` itself remains
+  true for `{2, 4, 5}` — and never returns `public static` members of
+  ordinary Java classes (`REQ-2516`), preventing unrelated Java utility
+  methods in star-imported or implicitly imported packages (such as
+  `java.lang.*`) from answering unqualified Kotlin calls.
 
 A Kotlin package-qualified call uses `source_package_members` and
 `classpath_package_members` in the reading file's compilation view to

@@ -77,7 +77,8 @@ Core declaration methods:
   `type_param_requires_identity`, `profile`, `is_documented`,
   `class_file_targets`, `deprecation`, `deprecated_by_doc`,
   `preview_api`, `rejected_at`, `read_notes`, `companion_object_name`,
-  `companion_fact`, `is_kotlin_file_facade`, `is_kotlin_class`,
+  `companion_fact`, `is_kotlin_file_facade`,
+  `is_kotlin_multifile_facade`, `is_kotlin_class`,
   `record_component_type_refs`, `underlying_type`.
 
 Notes on specific methods:
@@ -447,11 +448,12 @@ Key query invariants and contracts:
   and `classpath_package_members` restrict matches to Kotlin single-file
   facades (`k = 2`), multi-file parts (`k = 5`, including
   `-Xmultifile-parts-inherit` parts where `kotlin-stdlib` places
-  `apply`, `let`, and `run`), and built-ins facades, skipping
-  `@Metadata(k = 4)` multi-file facade dispatchers while
-  `is_kotlin_file_facade` itself stays true for `{2, 4, 5}`, so ordinary
-  Java `public static` methods in star-imported or implicitly imported
-  packages never answer unqualified Kotlin calls (`REQ-2516`).
+  `apply`, `let`, and `run`), and built-in or klib fragments, skipping
+  `@Metadata(k = 4)` multi-file facade dispatchers through
+  `is_kotlin_multifile_facade` while `is_kotlin_file_facade` itself
+  stays true for `{2, 4, 5}`, so ordinary Java `public static` methods
+  in star-imported or implicitly imported packages never answer
+  unqualified Kotlin calls (`REQ-2516`).
 - The facade index retains overloads in classpath order within each
   name. `classpath_package_member` returns the first match.
   `classpath_package_members` returns the whole range for named and
