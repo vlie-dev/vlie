@@ -13,4 +13,4 @@ fun invalid() = f() //~ K11002 instance-overload-not-imported
 
 ## Diagnostics
   (count: 1)
-K11002    KInvalidArgumentCount                'f' expects 1 argument(s), but 0 were supplied. Correct the number of arguments.  11:17..11:20  "f()"
+K11002    KInvalidArgumentCount                'f' expects 1 argument, but 0 were supplied. Add or remove arguments to match 'f'.  11:17..11:20  "f()"

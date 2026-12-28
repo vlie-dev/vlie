@@ -621,7 +621,7 @@ diagnostics! {
 
     // Kotlin Call application — inference by-product
     KRecursionInInline = "K11001" => kotlinc["RECURSION_IN_INLINE"], "An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion.";
-    KInvalidArgumentCount = "K11002" => kotlinc["TOO_MANY_ARGUMENTS", "NO_VALUE_FOR_PARAMETER"], "'{0}' expects {1} argument(s), but {2} were supplied. Correct the number of arguments.";
+    KInvalidArgumentCount = "K11002" => kotlinc["TOO_MANY_ARGUMENTS", "NO_VALUE_FOR_PARAMETER"], "'{0}' expects {1}, but {2} supplied. Add or remove arguments to match '{0}'.";
     /// None of a call's candidates is applicable to the argument types.
     KInapplicableCandidate = "K11003" => kotlinc["INAPPLICABLE_CANDIDATE", "NONE_APPLICABLE"], "None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload.";
     /// A named argument's name has no matching parameter on the callee.
@@ -640,6 +640,8 @@ diagnostics! {
     /// A `tailrec` self-call sits inside a `try` block, so it cannot be a tail call
     /// (flow analysis).
     KTailRecursionInTry = "K11010" => kotlinc["TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED"], "Tail recursion is not supported inside a 'try' block. Move the recursive call out of 'try', or drop 'tailrec'.", level = Warning;
+    /// A trailing lambda outside parentheses targets a `vararg` parameter.
+    KVarargOutsideParentheses = "K11011" => kotlinc["VARARG_OUTSIDE_PARENTHESES"], "Vararg parameter '{0}' of '{1}' cannot receive a trailing lambda outside parentheses. Move the lambda inside '(...)'.";
 
     // Kotlin Visibility & access — semantic-analysis
     KExposedVisibility = "K04001" => kotlinc["EXPOSED_FUNCTION_RETURN_TYPE", "EXPOSED_PROPERTY_TYPE", "EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR", "EXPOSED_PARAMETER_TYPE", "EXPOSED_RECEIVER_TYPE", "EXPOSED_SUPER_CLASS", "EXPOSED_SUPER_INTERFACE", "EXPOSED_TYPEALIAS_EXPANDED_TYPE", "EXPOSED_TYPE_PARAMETER_BOUND"], "'{0}' exposes the {1} type '{2}', which is less visible than '{0}' itself. Widen '{2}', or reduce the visibility of '{0}'.";

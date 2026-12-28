@@ -1,0 +1,31 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=63ebc2d930144b2c NO_VALUE_FOR_PARAMETER@13:5 TOO_MANY_ARGUMENTS@14:23 NO_VALUE_FOR_PARAMETER@15:5 NO_VALUE_FOR_PARAMETER@16:5 NO_VALUE_FOR_PARAMETER@17:5 TOO_MANY_ARGUMENTS@18:35 VARARG_OUTSIDE_PARENTHESES@19:18
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun withDefault(a: Int, b: Int = 1) {}
+fun withNonTrailingDefault(a: Int = 0, b: String) {}
+fun withVararg(a: Int, vararg xs: Int) {}
+fun nonTrailingVararg(vararg xs: Int, tag: String) {}
+fun trailingLambdaDup(a: Int = 1, block: () -> Unit) {}
+fun varargLambda(vararg blocks: () -> Unit) {}
+
+fun use() {
+    withDefault() //~ K11002 missing-required-before-default
+    withDefault(1, 2, 3) //~ K11002 too-many-with-default
+    withNonTrailingDefault() //~ K11002 missing-required-after-default
+    withVararg() //~ K11002 missing-required-before-vararg
+    nonTrailingVararg(1, 2) //~ K11002 missing-required-after-vararg
+    trailingLambdaDup(block = {}) {} //~ K11005 duplicate-trailing-lambda
+    varargLambda {} //~ K11011 vararg-trailing-lambda
+}
+
+## Diagnostics
+  (count: 7)
+K11002    KInvalidArgumentCount                'withDefault' expects a value for parameter 'a', but none was supplied. Add or remove arguments to match 'withDefault'.  13:5..13:18   "withDefault()"
+K11002    KInvalidArgumentCount                'withDefault' expects at most 2 arguments, but 3 were supplied. Add or remove arguments to match 'withDefault'.  14:5..14:25   "withDefault(1, 2, 3)"
+K11002    KInvalidArgumentCount                'withNonTrailingDefault' expects a value for parameter 'b', but none was supplied. Add or remove arguments to match 'withNonTrailingDefault'.  15:5..15:29   "withNonTrailingDefault()"
+K11002    KInvalidArgumentCount                'withVararg' expects a value for parameter 'a', but none was supplied. Add or remove arguments to match 'withVararg'.  16:5..16:17   "withVararg()"
+K11002    KInvalidArgumentCount                'nonTrailingVararg' expects a value for parameter 'tag', but none was supplied. Add or remove arguments to match 'nonTrailingVararg'.  17:5..17:28   "nonTrailingVararg(1, 2)"
+K11005    KArgumentPassedTwice                 Argument for parameter 'block' of 'trailingLambdaDup' is already assigned. Remove the duplicate argument.  18:35..18:37  "{}"
+K11011    KVarargOutsideParentheses            Vararg parameter 'blocks' of 'varargLambda' cannot receive a trailing lambda outside parentheses. Move the lambda inside '(...)'.  19:18..19:20  "{}"

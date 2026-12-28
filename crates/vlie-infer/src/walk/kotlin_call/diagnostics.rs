@@ -3,17 +3,18 @@
 
 //! Kotlin call shape and applicability diagnostics.
 
-use smol_str::SmolStr;
-use vlie_def::KotlinValueParam;
+use smol_str::{SmolStr, format_smolstr};
+use vlie_def::ArgumentMappingError;
 use vlie_hir::{ExprId, HirNode, each_child};
 use vlie_resolve::ResolvedName;
-use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
+use vlie_salsa::TypeId;
+use vlie_types::{InferTy, Type, TypeArg, TypeKind};
 
 use super::KotlinSelection;
+use super::mapping::{CandidateMapping, candidate_is_java, kt_parameters};
 use crate::context::InferenceContext;
 use crate::walk::candidate::Candidate;
-use crate::walk::overload::{arg_type, candidate_param_lists};
+use crate::walk::overload::arg_type;
 
 /// What a Kotlin call selects among its candidates.
 pub(in crate::walk) enum KotlinChoice<'a, 'db> {
@@ -120,66 +121,6 @@ pub(in crate::walk) fn report_kotlin_overload(
         ));
 }
 
-/// Arity information for a Kotlin call candidate: its declared parameter count,
-/// whether any parameter is `vararg`, which Kotlin allows in every position, and
-/// whether any parameter has a default value. `None` as for [`kt_parameters`].
-fn kt_candidate_arity_info<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<(usize, bool, bool)> {
-    let params = kt_parameters(ctx, candidate)?;
-    let is_vararg = params
-        .iter()
-        .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
-    let has_default = params.iter().any(|p| p.has_default());
-    Some((params.len(), is_vararg, has_default))
-}
-
-/// The parameters a source file declares for a call candidate, a class member
-/// or a top-level function; `None` for any other declaration.
-fn kt_parameters<'a, 'db>(
-    ctx: &'a InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<&'a [vlie_def::ParamItem]> {
-    use vlie_def::{Item, MemberItem};
-
-    let (owner, member_index) = match candidate {
-        // A top-level function is identified directly by (file, item index).
-        ResolvedName::TopLevelFn { file, item_index } => {
-            let tree = ctx.declarations(ctx.db.lookup_file(*file)?);
-            let Item::Function(f) = tree.items.get(*item_index as usize)? else {
-                return None;
-            };
-            return Some(&f.params);
-        }
-        ResolvedName::Member {
-            owner,
-            member_index,
-        }
-        | ResolvedName::Extension {
-            receiver: owner,
-            member_index,
-        } => (*owner, *member_index),
-        _ => return None,
-    };
-    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
-        return None;
-    };
-    let tree = ctx.declarations(ctx.db.lookup_file(file)?);
-    if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) {
-        let Item::Function(function) = tree.items.get(member_index as usize)? else {
-            return None;
-        };
-        return Some(&function.params);
-    }
-    let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db))?;
-    match class.members.get(member_index as usize)? {
-        MemberItem::Method(m) => Some(&m.params),
-        MemberItem::Constructor(c) => Some(&c.params),
-        _ => None,
-    }
-}
-
 /// The value-parameter `TypeRef`s of a fixed-arity (non-`vararg`) method or
 /// constructor on `owner` at `member_index`, covering both Kotlin source
 /// declarations (including top-level file facades) and binary class files.
@@ -220,405 +161,16 @@ pub(in crate::walk) fn fixed_value_param_refs<'db>(
     Some(params.iter().skip(receiver).cloned().collect())
 }
 
-/// How many arguments a call must give the function `name` of a source file,
-/// those its parameters with default values and its `vararg` leave out.
-/// `None` for a declaration whose parameters no source file writes.
-pub(in crate::walk) fn required_parameters<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<usize> {
-    let params = kt_parameters(ctx, name)?;
-    Some(
-        params
-            .iter()
-            .filter(|p| !p.has_default() && !p.modifiers.contains(vlie_def::Modifiers::VARARG))
-            .count(),
-    )
-}
-
-/// K11002: a Kotlin call whose fixed-arity, positional shape does not match its
-/// callee's parameter count. Deliberately conservative — the check is **skipped**
-/// whenever any candidate has a `vararg` or a defaulted parameter (both make
-/// `arg_count != param_count` legal), and when no candidate exposes a parameter list
-/// (e.g. a top-level function). Named arguments and trailing lambdas do not affect
-/// the count, so they stay silent. Type mismatches are not diagnosed here. Kotlin-only.
-pub(in crate::walk) fn diagnose_kt_arity<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
-    candidates: &[ResolvedName<'db>],
-    arg_len: usize,
-) -> bool {
-    if crate::walk::flow::is_java(ctx) {
-        return false;
-    }
-    let infos: Vec<(usize, bool, bool)> = candidates
-        .iter()
-        .filter_map(|c| kt_candidate_arity_info(ctx, c))
-        .collect();
-    // No parameter list resolved (e.g. a top-level function) → do not guess.
-    if infos.is_empty() {
-        return false;
-    }
-    // A default or vararg parameter makes a differing argument count legal — skip the
-    // whole call rather than risk a false positive.
-    if infos
-        .iter()
-        .any(|(_, is_vararg, has_default)| *is_vararg || *has_default)
-    {
-        return false;
-    }
-    // Every candidate is fixed-arity; flag only when none matches the argument count.
-    if infos.iter().any(|(params, _, _)| *params == arg_len) {
-        return false;
-    }
-    let expected = infos[0].0;
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KInvalidArgumentCount,
-            ctx.expr_diagnostic_range(expr_id),
-            [
-                smol_str::SmolStr::new(method_name),
-                smol_str::SmolStr::new(expected.to_string()),
-                smol_str::SmolStr::new(arg_len.to_string()),
-            ],
-        ));
-    true
-}
-
-/// The parameter of `candidate` that each argument of the Kotlin call `call`
-/// goes to by its name and position ([`vlie_def::map_kotlin_call_args`]),
-/// `Some(None)` when they don't fit its parameters. `None` when those can't
-/// be read.
-pub(in crate::walk) fn kt_argument_mapping<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    candidate: &ResolvedName<'db>,
-    arg_names: &[Option<SmolStr>],
-    arg_len: usize,
-) -> Option<Option<Vec<Option<usize>>>> {
-    let params = kt_candidate_params(ctx, candidate)?;
-    let last_argument = crate::walk::call::last_argument_of(ctx, call);
-    Some(vlie_def::map_kotlin_call_args(
-        &params,
-        arg_len,
-        arg_names,
-        last_argument,
-    ))
-}
-
-/// The language of the source file that declares `candidate`; `None` for one
-/// no source file does.
-fn kt_candidate_language<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<vlie_common::Language> {
-    let file = match candidate {
-        ResolvedName::TopLevelFn { file, .. } => *file,
-        ResolvedName::Member { owner, .. }
-        | ResolvedName::Extension {
-            receiver: owner, ..
-        } => match owner.origin(ctx.db) {
-            DeclOrigin::Source(file) => file,
-            _ => return None,
-        },
-        _ => return None,
-    };
-    ctx.db.lookup_file(file).map(|sf| sf.language(ctx.db))
-}
-
-/// The value parameters of a Kotlin source function.
-pub(in crate::walk) fn kt_candidate_params<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<Vec<KotlinValueParam>> {
-    if crate::walk::call::is_local_function_declaration(ctx, candidate)
-        && let Some(InferTy::Resolved(ty)) =
-            crate::walk::call::declared_value_callee_type(ctx, candidate)
-        && let TypeKind::Function { params, .. } = ty.kind(ctx.db)
-    {
-        return match *candidate {
-            ResolvedName::Local(binding) => Some(crate::walk::call::local_function_parameters(
-                &ctx.bwsm,
-                binding,
-                params.len(),
-            )),
-            ResolvedName::Captured { owner, binding } => {
-                Some(crate::walk::call::local_function_parameters(
-                    &vlie_hir::function_body(ctx.db, owner),
-                    binding,
-                    params.len(),
-                ))
-            }
-            _ => None,
-        };
-    }
-    if let ResolvedName::Member {
-        owner,
-        member_index,
-    }
-    | ResolvedName::Extension {
-        receiver: owner,
-        member_index,
-    } = *candidate
-        && vlie_hir::is_local_or_anonymous(ctx.db, owner)
-    {
-        let members = vlie_hir::local_or_anon_members(ctx.db, owner)?;
-        let params = match members.get(member_index as usize)? {
-            vlie_def::MemberItem::Method(function) => &function.params,
-            vlie_def::MemberItem::Constructor(constructor) => &constructor.params,
-            _ => return None,
-        };
-        return Some(parameter_records(params));
-    }
-    if !kt_candidate_language(ctx, candidate)?.is_kotlin() {
-        return None;
-    }
-    Some(parameter_records(kt_parameters(ctx, candidate)?))
-}
-
-fn parameter_records(params: &[vlie_def::ParamItem]) -> Vec<KotlinValueParam> {
-    params
-        .iter()
-        .map(|param| KotlinValueParam {
-            name: SmolStr::new(param.name.as_str()),
-            has_default: param.has_default(),
-            is_vararg: param.modifiers.contains(vlie_def::Modifiers::VARARG),
-        })
-        .collect()
-}
-
-/// Whether `candidate` is declared in a Java source file — the case Kotlin
-/// disallows named arguments against (no reliably-preserved Kotlin parameter
-/// names).
-fn kt_candidate_is_java_source<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> bool {
-    kt_candidate_language(ctx, candidate) == Some(vlie_common::Language::Java)
-}
-
-/// K11004-K11007: Kotlin named-argument misuse — an unknown parameter name
-/// (K11004), a parameter bound twice (K11005), named arguments used against a
-/// target with no accessible Kotlin parameter names, e.g. a Java declaration
-/// (K11006), or a positional argument following a named one that is out of its
-/// parameter's position (K11007). Sound subset: the unknown-name/double-bind
-/// checks only run when exactly one candidate exposes Kotlin-declared,
-/// non-vararg parameter names — an ambiguous or vararg candidate set is left
-/// silent rather than risk a false positive — and the ordering check when every
-/// candidate whose names are known rejects the order. Kotlin-only. Returns
-/// whether a diagnostic fired.
-pub(in crate::walk) fn diagnose_kt_named_arguments<'db>(
-    ctx: &mut InferenceContext<'db>,
-    call: ExprId<'db>,
-    method_name: &str,
-    candidates: &[ResolvedName<'db>],
-    args: &[ExprId<'db>],
-    arg_names: &[Option<SmolStr>],
-) -> bool {
-    if crate::walk::flow::is_java(ctx) {
-        return false;
-    }
-    let Some(first_named) = arg_names.iter().position(Option::is_some) else {
-        return false;
-    };
-
-    // A lambda after the parentheses goes to the last parameter, whatever
-    // the arguments before it are.
-    let trailing = ctx.bwsm.source_map.trailing_lambda_calls.contains(&call);
-    let in_parentheses = args.len() - usize::from(trailing);
-
-    let named_candidates: Vec<Vec<KotlinValueParam>> = candidates
-        .iter()
-        .filter_map(|c| {
-            kt_candidate_params(ctx, c)
-                .or_else(|| crate::walk::extension::library_value_parameters(ctx, c))
-        })
-        .collect();
-
-    // A positional argument may follow named ones only while each of them
-    // stands in its own parameter's position.
-    let misplaced = |params: &Vec<KotlinValueParam>| {
-        let first_out_of_place =
-            arg_names[..in_parentheses]
-                .iter()
-                .enumerate()
-                .position(|(i, name)| {
-                    name.as_ref()
-                        .is_some_and(|n| params.get(i).map(|p| &p.name) != Some(n))
-                })?;
-        arg_names[first_out_of_place..in_parentheses]
-            .iter()
-            .position(Option::is_none)
-            .map(|after| first_out_of_place + after)
-    };
-    let first_misplaced = named_candidates
-        .iter()
-        .map(misplaced)
-        .collect::<Option<Vec<_>>>()
-        .and_then(|found| found.into_iter().min());
-    if let Some(idx) = first_misplaced {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KMixingNamedAndPositionalArguments,
-                ctx.expr_diagnostic_range(args[idx]),
-                [SmolStr::new(method_name)],
-            ));
-        return true;
-    }
-
-    if named_candidates.is_empty() {
-        if candidates
-            .iter()
-            .any(|c| kt_candidate_is_java_source(ctx, c))
-        {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::KNamedArgumentsNotAllowed,
-                    ctx.expr_diagnostic_range(args[first_named]),
-                    [SmolStr::new(method_name)],
-                ));
-            return true;
-        }
-        return false;
-    }
-    if named_candidates.len() != 1 {
-        return false;
-    }
-    let params = &named_candidates[0];
-    if params.iter().any(|param| param.is_vararg) {
-        return false;
-    }
-
-    let mut bound = vec![false; params.len()];
-    for (i, name) in arg_names.iter().enumerate() {
-        match name {
-            None => {
-                let slot = if i < in_parentheses {
-                    bound.get_mut(i)
-                } else {
-                    bound.last_mut()
-                };
-                if let Some(slot) = slot {
-                    *slot = true;
-                }
-            }
-            Some(n) => {
-                let Some(param_idx) = params.iter().position(|p| p.name == *n) else {
-                    ctx.in_progress
-                        .diagnostics
-                        .push(vlie_common::Diagnostic::with_args(
-                            vlie_common::DiagnosticKind::KUnknownNamedArgument,
-                            ctx.expr_diagnostic_range(args[i]),
-                            [SmolStr::new(n.as_str()), SmolStr::new(method_name)],
-                        ));
-                    return true;
-                };
-                match bound.get_mut(param_idx) {
-                    Some(slot) if !*slot => *slot = true,
-                    Some(_) => {
-                        ctx.in_progress
-                            .diagnostics
-                            .push(vlie_common::Diagnostic::with_args(
-                                vlie_common::DiagnosticKind::KArgumentPassedTwice,
-                                ctx.expr_diagnostic_range(args[i]),
-                                [SmolStr::new(n.as_str()), SmolStr::new(method_name)],
-                            ));
-                        return true;
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-    false
-}
-
-/// K11008/K11009: Kotlin spread-argument shape errors — a `*`-spread targeting a
-/// non-vararg parameter slot (K11008), or a `*`-spread of a nullable array
-/// (K11009). Sound subset: only diagnosed against a single resolvable candidate —
-/// with several candidates, which parameter a spread targets can't be soundly
-/// determined. Kotlin-only. Returns whether a diagnostic fired.
-pub(in crate::walk) fn diagnose_kt_spread_errors<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    candidates: &[ResolvedName<'db>],
-    args: &[ExprId<'db>],
-    is_implicit_self: bool,
-) -> bool {
-    if crate::walk::flow::is_java(ctx) {
-        return false;
-    }
-    let spread_positions: Vec<usize> = args
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| matches!(&ctx.bwsm.body.exprs[**a], vlie_hir::Expr::Spread(_)))
-        .map(|(i, _)| i)
-        .collect();
-    if spread_positions.is_empty() {
-        return false;
-    }
-
-    let lists = candidate_param_lists(ctx, candidates, is_implicit_self, None);
-    if lists.len() != 1 {
-        return false;
-    }
-    let declaration = &lists[0];
-    let mapping = kt_candidate_params(ctx, &declaration.name)
-        .or_else(|| super::classpath_parameters(ctx, &declaration.name))
-        .and_then(|params| {
-            vlie_def::map_kotlin_call_args(
-                &params,
-                args.len(),
-                &crate::walk::call::call_arg_names(ctx, expr_id),
-                crate::walk::call::last_argument_of(ctx, expr_id),
-            )
-        });
-    let is_vararg_position = |i| {
-        mapping.as_ref().map_or_else(
-            || declaration.varargs && i >= declaration.fixed_arity(),
-            |mapping| mapping.get(i).is_some_and(Option::is_none),
-        )
-    };
-
-    for i in spread_positions {
-        let vlie_hir::Expr::Spread(inner) = &ctx.bwsm.body.exprs[args[i]] else {
-            unreachable!("filtered to Expr::Spread above");
-        };
-        let inner = *inner;
-        if !is_vararg_position(i) {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::new(
-                    vlie_common::DiagnosticKind::KNonVarargSpread,
-                    ctx.expr_diagnostic_range(args[i]),
-                ));
-            return true;
-        }
-        let inner_ty = ctx.expr_ty(inner);
-        if let InferTy::Resolved(t) = inner_ty
-            && t.nullability(ctx.db) == Nullability::Nullable
-        {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::new(
-                    vlie_common::DiagnosticKind::KSpreadOfNullableArray,
-                    ctx.expr_diagnostic_range(inner),
-                ));
-            return true;
-        }
-    }
-    false
-}
-
-/// K11003: a Kotlin call with arity-compatible candidates but no applicable
-/// candidate. A single generic arity match belongs to generic inference.
-/// Arity mismatches are diagnosed first by K11002. Returns whether a
-/// diagnostic fired.
-pub(in crate::walk) fn diagnose_kt_inapplicable_candidate<'db>(
+/// K11002–K11009: report Kotlin call-application diagnostics directly from
+/// [`KotlinSelection`]'s argument-mapping and applicability outcomes.
+///
+/// When at least one candidate accepted the call's argument mapping (arity,
+/// names, ordering, spreads) and failed only on argument types, reports
+/// `K11003` (deferring to generic inference when a single mapped generic
+/// candidate matched). Otherwise reports the mapping diagnostic (`K11007`,
+/// `K11006`, `K11004`, `K11005`, `K11008`, `K11009`, `K11002`, or `K11003`
+/// when overloaded candidates disagree on mapping failures).
+pub(in crate::walk) fn diagnose_kt_call_application<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
@@ -629,29 +181,429 @@ pub(in crate::walk) fn diagnose_kt_inapplicable_candidate<'db>(
     if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
         return false;
     }
-    let mut arity_matches = selection
-        .candidates()
-        .filter(|candidate| candidate.takes_arity(arg_tys.len()));
-    let Some(first) = arity_matches.next() else {
+    let entries = selection.entries();
+    if entries.is_empty() {
+        return false;
+    }
+
+    let mut mapped = entries.iter().filter(|c| {
+        matches!(
+            c.mapping,
+            CandidateMapping::Mapped | CandidateMapping::Unmapped
+        )
+    });
+    if let Some(first) = mapped.next() {
+        // Generic inference owns the failure when one generic candidate takes
+        // the mapped arguments. Siblings rejected by argument mapping cannot
+        // take part in this check.
+        if first.signature.is_generic() && mapped.next().is_none() {
+            return false;
+        }
+        if !kt_arguments_are_judged(ctx, args, arg_tys) {
+            return false;
+        }
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KInapplicableCandidate,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(method_name)],
+            ));
+        return true;
+    }
+
+    diagnose_kt_mapping_errors(ctx, expr_id, method_name, selection, args, arg_tys)
+}
+
+/// Report `K11006` when receiver member lookup refused Java member(s) due to
+/// named arguments and the subsequent extension lookup found no applicable or
+/// mapping-compatible Kotlin candidate.
+pub(in crate::walk) fn diagnose_refused_java_named_arguments<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    selection: &KotlinSelection<'db>,
+    args: &[ExprId<'db>],
+) -> bool {
+    if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
+        return false;
+    }
+    if selection.entries().iter().any(|c| {
+        matches!(
+            c.mapping,
+            CandidateMapping::Mapped | CandidateMapping::Unmapped
+        )
+    }) {
+        return false;
+    }
+    let Some(refused) = ctx.in_progress.refused_call_candidates.get(&expr_id) else {
         return false;
     };
-    // Generic inference owns the failure when one generic candidate takes
-    // the argument count. Siblings of other arities cannot take part in
-    // this check, even when explicit type arguments specialize them all.
-    if first.is_generic() && arity_matches.next().is_none() {
+    if !refused.iter().any(|name| candidate_is_java(ctx, name)) {
         return false;
     }
-    if !kt_arguments_are_judged(ctx, args, arg_tys) {
+    let arg_names = crate::walk::call::call_arg_names(ctx, expr_id);
+    let Some(arg_index) = arg_names.iter().position(Option::is_some) else {
         return false;
-    }
+    };
+    let Some(&arg) = args.get(arg_index) else {
+        return false;
+    };
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KInapplicableCandidate,
-            ctx.expr_diagnostic_range(expr_id),
+            vlie_common::DiagnosticKind::KNamedArgumentsNotAllowed,
+            ctx.expr_diagnostic_range(arg),
             [SmolStr::new(method_name)],
         ));
     true
+}
+
+/// Report Kotlin argument-mapping diagnostics (`K11002`, `K11004`–`K11009`,
+/// and `K11003` for non-array spreads or mixed overload mapping failures)
+/// from [`KotlinSelection`] when no candidate accepted the call's argument
+/// shape. Used by scope-resolved, direct-receiver, and constructor calls.
+pub(in crate::walk) fn diagnose_kt_mapping_errors<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    selection: &KotlinSelection<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> bool {
+    if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
+        return false;
+    }
+    let entries = selection.entries();
+    if entries.is_empty()
+        || entries.iter().any(|c| {
+            matches!(
+                c.mapping,
+                CandidateMapping::Mapped | CandidateMapping::Unmapped
+            )
+        })
+    {
+        return false;
+    }
+
+    // 1. K11007: positional argument after a reordered named argument.
+    let mixing_indices: Vec<usize> = entries
+        .iter()
+        .filter_map(|c| match c.mapping {
+            CandidateMapping::ShapeError(ArgumentMappingError::MixingNamedAndPositional {
+                arg_index,
+            }) => Some(arg_index),
+            _ => None,
+        })
+        .collect();
+    if !mixing_indices.is_empty()
+        && entries.iter().all(|c| {
+            matches!(
+                c.mapping,
+                CandidateMapping::ShapeError(
+                    ArgumentMappingError::MixingNamedAndPositional { .. }
+                        | ArgumentMappingError::UnknownNamedArgument { .. }
+                )
+            )
+        })
+        && let Some(&idx) = mixing_indices.iter().min()
+        && let Some(&arg) = args.get(idx)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KMixingNamedAndPositionalArguments,
+                ctx.expr_diagnostic_range(arg),
+                [SmolStr::new(method_name)],
+            ));
+        return true;
+    }
+
+    // 2. K11006: named arguments passed to a Java (source or bytecode) callee
+    // when no candidate in the selection accepted the call's argument mapping.
+    if let Some(arg_index) = entries.iter().find_map(|c| match c.mapping {
+        CandidateMapping::NamedArgumentsNotAllowed { arg_index } => Some(arg_index),
+        _ => None,
+    }) && let Some(&arg) = args.get(arg_index)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KNamedArgumentsNotAllowed,
+                ctx.expr_diagnostic_range(arg),
+                [SmolStr::new(method_name)],
+            ));
+        return true;
+    }
+
+    // 3. K11004 / K11005: unknown named argument or parameter passed twice.
+    if let [only] = entries {
+        match &only.mapping {
+            CandidateMapping::ShapeError(ArgumentMappingError::UnknownNamedArgument {
+                arg_index,
+                name,
+            }) if args.get(*arg_index).is_some() => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KUnknownNamedArgument,
+                        ctx.expr_diagnostic_range(args[*arg_index]),
+                        [name.clone(), SmolStr::new(method_name)],
+                    ));
+                return true;
+            }
+            CandidateMapping::ShapeError(
+                ArgumentMappingError::ArgumentPassedTwice { arg_index, name }
+                | ArgumentMappingError::TrailingLambdaAlreadyBound { arg_index, name },
+            ) if args.get(*arg_index).is_some() => {
+                ctx.in_progress
+                    .diagnostics
+                    .push(vlie_common::Diagnostic::with_args(
+                        vlie_common::DiagnosticKind::KArgumentPassedTwice,
+                        ctx.expr_diagnostic_range(args[*arg_index]),
+                        [name.clone(), SmolStr::new(method_name)],
+                    ));
+                return true;
+            }
+            _ => {}
+        }
+    } else {
+        if let Some((arg_index, name)) = entries.first().and_then(|c| match &c.mapping {
+            CandidateMapping::ShapeError(ArgumentMappingError::UnknownNamedArgument {
+                arg_index,
+                name,
+            }) => Some((*arg_index, name.clone())),
+            _ => None,
+        }) && entries.iter().all(|c| {
+            matches!(
+                &c.mapping,
+                CandidateMapping::ShapeError(ArgumentMappingError::UnknownNamedArgument {
+                    arg_index: i,
+                    name: n,
+                }) if *i == arg_index && *n == name
+            )
+        }) && let Some(&arg) = args.get(arg_index)
+        {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KUnknownNamedArgument,
+                    ctx.expr_diagnostic_range(arg),
+                    [name, SmolStr::new(method_name)],
+                ));
+            return true;
+        }
+        if let Some((arg_index, name)) = entries.first().and_then(|c| match &c.mapping {
+            CandidateMapping::ShapeError(
+                ArgumentMappingError::ArgumentPassedTwice { arg_index, name }
+                | ArgumentMappingError::TrailingLambdaAlreadyBound { arg_index, name },
+            ) => Some((*arg_index, name.clone())),
+            _ => None,
+        }) && entries.iter().all(|c| {
+            matches!(
+                &c.mapping,
+                CandidateMapping::ShapeError(
+                    ArgumentMappingError::ArgumentPassedTwice {
+                        arg_index: i,
+                        name: n,
+                    }
+                    | ArgumentMappingError::TrailingLambdaAlreadyBound {
+                        arg_index: i,
+                        name: n,
+                    }
+                ) if *i == arg_index && *n == name
+            )
+        }) && let Some(&arg) = args.get(arg_index)
+        {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KArgumentPassedTwice,
+                    ctx.expr_diagnostic_range(arg),
+                    [name, SmolStr::new(method_name)],
+                ));
+            return true;
+        }
+    }
+
+    // 4. K11008 / K11009: non-vararg spread or spread of a nullable array.
+    let no_vararg_candidate = entries.iter().all(|c| c.vararg_index.is_none());
+    if let Some(arg_index) = entries.iter().find_map(|c| match c.mapping {
+        CandidateMapping::NonVarargSpread { arg_index } => Some(arg_index),
+        _ => None,
+    }) && (entries.len() == 1
+        || no_vararg_candidate
+        || entries
+            .iter()
+            .all(|c| matches!(c.mapping, CandidateMapping::NonVarargSpread { .. })))
+        && let Some(&arg) = args.get(arg_index)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::new(
+                vlie_common::DiagnosticKind::KNonVarargSpread,
+                ctx.expr_diagnostic_range(arg),
+            ));
+        return true;
+    }
+
+    if let Some(arg_index) = entries.iter().find_map(|c| match c.mapping {
+        CandidateMapping::SpreadOfNullableArray { arg_index } => Some(arg_index),
+        _ => None,
+    }) && (entries.len() == 1
+        || entries
+            .iter()
+            .all(|c| matches!(c.mapping, CandidateMapping::SpreadOfNullableArray { .. })))
+        && let Some(&arg) = args.get(arg_index)
+        && let vlie_hir::Expr::Spread(inner) = ctx.bwsm.body.exprs[arg]
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::new(
+                vlie_common::DiagnosticKind::KSpreadOfNullableArray,
+                ctx.expr_diagnostic_range(inner),
+            ));
+        return true;
+    }
+
+    // 5. K11011: trailing lambda outside parentheses targeting a `vararg`
+    // parameter (`VARARG_OUTSIDE_PARENTHESES`).
+    if let Some((arg_index, name)) = entries.first().and_then(|c| match &c.mapping {
+        CandidateMapping::ShapeError(ArgumentMappingError::VarargOutsideParentheses {
+            arg_index,
+            name,
+        }) => Some((*arg_index, name.clone())),
+        _ => None,
+    }) && entries.iter().all(|c| {
+        matches!(
+            &c.mapping,
+            CandidateMapping::ShapeError(ArgumentMappingError::VarargOutsideParentheses {
+                arg_index: i,
+                ..
+            }) if *i == arg_index
+        )
+    }) && let Some(&arg) = args.get(arg_index)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KVarargOutsideParentheses,
+                ctx.expr_diagnostic_range(arg),
+                [name, SmolStr::new(method_name)],
+            ));
+        return true;
+    }
+
+    // 6. K11002: argument count violation (missing required parameter or too
+    // many arguments, including defaulted and vararg callees).
+    if entries.iter().all(|c| {
+        matches!(
+            c.mapping,
+            CandidateMapping::ShapeError(
+                ArgumentMappingError::TooManyArguments { .. }
+                    | ArgumentMappingError::NoValueForParameter { .. }
+            )
+        )
+    }) {
+        let (expected, supplied) = format_argument_count_parts(&entries[0], args.len());
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KInvalidArgumentCount,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(method_name), expected, supplied],
+            ));
+        return true;
+    }
+
+    // 7. K11003: spread of a non-array operand or mixed mapping failures
+    // across multiple overloads where every candidate failed for a known reason.
+    let all_decided = entries
+        .iter()
+        .all(|c| !matches!(c.mapping, CandidateMapping::UnmappedNamedArguments));
+    if all_decided && kt_arguments_are_judged(ctx, args, arg_tys) {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KInapplicableCandidate,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(method_name)],
+            ));
+        return true;
+    }
+
+    false
+}
+
+/// Format the `(expected, supplied)` clauses for `K11002` (`'{0}' expects {1},
+/// but {2} supplied`) from a `TooManyArguments` or `NoValueForParameter`
+/// mapping failure.
+fn format_argument_count_parts(
+    entry: &super::selection::KotlinCandidate<'_>,
+    supplied: usize,
+) -> (SmolStr, SmolStr) {
+    let was_were = if supplied == 1 { "was" } else { "were" };
+    let supplied_phrase = format_smolstr!("{supplied} {was_were}");
+    let plural = |n: usize| if n == 1 { "argument" } else { "arguments" };
+
+    let CandidateMapping::ShapeError(err) = &entry.mapping else {
+        let count = entry.signature.params.len();
+        return (
+            format_smolstr!("{count} {}", plural(count)),
+            supplied_phrase,
+        );
+    };
+    match err {
+        ArgumentMappingError::NoValueForParameter { name, .. } if !name.is_empty() => (
+            format_smolstr!("a value for parameter '{name}'"),
+            SmolStr::new_static("none was"),
+        ),
+        ArgumentMappingError::NoValueForParameter { .. } => {
+            let required = entry.parameters.as_ref().map_or_else(
+                || entry.signature.fixed_arity(),
+                |params| {
+                    params
+                        .iter()
+                        .filter(|p| !p.has_default && !p.is_vararg)
+                        .count()
+                },
+            );
+            let variable_arity = entry.signature.varargs
+                || entry
+                    .parameters
+                    .as_ref()
+                    .is_some_and(|params| params.iter().any(|p| p.has_default || p.is_vararg));
+            let expected = if variable_arity {
+                format_smolstr!("at least {required} {}", plural(required))
+            } else {
+                format_smolstr!("{required} {}", plural(required))
+            };
+            (expected, supplied_phrase)
+        }
+        ArgumentMappingError::TooManyArguments { .. } => {
+            let max = entry
+                .parameters
+                .as_ref()
+                .map_or(entry.signature.params.len(), Vec::len);
+            let has_default = entry
+                .parameters
+                .as_ref()
+                .is_some_and(|params| params.iter().any(|p| p.has_default));
+            let expected = if has_default {
+                format_smolstr!("at most {max} {}", plural(max))
+            } else {
+                format_smolstr!("{max} {}", plural(max))
+            };
+            (expected, supplied_phrase)
+        }
+        _ => {
+            let count = entry.signature.params.len();
+            (
+                format_smolstr!("{count} {}", plural(count)),
+                supplied_phrase,
+            )
+        }
+    }
 }
 
 /// Whether the types `arg_tys` of the Kotlin arguments `args` are known well

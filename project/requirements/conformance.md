@@ -428,6 +428,11 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/08-type-compatibility/ReceiverFunctionTypeInterchange.kt,
   tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/11-call-application/NamedAfterDefaultAndTrailingLambdaIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/NonTrailingVarargAndSpreadIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/LocalAndInvokeMappingIsClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that

@@ -239,13 +239,7 @@ pub(super) fn call_names<'db>(
         &|name| {
             receiver_matched.set(true);
             if let ResolvedName::Local(binding) = *name {
-                return super::call::local_extension_result(
-                    ctx,
-                    binding,
-                    call.expr_id,
-                    call.arg_tys,
-                )
-                .is_some();
+                return super::call::local_extension_result(ctx, binding, call).is_some();
             }
             if let Some(candidate) = candidate(ctx, call.expr_id, name) {
                 return super::bare_call::takes_arguments(ctx, call, candidate);
@@ -275,8 +269,7 @@ pub(super) fn type_extension_call<'db>(
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
     let names = call_names(ctx, call, receiver, ArityFallback::Refused);
     if let [name @ ResolvedName::Local(binding)] = &names[..] {
-        let result =
-            super::call::local_extension_result(ctx, *binding, call.expr_id, call.arg_tys)?;
+        let result = super::call::local_extension_result(ctx, *binding, call)?;
         return Some((name.clone(), InferTy::Resolved(result)));
     }
     let type_args = super::overload::explicit_type_arg_types(
@@ -286,16 +279,7 @@ pub(super) fn type_extension_call<'db>(
     );
     let candidates = names
         .iter()
-        .filter_map(|name| {
-            let mut candidate = candidate(ctx, call.expr_id, name)?;
-            super::kotlin_call::apply_argument_mapping(
-                ctx,
-                &mut candidate,
-                call.expr_id,
-                call.args,
-            );
-            Some(candidate)
-        })
+        .filter_map(|name| candidate(ctx, call.expr_id, name))
         .collect();
     let selection = KotlinSelection::of_candidates(
         ctx,
@@ -324,7 +308,7 @@ pub(super) fn type_extension_call<'db>(
         super::call::check_self_recursion(ctx, call.expr_id, &function);
     }
     if let ResolvedName::Local(binding) = function {
-        let result = super::call::local_extension_result(ctx, binding, call.expr_id, call.arg_tys)?;
+        let result = super::call::local_extension_result(ctx, binding, call)?;
         return Some((function, InferTy::Resolved(result)));
     }
 
@@ -339,6 +323,7 @@ pub(super) fn type_extension_call<'db>(
         &Some(InferTy::Resolved(receiver)),
         Some(receiver),
         &function,
+        Some(selected.clone()),
         call.arg_tys,
         call.args,
         call.type_args,
@@ -590,7 +575,7 @@ fn callable_applicable<'db>(
                     member_index: member.index,
                 },
             };
-            let mut cand = if let Some(recv_ty) = receiver {
+            let cand = if let Some(recv_ty) = receiver {
                 let Some(ext) = Candidate::extension_function(ctx, &fn_name) else {
                     return false;
                 };
@@ -607,7 +592,6 @@ fn callable_applicable<'db>(
                 };
                 cand
             };
-            super::kotlin_call::apply_argument_mapping(ctx, &mut cand, call, args);
             let selection = KotlinSelection::of_candidates(
                 ctx,
                 vec![cand],
