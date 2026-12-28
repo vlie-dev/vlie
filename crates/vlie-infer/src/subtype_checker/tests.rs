@@ -1128,8 +1128,14 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
     // 9.8); Kotlin only to a `fun interface` or a Java interface, as kotlinc
     // rejects `val p: Plain = { }` for a Kotlin `interface Plain`.
     let mut db = TestDb::new();
-    let (_sf, kotlin) =
-        db.add_kotlin("interface Plain { fun run() }\nfun interface Task { fun run() }");
+    let (_sf, kotlin) = db.add_kotlin(
+        "interface Plain { fun run() }\n\
+         fun interface Task { fun run() }\n\
+         interface InheritedPlain : Plain\n\
+         fun interface InheritedTask : Plain\n\
+         interface PlainJavaBacked : Job\n\
+         fun interface JavaBackedTask : Job",
+    );
     let (_sf, java) = db.add_java("interface Job { void run(); }");
     db.seal_workspace();
     let target = |file, name| {
@@ -1155,15 +1161,162 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
         (kotlin, "Plain", SamRule::Kotlin, false),
         (kotlin, "Task", SamRule::Java, true),
         (kotlin, "Task", SamRule::Kotlin, true),
+        (kotlin, "InheritedPlain", SamRule::Java, true),
+        (kotlin, "InheritedPlain", SamRule::Kotlin, false),
+        (kotlin, "InheritedTask", SamRule::Kotlin, true),
+        (kotlin, "PlainJavaBacked", SamRule::Java, true),
+        (kotlin, "PlainJavaBacked", SamRule::Kotlin, false),
+        (kotlin, "JavaBackedTask", SamRule::Kotlin, true),
         (java, "Job", SamRule::Java, true),
         (java, "Job", SamRule::Kotlin, true),
     ];
     for (file, name, rule, converts) in cases {
         let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL).with_sam_rule(rule);
+        let ty = target(file, name);
+        let TypeKind::Applied { base, .. } = ty.kind(db.db()) else {
+            panic!("expected applied target");
+        };
+        let decl = vlie_def::type_decl_in(db.db(), ClassViewKey::POOL, *base);
         assert_eq!(
-            chk.is_assignable(lambda, target(file, name)),
+            chk.is_assignable(lambda, ty),
             converts,
-            "target: {name}, rule: {rule:?}"
+            "target: {name}, rule: {rule:?}, kind: {:?}, interfaces: {:?}, superclass: {:?}, shape: {:?}",
+            decl.kind(db.db()),
+            decl.interfaces(db.db()),
+            decl.superclass(db.db()),
+            functional_shape(db.db(), ClassViewKey::POOL, *base, rule),
+        );
+    }
+}
+
+#[test]
+fn sam_shape_counts_mixed_language_primitive_overrides() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Integer {}");
+    let (_, java) = db.add_java(
+        "interface IntOp { int apply(int x); }\n\
+         interface BoxedOp { Integer apply(Integer x); }\n\
+         interface ArrayOp { int apply(int[] x); }\n\
+         interface Both { int apply(int x); Integer apply(Integer x); }",
+    );
+    let (_, kotlin) = db.add_kotlin(
+        "fun interface KInt : IntOp { override fun apply(x: Int): Int }\n\
+         fun interface KBox : BoxedOp { override fun apply(x: Int?): Int? }\n\
+         fun interface KNonNullBox : BoxedOp { override fun apply(x: Int): Int }\n\
+         fun interface KArray : ArrayOp { override fun apply(x: IntArray): Int }\n\
+         fun interface KBoth : Both { override fun apply(x: Int): Int }\n\
+         interface KBase { fun apply(x: Int): Int }\n\
+         fun interface Mixed : KBase, BoxedOp",
+    );
+    db.seal_workspace();
+    let id = |file, name| {
+        TypeId::new(
+            db.db(),
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &[name]),
+        )
+    };
+    for (name, expected) in [
+        ("KInt", "Int"),
+        ("KBox", "java.lang.Integer"),
+        ("KNonNullBox", "Int"),
+        ("KArray", "Int[]"),
+        ("KBoth", "Int"),
+    ] {
+        let owner = id(kotlin, name);
+        assert_eq!(
+            crate::member_parameters::erased_parameter_names(
+                db.db(),
+                ClassViewKey::POOL,
+                owner,
+                owner,
+                0
+            ),
+            Some(Box::from([expected.to_owned()])),
+            "erasure of {name}"
+        );
+        assert!(
+            matches!(
+                functional_shape(db.db(), ClassViewKey::POOL, owner, SamRule::Kotlin),
+                Some(FunctionalShape::Functional { .. })
+            ),
+            "{name}"
+        );
+    }
+    for (name, nullable, expected) in [
+        ("Int", Nullability::NotNull, "Int"),
+        ("Int", Nullability::Nullable, "java.lang.Integer"),
+        ("IntArray", Nullability::NotNull, "Int[]"),
+        ("IntArray", Nullability::Nullable, "Int[]"),
+    ] {
+        let ty =
+            crate::kotlin_view::kotlin_class(db.db(), ClassViewKey::POOL, name, Box::default())
+                .unwrap();
+        let ty = Type::new(db.db(), ty.kind(db.db()).clone(), nullable);
+        assert_eq!(
+            crate::parameter_erasure_name(db.db(), ClassViewKey::POOL, ty),
+            Some(expected.to_owned())
+        );
+    }
+    for owner in [id(java, "Both"), id(kotlin, "Mixed")] {
+        assert_eq!(
+            functional_shape(db.db(), ClassViewKey::POOL, owner, SamRule::Kotlin),
+            Some(FunctionalShape::SeveralAbstracts)
+        );
+    }
+}
+
+#[test]
+fn sam_shape_preserves_nullable_and_definitely_non_null_parameter_erasures() {
+    let mut db = TestDb::new();
+    db.add_kotlin("package kotlin\nopen class Any\nclass Int");
+    db.add_java("package java.lang; public class Integer {}");
+    let (_, file) = db.add_kotlin(
+        "interface NullableGen<T> { fun take(x: T?) }\n\
+         fun interface NullableSub : NullableGen<Int> { override fun take(x: Int?) }\n\
+         interface DnnGen<T> { fun take(x: T & Any) }\n\
+         fun interface DnnSub : DnnGen<Int?> { override fun take(x: Int) }\n\
+         interface PlainGen<T> { fun take(x: T) }\n\
+         fun interface PlainSub : PlainGen<Int?> { override fun take(x: Int?) }\n\
+         typealias MaybeInt = Int?\n\
+         interface AliasBase { fun take(x: MaybeInt) }\n\
+         fun interface AliasSub : AliasBase { override fun take(x: Int?) }\n\
+         interface MethodBounds { fun <T : Int> nullable(x: T?); fun <T : Int?> dnn(x: T & Any) }",
+    );
+    db.seal_workspace();
+    let id = |name| {
+        TypeId::new(
+            db.db(),
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &[name]),
+        )
+    };
+    for (sub, base, expected) in [
+        ("NullableSub", "NullableGen", "java.lang.Integer"),
+        ("DnnSub", "DnnGen", "Int"),
+        ("PlainSub", "PlainGen", "java.lang.Integer"),
+        ("AliasSub", "AliasBase", "java.lang.Integer"),
+    ] {
+        let sub = id(sub);
+        let base = id(base);
+        for owner in [sub, base] {
+            assert_eq!(
+                crate::erased_parameter_names(db.db(), ClassViewKey::POOL, sub, owner, 0),
+                Some(Box::from([expected.to_owned()])),
+                "erasure of {:?}",
+                owner.fqn(db.db())
+            );
+        }
+        assert!(matches!(
+            functional_shape(db.db(), ClassViewKey::POOL, sub, SamRule::Kotlin),
+            Some(FunctionalShape::Functional { .. })
+        ));
+    }
+    let bounds = id("MethodBounds");
+    for (index, expected) in [(0, "java.lang.Integer"), (1, "Int")] {
+        assert_eq!(
+            crate::erased_parameter_names(db.db(), ClassViewKey::POOL, bounds, bounds, index),
+            Some(Box::from([expected.to_owned()]))
         );
     }
 }

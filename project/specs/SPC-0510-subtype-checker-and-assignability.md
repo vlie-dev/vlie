@@ -99,15 +99,30 @@ constraint solving and overload applicability policies live in
   `SamRule::of(language)` gives `Kotlin` for a Kotlin source or script
   and `Java` otherwise. `functional_shape` and `sam_arity` take the
   rule. `SamRule::Java` admits every `DeclKind::Interface` and
-  `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` admits a
-  `DeclKind::FunInterface`, an interface whose
-  `vlie_def::declaring_language` is Java (Java source, or a class file
-  without `@kotlin.Metadata`, sealed or not), an interface of unknown or
-  non-Kotlin origin, and Kotlin's function-type classes
-  `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`, which Kotlin
-  reads as function types. Any other Kotlin-declared interface has the
-  shape `FunctionalShape::NotFunInterface`. `is_functional_interface`
-  and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
+  `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` selects the
+  applicability rule using `vlie_def::declaring_language`. A Kotlin
+  target must have `DeclKind::FunInterface`
+  (`admits_kotlin_fun_interface`). A Java target (Java source, or a
+  class file without `@kotlin.Metadata`, sealed or not) is eligible as
+  an interface (`admits_java_sam`), as is a target of unknown or
+  non-Kotlin origin. The rules share abstract-method classification. The
+  first written supertype of a Kotlin source interface occupies the item
+  tree's superclass slot and contributes abstract methods when it
+  resolves to an interface. Member parameter erasure on the JVM maps a
+  Kotlin non-null primitive to its JVM primitive, a nullable primitive
+  to its boxed class, and a specialized array to the JVM primitive
+  array. Erasure preserves the substituted nullability of a type
+  variable, applies a nullable occurrence or definitely non-null
+  intersection to its argument or bound, and expands Kotlin aliases
+  before choosing the canonical name. A Kotlin declaration can also
+  override a Java platform wrapper parameter with its non-null primitive
+  type. That comparison applies to a declaration and the method it
+  overrides; distinct inherited JVM signatures remain distinct. Kotlin
+  also admits its function-type classes `kotlin.FunctionN` and
+  `kotlin.jvm.functions.FunctionN`, which Kotlin reads as function
+  types. Any other Kotlin-declared interface has the shape
+  `FunctionalShape::NotFunInterface`. `is_functional_interface` and the
+  `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
   `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets
   another. When deduplicating or filtering override-equivalent methods
   of the same name and arity across superinterfaces or declared
@@ -185,6 +200,7 @@ impl<'db> SubtypeChecker<'db> {
  pub fn strict(self) -> Self;
  pub fn with_sam_rule(self, rule: SamRule) -> Self;
 
+ pub fn kotlin_override_parameter_matches(&mut self, kotlin: Type<'db>, java: Type<'db>) -> bool;
  pub fn is_subtype(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool;
  pub fn is_subtype_or_primitive_widening(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool;
  pub fn is_assignable(&mut self, source: Type<'db>, target: Type<'db>) -> bool;

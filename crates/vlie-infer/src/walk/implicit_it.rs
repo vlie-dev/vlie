@@ -17,7 +17,7 @@ use vlie_types::{InferTy, InferVarFlavour, Type, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
 
-use super::functional::{Descriptor, descriptor};
+use super::functional::{Descriptor, target_descriptor};
 
 /// The implicit parameter that `it` names somewhere.
 #[derive(Copy, Clone)]
@@ -245,7 +245,9 @@ fn open_call<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Option<ExprId<'
 pub(super) fn is_no_target<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
     match ty.kind(ctx.db) {
         TypeKind::Primitive(_) | TypeKind::Array(_) | TypeKind::Unit => true,
-        TypeKind::Applied { .. } => matches!(descriptor(ty, ctx), Descriptor::NotFunctional(_)),
+        TypeKind::Applied { .. } => {
+            matches!(target_descriptor(ty, ctx), Descriptor::NotFunctional(_))
+        }
         TypeKind::TypeParam { owner, index } => {
             super::call::type_param_member_bounds(ctx, *owner, *index)
                 .into_iter()

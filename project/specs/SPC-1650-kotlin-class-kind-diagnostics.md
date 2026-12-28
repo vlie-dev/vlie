@@ -288,8 +288,11 @@ code.
     scope with inherited type arguments, distinguishes varargs and
     suspend functions, and treats function supertypes as `invoke`
     declarations. A nearer declaration replaces the inherited signature,
-    including an abstract override of a default. Overloads remain
-    distinct. The count excludes `equals(Any?)`, `hashCode()` and
+    including an abstract override of a default. A Kotlin override of a
+    Java source ancestor compares the Java parameters in the Kotlin
+    view, including mapped primitive and array types and flexible
+    platform nullability. Overloads and unrelated inherited declarations
+    remain distinct. The count excludes `equals(Any?)`, `hashCode()` and
     `toString()`. An unresolved signature or opaque supertype stops the
     check. A complete count other than one produces `K14007`.
   - Message:

@@ -71,13 +71,14 @@ Every descriptor in this theme has severity `Error` and carries
   (REQ-5951)
 - The assignability check takes Kotlin's SAM rule (`SamRule::Kotlin`,
   `SPC-0510`): a lambda or callable reference initializer converts to a
-  Kotlin `fun interface` or a Java interface with one abstract method,
-  and to no Kotlin interface declared without `fun`. For a Kotlin
+  Kotlin `fun interface` or a Java interface with one effective abstract
+  method, and to no Kotlin interface declared without `fun`, including
+  one that inherits its sole abstract method. For a Kotlin
   `interface Plain`, `val p: Plain = { }` reports a mismatch with actual
   `() -> Unit` and `val p: Plain = task::act` one with actual
-  `() -> Unit`, as kotlinc's `INITIALIZER_TYPE_MISMATCH` does. A lambda
-  written without a parameter list converts to an interface whose method
-  takes one parameter, so `val c: Check = { it.isEmpty() }` for a
+  `KFunction0<Unit>`, as kotlinc's `INITIALIZER_TYPE_MISMATCH` does. A
+  lambda written without a parameter list converts to an interface whose
+  method takes one parameter, so `val c: Check = { it.isEmpty() }` for a
   `fun interface Check` with one parameter is clean.
 - An implicitly typed lambda initializer,
   `val m: Measure = { value -> 1 }` for a Kotlin `interface Measure`

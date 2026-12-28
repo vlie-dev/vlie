@@ -162,9 +162,9 @@ return the property's type with receiver arguments substituted.
   `resolve_extension_in_body`.
 - **SAM conversion (`walk/func.rs`, `walk/functional.rs`)**: When a
   lambda or method reference targets a functional interface
-  (`descriptor` / `extract_sam_signature`), the lambda is typed as the
-  interface type, not as `TypeKind::Function` (`REQ-7922`). Case B
-  infers the body against the SAM parameter types. A Kotlin Case A
+  (`kotlin_descriptor` / `extract_sam_signature`), the lambda is typed
+  as the interface type, not as `TypeKind::Function` (`REQ-7922`). Case
+  B infers the body against the SAM parameter types. A Kotlin Case A
   lambda whose expected type is a functional interface
   (`kotlin_sam_target`) binds its written parameter types and records
   the interface type when the interface's method takes as many
@@ -188,10 +188,10 @@ return the property's type with receiver arguments substituted.
   (`sam_constructor_parameter`), at the type arguments the call writes,
   else at those of the interface type the call is expected to give. In
   both cases an unsolved SAM return type argument is refined from the
-  inferred body type via `refine_sam_return_type_arg`. `descriptor`
-  reads the interface with the body's `SamRule`
-  (`InferenceContext::sam_rule`, `SPC-0510`): a Kotlin lambda converts
-  to a Kotlin `fun interface`, to a Java single-abstract-method
+  inferred body type via `refine_sam_return_type_arg`.
+  `kotlin_descriptor` applies the target declaration's Kotlin
+  fun-interface or Java SAM eligibility rule (SPC-0550): a Kotlin lambda
+  converts to a Kotlin `fun interface`, to a Java single-abstract-method
   interface (`Runnable`, `Comparator`, sealed ones included), and
   through Kotlin's function-type classes
   (`kotlin.jvm.functions.Function1` in a Java signature), and to no
@@ -606,8 +606,8 @@ kotlin.jvm.functions.Function2<
 >
 ```
 
-- **CPS recognition (`walk/func.rs`, `walk/functional.rs`)**: For
-  non-Java calls, `functional::descriptor` invokes
+- **CPS recognition (`walk/func.rs`, `walk/functional.rs`)**: For Kotlin
+  calls, `functional::kotlin_descriptor` invokes
   `suspend_sam_signature`. When a parameter is
   `kotlin.jvm.functions.FunctionN` whose penultimate type argument is
   `kotlin.coroutines.Continuation<R>`, it strips the continuation and

@@ -126,7 +126,7 @@ pub struct ResolvedSignature<'db> {
 /// rules, or produces an incompatible delegating overload (`REQ-1440`).
 ///
 /// Uses `vlie_infer` erasure (`vlie_infer::erased_parameter_names` and
-/// `vlie_infer::parameter_erasure`) so generic erasure and vararg-vs-array
+/// `vlie_infer::parameter_erasure_name`) so generic erasure and vararg-vs-array
 /// clashes are refused before any edit.
 ///
 /// # Errors
@@ -436,41 +436,7 @@ fn erase_param_type<'db>(
     } else {
         base_ty
     };
-    erased_type_name(db, entry.view, ty)
-}
-
-/// Converts a semantic [`Type`] to its JVM erased canonical name via
-/// [`vlie_infer::parameter_erasure`].
-pub(crate) fn erased_type_name<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> Option<String> {
-    let erased = vlie_infer::parameter_erasure(db, view, ty)?;
-    canonical_erased_name(db, view, erased)
-}
-
-fn canonical_erased_name<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> Option<String> {
-    match ty.kind(db) {
-        TypeKind::Applied { base, .. } => {
-            let fqn = base.fqn(db);
-            let dotted: Vec<&str> = (!fqn.package.is_empty())
-                .then_some(fqn.package.as_str())
-                .into_iter()
-                .chain(fqn.class_path.iter().map(|s| s.as_str()))
-                .collect();
-            Some(vlie_def::jvm_mapped_name(&dotted.join("."), view.target_platform(db)).to_owned())
-        }
-        TypeKind::Array(element) => {
-            Some(format!("{}[]", canonical_erased_name(db, view, *element)?))
-        }
-        TypeKind::Primitive(p) => Some(format!("{p:?}")),
-        _ => None,
-    }
+    vlie_infer::parameter_erasure_name(db, entry.view, ty)
 }
 
 fn existing_erased_params<'db>(
@@ -496,7 +462,7 @@ fn existing_erased_params<'db>(
             if matches!(ty.kind(db), TypeKind::Error) {
                 None
             } else {
-                erased_type_name(db, view, ty)
+                vlie_infer::parameter_erasure_name(db, view, ty)
             }
         })
         .collect()
