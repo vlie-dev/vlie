@@ -170,6 +170,12 @@ its parsing reports no ignored daemon settings.
 | `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection              | Set on `db` (`set_diagnostics_configs`) in workspace order. Stages and delivery select the deepest containing folder, with the first folder as fallback for outside files (REQ-9944).                                                              |
 | `[analysis]` tuning    | Applies `jobs`, `memo_scale`, and `diet_trees`. In the daemon, `jobs` caps the call's batch-lane share (`SPC-0755`). | Uses `jobs` as the most workers a push batch or workspace pull runs, which run only the workers the background budget has free (`SPC-0260`). `idle.rs` applies `memo_scale` to memo capacities and `diet_trees` to the closed-file diet CST cache. |
 
+The `vlie check` column describes a run that analyzes source.
+`vlie check --list-groups` uses the same lookup and error handling, but
+reads only the configuration: it sets a `DiagnosticsConfig` on a
+database with no workspace, resolves each code through the resolver
+checks use (SPC-0250), and applies no `[analysis]` tuning or extension.
+
 `vlie fmt` (`crates/vlied/src/fmt.rs`) is a third consumer of the
 `[format]` tables only. It reads no `--config` and no `PROJECT_DIR`:
 each source file takes the nearest `.vlie.toml` found upward from the

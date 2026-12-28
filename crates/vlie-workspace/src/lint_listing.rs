@@ -172,5 +172,33 @@ mod tests {
             state(&listing.categories, theme, unused),
             ("hint", "[lint] severity = \"hint\"".to_owned())
         );
+
+        config
+            .lint
+            .categories
+            .insert(unused.category(), RuleSetting::Off);
+        let listing = lint_listing(&config);
+        assert_eq!(
+            state(&listing.categories, theme, unused),
+            ("off", format!("[lint.categories] {theme} = \"off\""))
+        );
+
+        config
+            .lint
+            .rules
+            .insert(unused.code().to_owned(), RuleSetting::Off);
+        let listing = lint_listing(&config);
+        assert_eq!(
+            state(&listing.groups, "unused", unused),
+            ("off", "[lint.rules] \"J50001\" = \"off\"".to_owned())
+        );
+
+        let mut config = Config::default();
+        config.lint.enabled = Some(false);
+        let listing = lint_listing(&config);
+        assert_eq!(
+            state(&listing.groups, "unused", unused),
+            ("off", "[lint] enabled = false".to_owned())
+        );
     }
 }

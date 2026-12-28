@@ -331,6 +331,10 @@ impl Overrides {
     }
 
     fn resolve_at(&self, kind: DiagnosticKind, base: Severity) -> Option<Severity> {
+        self.decide_at(kind, base).level
+    }
+
+    fn decide_at(&self, kind: DiagnosticKind, base: Severity) -> SeverityDecision {
         SeverityOverrides {
             disabled_rules: &self.disabled_rules,
             disabled_categories: &self.disabled_categories,
@@ -341,7 +345,7 @@ impl Overrides {
             lint_default_severity: self.lint_default_severity,
             lint_generated: self.lint_generated,
         }
-        .resolve_in(kind, base, self.origin)
+        .decide_in(kind, base, self.origin)
     }
 }
 
@@ -2010,4 +2014,72 @@ fn foreign_suppression_vocabularies_and_forms() {
     assert!(custom.matches_annotation(unused_local, "nullness"));
     assert!(!custom.matches_annotation(unused_local, "nullness:dereference"));
     assert!(!custom.matches_annotation(dead_store, "nullness"));
+}
+
+/// REQ-6227: the deciding group is the one whose setting gave the level, over
+/// groups of different and of the same specificity.
+#[test]
+fn the_deciding_tier_names_the_winning_group() {
+    let group = |name| DiagnosticGroup::parse(name).unwrap();
+    let cases = [
+        // The narrower group wins, whatever the levels.
+        (
+            DiagnosticKind::UnusedImport,
+            [("all-advisories", Some(Severity::Error)), ("unused", None)],
+            ("unused", None),
+        ),
+        (
+            DiagnosticKind::KUnusedImport,
+            [("unused", Some(Severity::Error)), ("kotlin/unused", None)],
+            ("kotlin/unused", None),
+        ),
+        (
+            DiagnosticKind::UncheckedOverrideReturn,
+            [
+                ("compiler-warnings", Some(Severity::Error)),
+                ("xlint:unchecked", Some(Severity::Hint)),
+            ],
+            ("xlint:unchecked", Some(Severity::Hint)),
+        ),
+        // Of one specificity, the more severe level wins and loses to none.
+        (
+            DiagnosticKind::UnusedImport,
+            [
+                ("java/unused", Some(Severity::Hint)),
+                ("java/advisories", Some(Severity::Warning)),
+            ],
+            ("java/advisories", Some(Severity::Warning)),
+        ),
+        (
+            DiagnosticKind::UnusedImport,
+            [
+                ("java/unused", None),
+                ("java/advisories", Some(Severity::Hint)),
+            ],
+            ("java/advisories", Some(Severity::Hint)),
+        ),
+        // Groups that agree: the first in group order.
+        (
+            DiagnosticKind::UnusedImport,
+            [
+                ("java/advisories", Some(Severity::Hint)),
+                ("java/unused", Some(Severity::Hint)),
+            ],
+            ("java/unused", Some(Severity::Hint)),
+        ),
+    ];
+    for (kind, settings, (winner, level)) in cases {
+        let mut overrides = Overrides::default();
+        for (name, setting) in settings {
+            overrides.group_overrides.insert(group(name), setting);
+        }
+        assert_eq!(
+            overrides.decide_at(kind, kind.default_severity()),
+            SeverityDecision {
+                level,
+                tier: DecidingTier::Group(group(winner)),
+            },
+            "{settings:?}"
+        );
+    }
 }

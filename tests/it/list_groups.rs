@@ -10,7 +10,7 @@ style = "off"
 unused = "off"
 
 [lint.categories]
-nullability = "off"
+unused-code = "hint"
 
 [lint.rules]
 "J50001" = "warning"
@@ -60,13 +60,26 @@ fn list_groups_shows_the_resolved_state_of_each_member() {
         .and_then(|sets| sets.iter().find(|set| set["name"] == "style"))
         .expect("the style group");
     assert_eq!(style["configured"], "off");
-    let off = "[lint.groups] \"unused\" = \"off\"";
     let on = "[lint.rules] \"J50001\" = \"warning\"";
     assert_eq!(
         state(&listing, "groups", "unused", "J50001"),
         ("warning", on)
     );
-    assert_eq!(state(&listing, "groups", "unused", "K50001"), ("off", off));
+    // A theme entry outranks the group's, and shows on the theme.
+    let by_theme = "[lint.categories] unused-code = \"hint\"";
+    assert_eq!(
+        state(&listing, "groups", "unused", "K50001"),
+        ("hint", by_theme)
+    );
+    assert_eq!(
+        state(&listing, "categories", "unused-code", "K50001"),
+        ("hint", by_theme)
+    );
+    let configured = listing["categories"]
+        .as_array()
+        .and_then(|sets| sets.iter().find(|set| set["name"] == "unused-code"))
+        .expect("the unused-code theme");
+    assert_eq!(configured["configured"], "hint");
     let theme = state(&listing, "categories", "unused-code", "J50001");
     assert_eq!(theme, ("warning", on));
 
@@ -78,9 +91,72 @@ fn list_groups_shows_the_resolved_state_of_each_member() {
         "[lint.categories]".to_owned(),
         "style = \"off\"".to_owned(),
         format!("  J50001  warning      {on}"),
-        format!("  K50001  off          {off}"),
+        "unused-code = \"hint\"".to_owned(),
+        format!("  K50001  hint         {by_theme}"),
     ] {
         assert!(text.lines().any(|printed| printed == line), "{line}");
+    }
+}
+
+/// The setting of `J50001` in the `unused` group of a successful run.
+fn unused_import_setting(output: &Output) -> String {
+    assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let listing: Value = serde_json::from_slice(&output.stdout).expect("one JSON document");
+    state(&listing, "groups", "unused", "J50001").1.to_owned()
+}
+
+/// REQ-6227: the listing reads `--config`, else the nearest `.vlie.toml` from
+/// `--project` upward, else the defaults.
+#[test]
+fn list_groups_reads_the_selected_configuration() {
+    let root = tempfile::tempdir().unwrap();
+    let nested = root.path().join("project/nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    let list = |args: &[&str]| -> Output {
+        crate::vlie_command()
+            .current_dir(root.path())
+            .args(["check", "--list-groups", "--format", "json"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let nested_project = ["--project", "project/nested"];
+
+    assert_eq!(unused_import_setting(&list(&nested_project)), "default");
+
+    std::fs::write(
+        root.path().join("project/.vlie.toml"),
+        "[lint]\nenabled = false\n",
+    )
+    .unwrap();
+    assert_eq!(
+        unused_import_setting(&list(&nested_project)),
+        "[lint] enabled = false"
+    );
+
+    std::fs::write(
+        root.path().join("other.toml"),
+        "[lint]\nseverity = \"error\"\n[lint.groups]\nstlye = \"off\"\n",
+    )
+    .unwrap();
+    let explicit = list(&["--project", "project/nested", "--config", "other.toml"]);
+    assert_eq!(
+        unused_import_setting(&explicit),
+        "[lint] severity = \"error\""
+    );
+    let stderr = String::from_utf8_lossy(&explicit.stderr);
+    assert!(
+        stderr.contains("unknown diagnostic group `stlye`"),
+        "{stderr}"
+    );
+
+    std::fs::write(root.path().join("broken.toml"), "[lint\n").unwrap();
+    for config in ["broken.toml", "absent.toml"] {
+        let failed = list(&["--config", config]);
+        assert_eq!(failed.status.code(), Some(2), "{failed:?}");
+        assert!(failed.stdout.is_empty(), "{failed:?}");
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(stderr.contains(config), "{stderr}");
     }
 }
 
