@@ -689,6 +689,8 @@ fall back gracefully when no convention matches.
   crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven.rs,
+  crates/vlie-project/src/sync/maven/compiler.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
   crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/nested.rs,

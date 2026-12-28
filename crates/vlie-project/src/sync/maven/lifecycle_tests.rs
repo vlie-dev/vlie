@@ -931,8 +931,16 @@ fn maven_sync_keeps_kotlin_test_kapt_roots_out_of_main_compilation() {
         std::fs::create_dir_all(root.join(rel)).unwrap();
     }
     std::fs::write(root.join("src/main/kotlin/MainKt.kt"), "class MainKt").unwrap();
-    std::fs::write(root.join("src/test/java/SampleTest.java"), "class SampleTest {}").unwrap();
-    std::fs::write(root.join("src/test/kotlin/SampleTestKt.kt"), "class SampleTestKt").unwrap();
+    std::fs::write(
+        root.join("src/test/java/SampleTest.java"),
+        "class SampleTest {}",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("src/test/kotlin/SampleTestKt.kt"),
+        "class SampleTestKt",
+    )
+    .unwrap();
 
     let main_jar = archive(&root, false);
     let test_jar = root.join("test-only.jar");

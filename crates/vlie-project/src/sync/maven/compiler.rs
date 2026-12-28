@@ -267,19 +267,25 @@ pub(super) fn parse_project_model(
     if let Some(plugin) = kotlin {
         let mut named = [Vec::new(), Vec::new()];
         for execution in plugin.descendants().filter(|n| n.has_tag_name("execution")) {
-            let test = execution
-                .descendants()
-                .filter(|n| n.has_tag_name("goal"))
-                .any(|g| g.text().is_some_and(|t| t.trim() == "test-compile"));
-            let dirs = execution
+            let (is_main, is_test) = kotlin_execution_roles(execution);
+            if !is_main && !is_test {
+                continue;
+            }
+            let dirs: Vec<String> = execution
                 .descendants()
                 .filter(|n| n.has_tag_name("sourceDirs"))
                 .flat_map(|n| n.children())
                 .filter_map(|n| n.text())
                 .map(str::trim)
                 .filter(|t| !t.is_empty())
-                .map(str::to_string);
-            named[usize::from(test)].extend(dirs);
+                .map(str::to_string)
+                .collect();
+            if is_main {
+                named[0].extend(dirs.iter().cloned());
+            }
+            if is_test {
+                named[1].extend(dirs);
+            }
         }
         for (index, (default, kind)) in [("src/main/kotlin", "source"), ("src/test/kotlin", "test")]
             .into_iter()
@@ -303,16 +309,16 @@ pub(super) fn parse_project_model(
                 } else {
                     module_root.join(dir)
                 };
-                let path = normalize_pom_path(&path.to_string_lossy())
-                    .to_string_lossy()
-                    .into_owned();
+                let normalized = normalize_pom_path(&path.to_string_lossy());
+                let generated = normalized.starts_with(&build_dir);
+                let path = normalized.to_string_lossy().into_owned();
                 let known = target
                     .iter()
                     .any(|r| r.path == path && r.language.as_deref() == Some("kotlin"));
                 if Path::new(&path).is_dir() && !known {
                     target.push(SourceRootConfig {
                         language: Some("kotlin".to_string()),
-                        ..source_root_config(&path, kind)
+                        ..source_root_config_impl(&path, kind, generated)
                     });
                 }
             }
@@ -646,6 +652,53 @@ pub(crate) fn drop_operands(args: Vec<String>) -> Vec<String> {
     kept
 }
 
+/// Classifies a `kotlin-maven-plugin` `<execution>` as contributing to main
+/// compilation, test compilation, both, or neither (such as utility goals like
+/// `help`).
+fn kotlin_execution_roles(execution: roxmltree::Node) -> (bool, bool) {
+    let mut main = false;
+    let mut test = false;
+    let mut saw_goal = false;
+    for goal in execution
+        .descendants()
+        .filter(|n| n.has_tag_name("goal"))
+        .filter_map(|g| g.text())
+        .map(str::trim)
+        .filter(|g| !g.is_empty())
+    {
+        saw_goal = true;
+        match goal {
+            "compile" | "kapt" | "js" | "js-no-stdlib" | "metadata" => main = true,
+            g if g.starts_with("test-") => test = true,
+            _ => {}
+        }
+    }
+    if !saw_goal {
+        let phase = execution
+            .children()
+            .find(|n| n.has_tag_name("phase"))
+            .and_then(|n| n.text())
+            .map(str::trim);
+        match phase {
+            Some(p) if p.contains("test") => test = true,
+            Some("generate-sources" | "process-sources" | "compile" | "process-classes") => {
+                main = true;
+            }
+            _ => {
+                let id = execution
+                    .children()
+                    .find(|n| n.has_tag_name("id"))
+                    .and_then(|n| n.text())
+                    .map(str::trim);
+                if id.is_some_and(|id| id.starts_with("test-") || id.starts_with("default-test")) {
+                    test = true;
+                }
+            }
+        }
+    }
+    (main, test)
+}
+
 fn bound_goals(build: roxmltree::Node) -> Vec<String> {
     build
         .children()
@@ -816,14 +869,13 @@ mod tests {
             );
         }
         assert!(
-            main.iter()
-                .any(|r| r.path == path_of("src/main/java") && r.language.as_deref() == Some("java"))
+            main.iter().any(
+                |r| r.path == path_of("src/main/java") && r.language.as_deref() == Some("java")
+            )
         );
-        assert!(
-            main.iter().any(|r| {
-                r.path == path_of("src/main/kotlin") && r.language.as_deref() == Some("kotlin")
-            })
-        );
+        assert!(main.iter().any(|r| {
+            r.path == path_of("src/main/kotlin") && r.language.as_deref() == Some("kotlin")
+        }));
         for expected_test in [
             "src/test/java",
             "src/test/kotlin",
@@ -832,11 +884,117 @@ mod tests {
         ] {
             let expected = path_of(expected_test);
             assert!(
-                test.iter()
-                    .any(|r| r.path == expected && r.kind == "test"),
+                test.iter().any(|r| r.path == expected && r.kind == "test"),
                 "expected test root {expected_test} in test_roots: {test:?}"
             );
         }
+    }
+
+    #[test]
+    fn kotlin_execution_roles_classify_siblings_generated_and_explicit_main_roots() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let module = tmp.path();
+        for dir in [
+            "src/main/java",
+            "src/main/kotlin",
+            "src/shared/kotlin",
+            "src/test/java",
+            "src/test/kotlin",
+            "src/test/js-kotlin",
+            "src/help-only",
+            "target/generated-sources/kapt/main",
+            "target/generated-test-sources/kapt/test",
+        ] {
+            std::fs::create_dir_all(module.join(dir)).unwrap();
+        }
+        let xml = format!(
+            r#"<project><build>
+                <directory>{0}/target</directory>
+                <sourceDirectory>{0}/src/main/java</sourceDirectory>
+                <testSourceDirectory>{0}/src/test/java</testSourceDirectory>
+                <plugins>
+                  <plugin><artifactId>maven-compiler-plugin</artifactId><executions>
+                    <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>
+                    <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>
+                  </executions></plugin>
+                  <plugin><artifactId>kotlin-maven-plugin</artifactId><executions>
+                    <execution><id>compile</id><goals><goal>compile</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/main/kotlin</sourceDir>
+                        <sourceDir>{0}/src/shared/kotlin</sourceDir>
+                        <sourceDir>{0}/target/generated-sources/kapt/main</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                    <execution><id>test-js</id><goals><goal>test-js</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/test/js-kotlin</sourceDir>
+                        <sourceDir>{0}/target/generated-test-sources/kapt/test</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                    <execution><id>help</id><goals><goal>help</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/help-only</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                    <execution><id>test-compile</id><goals><goal>test-compile</goal></goals>
+                      <configuration><sourceDirs>
+                        <sourceDir>{0}/src/test/kotlin</sourceDir>
+                      </sourceDirs></configuration>
+                    </execution>
+                  </executions></plugin>
+                </plugins>
+              </build></project>"#,
+            module.display()
+        );
+        let (main, test, _) = parse_effective_pom_model(&xml, module).unwrap();
+        let path_of = |rel: &str| {
+            normalize_pom_path(&module.join(rel).to_string_lossy())
+                .to_string_lossy()
+                .into_owned()
+        };
+
+        // Utility `help` and sibling `test-js` executions never leak into main.
+        for forbidden in [
+            "src/test/js-kotlin",
+            "src/help-only",
+            "target/generated-test-sources/kapt/test",
+        ] {
+            let expected = path_of(forbidden);
+            assert!(
+                !main.iter().any(|r| r.path == expected),
+                "{forbidden} must not enter main_roots: {main:?}"
+            );
+        }
+        assert!(
+            !test.iter().any(|r| r.path == path_of("src/help-only")),
+            "help utility root must not enter test_roots: {test:?}"
+        );
+
+        // Explicit main custom and generated roots stay in main with accurate `generated` flags.
+        assert!(main.iter().any(|r| {
+            r.path == path_of("src/shared/kotlin")
+                && r.language.as_deref() == Some("kotlin")
+                && !r.generated
+        }));
+        assert!(main.iter().any(|r| {
+            r.path == path_of("target/generated-sources/kapt/main")
+                && r.language.as_deref() == Some("kotlin")
+                && r.generated
+        }));
+
+        // Sibling `test-js` and generated test roots land in test with accurate `generated` flags.
+        assert!(test.iter().any(|r| {
+            r.path == path_of("src/test/js-kotlin")
+                && r.kind == "test"
+                && r.language.as_deref() == Some("kotlin")
+                && !r.generated
+        }));
+        assert!(test.iter().any(|r| {
+            r.path == path_of("target/generated-test-sources/kapt/test")
+                && r.kind == "test"
+                && r.language.as_deref() == Some("kotlin")
+                && r.generated
+        }));
     }
 
     #[test]
