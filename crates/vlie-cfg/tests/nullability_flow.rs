@@ -313,6 +313,14 @@ fun check(cond: Boolean, nonNullParam: String, nullableParam: String?, anyParam:
         helperMutated = null
     }
     useMayBeNull(helperMutated)
+
+    // Lambda reading a mutable capture that is later reassigned to null must
+    // treat the captured read as permitting null.
+    var mutableCapture: String? = "ok"
+    val f2 = {
+        useMayBeNull(mutableCapture)
+    }
+    mutableCapture = null
 }
 "#;
     let (mut db, sf) = TestDb::single_kotlin(src);
@@ -345,7 +353,7 @@ fun check(cond: Boolean, nonNullParam: String, nullableParam: String?, anyParam:
     }
 
     let maybe_args = marked_arg_exprs(&bwsm.body, "useMayBeNull");
-    assert_eq!(maybe_args.len(), 6, "expected 6 Kotlin useMayBeNull sites");
+    assert_eq!(maybe_args.len(), 7, "expected 7 Kotlin useMayBeNull sites");
     for (idx, &arg) in maybe_args.iter().enumerate() {
         assert!(
             res.can_be_null_at(arg),

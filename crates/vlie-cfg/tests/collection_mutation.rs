@@ -217,6 +217,21 @@ class C {
             .get(&binding_by_name(&bwsm.body, "unrelatedOverload")),
         Some(&CollectionKind::List)
     );
+    assert_eq!(
+        res.collection_locals
+            .get(&binding_by_name(&bwsm.body, "mutatedList")),
+        Some(&CollectionKind::List)
+    );
+    assert_eq!(
+        res.collection_locals
+            .get(&binding_by_name(&bwsm.body, "mutatedInLoop")),
+        Some(&CollectionKind::Set)
+    );
+    assert_eq!(
+        res.collection_locals
+            .get(&binding_by_name(&bwsm.body, "mutatedInFinally")),
+        Some(&CollectionKind::Map)
+    );
 
     for ro in [
         "readOnlyList",
@@ -247,6 +262,10 @@ class C {
     ] {
         let b = binding_by_name(&bwsm.body, mut_name);
         assert!(res.is_mutated(b), "expected `{mut_name}` to be mutated");
+        assert!(
+            !res.is_read_only_candidate(b),
+            "expected `{mut_name}` not read-only"
+        );
     }
 }
 
@@ -295,6 +314,8 @@ fun check(
     readOnlyMap: Map<String, Int>,
     readOnlySubtype: CustomReadOnlyList<String>,
     unusedMutableList: MutableList<String>,
+    unusedMutableSet: MutableSet<String>,
+    unusedMutableMap: MutableMap<String, Int>,
     reboundByPlus: List<String>,
     mutatedByCall: MutableList<String>,
     mutatedBySafeCall: MutableList<String>?,
@@ -311,6 +332,8 @@ fun check(
     val s3 = readOnlyMap.size
     val s4 = readOnlySubtype.size
     val s5 = unusedMutableList.size
+    val s6 = unusedMutableSet.size
+    val s7 = unusedMutableMap.size
 
     var rebound = reboundByPlus
     rebound += "x"
@@ -355,6 +378,8 @@ fun check(
         ("readOnlyMap", CollectionKind::Map),
         ("readOnlySubtype", CollectionKind::List),
         ("unusedMutableList", CollectionKind::List),
+        ("unusedMutableSet", CollectionKind::Set),
+        ("unusedMutableMap", CollectionKind::Map),
         ("rebound", CollectionKind::List),
         ("mutatedByCall", CollectionKind::List),
         ("mutatedBySafeCall", CollectionKind::List),
@@ -380,6 +405,8 @@ fun check(
         "readOnlyMap",
         "readOnlySubtype",
         "unusedMutableList",
+        "unusedMutableSet",
+        "unusedMutableMap",
         "rebound",
         "deadOnlyMutated",
     ] {
@@ -402,6 +429,10 @@ fun check(
     ] {
         let b = binding_by_name(&bwsm.body, mut_name);
         assert!(res.is_mutated(b), "expected `{mut_name}` to be mutated");
+        assert!(
+            !res.is_read_only_candidate(b),
+            "expected `{mut_name}` not read-only"
+        );
     }
 }
 
