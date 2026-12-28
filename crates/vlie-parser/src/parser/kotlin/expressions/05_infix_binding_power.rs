@@ -63,7 +63,9 @@ pub(crate) fn operator_binding_power(operator: SyntaxKind) -> Option<(u8, u8, In
 }
 
 /// Check if current IDENT is an infix function call.
-/// It must not be a keyword and nth(1) must be an expression start.
+/// It must not be a keyword and nth(1) must be an expression start. A modifier
+/// that opens a declaration on a line of its own is none, although newlines
+/// don't end an expression inside parentheses.
 pub(crate) fn is_infix_call(p: &Parser) -> bool {
     // Must not be a soft keyword that means something else
     let text = p.current_text();
@@ -71,4 +73,5 @@ pub(crate) fn is_infix_call(p: &Parser) -> bool {
         return false;
     }
     is_expr_start(p.nth(1))
+        && crate::parser::kotlin::statements::declaration_on_new_line(p).is_none()
 }

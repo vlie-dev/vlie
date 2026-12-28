@@ -396,9 +396,10 @@ Each Java diagnostic descriptor in
 `vlie-analysis::all_diagnostics` runs every Java stage when the per-file
 availability cap (`SPC-0240`) permits full analysis, using `JavacStage`
 to match `javac`'s syntax-error mark pruning (`REQ-9787`) and per-body
-flow gating (`SPC-0200`). For Kotlin files, `all_diagnostics` suppresses
-error-recovery-sensitive flow and unresolved-symbol diagnostics whenever
-an error-severity syntax diagnostic is present.
+flow gating (`SPC-0200`). In a Kotlin file, a syntax error drops no
+other stage's diagnostics: flow analysis withholds the codes `REQ-2723`
+names in the body that holds the error, and every other body and stage
+reports as usual (`REQ-1209`).
 
 ### Compiler errors and configurable diagnostics
 

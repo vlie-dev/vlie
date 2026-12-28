@@ -99,7 +99,7 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   `K14030 IncompatibleEnumComparison` runs in
   `crates/vlie-infer/src/walk/flow.rs`.
 - `K19009 ReturnNotAllowed` uses a `Frame::LocalFunction` boundary in
-  `crates/vlie-cfg/src/flow_diagnostics.rs`.
+  `crates/vlie-cfg/src/kotlin_jumps.rs`.
 - `K24005 InstanceAccessBeforeSuperCall` runs as a structural check in
   `crates/vlie-analysis/src/semantic/kotlin/construction.rs`.
 - **Module boundaries**: `vlie_salsa::ModuleAssignments` backs

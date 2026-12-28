@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (263 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 118 firing `K06*` across 14
-  codes, 134 clean negatives and 11 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (274 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 124 firing `K06*` across 14
+  codes, 139 clean negatives and 11 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -163,8 +163,11 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   function, parenthesized, and definitely-non-null wrappers unwrapped)
   with a non-empty name that is not an in-scope type parameter, not a
   same-file type or `typealias`, not a class that a body around it
-  declares or that a class declared in one inherits, and for which
-  resolution returns `None`. (REQ-5851)
+  declares or that a class declared in one inherits, not the bare name
+  of a `typealias` a block around it declares before it, and for which
+  resolution returns `None`. A `typealias` gives no access to the
+  classes nested in the type it names, so `Alias.Nested` is reported at
+  its last name. (REQ-5851)
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis

@@ -1,9 +1,12 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=3bd72580441602e3 ASSIGNMENT_IN_EXPRESSION_CONTEXT@3:9 VAL_REASSIGNMENT@3:9
 fun f(x: Int) {
     if (x = 1) {}
      // ^^^^^ K01065
+    //  ^ K21002 parameter-assigned-in-condition
 }
 
 ## Diagnostics
-  (count: 1)
-K01065    KAssignmentInExpressionContext       An assignment cannot be used as an expression. Use '==' for comparison, or assign on its own line.  2:9..2:14     "x = 1"
+  (count: 2)
+K01065    KAssignmentInExpressionContext       An assignment cannot be used as an expression. Use '==' for comparison, or assign on its own line.  3:9..3:14     "x = 1"
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  3:9..3:14     "x = 1"

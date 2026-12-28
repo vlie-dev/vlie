@@ -2,7 +2,7 @@
 id: SPC-1850
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states: [REQ-6594, REQ-6595, REQ-9918]
 ---
 
@@ -225,10 +225,9 @@ fixture that names it with `//! tests:` and expects nothing.
   it never masks `J03001 UnresolvedImport` or a syntax error.
 - **Parse errors in a body**: A body holding an `Expr::Missing` reports
   neither `J50002` nor `J50003`, because recovery can drop the read that
-  keeps a value live (`REQ-2723`). For uncapped files, Java keeps both
-  findings in other bodies because its diagnostic stages report
-  independently (`SPC-0200`). Kotlin filters recovery-sensitive flow
-  findings across the file (`SPC-1929`).
+  keeps a value live (`REQ-2723`). For uncapped files, both findings
+  stay in other bodies because the diagnostic stages report
+  independently (`SPC-0200`).
 - **Conservative name matching**: Because `spelled_names` inspects
   identifier tokens and comment words rather than resolved symbols, a
   local variable, parameter, member, or comment word sharing the

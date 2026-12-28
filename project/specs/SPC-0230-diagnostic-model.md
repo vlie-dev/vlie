@@ -368,10 +368,11 @@ the construct as `range` and records `javac`'s offset via
 `Diagnostic::with_reported_at`.
 
 For synthetic or desugared expressions (such as a `for` loop's
-`iterator` or `next`, destructuring `componentN` or field access, or
-try-with-resources `close`), `InferenceContext::expr_range`
-intentionally stays empty because callers use emptiness to detect
-synthetic expressions. Diagnostic emitters instead call
+`iterator` or `next`, destructuring `componentN` or field access,
+try-with-resources `close`, or the block around a Kotlin `when` that
+declares its subject), `InferenceContext::expr_range` intentionally
+stays empty because callers use emptiness to detect synthetic
+expressions. Diagnostic emitters instead call
 `InferenceContext::expr_diagnostic_range`
 (`crates/vlie-infer/src/context.rs`), which checks `expr_range`, falls
 back to `BodySourceMap::report_sites`
@@ -506,8 +507,8 @@ Ownership invariants:
   permitted by the per-file availability cap (`SPC-0240`), matching
   `javac --should-stop=ifError=FLOW` for uncapped files and deduplicates
   to one `Error` per `reported_at` position (earliest stage wins). For
-  Kotlin, `all_diagnostics` drops listed flow, resolution, and type
-  codes when `syntax_diagnostics` contains an error-severity finding.
+  Kotlin, a syntax error drops no other stage's diagnostics
+  (`REQ-1209`).
 - `flow_diagnostics` tracks enclosing loop and lambda frames in Kotlin
   bodies and reports `K19010` (`KNonLocalBreakInNonInlineLambda`) or
   `K19011` (`KNonLocalContinueInNonInlineLambda`) when a jump crosses a

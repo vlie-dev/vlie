@@ -1,0 +1,39 @@
+## Source
+//! at: K01022@7:1 K01022@23:20
+//! verdict: kotlinc 2.4.20 reject h=098cdf9d56ac4b1b SYNTAX@6:23 VAL_REASSIGNMENT@11:5 UNINITIALIZED_VARIABLE@17:13 SYNTAX@23:20 VAL_REASSIGNMENT@24:5 UNINITIALIZED_VARIABLE@27:13
+// A syntax error in one function hides no assignment error of another, nor of
+// the body that holds it.
+fun broken() {
+    val pending: Int =
+}
+
+fun reassigned() {
+    val count = 1
+    count = 2
+//  ^ K21002 syntax-error-in-other-body
+}
+
+fun uninitialized() {
+    val total: Int
+    println(total)
+//          ^ K21001 syntax-error-in-other-body
+}
+
+fun sameBody() {
+    val limit = 1
+    println(limit +)
+    limit = 2
+//  ^ K21002 syntax-error-in-same-body
+    val size: Int
+    println(size)
+//          ^ K21001 syntax-error-in-same-body
+}
+
+## Diagnostics
+  (count: 6)
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  7:1..7:2      "}"
+K21002    KValReassignment                     'count' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  11:5..11:14   "count = 2"
+K21001    KUninitializedVariable               Variable 'total' is read before it is assigned. Assign it on every path before this use.  17:13..17:18  "total"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  23:20..23:21  ")"
+K21002    KValReassignment                     'limit' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  24:5..24:14   "limit = 2"
+K21001    KUninitializedVariable               Variable 'size' is read before it is assigned. Assign it on every path before this use.  27:13..27:17  "size"

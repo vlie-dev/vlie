@@ -272,9 +272,11 @@ impl KotlinUnresolvedTypeRefVisitor {
         for child in node.children() {
             if is_type_node(child.kind()) {
                 self.check_type(&child, cx, type_params, out);
-            } else {
+            } else if !TYPE_POSITION_KINDS.contains(&child.kind()) {
                 // Projections (`KT_TYPE_PROJECTION`), function-type parameter
-                // lists, etc. wrap the type node one level deeper.
+                // lists, etc. wrap the type node one level deeper. A position
+                // of its own, as a function type's parameter is, gets its own
+                // visit.
                 self.descend(&child, cx, type_params, out);
             }
         }
@@ -317,7 +319,11 @@ impl KotlinUnresolvedTypeRefVisitor {
             return;
         }
         let head = qualifier.first().unwrap_or(name);
-        if class_in_enclosing_body(cx, user_type, head.as_str()) {
+        // A typealias gives no access to the classes nested in what it names,
+        // so a local one is known only by its bare name.
+        if class_in_enclosing_body(cx, user_type, head.as_str())
+            || (qualifier.is_empty() && alias_in_enclosing_block(user_type, name_str))
+        {
             return;
         }
         let range = user_type_name_token(user_type)
@@ -429,6 +435,19 @@ fn kt_name_ident(name: &SyntaxNode) -> Option<String> {
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
         .map(|t| t.text().to_string())
+}
+
+/// Whether a block around `node` declares a typealias named `name` before it.
+/// The type of an alias can't name the alias.
+fn alias_in_enclosing_block(node: &SyntaxNode, name: &str) -> bool {
+    node.ancestors()
+        .filter(|scope| scope.kind() == SyntaxKind::KT_BLOCK)
+        .flat_map(|block| block.children())
+        .any(|c| {
+            c.kind() == SyntaxKind::KT_TYPEALIAS_DECL
+                && c.text_range().end() <= node.text_range().start()
+                && super::receivers::decl_name(&c).as_deref() == Some(name)
+        })
 }
 
 /// Whether a class named `name` is in scope at `node` that no item tree has:

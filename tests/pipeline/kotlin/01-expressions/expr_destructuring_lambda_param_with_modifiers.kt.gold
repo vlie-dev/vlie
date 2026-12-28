@@ -4,8 +4,7 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 2)
-K06001    KUnresolvedTypeRef                   Unresolved reference 'A' in type position. Import the type, add the dependency, or correct the name.  2:23..2:24    "A"
+  (count: 1)
 K06001    KUnresolvedTypeRef                   Unresolved reference 'A' in type position. Import the type, add the dependency, or correct the name.  2:23..2:24    "A"
 
 ## Lexer

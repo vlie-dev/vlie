@@ -49,62 +49,15 @@ pub(crate) fn parse_catch_clause(p: &mut Parser) {
     p.bump(); // catch (IDENT)
     // Parameter: ( [annotations] name : Type )
     if p.at(SyntaxKind::L_PAREN) {
-        let pl = p.start();
-        p.with_disabled_newlines(|p| {
-            p.bump(); // (
-            let param = p.start();
-            // Annotations on the catch parameter (before name) — wrap in KT_MODIFIER_LIST.
-            // PSI: VALUE_PARAMETER(MODIFIER_LIST(@Ann…), IDENTIFIER, COLON, TYPE_REFERENCE).
-            let ann_m = p.start();
-            let mut has_annotations = false;
-            while p.at(SyntaxKind::AT) {
-                has_annotations = true;
-                crate::parser::kotlin::declarations::parse_annotation(p);
-            }
-            if has_annotations {
-                ann_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
-            } else {
-                ann_m.abandon(p);
-            }
-            // val/var are not valid in catch parameters.
-            if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
-                p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInCatchParam);
-            }
-            // Parameter name
-            if p.at(SyntaxKind::IDENT) {
-                crate::parser::kotlin::declarations::kt_parse_name(p);
-            } else {
-                p.error_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
-                // Sync: eat bad tokens until we can find ':' or ')'
-                while !p.at(SyntaxKind::COLON)
-                    && !p.at(SyntaxKind::R_PAREN)
-                    && !p.at(SyntaxKind::L_BRACE)
-                    && !p.at_end()
-                {
-                    p.bump();
-                }
-            }
-            if p.eat(SyntaxKind::COLON) {
-                types::parse_type(p);
-            } else {
-                p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
-            }
-            // Default values are not valid in catch parameters.
-            if p.at(SyntaxKind::EQ) {
-                let err = p.start();
-                p.error_diagnostic(DiagnosticKind::KCatchParamNoDefault);
-                p.bump(); // =
-                parse_expr(p);
-                err.complete(p, SyntaxKind::ERROR);
-            }
-            param.complete(p, SyntaxKind::KT_PARAM);
-            // Allow trailing comma
-            p.eat(SyntaxKind::COMMA);
-            p.kt_expect(SyntaxKind::R_PAREN);
-        });
-        pl.complete(p, SyntaxKind::KT_PARAM_LIST);
+        parse_catch_param_list(p);
     } else {
         p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
+        // Unless the clause ends here, its parameter does follow, so the
+        // tokens after a misplaced one are the parameter's, not statements.
+        if !at_catch_header_end(p) {
+            skip_in_catch_header(p, &[]);
+            parse_catch_param_list(p);
+        }
     }
     // Body
     if p.at(SyntaxKind::L_BRACE) {
@@ -114,6 +67,91 @@ pub(crate) fn parse_catch_clause(p: &mut Parser) {
     }
     p.context_error_code = saved;
     m.complete(p, SyntaxKind::KT_CATCH_CLAUSE);
+}
+
+/// Parse the parameter of a catch clause with its parentheses. As in kotlinc,
+/// a token found in the place of a missing one is skipped with it, unless the
+/// clause can go on from that token.
+fn parse_catch_param_list(p: &mut Parser) {
+    let pl = p.start();
+    p.with_disabled_newlines(|p| {
+        p.eat(SyntaxKind::L_PAREN);
+        let param = p.start();
+        // Annotations on the catch parameter (before name) — wrap in KT_MODIFIER_LIST.
+        // PSI: VALUE_PARAMETER(MODIFIER_LIST(@Ann…), IDENTIFIER, COLON, TYPE_REFERENCE).
+        let ann_m = p.start();
+        let mut has_annotations = false;
+        while p.at(SyntaxKind::AT) {
+            has_annotations = true;
+            crate::parser::kotlin::declarations::parse_annotation(p);
+        }
+        if has_annotations {
+            ann_m.complete(p, SyntaxKind::KT_MODIFIER_LIST);
+        } else {
+            ann_m.abandon(p);
+        }
+        // val/var are not valid in catch parameters.
+        if p.at(SyntaxKind::KT_VAL_KW) || p.at(SyntaxKind::KT_VAR_KW) {
+            p.error_and_bump_diagnostic(DiagnosticKind::KValVarNotAllowedInCatchParam);
+        }
+        // Parameter name
+        if p.at(SyntaxKind::IDENT) {
+            crate::parser::kotlin::declarations::kt_parse_name(p);
+        } else {
+            p.error_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
+            // Sync: eat bad tokens until we can find ':' or ')'
+            let start = p.current_pos();
+            while !p.at(SyntaxKind::COLON)
+                && !p.at(SyntaxKind::R_PAREN)
+                && !at_catch_header_end(p)
+                && (p.current_pos() == start || !p.has_newline_before_nth(0))
+            {
+                p.bump();
+            }
+        }
+        if p.eat(SyntaxKind::COLON) {
+            types::parse_type(p);
+        } else {
+            p.missing_token_diagnostic(DiagnosticKind::KUnexpectedInCatchClause);
+            skip_in_catch_header(p, &[SyntaxKind::EQ, SyntaxKind::COMMA, SyntaxKind::R_PAREN]);
+        }
+        // Default values are not valid in catch parameters.
+        if p.at(SyntaxKind::EQ) {
+            let err = p.start();
+            p.error_diagnostic(DiagnosticKind::KCatchParamNoDefault);
+            p.bump(); // =
+            parse_expr(p);
+            err.complete(p, SyntaxKind::ERROR);
+        }
+        param.complete(p, SyntaxKind::KT_PARAM);
+        // Allow trailing comma
+        p.eat(SyntaxKind::COMMA);
+        if !p.kt_expect(SyntaxKind::R_PAREN) {
+            skip_in_catch_header(p, &[]);
+        }
+    });
+    pl.complete(p, SyntaxKind::KT_PARAM_LIST);
+}
+
+/// Whether a catch clause's header can't go on at the current token: a brace,
+/// the next clause, a declaration on a line of its own or the end of the file.
+fn at_catch_header_end(p: &Parser) -> bool {
+    p.at_end()
+        || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
+        || matches!(p.current(), SyntaxKind::L_BRACE | SyntaxKind::R_BRACE)
+        || p.at_ident("catch")
+        || p.at_ident("finally")
+}
+
+/// Skip the token found where the header of a catch clause misses one,
+/// unless the header ends or goes on there.
+fn skip_in_catch_header(p: &mut Parser, goes_on_at: &[SyntaxKind]) {
+    if at_catch_header_end(p) || goes_on_at.contains(&p.current()) {
+        return;
+    }
+    let skipped = p.start();
+    p.bump_any();
+    skipped.complete(p, SyntaxKind::ERROR);
 }
 
 /// Parse a finally clause: `finally { }`

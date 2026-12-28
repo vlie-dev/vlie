@@ -2,7 +2,7 @@
 id: SPC-1580
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-27
 states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ---
 
@@ -11,12 +11,13 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ## Status
 
 - **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all
-  emitted, all with `Counterpart::Kotlinc`, with 22 gold fixtures under
-  `tests/diagnostics/kotlin/07-context-and-receivers/`, 9 of which fire
+  emitted, all with `Counterpart::Kotlinc`, with 28 gold fixtures under
+  `tests/diagnostics/kotlin/07-context-and-receivers/`, 11 of which fire
   a `K07*` code.
 - **Reserved cards:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`semantic/kotlin/receivers.rs`): `K07001`–`K07004`.
+- `vlie-analysis` (`semantic/kotlin/receivers.rs`): `K07001`–`K07003`.
+- `vlie-analysis` (`hir/kotlin/outer_receivers.rs`): `K07004`.
 - `vlie-infer` (`walk/call.rs`, using `method_is_abstract` in
   `walk/resolve.rs`): `K07005`.
   (`vlie-analysis/src/semantic/kotlin/inheritance.rs` references
@@ -34,11 +35,16 @@ reserved cards.
 
 ## Boundary
 
-- `K07001` through `K07004` run as semantic-analysis checks in
+- `K07001` through `K07003` run as semantic-analysis checks in
   `vlie-analysis` (`semantic/kotlin/receivers.rs`). `K07001` and
-  `K07002` inspect receiver-scope ancestry over the CST; `K07003` and
-  `K07004` resolve types via `SemanticContext::resolve_type_ref_at` and
-  inspect `vlie_def::type_decl` / `members_by_name`.
+  `K07002` inspect receiver-scope ancestry over the CST; `K07003`
+  resolves types via `SemanticContext::resolve_type_ref_at` and inspects
+  `vlie_def::type_decl` / `members_by_name`.
+- `K07004` runs as a file-level HIR check (`HirFileCheck`) in
+  `vlie-analysis` (`hir/kotlin/outer_receivers.rs`). It resolves the
+  names of each lowered body and reads inference results for the
+  receivers of the lambdas around them, which a semantic-analysis check
+  doesn't read (`SPC-0640`).
 - `K07005` is a model by-product of `vlie-infer`'s shared call walk
   (`walk/call.rs`), which selects `K07005` for Kotlin or `J07005` for
   Java based on the source file's language. `K13012` defers abstract
@@ -46,9 +52,8 @@ reserved cards.
 - Following `SPC-1500`'s sound-subset policy, each check prefers
   under-reporting over false positives on compiling Kotlin code and
   skips on uncertainty: a labeled `this@`, an enclosing lambda whose
-  callee may supply a receiver, an unresolved supertype, a nested class
-  with explicit supertypes, an opaque bytecode supertype, or a name that
-  binds nearer.
+  callee may supply a receiver, an unresolved supertype, an opaque
+  bytecode supertype, or a name that binds nearer.
 
 ## Behaviour
 
@@ -60,7 +65,7 @@ Every descriptor in this theme has severity `Error` and carries
 | `K07001` | `KNoThis`                         | Error | `kotlinc["NO_THIS"]`                           | Semantic analysis | Emitted |
 | `K07002` | `KSuperNotAvailable`              | Error | `kotlinc["SUPER_NOT_AVAILABLE"]`               | Semantic analysis | Emitted |
 | `K07003` | `KAmbiguousSuper`                 | Error | `kotlinc["AMBIGUOUS_SUPER"]`                   | Semantic analysis | Emitted |
-| `K07004` | `KInaccessibleOuterClassReceiver` | Error | `kotlinc["INACCESSIBLE_OUTER_CLASS_RECEIVER"]` | Semantic analysis | Emitted |
+| `K07004` | `KInaccessibleOuterClassReceiver` | Error | `kotlinc["INACCESSIBLE_OUTER_CLASS_RECEIVER"]` | HIR analysis      | Emitted |
 | `K07005` | `KAbstractMemberAccessedDirectly` | Error | `kotlinc["ABSTRACT_SUPER_CALL"]`               | Inference         | Emitted |
 
 ### K07001 NoThis
@@ -85,7 +90,8 @@ Every descriptor in this theme has severity `Error` and carries
   whose ancestor chain contains no enclosing class, object, or anonymous
   object literal. Inside any class or object, `super` is available
   through the implicit `Any` supertype; a bare `super` value is owned by
-  `K01064`, so the two never double-report. (REQ-5902)
+  `K01064`, as is a `super.` with no member after it, so the two never
+  double-report. (REQ-5902)
 - Message:
   `"No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype."`
 - Emission: semantic analysis
@@ -110,19 +116,28 @@ Every descriptor in this theme has severity `Error` and carries
 
 ### K07004 InaccessibleOuterClassReceiver
 
-- Trigger: `KotlinInaccessibleOuterClassReceiverCheck` flags a bare name
-  (`KT_NAME_EXPR`) inside a nested, non-`inner` `KT_CLASS_DECL` whose
-  direct enclosing declaration is an outer `KT_CLASS_DECL` when the name
-  resolves to an instance method or property (neither `static`, `const`,
-  nor `companion`) of that source-declared outer class and binds to
-  nothing nearer (function parameter, lambda parameter, enclosing block
-  local property, own nested-class member, or same-file top-level
-  declaration). An `inner` class or a nested class declaring any
-  explicit supertype is skipped. (REQ-5904)
+- Trigger: `InaccessibleOuterClassReceiver` resolves each bare name a
+  body reads, writes or calls (`Expr::Path` with one segment, and
+  `Expr::Call` with no receiver) with
+  `vlie_resolve::resolve_name_in_body`. It flags a name that resolves to
+  instance methods or properties alone (neither `static`, `const`, nor
+  `companion`), own or inherited, of a class around the innermost
+  enclosing class that isn't `inner`. That class can be a class, an
+  interface, an enum class or an object, and `inner` classes can stand
+  inside it. The range is the name. (REQ-5904)
+- A name is skipped when anything the body can reach has it: a local or
+  a parameter, a member of the class or its supertypes, a member of an
+  implicit receiver (`vlie_infer::implicit_receivers_at`), as
+  `with(outer) { name }` gives one, a companion object's member of any
+  enclosing class, or a declaration of the file's package or imports. It
+  is also skipped when the outer class is an object, inside a companion
+  object, when a supertype of a class up to the innermost non-`inner`
+  one doesn't resolve, when an implicit receiver isn't a class type, and
+  in a lambda passed to a call that resolves to nothing.
 - Message:
   `"The outer class '{0}' of a non-inner class cannot be used as a receiver. Mark '{1}' as 'inner', or pass the outer instance explicitly."`
-- Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/receivers.rs`); FIR
+- Emission: HIR analysis
+  (`crates/vlie-analysis/src/hir/kotlin/outer_receivers.rs`); FIR
   `INACCESSIBLE_OUTER_CLASS_RECEIVER`.
 
 ### K07005 AbstractMemberAccessedDirectly
@@ -147,8 +162,7 @@ Every descriptor in this theme has severity `Error` and carries
 - `K07005`: resolves through the declared signature without poisoning
   the expression type.
 - Under `SPC-1500`'s sound-subset policy, widening coverage to skipped
-  cases (such as labeled receivers, lambda-supplied receivers, inherited
-  nested-class scopes, or bytecode supertypes) requires decidable
-  backing models—classpath member tables, workspace module identity,
-  constant evaluation, and HIR-level receiver and call inference—that
-  introduce zero false positives against `kotlinc`.
+  cases (such as labeled receivers or bytecode supertypes) requires
+  decidable backing models—classpath member tables, workspace module
+  identity, constant evaluation, and HIR-level receiver and call
+  inference—that introduce zero false positives against `kotlinc`.

@@ -149,7 +149,10 @@ pub(crate) fn parse_primary_constructor(p: &mut Parser) {
                 p.context_error_code = Some(DiagnosticKind::KUnexpectedInClassParameterList);
             }
             p.bump(); // (
-            while !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
+            while !p.at(SyntaxKind::R_PAREN)
+                && !p.at_end()
+                && !crate::parser::kotlin::statements::at_unclosed_parameter_list_end(p)
+            {
                 let before = p.current_pos();
                 parse_class_param(p);
                 if !p.at(SyntaxKind::R_PAREN) {

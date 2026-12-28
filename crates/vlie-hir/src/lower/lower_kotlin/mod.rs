@@ -19,10 +19,12 @@ use crate::{
 #[cfg(test)]
 mod absent_operator_tests;
 pub(super) mod expr;
+mod jump;
 mod kind;
 pub(crate) mod members;
 pub(crate) mod sites;
 mod stmt;
+mod when;
 
 // ── Entry points ──────────────────────────────────────────────────────────────
 
@@ -481,10 +483,10 @@ pub(super) fn lower_stmt_or_expr<'db>(
         SyntaxKind::KT_DO_WHILE_STMT => stmt::lower_kt_do_while_stmt(ctx, node),
         SyntaxKind::KT_ASSIGNMENT_STMT => stmt::lower_kt_assignment_stmt(ctx, node),
         SyntaxKind::KT_IF_EXPR => stmt::lower_kt_if_expr(ctx, node),
-        SyntaxKind::KT_WHEN_EXPR => stmt::lower_kt_when_expr(ctx, node),
+        SyntaxKind::KT_WHEN_EXPR => when::lower_kt_when_expr(ctx, node),
         SyntaxKind::KT_TRY_EXPR => stmt::lower_kt_try_expr(ctx, node),
-        SyntaxKind::KT_JUMP_EXPR => stmt::lower_kt_jump_expr(ctx, node),
-        SyntaxKind::KT_LABELED_EXPR => stmt::lower_kt_labeled_expr(ctx, node),
+        SyntaxKind::KT_JUMP_EXPR => jump::lower_kt_jump_expr(ctx, node),
+        SyntaxKind::KT_LABELED_EXPR => jump::lower_kt_labeled_expr(ctx, node),
         SyntaxKind::KT_BLOCK => lower_kt_block(ctx, node),
         _ => expr::lower_expr(ctx, node),
     }
@@ -569,7 +571,11 @@ pub(super) fn lower_kt_property_decl<'db>(
         ctx.alloc_synthetic_binding(declared)
     } else {
         ctx.push_kotlin_declaration_scope();
-        ctx.alloc_binding(declared, Some(ptr_of(node)), node_ident_range(node))
+        let local = ctx.alloc_binding(declared, Some(ptr_of(node)), node_ident_range(node));
+        if is_lateinit(node) {
+            ctx.lateinit_locals.push(local);
+        }
+        local
     };
     let pat = ctx.alloc_pat_with_ptr(
         Pat::Bind {
@@ -590,6 +596,16 @@ pub(super) fn lower_kt_property_decl<'db>(
     );
     stmts.push(stmt);
     binding
+}
+
+/// Whether the property `decl` has the modifier `lateinit`.
+fn is_lateinit(decl: &SyntaxNode) -> bool {
+    child_node(decl, SyntaxKind::KT_MODIFIER_LIST).is_some_and(|modifiers| {
+        modifiers
+            .children_with_tokens()
+            .filter_map(|c| c.into_token())
+            .any(|t| t.text() == "lateinit")
+    })
 }
 
 /// The range of `node` without the trivia around its tokens.

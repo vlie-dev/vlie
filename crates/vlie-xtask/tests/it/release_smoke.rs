@@ -6,11 +6,11 @@
 #![cfg(unix)]
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::process::{Command, Output};
 
 use anyhow::Result;
 
+use crate::executable::write_executable;
 use crate::support::{prepend_path, release_workflows, repo_root, workflow_jobs};
 
 // A stand-in speaks framed JSON-RPC and enforces the client's request order.
@@ -108,8 +108,7 @@ sys.exit(3 if mode == "lsp-exit" else 0)
 fn smoke(failure: &str) -> Result<Output> {
     let dir = tempfile::tempdir()?;
     let binary = dir.path().join("stand-in vlie");
-    fs::write(&binary, format!("#!/usr/bin/env python3\n{SERVER}"))?;
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+    write_executable(&binary, format!("#!/usr/bin/env python3\n{SERVER}"))?;
     Ok(Command::new("bash")
         .arg(repo_root()?.join("tools/release-smoke.sh"))
         .arg(&binary)
@@ -237,7 +236,7 @@ fn release_smoke_wrapper_works_from_outside_repository_without_vlie_xtask() -> R
     let bin_dir = caller_dir.join("stub-bin");
     fs::create_dir(&bin_dir)?;
     let stub_cargo = bin_dir.join("cargo");
-    fs::write(
+    write_executable(
         &stub_cargo,
         r#"#!/bin/sh
 set -eu
@@ -250,10 +249,8 @@ shift 2
 exec "$XTASK_BINARY" "$@"
 "#,
     )?;
-    fs::set_permissions(&stub_cargo, fs::Permissions::from_mode(0o755))?;
     let binary = caller_dir.join("stand-in-vlie");
-    fs::write(&binary, format!("#!/usr/bin/env python3\n{SERVER}"))?;
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+    write_executable(&binary, format!("#!/usr/bin/env python3\n{SERVER}"))?;
     let path = prepend_path(&bin_dir)?;
     let result = Command::new("bash")
         .arg(repo.join("tools/release-smoke.sh"))

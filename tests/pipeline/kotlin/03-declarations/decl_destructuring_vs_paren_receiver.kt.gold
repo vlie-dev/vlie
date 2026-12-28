@@ -13,9 +13,10 @@ val (B & Any).realReceiver: Int
     get() = 0
 
 ## Diagnostics
-  (count: 2)
+  (count: 3)
 K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  2:5..2:15     "val (a, b)"
 K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  8:5..8:40     "val (c, d) by lazy { listOf(1, 2) }"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'B' in type position. Import the type, add the dependency, or correct the name.  11:6..11:7    "B"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

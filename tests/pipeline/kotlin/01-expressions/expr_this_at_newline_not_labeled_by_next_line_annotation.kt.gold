@@ -8,12 +8,14 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 5)
+  (count: 7)
 K01045    KUnexpectedInPrimaryExpression       This token cannot start an expression. Provide a literal, identifier, call, control-flow expression, or operator.  2:24..2:27    "val"
 K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  3:5..3:10     "get()"
 K06004    KUnresolvedReference                 Unresolved reference 'get'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  3:5..3:10     "get()"
+K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  3:13..3:17    "this"
 K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  6:5..6:10     "get()"
 K06004    KUnresolvedReference                 Unresolved reference 'get'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:5..6:10     "get()"
+K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  6:13..6:17    "this"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

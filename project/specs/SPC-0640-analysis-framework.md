@@ -192,9 +192,10 @@ as qualifiers (`REQ-2901`):
   constructor (`J09015`), deprecation of the constructor an anonymous
   class calls (`J30001`, `J30002`), and the enum-constant forward
   references and early construction-context member uses (`J24001`,
-  `J24002`). Kotlin's one file check is the unused-import rule
-  (`K50001`, `SPC-1950`), which reads what every body of the file calls
-  by convention.
+  `J24002`). Kotlin's file checks are the unused-import rule (`K50001`,
+  `SPC-1950`), which reads what every body of the file calls by
+  convention, and the outer-class receiver rule (`K07004`, `SPC-1580`),
+  which reads the receivers inference found for lambdas.
 
 **Multiplexed pass-query invariant (`REQ-2904`)**: Each built-in tier
 driver (`syntax_check_diagnostics`, `semantic_diagnostics`,
@@ -222,7 +223,7 @@ non-recursive, as are expression typing
 diagnostic walk inside inference uses a task stack for HIR traversal and
 for handler, catch, and lambda scopes, and its collection of each `try`
 body's thrown set uses another (`SPC-0650`). The jump-diagnostics walker
-inside `vlie-cfg::flow_diagnostics` uses a task worklist with
+inside `vlie-cfg::kotlin_jumps` uses a task worklist with
 `vlie_hir::each_child` for ordinary HIR children and explicit frame
 entry, frame exit, and jump-check tasks (SPC-0620). CFG construction in
 `builder.rs` drives Java and Kotlin HIR lowering with one task worklist
@@ -288,8 +289,7 @@ flowchart LR
   `external::file_diagnostics`, skips source-path-only files, trims
   ranges, applies javac parser-error parity filtering for Java
   (`drop_syntax_errors_javac_drops`, `keep_first_use_of_each_feature`,
-  `keep_first_source_path_miss`), drops recovery-sensitive diagnostics
-  on syntax errors in non-Java files, drops unresolved-symbol and
+  `keep_first_source_path_miss`), drops unresolved-symbol and
   missing-import-target diagnostics for files and compilation views with
   incomplete classpaths (catch-all files, convention-detected Maven or
   Gradle sources in workspaces with no loadable synced model, and synced

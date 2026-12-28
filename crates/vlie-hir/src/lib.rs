@@ -450,6 +450,10 @@ pub struct Body<'db> {
     /// one name in declaration order, so a lookup is a binary search rather
     /// than a scan for each name the initialization reads.
     pub properties: Box<[BindingId<'db>]>,
+    /// The `lateinit` locals of a Kotlin body, in source order. A read of one
+    /// before it is assigned throws at run time, so no flow analysis has to
+    /// show that it is assigned.
+    pub lateinit_locals: Box<[BindingId<'db>]>,
     /// The simple name of the class whose initialization the body is, which
     /// `this@Name` names the instance by. `None` for any other body.
     pub initialized_class: Option<smol_str::SmolStr>,
@@ -1027,6 +1031,9 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
     // Kotlin properties and constructor delegations
     for (i, &binding) in body.properties.iter().enumerate() {
         check_binding!(binding, format!("properties[{i}]"));
+    }
+    for (i, &binding) in body.lateinit_locals.iter().enumerate() {
+        check_binding!(binding, format!("lateinit_locals[{i}]"));
     }
     if let Some(field) = body.backing_field {
         check_binding!(field, "backing_field");

@@ -3,6 +3,7 @@
 
 //! Tests of the `xtask` executable.
 
+mod executable;
 mod installers;
 mod license_headers;
 mod release;

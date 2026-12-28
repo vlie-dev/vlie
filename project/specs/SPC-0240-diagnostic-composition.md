@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-28
 states:
   [
+    REQ-1209,
     REQ-1228,
     REQ-1265,
     REQ-1267,
@@ -95,9 +96,8 @@ flowchart TD
  COLLECT --> TRIM["trim_ranges (significant_range + sort syntax prefix)"]
  TRIM --> LANG{"Language?"}
  LANG -- "Java" --> JPASS["place_not_a_statement, drop_syntax_errors_javac_drops, keep_first_use_of_each_feature, keep_first_source_path_miss"]
- LANG -- "Kotlin / .kts" --> KPASS["If any syntax diagnostic has Error severity: drop recovery-sensitive flow/resolution/type codes"]
- JPASS --> FILTER["Classpath-incomplete & default-build filters"]
- KPASS --> FILTER
+ LANG -- "Kotlin / .kts" --> FILTER["Classpath-incomplete & default-build filters"]
+ JPASS --> FILTER
  FILTER --> FINISH["finish: check_enabled, suppressions, Java 1-Error-per-position"]
  FINISH --> REPORT["StageFailures::finish: append internal errors, stable sort by (start, end)"]
 ```
@@ -146,21 +146,27 @@ and source-path-only requests before measuring a full parse.
    `is_significant`, and sorts the syntax prefix by
    `(range.start, code)` so lexer errors precede parser errors at the
    same offset.
-4. **Language-specific composition**:
+4. **Independent stages**: In Java and Kotlin alike, no stage hides
+   another stage's findings (REQ-1209, REQ-5351). A body with a type
+   error keeps its flow errors, and a failed parse below the per-file
+   cap runs resolution, typing, and flow on the recovered tree. A
+   cascade is absorbed where it starts, by a recovery node
+   (`Expr::Missing`, `TypeRef::Error`) or an error value
+   (`ResolvedName::Error`, `TypeKind::Error`), and composition drops
+   nothing because a syntax error is present (REQ-5352, `SPC-0200`).
+   kotlinc analyzes a file with syntax errors the same way. Its command
+   line hides the warnings of a compilation that has an error unless
+   `-Xreport-all-warnings` is set, and Vlie reports them.
+5. **Java composition passes**:
 
-- **Java**: No stage hides another stage's findings—matching
-  `javac --should-stop=ifError=FLOW` (REQ-5351). A body with a type
-  error keeps its flow errors, a failed parse below the per-file cap
-  runs resolution, typing, and flow on the recovered tree, and a
-  module-graph error does not stop class analysis. Absorbing error
-  values (`ResolvedName::Error`, `TypeKind::Error`) prevent cascades
-  (REQ-5352), measured by the oracle against `javac` under the `FLOW`
-  stop policy (REQ-9767). Matching `javac --should-stop=ifError=FLOW`
-  rather than `javac`'s default stop avoids hiding real errors (such as
-  missing returns, definite-assignment errors, or later classes in the
-  same file) in ways that depend on file order or which mistake comes
-  first and would flicker in an editor. Java composition applies four
-  passes:
+- **Reference policy**: The composed list matches
+  `javac --should-stop=ifError=FLOW`, measured by the oracle under that
+  stop policy (REQ-9767). A module-graph error does not stop class
+  analysis. Matching `javac --should-stop=ifError=FLOW` rather than
+  `javac`'s default stop avoids hiding real errors (such as missing
+  returns, definite-assignment errors, or later classes in the same
+  file) in ways that depend on file order or which mistake comes first
+  and would flicker in an editor. Four passes apply:
 - `place_not_a_statement`: sets `reported_at` on `J01073`
   (`JNotAStatement`) to `javac_expression_position(&expr)` so inner name
   errors are not shadowed by per-position deduplication.
@@ -185,10 +191,6 @@ and source-path-only requests before measuring a full parse.
   class, preferring declaration signatures over bodies and earlier files
   eligible for full semantic analysis in workspace order. Capped earlier
   files do not suppress a later eligible finding.
-- **Kotlin and KotlinScript**: Drops a curated set of flow, resolution,
-  receiver, and type-position codes whenever `syntax_diagnostics` holds
-  a finding of `Error` severity (`has_syntax_errors`); warning-only
-  syntax findings drop nothing.
 
 1. **Project-context filters**:
 

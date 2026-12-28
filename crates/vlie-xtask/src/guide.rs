@@ -505,11 +505,7 @@ mod tests {
 
     #[cfg(unix)]
     fn script(path: &Path, body: &str) -> Result<()> {
-        use std::os::unix::fs::PermissionsExt;
-
-        fs::write(path, format!("#!/bin/sh\n{body}\n"))?;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755))?;
-        Ok(())
+        crate::executable::write_executable(path, format!("#!/bin/sh\n{body}\n"))
     }
 
     #[cfg(unix)]

@@ -278,6 +278,14 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.schedule_jump(Jump::Return { nonlocal }, *value);
             }
             Expr::Throw(operand) => self.schedule_jump(Jump::Throw, Some(*operand)),
+            Expr::Break { .. } | Expr::Continue { .. }
+                if self
+                    .kotlin
+                    .as_ref()
+                    .is_some_and(|kotlin| (kotlin.names_unknown_label)(expr)) =>
+            {
+                self.schedule_jump(Jump::Nowhere, None);
+            }
             Expr::Break { label, value } => {
                 let jump = self.external_loop_jump(expr).unwrap_or(Jump::Break(*label));
                 self.schedule_jump(jump, *value);

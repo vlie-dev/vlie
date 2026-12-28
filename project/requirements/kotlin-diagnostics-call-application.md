@@ -38,6 +38,7 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt,
   tests/diagnostics/kotlin/11-call-application/TrailingLambdaAfterArgumentsIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/UnclosedArgumentListArity.kt,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt]
 
 When every candidate of a Kotlin call fails argument mapping with too

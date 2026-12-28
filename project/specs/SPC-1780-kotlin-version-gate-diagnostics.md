@@ -37,7 +37,7 @@ states:
 | Reserved codes    | `0`                                                                                                                                                                                |
 | Counterparts      | `18` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                                  |
 | Gold fixtures     | `48` in `27-version-gates/` (a rejecting fixture for every code but `K27015`–`K27017`, and stable, opt-in, explicit-disable and near-miss ones); `K27015`–`K27017` in `01-syntax/` |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`flow_diagnostics.rs`, `K27013`)                                                                   |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{version_gates,feature_gates}.rs`), `vlie-cfg` (`kotlin_jumps.rs`, `K27013`)                                                                       |
 
 ## Scope
 

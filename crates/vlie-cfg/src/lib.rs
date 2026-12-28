@@ -46,6 +46,8 @@ mod field_init;
 #[path = "flow_diagnostics.rs"]
 mod flow;
 pub(crate) mod flow_body;
+mod kotlin_flow;
+mod kotlin_jumps;
 mod liveness;
 #[path = "nullability_flow.rs"]
 mod nullability;

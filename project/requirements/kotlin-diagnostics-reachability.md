@@ -10,7 +10,7 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt,
@@ -18,7 +18,9 @@ revised: 2026-12-20
   tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsClean.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsFlagged.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/ObjectExpressionFunctionMissingReturnIsFlagged.kt]
+  tests/diagnostics/kotlin/20-reachability-and-returns/ObjectExpressionFunctionMissingReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/JumpToNoLoopNeverCompletes.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ArmsAfterMisplacedElseAreReachable.kt]
 
 When a reachable path of a Kotlin block-body function declared to return
 a type other than Unit or Nothing reaches the closing brace without

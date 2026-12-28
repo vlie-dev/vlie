@@ -5,8 +5,6 @@
 use std::collections::BTreeMap;
 #[cfg(unix)]
 use std::fs;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
 
 #[cfg(unix)]
 use serde_json::{Value, json};
@@ -14,6 +12,8 @@ use serde_json::{Value, json};
 use super::{Milestone, check_milestone};
 #[cfg(unix)]
 use super::{check_mcp, check_project, run_scenario_with};
+#[cfg(unix)]
+use crate::executable::write_executable;
 
 #[test]
 fn only_the_matching_completed_milestone_is_accepted() {
@@ -105,8 +105,7 @@ fn cli_requires_trust_sync_model_and_exact_diagnostic() {
                *) exit 2 ;;\n\
              esac\n"
         );
-        fs::write(&binary, script).unwrap();
-        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        write_executable(&binary, script).unwrap();
 
         let result = check_project(&binary, project, &empty_env);
         assert_eq!(result.is_ok(), should_succeed, "case {name}: {result:?}");
@@ -138,8 +137,7 @@ fn mcp_failure_and_wrong_callers_fail_the_scenario() {
     let binary = project.join("vlie");
     let empty_env = BTreeMap::new();
 
-    fs::write(&binary, "#!/bin/sh\nexit 2\n").unwrap();
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+    write_executable(&binary, "#!/bin/sh\nexit 2\n").unwrap();
     assert!(check_mcp(&binary, project, &empty_env).is_err());
 
     for (callers, should_succeed) in [(r#"["example.App#caller"]"#, true), ("[]", false)] {
@@ -158,7 +156,7 @@ fn mcp_failure_and_wrong_callers_fail_the_scenario() {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
+        write_executable(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
         let result = check_mcp(&binary, project, &empty_env);
         assert_eq!(
             result.is_ok(),
@@ -183,7 +181,7 @@ fn mcp_failure_and_wrong_callers_fail_the_scenario() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
+    write_executable(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
     assert!(check_mcp(&binary, project, &empty_env).is_err());
 }
 
@@ -211,7 +209,7 @@ chmod +x "$HOME/.local/bin/vlie"
 
     let log = dir.path().join("xtask.log");
     let stub_xtask = dir.path().join("xtask");
-    fs::write(
+    write_executable(
         &stub_xtask,
         format!(
             "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$PWD\" \"$HOME\" \"$*\" >> \"{}\"\n",
@@ -219,13 +217,11 @@ chmod +x "$HOME/.local/bin/vlie"
         ),
     )
     .unwrap();
-    fs::set_permissions(&stub_xtask, fs::Permissions::from_mode(0o755)).unwrap();
 
     let bin = dir.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let xvfb = bin.join("xvfb-run");
-    fs::write(&xvfb, "#!/bin/sh\nexit 0\n").unwrap();
-    fs::set_permissions(&xvfb, fs::Permissions::from_mode(0o755)).unwrap();
+    write_executable(&xvfb, "#!/bin/sh\nexit 0\n").unwrap();
     let orig_path = std::env::join_paths([
         bin,
         std::path::PathBuf::from("/bin"),
@@ -265,4 +261,24 @@ chmod +x "$HOME/.local/bin/vlie"
         assert_ne!(parts[1], original_home, "{line}");
         assert_eq!(parts[2], expected_arg, "{line}");
     }
+}
+
+/// The tests of this binary run on threads of one process, so a program one
+/// test writes must run while another test starts a process.
+#[cfg(unix)]
+#[test]
+fn a_written_program_runs_while_other_threads_start_processes() {
+    let dir = tempfile::tempdir().unwrap();
+    std::thread::scope(|threads| {
+        for thread in 0..8 {
+            let program = dir.path().join(format!("program-{thread}"));
+            threads.spawn(move || {
+                for _ in 0..50 {
+                    write_executable(&program, "#!/bin/sh\nexit 0\n").unwrap();
+                    let status = std::process::Command::new(&program).status();
+                    assert!(status.unwrap().success());
+                }
+            });
+        }
+    });
 }

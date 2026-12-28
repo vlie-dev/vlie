@@ -7,7 +7,8 @@ fun f() {
 }
 
 ## Diagnostics
-  (count: 0)
+  (count: 1)
+K21002    KValReassignment                     'i' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  4:5..4:11     "i += 1"
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

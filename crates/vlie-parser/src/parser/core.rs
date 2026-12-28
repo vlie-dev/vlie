@@ -1104,9 +1104,11 @@ impl<'t> Parser<'t> {
     /// Skip a Kotlin expression after `=` or `by` into the open stub marker.
     ///
     /// The scan is balanced over `()`, `[]` and `{}` and ends where the full parser
-    /// ends the expression: at a `;`, an unmatched closer, EOF, or the start of a line
-    /// when the expression is complete and the line's first token cannot continue it
-    /// (see [`Parser::expression_ends_before_newline`]).
+    /// ends the expression: at a `;`, an unmatched closer, EOF, a declaration that an
+    /// unclosed `(` or `[` runs into, or the start of a line when the expression is
+    /// complete and the line's first token cannot continue it
+    /// (see [`Parser::expression_ends_before_newline`]). Between braces only braces
+    /// count, because the full parser ends a list left open there at the `}`.
     pub(crate) fn diet_skip_expression(&mut self, m: Marker) {
         if self.at_non_expr_declaration_keyword() {
             m.complete(self, SyntaxKind::EXPRESSION_BODY_STUB);
@@ -1128,11 +1130,14 @@ impl<'t> Parser<'t> {
             let kind = self.current();
             match kind {
                 SyntaxKind::EOF => break,
-                SyntaxKind::R_PAREN if paren_depth == 0 => break,
-                SyntaxKind::R_BRACKET if bracket_depth == 0 => break,
+                SyntaxKind::R_PAREN if brace_depth == 0 && paren_depth == 0 => break,
+                SyntaxKind::R_BRACKET if brace_depth == 0 && bracket_depth == 0 => break,
                 SyntaxKind::R_BRACE if brace_depth == 0 => break,
-                SyntaxKind::SEMICOLON if top => break,
+                SyntaxKind::SEMICOLON if brace_depth == 0 => break,
                 _ => {}
+            }
+            if !top && brace_depth == 0 && self.at_declaration_in_open_list() {
+                break;
             }
             if top && self.pos != start {
                 // A keyword that cannot start an expression ends it wherever it stands, as
@@ -1152,6 +1157,9 @@ impl<'t> Parser<'t> {
                 }
             }
             match kind {
+                SyntaxKind::L_BRACE => brace_depth += 1,
+                SyntaxKind::R_BRACE => brace_depth -= 1,
+                _ if brace_depth > 0 => {}
                 SyntaxKind::L_PAREN => {
                     if top && header_pending {
                         in_header = true;
@@ -1167,8 +1175,6 @@ impl<'t> Parser<'t> {
                 }
                 SyntaxKind::L_BRACKET => bracket_depth += 1,
                 SyntaxKind::R_BRACKET => bracket_depth -= 1,
-                SyntaxKind::L_BRACE => brace_depth += 1,
-                SyntaxKind::R_BRACE => brace_depth -= 1,
                 _ => {}
             }
             header_pending = top
@@ -1182,6 +1188,29 @@ impl<'t> Parser<'t> {
             self.bump();
         }
         m.complete(self, SyntaxKind::EXPRESSION_BODY_STUB);
+    }
+
+    /// Whether a declaration starts at the current token, between a `(` or a `[` and its
+    /// closer, and so shows that the closer is missing. The `val` that opens the subject
+    /// of a `when` belongs there, and so does the function an operator takes as its
+    /// operand.
+    fn at_declaration_in_open_list(&self) -> bool {
+        let previous = self.source.kind_at(self.pos - 1);
+        let opens_when_subject = self.pos > 1
+            && previous == SyntaxKind::L_PAREN
+            && self.source.kind_at(self.pos - 2) == SyntaxKind::KT_WHEN_KW;
+        if opens_when_subject {
+            return false;
+        }
+        let awaits_operand = !can_end_expression(previous)
+            && !matches!(
+                previous,
+                SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET | SyntaxKind::COMMA
+            );
+        match crate::parser::kotlin::statements::declaration_on_new_line(self) {
+            Some(SyntaxKind::KT_FUN_KW) if awaits_operand => false,
+            _ => crate::parser::kotlin::statements::at_declaration_after_unclosed_list(self),
+        }
     }
 
     /// Whether an expression ends at the newline before the current token, as the full

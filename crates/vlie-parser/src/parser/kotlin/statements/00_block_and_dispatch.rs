@@ -104,6 +104,107 @@ pub(crate) fn starts_declaration(p: &Parser) -> bool {
     )
 }
 
+/// The keyword of the declaration that starts at the current token, on a line
+/// of its own and past its annotations and modifiers. No open parenthesis
+/// holds a declaration, so one that the keyword interrupts was never closed.
+/// A function with no name is an expression, which gives `None`.
+pub(crate) fn declaration_on_new_line(p: &Parser) -> Option<SyntaxKind> {
+    if !p.has_newline_before_nth(0) {
+        return None;
+    }
+    let mut at = skip_annotations(p, 0);
+    while p.nth(at) == SyntaxKind::IDENT && declarations::is_modifier_keyword(p.nth_text(at)) {
+        at = skip_annotations(p, at + 1);
+    }
+    let keyword = p.nth(at);
+    let next = p.nth(at + 1);
+    let declares = match keyword {
+        SyntaxKind::KT_VAL_KW
+        | SyntaxKind::KT_VAR_KW
+        | SyntaxKind::KT_CLASS_KW
+        | SyntaxKind::KT_INTERFACE_KW
+        | SyntaxKind::KT_TYPEALIAS_KW => true,
+        SyntaxKind::KT_OBJECT_KW => next == SyntaxKind::IDENT,
+        // `fun Type.(` is an anonymous function with a receiver.
+        SyntaxKind::KT_FUN_KW => {
+            next == SyntaxKind::LT
+                || (next == SyntaxKind::IDENT
+                    && !(p.nth(at + 2) == SyntaxKind::DOT && p.nth(at + 3) == SyntaxKind::L_PAREN))
+        }
+        _ => false,
+    };
+    declares.then_some(keyword)
+}
+
+/// Whether the declaration that starts at the current token follows an
+/// argument list whose `)` is missing. A named function can also be an
+/// argument, one kotlinc rejects for its name alone, so it is a declaration
+/// only when no `,` or `)` of the list comes after it.
+pub(crate) fn at_declaration_after_unclosed_list(p: &Parser) -> bool {
+    match declaration_on_new_line(p) {
+        Some(SyntaxKind::KT_FUN_KW) => !list_goes_on_after_function(p),
+        Some(_) => true,
+        None => false,
+    }
+}
+
+/// Whether the function at the current token is followed by the `,` or the
+/// `)` of the list around it, and not by the end of the block or the file or
+/// by another declaration.
+fn list_goes_on_after_function(p: &Parser) -> bool {
+    let mut depth = 0usize;
+    let mut offset = 0;
+    // Until the body, a `<` opens type parameters or arguments, whose commas
+    // are not the list's.
+    let mut in_signature = true;
+    let mut past_keyword = false;
+    loop {
+        match p.nth(offset) {
+            SyntaxKind::EOF => return false,
+            SyntaxKind::LT if in_signature => {
+                offset = skip_balanced_angles(p, offset);
+                continue;
+            }
+            SyntaxKind::COMMA | SyntaxKind::R_PAREN if depth == 0 => return true,
+            SyntaxKind::R_BRACE if depth == 0 => return false,
+            SyntaxKind::EQ if depth == 0 => in_signature = false,
+            SyntaxKind::L_BRACE => {
+                in_signature = false;
+                depth += 1;
+            }
+            SyntaxKind::L_PAREN | SyntaxKind::L_BRACKET => depth += 1,
+            SyntaxKind::R_PAREN | SyntaxKind::R_BRACE | SyntaxKind::R_BRACKET => {
+                depth = depth.saturating_sub(1);
+            }
+            SyntaxKind::KT_FUN_KW if !past_keyword => past_keyword = true,
+            SyntaxKind::KT_FUN_KW
+            | SyntaxKind::KT_VAL_KW
+            | SyntaxKind::KT_VAR_KW
+            | SyntaxKind::KT_CLASS_KW
+            | SyntaxKind::KT_INTERFACE_KW
+            | SyntaxKind::KT_OBJECT_KW
+            | SyntaxKind::KT_TYPEALIAS_KW
+                if depth == 0 && p.has_newline_before_nth(offset) =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+        offset += 1;
+    }
+}
+
+/// Whether a parameter list ends at the current token with its `)` missing:
+/// at a `;`, a brace or a declaration on its own line. A `val` or a `var`
+/// there is a parameter's.
+pub(crate) fn at_unclosed_parameter_list_end(p: &Parser) -> bool {
+    matches!(
+        p.current(),
+        SyntaxKind::SEMICOLON | SyntaxKind::L_BRACE | SyntaxKind::R_BRACE
+    ) || declaration_on_new_line(p)
+        .is_some_and(|keyword| !matches!(keyword, SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
+}
+
 /// Whether the current token can start an expression that no expression before
 /// it takes in: a name, a literal, a parenthesis, or an expression's keyword.
 fn starts_expression_statement(p: &Parser) -> bool {

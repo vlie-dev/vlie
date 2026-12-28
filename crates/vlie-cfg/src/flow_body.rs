@@ -107,6 +107,7 @@ pub(crate) fn kotlin_body_cfg<'db>(
         &|lambda| infer.is_called_in_place(lambda),
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),
         nothing_calls,
+        &|jump| bwsm.source_map.unresolved_jump_labels.contains_key(&jump),
     )
 }
 

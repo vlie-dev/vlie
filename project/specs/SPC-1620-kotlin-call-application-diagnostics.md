@@ -30,7 +30,7 @@ states:
 - **Emitting crates:**
 - `vlie-infer` (`walk/call.rs`, `walk/kotlin_call/diagnostics.rs`):
   `K11001`–`K11009`, `K11011`.
-- `vlie-cfg` (`flow_diagnostics.rs`): `K11010`.
+- `vlie-cfg` (`kotlin_flow.rs`): `K11010`.
 
 ## Scope
 
@@ -143,8 +143,9 @@ moving a trailing lambda inside parentheses, or restructuring
   non-trailing and inherited defaulted parameters), and `vararg`
   (including non-trailing `vararg` parameters) calls. A named argument
   counts as the argument it is, and a trailing lambda binds the call's
-  last parameter, after parenthesized arguments as without any.
-  (REQ-6102)
+  last parameter, after parenthesized arguments as without any. An
+  unclosed list that ends right after its `(` or a `,` counts an
+  argument there (`SPC-0440`). (REQ-6102)
 - Message:
   `"'{0}' expects {1}, but {2} supplied. Add or remove arguments to match '{0}'."`
   where `{1}` names the missing required parameter
@@ -309,15 +310,15 @@ moving a trailing lambda inside parentheses, or restructuring
   counting its own check executions, `REQ-3915`), the inference walk
   records calls resolved to their containing function in
   `InferenceResult::self_recursive_calls`; `flow_diagnostics`
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`) walks the CFG of a
-  `tailrec` function, inspects blocks where `block.exception.is_some`,
-  and scans `block.ops` for `CfgOp::Expr(call_expr)` entries whose
-  `call_expr` is in `infer.self_recursive_calls`. (REQ-6110, REQ-9200)
+  (`crates/vlie-cfg/src/kotlin_flow.rs`) walks the CFG of a `tailrec`
+  function, inspects blocks where `block.exception.is_some`, and scans
+  `block.ops` for `CfgOp::Expr(call_expr)` entries whose `call_expr` is
+  in `infer.self_recursive_calls`. (REQ-6110, REQ-9200)
 - Level: `Warning` (configurable).
 - Message:
   `"Tail recursion is not supported inside a 'try' block. Move the recursive call out of 'try', or drop 'tailrec'."`
-- Emission: flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`);
-  FIR `TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`.
+- Emission: flow analysis (`crates/vlie-cfg/src/kotlin_flow.rs`); FIR
+  `TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`.
 
 ### K11011 VarargOutsideParentheses
 
@@ -349,6 +350,9 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11002` | `missing-required-before-default`                  | omitting a required parameter declared before a defaulted parameter                                    |
 | `K11002` | `missing-required-before-vararg`                   | omitting a required parameter declared before a `vararg` parameter                                     |
 | `K11002` | `too-many-with-default`                            | passing more arguments than a function with defaults declares                                          |
+| `K11002` | `unclosed-list-too-few`                            | an unclosed list whose arguments and last open place are too few                                       |
+| `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                    |
+| `K11002` | `unclosed-list-too-many`                           | an unclosed list whose last open place is one argument too many                                        |
 | `K11003` | `byte-literal-out-of-range`                        | an integer literal out of `Byte` range passed to a `Byte` parameter                                    |
 | `K11003` | `capture-without-smart-cast`                       | an object expression capturing a nullable local without preserving the outer smart cast                |
 | `K11003` | `check-after-the-object-expression`                | a smart cast checked after an object expression does not reach inside it                               |

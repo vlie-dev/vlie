@@ -2,7 +2,7 @@
 id: SPC-0440
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-0402,
@@ -114,9 +114,31 @@ parser diagnostic code carries a clear, actionable message (`REQ-8088`).
   current token’s start. The typealias parser also uses that start when
   `=` is absent, matching kotlinc. Recovery respects newline boundaries
   so malformed syntax does not swallow valid code across a line break
-  (`REQ-8125`). Speculative backtracking over soft keywords through
-  `checkpoint` and `rollback` discards speculative events and restores
-  error bookkeeping so it leaves no recovery diagnostic (`REQ-8124`).
+  (`REQ-8125`). An argument list with its `)` missing ends at a `;`, a
+  `}`, the end of its string template, or a declaration on a line of its
+  own, which is looked for before each argument, the first one included.
+  A named function there is an argument when a `,` or a `)` of the list
+  follows it, because kotlinc rejects only its name. A list that ends
+  right after its `(` or a `,` holds an argument with a zero-width
+  `ERROR` node there, as kotlinc counts one, so the call isn't missing
+  the argument it was about to state. A parenthesized expression, an
+  index, a collection literal and the condition of an `if` with no
+  closer end at such a declaration too, and a modifier that opens it is
+  no infix function name. A function or class parameter list ends at the
+  same tokens and at a `{`, except that `val` and `var` start a
+  parameter. So the declarations after an unclosed list keep their
+  nodes. A `catch` header ends at a brace, the next clause or a
+  declaration on a line of its own. It skips any other token found where
+  its `(`, its parameter's `:` or its `)` is missing, unless the header
+  can go on from that token, so no part of the parameter becomes a
+  statement. A typealias with no `=` holds the tokens of the type after
+  it, and those of the bounds a `where` gives it, in `ERROR` nodes that
+  have no child node, so no type, parameter or name inside them is
+  resolved. `val (a, b) name` is a destructuring declaration, not an
+  extension property, because a receiver is one type. Speculative
+  backtracking over soft keywords through `checkpoint` and `rollback`
+  discards speculative events and restores error bookkeeping so it
+  leaves no recovery diagnostic (`REQ-8124`).
 - **New syntax error codes (`REQ-8168`)**: each syntax error pairs with
   `ERROR`-node wrapping and/or context-appropriate synchronization
   (newline-aware in Kotlin); Vlie never inserts synthetic tokens

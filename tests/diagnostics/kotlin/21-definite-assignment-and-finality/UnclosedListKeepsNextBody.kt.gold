@@ -1,0 +1,37 @@
+## Source
+//! at: K01003@7:10 K01001@15:30 K01028@21:26
+//! verdict: kotlinc 2.4.20 reject h=a9607bfa465817d2 SYNTAX@7:10 VAL_REASSIGNMENT@12:5 NON_MEMBER_FUNCTION_NO_BODY@15:1 SYNTAX@15:30 WRONG_MODIFIER_TARGET@16:1 SYNTAX@16:9 SYNTAX@16:12 VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE@16:13 SYNTAX@16:28 SYNTAX@16:28 SYNTAX@16:29 SYNTAX@16:31 FUNCTION_DECLARATION_WITH_NO_NAME@16:31 VAL_REASSIGNMENT@18:5 SYNTAX@21:26 SYNTAX@22:1 SYNTAX@22:7 SYNTAX@22:24 FUNCTION_DECLARATION_WITH_NO_NAME@22:24 VAL_REASSIGNMENT@25:9
+// A list with no `)` ends before the next declaration, which keeps its body.
+fun use(a: Int) = a
+
+fun unclosedCall() {
+    use(1
+}
+
+fun afterCall() {
+    val a = 1
+    a = 2 //~ K21002 after-unclosed-list
+}
+
+fun unclosedParameters(a: Int
+private fun afterParameters() {
+    val b = 1
+    b = 2 //~ K21002 after-unclosed-list
+}
+
+class Unclosed(val c: Int
+class AfterConstructor {
+    fun f() {
+        val d = 1
+        d = 2 //~ K21002 after-unclosed-list
+    }
+}
+
+## Diagnostics
+  (count: 6)
+K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  7:10..7:10    ""
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  12:5..12:10   "a = 2"
+K01001    KExpectedRParen                      A closing parenthesis ')' is required to close the '(' opened here. Add ')'.  15:30..15:30  ""
+K21002    KValReassignment                     'b' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  18:5..18:10   "b = 2"
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  21:26..21:26  ""
+K21002    KValReassignment                     'd' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  25:9..25:14   "d = 2"

@@ -377,6 +377,10 @@ fn analysis_workers_inherit_the_callers_tracing_context() {
             }
         }
     }
+    // With a single dispatcher alive, `tracing` decides whether an event is on
+    // from the thread that reaches it first, which can belong to another test
+    // that has none. A second one makes it ask them all.
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     for schedule in [Schedule::Given, Schedule::LongestFirst] {
         let events = Arc::new(WorkerEvents::default());
         let subscriber = tracing_subscriber::registry().with(Observe(Arc::clone(&events)));
