@@ -87,58 +87,8 @@
     },
     {
       "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 67,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 98,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 148,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
       "line": 177,
       "code": "K06008"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 179,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 199,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 219,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 249,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 258,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 259,
-      "code": "K06004"
-    },
-    {
-      "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/CoroutineContextTest.kt",
-      "line": 260,
-      "code": "K06004"
     },
     {
       "file": "kotlin/src/test/kotlin/org/jdbi/v3/core/kotlin/Jdbi858ExtensionsTest.kt",
