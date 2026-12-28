@@ -21,19 +21,29 @@ use crate::release::wait_until;
 
 const IGNORED_KEYWORDS: &[&str] = &["return", "while", "switch", "catch", "super"];
 
-#[derive(Clone, Copy)]
+/// Zero-based line and UTF-16 code unit offset in a source document.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Position {
+    /// Zero-based line index.
     pub(super) line: usize,
+    /// Zero-based UTF-16 code unit column.
     pub(super) character: usize,
 }
 
 impl Position {
+    /// Convert this position to an LSP JSON position object.
     pub(super) fn to_json(self) -> Value {
         json!({ "line": self.line, "character": self.character })
     }
 }
 
+/// Normalize CRLF and lone CR line endings to LF, matching Python's universal newlines.
+fn normalize_newlines(raw: &str) -> String {
+    raw.replace("\r\n", "\n").replace('\r', "\n")
+}
+
 /// A source file a scenario works on, chosen the same way on each run.
+#[derive(Debug)]
 pub(super) struct Source {
     pub(super) path: PathBuf,
     pub(super) name: String,
@@ -179,7 +189,7 @@ pub(super) fn sources(root: &Path) -> Result<Vec<Source>> {
             let Ok(raw) = fs::read_to_string(root.join(name)) else {
                 continue;
             };
-            let text = raw.replace("\r\n", "\n");
+            let text = normalize_newlines(&raw);
             let newlines = text.bytes().filter(|&b| b == b'\n').count();
             ranked.push((newlines.abs_diff(400), name, text));
         }
@@ -213,6 +223,7 @@ pub(super) fn first_per_language(files: &[Source]) -> Vec<&Source> {
     chosen.into_iter().map(|(_, s)| s).collect()
 }
 
+/// Convert an absolute filesystem path into a `file://` URI string.
 pub(super) fn file_uri(path: &Path) -> Result<String> {
     Url::from_file_path(path)
         .map(Url::into)
@@ -265,5 +276,121 @@ class A {
             .map(|s| s.name.as_str())
             .collect();
         assert_eq!(picked, vec!["C.kt", "A.java"]);
+    }
+
+    #[test]
+    fn normalize_newlines_handles_lf_crlf_and_lone_cr() {
+        let lf = "class A {\n    void run() {\n        alpha();\n    }\n}\n";
+        let crlf = lf.replace('\n', "\r\n");
+        let cr = lf.replace('\n', "\r");
+        assert_eq!(normalize_newlines(lf), lf);
+        assert_eq!(normalize_newlines(&crlf), lf);
+        assert_eq!(normalize_newlines(&cr), lf);
+
+        let root = Path::new("/root");
+        let from_lf = Source::new(root, "src/A.java".to_owned(), normalize_newlines(lf));
+        let from_crlf = Source::new(root, "src/A.java".to_owned(), normalize_newlines(&crlf));
+        let from_cr = Source::new(root, "src/A.java".to_owned(), normalize_newlines(&cr));
+        assert_eq!(from_lf.lines, from_crlf.lines);
+        assert_eq!(from_lf.lines, from_cr.lines);
+        assert_eq!(from_lf.words(4), from_crlf.words(4));
+        assert_eq!(from_lf.words(4), from_cr.words(4));
+        assert_eq!(from_lf.path, root.join("src").join("A.java"));
+    }
+
+    fn git_init_and_add(root: &Path) -> Result<()> {
+        assert!(
+            Command::new("git")
+                .args(["init", "-q", "--template="])
+                .arg(root)
+                .status()?
+                .success()
+        );
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(root)
+                .args(["add", "."])
+                .status()?
+                .success()
+        );
+        Ok(())
+    }
+
+    fn lines_with_ending(count: usize, sep: &str) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        for i in 0..count {
+            let _ = write!(out, "call{i}();{sep}");
+        }
+        out
+    }
+
+    #[test]
+    fn sources_ranks_competing_files_with_tie_break_filters_and_line_endings() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("proj");
+        let pkg = root.join("pkg");
+        fs::create_dir_all(&pkg)?;
+
+        // Competing Java files using CR, CRLF, and LF line endings.
+        fs::write(pkg.join("Closest.java"), lines_with_ending(398, "\r"))?;
+        fs::write(pkg.join("TieA.java"), lines_with_ending(390, "\r\n"))?;
+        fs::write(pkg.join("TieB.java"), lines_with_ending(410, "\n"))?;
+        fs::write(pkg.join("Far.java"), lines_with_ending(50, "\n"))?;
+
+        // Ignored categories (case-insensitive) at exact 400 lines.
+        for ignored in [
+            "MyTest.java",
+            "SampleApp.java",
+            "EXAMPLE.java",
+            "BenchmarkRunner.java",
+        ] {
+            fs::write(pkg.join(ignored), lines_with_ending(400, "\n"))?;
+        }
+
+        // Invalid UTF-8 file must be skipped rather than failing selection.
+        fs::write(pkg.join("BadUtf8.java"), [0xff, 0xfe, b'\n'])?;
+
+        // Competing Kotlin files with lone CR and LF endings.
+        fs::write(pkg.join("First.kt"), lines_with_ending(401, "\r"))?;
+        fs::write(pkg.join("Second.kt"), lines_with_ending(395, "\n"))?;
+        fs::write(pkg.join("Third.kt"), lines_with_ending(10, "\n"))?;
+
+        git_init_and_add(&root)?;
+
+        let chosen = sources(&root)?;
+        let names: Vec<&str> = chosen.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(
+            names,
+            vec![
+                "pkg/Closest.java",
+                "pkg/TieA.java",
+                "pkg/First.kt",
+                "pkg/Second.kt",
+            ]
+        );
+        assert!(!chosen[0].text.contains('\r'));
+        assert!(!chosen[1].text.contains('\r'));
+        assert!(!chosen[2].text.contains('\r'));
+        assert_eq!(chosen[0].path, root.join("pkg").join("Closest.java"));
+        Ok(())
+    }
+
+    #[test]
+    fn sources_fails_when_no_eligible_sources_exist() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let root = dir.path().join("emptyproj");
+        fs::create_dir_all(&root)?;
+        fs::write(root.join("OnlyTest.java"), "class OnlyTest {}\n")?;
+        git_init_and_add(&root)?;
+
+        let err = sources(&root).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("emptyproj has no source file to work on"),
+            "{err:#}"
+        );
+        Ok(())
     }
 }

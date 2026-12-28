@@ -10,7 +10,7 @@ use std::path::Path;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
 
-use super::server::JsonRpcServer;
+use super::server::{Framing, JsonRpcServer};
 use super::sources::{Source, file_uri, first_per_language};
 use super::{Scenario, TIMEOUT, TrainError, Trainer};
 
@@ -148,7 +148,7 @@ impl Trainer {
             self.binary.as_os_str(),
             ["--oneshot", "lsp"],
             &env,
-            true,
+            Framing::ContentLength,
             TIMEOUT,
         )?;
         let root_uri = file_uri(root)?;
@@ -374,7 +374,7 @@ impl Trainer {
                 root.as_os_str(),
             ],
             &env,
-            false,
+            Framing::NewlineDelimited,
             TIMEOUT,
         )?;
 

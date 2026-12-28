@@ -692,3 +692,243 @@ fn pgo_train_rejects_unknown_project_and_missing_merge_fdata() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn training_exercises_complete_cli_lsp_and_mcp_sequences_in_order() -> Result<()> {
+    let fx = PgoFixture::new()?;
+    let trace_path = fx.dir.join("trace.jsonl");
+    let engine = fx.dir.join("vlied-trace");
+    let trace_json = serde_json::to_string(&trace_path.to_string_lossy().into_owned())?;
+    let body = format!(
+        r#"#!/usr/bin/env python3
+import json, os, pathlib, sys
+args = sys.argv[1:]
+command = args[1]
+cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "/nonexistent"))
+start = "warm" if (cache / "vlie").exists() else "cold"
+if cache.is_dir():
+    (cache / "vlie").mkdir(exist_ok=True)
+events = [{{"kind": "cli", "start": start, "args": args}}]
+if command == "lsp":
+    while head := sys.stdin.buffer.readline():
+        sys.stdin.buffer.readline()
+        msg = json.loads(sys.stdin.buffer.read(int(head.split(b":")[1])))
+        events.append({{"kind": "lsp", "start": start, "method": msg.get("method"), "params": msg.get("params")}})
+        replies = []
+        if "id" in msg:
+            replies.append({{"id": msg["id"], "result": {{}}}})
+        if msg.get("method") == "initialized":
+            replies.append({{"method": "$/logTrace", "params": {{"message": "indexed 2 files"}}}})
+        for reply in replies:
+            raw = json.dumps(reply).encode()
+            sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(raw) + raw)
+        sys.stdout.buffer.flush()
+elif command == "mcp":
+    for line in sys.stdin:
+        msg = json.loads(line)
+        events.append({{"kind": "mcp", "start": start, "method": msg.get("method"), "params": msg.get("params")}})
+        print(json.dumps({{"id": msg["id"], "result": {{}}}}), flush=True)
+raw = os.environ.get("LLVM_PROFILE_FILE")
+if raw:
+    with open(raw.replace("%m", "0"), "a") as profile:
+        profile.write("raw")
+with open({trace_json}, "a") as out:
+    for ev in events:
+        out.write(json.dumps(ev) + "\n")
+sys.exit(0 if command in ("lsp", "mcp") else 1)
+"#
+    );
+    fs::write(&engine, body)?;
+    fs::set_permissions(&engine, fs::Permissions::from_mode(0o755))?;
+
+    let result = fx.train(&engine, "jsoup")?;
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+
+    let events: Vec<serde_json::Value> = fs::read_to_string(&trace_path)?
+        .lines()
+        .map(serde_json::from_str)
+        .collect::<std::result::Result<_, _>>()?;
+
+    // Verify CLI command sequence in order across both starts: the first
+    // `check --all` starts cold and populates the cache for the rest of pass 1
+    // and all of pass 2.
+    let cli_cmds: Vec<&str> = events
+        .iter()
+        .filter(|e| e["kind"] == "cli")
+        .map(|e| e["args"][1].as_str().unwrap_or(""))
+        .collect();
+    let expected_cli_per_start = [
+        "check", "check", "check", "fmt", "outline", "def", "refs", "hover", "symbols", "fmt",
+        "outline", "def", "refs", "hover", "symbols",
+    ];
+    let mut expected_all_cli: Vec<&str> = Vec::new();
+    expected_all_cli.extend_from_slice(&expected_cli_per_start);
+    expected_all_cli.extend_from_slice(&expected_cli_per_start);
+    expected_all_cli.extend_from_slice(&["lsp", "lsp", "mcp", "mcp"]);
+    assert_eq!(cli_cmds, expected_all_cli);
+
+    let check_all_starts: Vec<&str> = events
+        .iter()
+        .filter(|e| e["kind"] == "cli" && e["args"][1] == "check" && e["args"][2] == "--all")
+        .map(|e| e["start"].as_str().unwrap_or(""))
+        .collect();
+    assert_eq!(check_all_starts, vec!["cold", "warm"]);
+
+    let overlay_files: Vec<&str> = events
+        .iter()
+        .filter(|e| e["kind"] == "cli" && e["args"][1] == "check" && e["args"][2] != "--all")
+        .filter_map(|e| e["args"][2].as_str())
+        .map(|p| {
+            Path::new(p)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or("")
+        })
+        .collect();
+    assert_eq!(overlay_files, vec!["B.kt", "A.java", "B.kt", "A.java"]);
+
+    // Verify LSP request/notification sequence and key parameters for cold and warm starts.
+    for start in ["cold", "warm"] {
+        let lsp_methods: Vec<&str> = events
+            .iter()
+            .filter(|e| e["kind"] == "lsp" && e["start"] == start)
+            .filter_map(|e| e["method"].as_str())
+            .collect();
+        assert_eq!(lsp_methods.first().copied(), Some("initialize"));
+        assert_eq!(lsp_methods.get(1).copied(), Some("initialized"));
+        assert_eq!(lsp_methods.get(2).copied(), Some("textDocument/didOpen"));
+        assert_eq!(lsp_methods.get(3).copied(), Some("textDocument/diagnostic"));
+        for required in [
+            "textDocument/documentSymbol",
+            "textDocument/foldingRange",
+            "textDocument/semanticTokens/full",
+            "textDocument/codeLens",
+            "textDocument/inlayHint",
+            "textDocument/formatting",
+            "textDocument/hover",
+            "textDocument/definition",
+            "textDocument/typeDefinition",
+            "textDocument/implementation",
+            "textDocument/documentHighlight",
+            "textDocument/signatureHelp",
+            "textDocument/prepareRename",
+            "textDocument/references",
+            "textDocument/codeAction",
+            "workspace/symbol",
+            "textDocument/rename",
+            "textDocument/didChange",
+            "textDocument/completion",
+            "textDocument/didClose",
+            "shutdown",
+            "exit",
+        ] {
+            assert!(
+                lsp_methods.contains(&required),
+                "{start} LSP missing {required}"
+            );
+        }
+        assert_eq!(lsp_methods[lsp_methods.len() - 2..], ["shutdown", "exit"]);
+    }
+
+    // Verify MCP tool calls, order (overview, B.kt relations/diagnostics/rename, A.java relations/diagnostics/rename/signature), and dry_run parameters.
+    for start in ["cold", "warm"] {
+        let mcp_calls: Vec<&serde_json::Value> = events
+            .iter()
+            .filter(|e| e["kind"] == "mcp" && e["start"] == start)
+            .collect();
+        assert_eq!(mcp_calls.len(), 8, "{start} MCP call count");
+        assert!(mcp_calls.iter().all(|e| e["method"] == "tools/call"
+            && e["params"]["name"] == "vlie_eval"
+            && e["params"]["arguments"]["no_sync"] == true));
+        // Calls 0..=7: overview, B.kt (relations, diagnostics, rename), A.java (relations, diagnostics, rename, signature).
+        assert!(
+            mcp_calls[1]["params"]["arguments"]["script"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("path = \"B.kt\"\n"))
+        );
+        assert!(
+            mcp_calls[4]["params"]["arguments"]["script"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("path = \"A.java\"\n"))
+        );
+        for dry_run_idx in [3, 6, 7] {
+            assert_eq!(
+                mcp_calls[dry_run_idx]["params"]["arguments"]["mode"],
+                "dry_run"
+            );
+            assert_eq!(
+                mcp_calls[dry_run_idx]["params"]["arguments"]["allow_dirty"],
+                true
+            );
+        }
+        for read_only_idx in [0, 1, 2, 4, 5] {
+            assert!(
+                mcp_calls[read_only_idx]["params"]["arguments"]
+                    .get("mode")
+                    .is_none()
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn pgo_sh_fallback_invokes_cargo_run_with_manifest_path_when_vlie_xtask_is_unset() -> Result<()> {
+    let fx = PgoFixture::new()?;
+    let engine = fx.engine(1, "", "")?;
+    let repo = repo_root()?;
+    let caller_dir = fx.dir.join("outside");
+    fs::create_dir_all(&caller_dir)?;
+
+    let stub_bin = fx.dir.join("stub-cargo");
+    fs::create_dir_all(&stub_bin)?;
+    let cargo_stub = stub_bin.join("cargo");
+    fs::write(
+        &cargo_stub,
+        r#"#!/bin/sh
+set -eu
+test "$1" = "run"
+test "$2" = "--manifest-path"
+test "$3" = "$EXPECTED_MANIFEST"
+test "$4" = "--locked"
+test "$5" = "--quiet"
+test "$6" = "-p"
+test "$7" = "vlie-xtask"
+test "$8" = "--"
+test "$9" = "pgo-train"
+shift 8
+exec "$XTASK_BINARY" "$@"
+"#,
+    )?;
+    fs::set_permissions(&cargo_stub, fs::Permissions::from_mode(0o755))?;
+
+    let raw = fx.dir.join("raw-fallback");
+    let result = Command::new("bash")
+        .arg(repo.join("tools/pgo.sh"))
+        .args(["train"])
+        .arg(&engine)
+        .arg(&raw)
+        .args(["--project", "jsoup"])
+        .current_dir(&caller_dir)
+        .env("PATH", prepend_path(&stub_bin)?)
+        .env("EXPECTED_MANIFEST", repo.join("Cargo.toml"))
+        .env("XTASK_BINARY", xtask())
+        .env("VLIE_PGO_CORPUS", &fx.corpus)
+        .env_remove("VLIE_XTASK")
+        .output()?;
+    assert!(
+        result.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    for scenario in ["cli", "lsp", "mcp"] {
+        assert!(raw.join(scenario).join("vlie-0.profraw").is_file());
+    }
+    Ok(())
+}

@@ -37,7 +37,7 @@ run_workload() {
   if [ -n "${VLIE_XTASK:-}" ]; then
     "$VLIE_XTASK" pgo-train run "$@"
   else
-    cargo --manifest-path "$root/Cargo.toml" --locked run --quiet -p vlie-xtask -- pgo-train run "$@"
+    cargo run --manifest-path "$root/Cargo.toml" --locked --quiet -p vlie-xtask -- pgo-train run "$@"
   fi
 }
 

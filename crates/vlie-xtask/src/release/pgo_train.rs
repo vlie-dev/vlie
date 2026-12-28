@@ -100,12 +100,14 @@ const BOLT: &[&str] = &[
     "mapstruct",
 ];
 
+/// Per-command and per-RPC timeout shared across all training scenarios.
 pub(super) const TIMEOUT: Duration = Duration::from_secs(1800);
 
 /// An instrumented engine is several times slower, so a script that takes ten
 /// seconds for a user can pass the default deadline of a minute here.
 const CONFIG: &str = "[starlark]\nscript_deadline_seconds = 600\n";
 
+/// CLI arguments for `cargo xtask pgo-train`.
 #[derive(Args)]
 pub(crate) struct PgoTrainArgs {
     #[command(subcommand)]
@@ -163,10 +165,14 @@ struct RunArgs {
     filter: FilterArgs,
 }
 
+/// One of the three workload scenarios executed per training project.
 #[derive(Clone, Copy)]
 pub(super) enum Scenario {
+    /// Command-line `check`, `fmt`, `outline`, `def`, `refs`, `hover`, and `symbols`.
     Cli,
+    /// Language server session covering diagnostics, navigation, completion, and edits.
     Lsp,
+    /// Model Context Protocol session running the `tools/pgo-scripts/*.star` scripts.
     Mcp,
 }
 
@@ -188,8 +194,11 @@ impl fmt::Display for Scenario {
     }
 }
 
+/// Errors raised while running a training scenario.
 pub(super) enum TrainError {
+    /// Fatal failure that aborts the training run.
     Failure(anyhow::Error),
+    /// Retryable static-BOLT profile validation failure.
     UnusableProfile,
 }
 
@@ -294,6 +303,7 @@ impl Drop for ConfigGuard {
     }
 }
 
+/// Coordinator that executes the PGO and BOLT training scenarios across projects.
 pub(super) struct Trainer {
     pub(super) repo_root: PathBuf,
     pub(super) binary: PathBuf,
@@ -337,6 +347,7 @@ impl Trainer {
         })
     }
 
+    /// Environment overrides applied to child processes for `scenario` and `cache`.
     pub(super) fn env(
         &self,
         scenario: Scenario,
@@ -417,6 +428,7 @@ impl Trainer {
         Ok(())
     }
 
+    /// Execute `vlied --oneshot <args>` and fail on unexpected exit status or usage output.
     pub(super) fn command<I, S>(
         &self,
         env: &[(&'static str, OsString)],
@@ -606,93 +618,4 @@ impl Trainer {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn empty_filter() -> FilterArgs {
-        FilterArgs {
-            bolt: false,
-            half: false,
-            language: None,
-            project: None,
-        }
-    }
-
-    #[test]
-    fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
-        assert_eq!(selected(&empty_filter())?.len(), 30);
-
-        let mut half_bolt = empty_filter();
-        half_bolt.half = true;
-        half_bolt.bolt = true;
-        assert_eq!(
-            selected(&half_bolt)?,
-            vec!["vavr", "kotlin-result", "jackson-module-kotlin", "moshi"]
-        );
-
-        let mut bad = empty_filter();
-        bad.project = Some("not-a-project".to_owned());
-        let err = selected(&bad).unwrap_err();
-        assert!(
-            err.to_string()
-                .contains("not-a-project isn't a training project")
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn trainer_env_returns_only_training_overrides() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let binary = dir.path().join("vlied");
-        fs::write(&binary, b"")?;
-        let profiles = dir.path().join("profiles");
-        let cache = dir.path().join("cache");
-        let args = RunArgs {
-            binary,
-            profiles: Some(profiles.clone()),
-            parallel: true,
-            static_profile: None,
-            merge_fdata: None,
-            filter: empty_filter(),
-        };
-        let trainer = Trainer::new(dir.path().to_path_buf(), dir.path().to_path_buf(), &args)?;
-        let env = trainer.env(Scenario::Lsp, &cache)?;
-        let keys: Vec<&str> = env.iter().map(|(k, _)| *k).collect();
-        assert_eq!(
-            keys,
-            vec![
-                "XDG_CACHE_HOME",
-                "LOCALAPPDATA",
-                "VLIE_NO_DAEMON",
-                "VLIE_JOBS",
-                "LLVM_PROFILE_FILE",
-            ]
-        );
-        assert!(profiles.join("lsp").is_dir());
-        Ok(())
-    }
-
-    #[test]
-    fn trainer_rejects_static_profile_without_merge_fdata() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let binary = dir.path().join("vlied");
-        fs::write(&binary, b"")?;
-        let args = RunArgs {
-            binary,
-            profiles: None,
-            parallel: false,
-            static_profile: Some(dir.path().join("profile.fdata")),
-            merge_fdata: None,
-            filter: empty_filter(),
-        };
-        let Err(err) = Trainer::new(dir.path().to_path_buf(), dir.path().to_path_buf(), &args)
-        else {
-            bail!("expected missing --merge-fdata to fail");
-        };
-        assert!(
-            err.to_string()
-                .contains("--static-profile requires --merge-fdata")
-        );
-        Ok(())
-    }
-}
+mod tests;
