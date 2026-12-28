@@ -1934,8 +1934,12 @@ fn classpath_kotlin_facades<'db>(
         .collect()
 }
 
-/// The Kotlin file facades `package` holds on the classpath that `view`
-/// reads, in classpath order.
+/// The Kotlin file facades and multi-file parts `package` holds on the
+/// classpath that `view` reads, in classpath order. Multi-file facade
+/// dispatchers (`@Metadata(k = 4)`) repeat their parts' JVM static methods
+/// without Kotlin member metadata, so the parts (`k = 5`) supply the
+/// declarations while `const val` backing fields on the dispatcher are
+/// resolved via `KotlinClassInfo::multifile_facade`.
 pub(crate) fn classpath_facades<'db>(
     db: &'db dyn Db,
     package: vlie_salsa::Name<'db>,
@@ -1947,9 +1951,12 @@ pub(crate) fn classpath_facades<'db>(
             let (jvm_package, simple) = fqn.rsplit_once('.').unwrap_or(("", fqn.as_str()));
             let tid = classpath_type_id(db, jvm_package, simple)?;
             class_copy_in(db, view, tid)?;
-            type_decl_in(db, view, tid)
-                .is_kotlin_file_facade(db)
-                .then_some(tid)
+            let decl = type_decl_in(db, view, tid);
+            (decl.is_kotlin_file_facade(db)
+                && !decl
+                    .kotlin_class_info()
+                    .is_some_and(|info| info.container == 4))
+            .then_some(tid)
         })
 }
 

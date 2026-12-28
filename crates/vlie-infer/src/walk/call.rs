@@ -3615,10 +3615,13 @@ fn infer_call<'db>(
         );
     }
     // A receiver that's still an inference variable hasn't constrained
-    // the extension overloads yet. Only a bare call needs no receiver.
+    // the extension overloads yet. Only a bare or package-qualified call
+    // needs no receiver.
     if kotlin_caller
         && !unknown_receiver
-        && (is_implicit_self || receiver_type.is_some() && is_written_receiver_call(ctx, expr_id))
+        && (is_implicit_self
+            || !package_functions.is_empty()
+            || receiver_type.is_some() && is_written_receiver_call(ctx, expr_id))
         && let Some(selection) = &kotlin_selection
     {
         super::kotlin_call::kotlin_overload_ambiguity(

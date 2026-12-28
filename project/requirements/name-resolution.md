@@ -662,7 +662,11 @@ line 253 needs (JLS 8.4.8, 4.5.2).
   tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainFinally.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericOverloadKeepsReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericCallback.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt]
+  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt,
+  crates/vlie-infer/tests/java_kotlin_overload.rs,
+  tests/diagnostics/kotlin/06-resolution/VarargAndFixedGenericOverloadAritiesAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/VarargOverloadGenuineAmbiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageQualifiedOverloadAmbiguity.kt]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that
