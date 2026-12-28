@@ -3492,6 +3492,42 @@ fn java_reassigned_captured_local_does_not_emit_kotlin_smartcast_diagnostic() {
 }
 
 #[test]
+fn settled_unstable_captured_local_clears_smart_cast_marker() {
+    let (mut db, sf) = TestDb::single_kotlin(
+        "class Box\n\
+         fun example(p: Box?) {\n\
+             var value: Box? = p\n\
+             val f = {\n\
+                 val result = if (value != null) \"value: $value\" else \"none\"\n\
+                 value = null\n\
+                 result\n\
+             }\n\
+             f()\n\
+         }\n",
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::of_member(
+        db.db(),
+        sf.file_id(db.db()),
+        vlie_def::ItemLoc::top_level(1),
+        0,
+    );
+    let result = crate::inference(db.db(), func);
+    assert!(
+        !result
+            .diagnostics
+            .iter()
+            .any(|d| d.kind == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible),
+        "interpolating a captured nullable local must emit no K17005: {:?}",
+        result.diagnostics
+    );
+    assert!(
+        result.smart_casts().is_empty(),
+        "an unstable captured local read must not retain an InferenceResult::smart_casts marker"
+    );
+}
+
+#[test]
 fn mint_postponed_var_id_is_deterministic_and_index_sensitive() {
     let (mut db, sf) = TestDb::single_kotlin("fun f() { g(1) }\nfun g(x: Int) {}");
     db.seal_workspace();

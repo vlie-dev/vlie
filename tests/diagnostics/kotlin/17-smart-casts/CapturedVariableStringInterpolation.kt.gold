@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=c7b22f9acb1b18de SMARTCAST_IMPOSSIBLE@33:52
 // Interpolating a captured, reassigned nullable local variable needs no smart
 // cast, while an operation requiring a non-null receiver still reports K17005.
 fun interpolatedAfterNullCheck(): (String?) -> String {
@@ -39,4 +40,4 @@ fun memberAccessInsideInterpolationNeedsSmartCast(): (String?) -> String {
 
 ## Diagnostics
   (count: 1)
-K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  32:52..32:57  "value"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  33:52..33:57  "value"

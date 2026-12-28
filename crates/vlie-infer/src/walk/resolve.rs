@@ -2174,6 +2174,7 @@ pub(super) fn local_smartcast<'db>(
                 declared: base,
                 narrowed,
                 recorded_smart_cast,
+                suppress_diagnostic: false,
             },
         );
     }

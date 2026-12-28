@@ -2072,34 +2072,99 @@ fn deferred_lambda_meets_no_interface<'db>(
     true
 }
 
-/// Drop any pending unstable smart-cast reports (member property or captured
-/// local variable) on the value-producing tail expressions of `root` when
-/// the surrounding context accepts nullable values (such as a nullable
-/// initializer, return, assignment, call argument, `!!`, `?:`, or `?.`).
-/// Captured-local reports are dropped only when the narrowing is purely
-/// nullability-only, preserving type-test smart casts.
+/// What a Kotlin consumer demands of a narrowed expression when settling
+/// pending unstable smart-cast diagnostics (`K17001`–`K17005`, `K17007`),
+/// following Kotlin's rule that an unstable smart cast is only reported when
+/// the declared type does not already satisfy the use (see
+/// `CapturedVariableStringInterpolation.kt`,
+/// `CapturedVariableNullableUsesAreClean.kt`, and
+/// `UnstablePropertyNullableUsesAreClean.kt`).
+#[derive(Clone, Copy)]
+enum SmartcastDemand<'a, 'db> {
+    /// Accepts any type (`Any?`): string templates, `==`/`!=`/`===`/`!==`,
+    /// `is`, `as`/`as?`, or a `when` subject.
+    Any,
+    /// Relaxes nullability only (`!!`, `?:`, safe-call receiver, or a nullable
+    /// `if` branch), preserving type-test narrowings (`Any? -> String`).
+    NullabilityOnly,
+    /// Requires the declared type to be a subtype of every candidate target
+    /// type (typed local initializers, assignments, returns, and resolved call
+    /// arguments).
+    Expected(&'a [Type<'db>]),
+}
+
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when the consumer relaxes nullability only (`!!`,
+/// `?:`, safe-call receiver, or a nullable `if` branch).
 pub(super) fn settle_unstable_in_nullable_value<'db>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
 ) {
-    settle_unstable_smartcasts(ctx, root, false);
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::NullabilityOnly);
 }
 
-/// Drop any pending unstable smart-cast reports (member property or captured
-/// local variable) on the value-producing tail expressions of `root` when
-/// the surrounding context accepts any type (`Any?`), such as string
-/// interpolation, equality, `is`, `as`/`as?`, or a `when` subject.
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when the consumer accepts any type (`Any?`), such as
+/// string interpolation, equality, `is`, `as`/`as?`, or a `when` subject.
 pub(super) fn settle_unstable_in_any_value<'db>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
 ) {
-    settle_unstable_smartcasts(ctx, root, true);
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Any);
+}
+
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when the consumer expects `expected` (typed local
+/// initializer, assignment target, return type, or resolved call parameter).
+pub(super) fn settle_unstable_for_expected_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+    expected: Type<'db>,
+) {
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Expected(&[expected]));
+}
+
+/// Settle pending unstable smart-cast reports on the value-producing tail
+/// expressions of `root` when every candidate overload expects a type in
+/// `expected_types`.
+pub(super) fn settle_unstable_for_expected_types<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+    expected_types: &[Type<'db>],
+) {
+    if expected_types.is_empty() {
+        return;
+    }
+    settle_unstable_smartcasts(ctx, root, SmartcastDemand::Expected(expected_types));
+}
+
+fn is_pending_local_unstable<'db>(
+    ctx: &InferenceContext<'db>,
+    pending: &crate::context::PendingLocalSmartcast<'db>,
+) -> bool {
+    ctx.captured_mutable_locals.is_unstable(
+        pending.binding,
+        &ctx.bwsm.scopes,
+        &pending.read,
+        |lambda| ctx.in_place_closures.contains(&lambda),
+    )
+}
+
+fn declared_satisfies_expected<'db>(
+    ctx: &InferenceContext<'db>,
+    declared: Type<'db>,
+    expected_types: &[Type<'db>],
+) -> bool {
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    expected_types
+        .iter()
+        .all(|&expected| !expected.has_error(ctx.db) && checker.is_subtype(declared, expected))
 }
 
 fn settle_unstable_smartcasts<'db>(
     ctx: &mut InferenceContext<'db>,
     root: ExprId<'db>,
-    accepts_any: bool,
+    demand: SmartcastDemand<'_, 'db>,
 ) {
     if ctx.in_progress.unstable_smartcasts.is_empty()
         && ctx.in_progress.pending_local_smartcasts.is_empty()
@@ -2108,20 +2173,62 @@ fn settle_unstable_smartcasts<'db>(
     }
     let mut worklist = vec![root];
     while let Some(expr) = worklist.pop() {
-        ctx.in_progress.unstable_smartcasts.remove(&expr);
-        let drop_local = ctx
+        let drop_member = ctx
+            .in_progress
+            .unstable_smartcasts
+            .get(&expr)
+            .is_some_and(|u| match demand {
+                SmartcastDemand::Any | SmartcastDemand::NullabilityOnly => true,
+                SmartcastDemand::Expected(expected_types) => {
+                    declared_satisfies_expected(ctx, u.declared, expected_types)
+                }
+            });
+        if drop_member
+            && let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&expr)
+            && matches!(demand, SmartcastDemand::Expected(_))
+        {
+            ctx.in_progress
+                .record_expr(expr, InferTy::Resolved(settled.declared));
+        }
+
+        let local_action = ctx
             .in_progress
             .pending_local_smartcasts
             .get(&expr)
-            .is_some_and(|pending| {
-                pending.kind == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
-                    && (accepts_any
-                        || crate::context::nullable_type(ctx.db, pending.narrowed)
-                            == crate::context::nullable_type(ctx.db, pending.declared))
+            .and_then(|pending| {
+                if pending.kind != vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                {
+                    return None;
+                }
+                let satisfied = match demand {
+                    SmartcastDemand::Any => true,
+                    SmartcastDemand::NullabilityOnly => {
+                        crate::context::nullable_type(ctx.db, pending.narrowed)
+                            == crate::context::nullable_type(ctx.db, pending.declared)
+                    }
+                    SmartcastDemand::Expected(expected_types) => {
+                        declared_satisfies_expected(ctx, pending.declared, expected_types)
+                    }
+                };
+                if !satisfied {
+                    return None;
+                }
+                let revert_to =
+                    is_pending_local_unstable(ctx, pending).then_some(pending.declared);
+                Some(revert_to)
             });
-        if drop_local {
-            ctx.in_progress.pending_local_smartcasts.remove(&expr);
+        if let Some(revert_to) = local_action {
+            if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get_mut(&expr) {
+                pending.suppress_diagnostic = true;
+            }
+            if let Some(declared) = revert_to
+                && matches!(demand, SmartcastDemand::Expected(_))
+            {
+                ctx.in_progress
+                    .record_expr(expr, InferTy::Resolved(declared));
+            }
         }
+
         match &ctx.bwsm.body.exprs[expr] {
             vlie_hir::Expr::Block { tail: Some(t), .. } => worklist.push(*t),
             vlie_hir::Expr::If {
@@ -2146,6 +2253,38 @@ fn settle_unstable_smartcasts<'db>(
     }
 }
 
+/// Settle an untyped Kotlin local initializer (`val copy = x`) when `init` is
+/// an unstable captured-local read: suppress `K17005`, record the declared
+/// type on the read expression, and return the declared type for the new local
+/// binding so subsequent uses see its real nullable/supertype type.
+fn settle_unstable_untyped_local_init<'db>(
+    ctx: &mut InferenceContext<'db>,
+    mut init: ExprId<'db>,
+) -> Option<Type<'db>> {
+    loop {
+        match &ctx.bwsm.body.exprs[init] {
+            vlie_hir::Expr::Annotated { expr: inner, .. }
+            | vlie_hir::Expr::Opaque { expr: inner, .. } => init = *inner,
+            _ => break,
+        }
+    }
+    let declared = ctx
+        .in_progress
+        .pending_local_smartcasts
+        .get(&init)
+        .and_then(|pending| {
+            (pending.kind == vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible
+                && is_pending_local_unstable(ctx, pending))
+            .then_some(pending.declared)
+        })?;
+    if let Some(pending) = ctx.in_progress.pending_local_smartcasts.get_mut(&init) {
+        pending.suppress_diagnostic = true;
+    }
+    ctx.in_progress
+        .record_expr(init, InferTy::Resolved(declared));
+    Some(declared)
+}
+
 pub(super) fn let_binding_type<'db>(
     ctx: &mut InferenceContext<'db>,
     pat: Option<vlie_hir::PatId<'db>>,
@@ -2158,9 +2297,8 @@ pub(super) fn let_binding_type<'db>(
             if !is_java(ctx)
                 && let Some(init) = initializer
                 && let InferTy::Resolved(expected) = &d
-                && expected.nullability(ctx.db) != Nullability::NotNull
             {
-                settle_unstable_in_nullable_value(ctx, init);
+                settle_unstable_for_expected_type(ctx, init, *expected);
             }
             // K12002: a `null` **literal** assigned to a non-null declared type.
             // This must be checked independently of the `is_assignable` gate
@@ -2348,6 +2486,9 @@ pub(super) fn let_binding_type<'db>(
                     // pending stability report and bind `s` to the property's
                     // declared nullable type, matching kotlinc.
                     return InferTy::Resolved(settled.declared);
+                }
+                if let Some(declared) = settle_unstable_untyped_local_init(ctx, init) {
+                    return InferTy::Resolved(declared);
                 }
                 if let InferTy::Resolved(t) = &i
                     && t.nullability(ctx.db) != Nullability::NotNull
@@ -2620,6 +2761,7 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
                 declared: base,
                 narrowed,
                 recorded_smart_cast: ctx.smart_casts.contains(&call_expr),
+                suppress_diagnostic: false,
             },
         );
     }

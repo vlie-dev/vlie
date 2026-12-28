@@ -753,9 +753,9 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         maybe_emit_null_return(ctx, body_expr);
         let inferred = infer_expr(ctx, body_expr);
         if !super::flow::is_java(ctx)
-            && target.is_some_and(|t| t.nullability(ctx.db) != vlie_types::Nullability::NotNull)
+            && let Some(expected) = target
         {
-            super::flow::settle_unstable_in_nullable_value(ctx, body_expr);
+            super::flow::settle_unstable_for_expected_type(ctx, body_expr, expected);
         }
         // K46001: `fun g(): T = platformValue` — a platform-typed expression
         // body against a non-null declared return type.

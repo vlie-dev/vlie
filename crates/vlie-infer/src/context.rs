@@ -425,6 +425,10 @@ pub(crate) struct PendingLocalSmartcast<'db> {
     pub(crate) declared: Type<'db>,
     pub(crate) narrowed: Type<'db>,
     pub(crate) recorded_smart_cast: bool,
+    /// Set when the read's consumer already accepts the declared type, so
+    /// `fixup` still removes any `smart_casts` marker if the read is unstable
+    /// without emitting `K17005`.
+    pub(crate) suppress_diagnostic: bool,
 }
 
 /// A non-null read of an unstable member property under a type test: the read
@@ -1759,16 +1763,18 @@ impl<'db> InferenceContext<'db> {
                 if pending.recorded_smart_cast {
                     self.smart_casts.remove(&expr);
                 }
-                let narrowed =
-                    substitute_solved_infer_vars(db, pending.narrowed, &solved_postponed);
-                let display = self.type_printer().display_type(narrowed);
-                let name = self.bwsm.body.bindings[pending.binding].name.clone();
-                let range = self.expr_diagnostic_range(expr);
-                self.in_progress.diagnostics.push(Diagnostic::with_args(
-                    pending.kind,
-                    range,
-                    [smol_str::SmolStr::new(&display), name],
-                ));
+                if !pending.suppress_diagnostic {
+                    let narrowed =
+                        substitute_solved_infer_vars(db, pending.narrowed, &solved_postponed);
+                    let display = self.type_printer().display_type(narrowed);
+                    let name = self.bwsm.body.bindings[pending.binding].name.clone();
+                    let range = self.expr_diagnostic_range(expr);
+                    self.in_progress.diagnostics.push(Diagnostic::with_args(
+                        pending.kind,
+                        range,
+                        [smol_str::SmolStr::new(&display), name],
+                    ));
+                }
             }
         }
 

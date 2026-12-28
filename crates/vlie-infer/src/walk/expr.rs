@@ -747,10 +747,8 @@ pub(super) fn post_expr<'db>(
                 clear_narrowings_for_target(ctx, target);
             } else {
                 super::operator_call::record_indexed_assignment(ctx, target, value);
-                if let InferTy::Resolved(t) = ctx.expr_ty(target)
-                    && t.nullability(ctx.db) != Nullability::NotNull
-                {
-                    super::flow::settle_unstable_in_nullable_value(ctx, value);
+                if let InferTy::Resolved(t) = ctx.expr_ty(target) {
+                    super::flow::settle_unstable_for_expected_type(ctx, value, t);
                 }
                 let target_ty = ctx.expr_ty(target);
                 let stored = ctx.expr_ty(value);
@@ -908,8 +906,8 @@ pub(super) fn post_expr<'db>(
                             _ => None,
                         }
                     };
-                    if declared.is_some_and(|ty| ty.nullability(ctx.db) != Nullability::NotNull) {
-                        super::flow::settle_unstable_in_nullable_value(ctx, v);
+                    if let Some(expected) = declared {
+                        super::flow::settle_unstable_for_expected_type(ctx, v, expected);
                     }
                 }
                 // K46001: `return platformValue` against a non-null Kotlin

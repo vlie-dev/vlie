@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                     |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                             |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                   |
-| Gold fixtures     | `116` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 12 and 10 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
+| Gold fixtures     | `117` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 13 and 10 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                            |
 
 ## Scope
@@ -113,18 +113,26 @@ lint category, and `Counterpart::Kotlinc` in
   invoked for `Path` (`infer_path`) and `LocalRef`
   (`walk::expr::eval_one`) reads, defers `K17005` stability checks for
   bindings with candidate closure writes (`pending_local_smartcasts`,
-  keyed by `ExprId`) until `InferenceContext::fixup`, where
-  `captured_mutable_locals` judges each remaining read against the
-  body's complete `in_place_closures` set. During the walk, a consumer
-  that accepts any type (`Any?` — string templates, `==`/`!=`/`===`/`!==`,
-  `is`, `as`/`as?`, or a `when` subject) drops `K17005` entries via
-  `flow::settle_unstable_in_any_value`, and a consumer that accepts the
-  declared nullable type (`!!`, `?:`, safe-call receiver, or a nullable
-  initializer, assignment, return, or call argument) drops pure
-  nullability-only `K17005` entries via
-  `flow::settle_unstable_in_nullable_value`, while preserving type-test
-  narrowings and `K17006` implicit-invoke checks. It is not applied to
-  an assignment target (looking through `Annotated`), so a write to a
+  keyed by `ExprId` with `declared: Type` and `suppress_diagnostic`)
+  until `InferenceContext::fixup`, where `captured_mutable_locals`
+  judges every recorded read against the body's complete
+  `in_place_closures` set, clears `InferenceResult::smart_casts` for
+  every unstable read (`SPC-0560`), and emits `K17005` only when
+  `suppress_diagnostic` is false. During the walk, a consumer sets
+  `suppress_diagnostic` without removing the stability record: any-type
+  consumers (string templates, `==`/`!=`/`===`/`!==`, `is`, `as`/`as?`,
+  `when` subject) via `flow::settle_unstable_in_any_value`;
+  nullability-relaxing consumers (`!!`, `?:`, safe-call receiver, or a
+  nullable `if` branch) for pure-nullability narrowings via
+  `flow::settle_unstable_in_nullable_value`; expected-type consumers
+  (typed local initializers, assignments, returns, resolved member,
+  constructor, substituted generic, and function-value call arguments)
+  when the declared type is a subtype of the expected type via
+  `flow::settle_unstable_for_expected_type`, reverting unstable reads to
+  their declared type so downstream assignments and untyped local copies
+  (`val copy = x`) do not inherit an impossible narrowing. `K17006`
+  implicit-invoke checks are never suppressed. It is not applied to an
+  assignment target (looking through `Annotated`), so a write to a
   captured `var` never reports `K17005`.
 - `flow::check_unsafe_implicit_invoke`
   (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee

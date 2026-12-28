@@ -1,0 +1,60 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=07ec259ada30dccd SMARTCAST_IMPOSSIBLE@11:34 SMARTCAST_IMPOSSIBLE@22:21 UNSAFE_CALL@35:24 UNSAFE_CALL@47:25
+// Captured mutable locals keep K17005 when the consumer demands the narrowed
+// type, and accepted unstable reads propagate their declared nullable type to
+// downstream assignments and untyped copies (reporting K12004 on member calls).
+fun acceptNullableString(s: String?) {}
+
+fun narrowTypeTestDemands(): (Any?) -> Unit {
+    var value: Any? = null
+    return { next ->
+        if (value is String) {
+            acceptNullableString(value)
+                              // ^^^^^ K17005 lambda-write
+        }
+        value = next
+    }
+}
+
+fun functionValueNonNullDemand(consume: (String) -> Unit): (String?) -> Unit {
+    var value: String? = null
+    return { next ->
+        if (value != null) {
+            consume(value)
+                 // ^^^^^ K17005 lambda-write
+        }
+        value = next
+    }
+}
+
+fun downstreamAssignmentKeepsDeclaredType(): (String?) -> Unit {
+    var value: String? = null
+    return { next ->
+        if (value != null) {
+            var dst: String? = null
+            dst = value
+            println(dst.length)
+                 // ^^^ K12004 nullable-receiver
+        }
+        value = next
+    }
+}
+
+fun downstreamUntypedCopyKeepsDeclaredType(): (String?) -> Unit {
+    var value: String? = null
+    return { next ->
+        if (value != null) {
+            val copy = value
+            println(copy.length)
+                 // ^^^^ K12004 nullable-receiver
+        }
+        value = next
+    }
+}
+
+## Diagnostics
+  (count: 4)
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  11:34..11:39  "value"
+K17005    KCapturedVariableSmartcastImpossible  Smart cast to 'String' is impossible because 'value' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that.  22:21..22:26  "value"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  35:21..35:24  "dst"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  47:21..47:25  "copy"

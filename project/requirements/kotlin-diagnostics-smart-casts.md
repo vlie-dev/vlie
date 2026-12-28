@@ -114,7 +114,8 @@ interface is open, and an `override` property is open unless it is
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWrittenInPlaceIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNestedInPlaceAndEscaping.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableStringInterpolation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNullableUsesAreClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNullableUsesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypeTestAndCopyDemands.kt]
 
 When a Kotlin read needs a smart cast on a local var that a closure
 reassigns from outside its declaring scope, and the read comes after
