@@ -305,10 +305,10 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 ### K06006 NestedClassViaInstance
 
 - Trigger: a selector resolves to a nested type of the receiver's class
-  (`resolve_nested_type`), as a field access in `infer_field_access` or
-  a constructor call in `infer_call`, and the receiver is not recorded
-  as a static type reference (a bare classifier name or a nested-type
-  access). (REQ-5856)
+  (`vlie_resolve::resolve_nested_type_in`), as a field access in
+  `infer_field_access` or a constructor call in `infer_call`, and the
+  receiver is not recorded as a static type reference (a bare classifier
+  name or a nested-type access). (REQ-5856)
 - Message:
   `"Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`,

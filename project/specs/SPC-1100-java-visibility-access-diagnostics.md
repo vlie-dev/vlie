@@ -299,10 +299,11 @@ owning module.
 ### J04004 InaccessibleEnclosingType
 
 During the inference walk, a `.Name` selection whose owner has no field
-of that name but has a nested type (`vlie_def::resolve_nested_type`)
-types to that nested type, and `report_inaccessible_enclosing_type`
-fires when `vlie_resolve::visible_by_origin` fails (`REQ-4303`). Bare
-type names resolve as static receivers through `infer_path`
+of that name but has a nested type
+(`vlie_resolve::resolve_nested_type_in`) types to that nested type, and
+`report_inaccessible_enclosing_type` fires when
+`vlie_resolve::visible_by_origin` fails (`REQ-4303`). Bare type names
+resolve as static receivers through `infer_path`
 (`resolve_name_as_type_id`). Accessing `.length` on an array whose
 innermost element class is an inaccessible source class fires the same
 way (JLS §10.7). Checked for Java source and bytecode enclosing types

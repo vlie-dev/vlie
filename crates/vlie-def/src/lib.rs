@@ -17,7 +17,6 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
-//! | Kotlin compiler module names invalidate Java-view member names without a source edit. | incremental recomputation | REQ-3005 | `jvm_projection::tests::internal_names_follow_the_owning_compilation` |
 //! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `jvm_names::tests::module_names_follow_kotlinc_normalization` |
 
 mod actuals;
@@ -31,6 +30,7 @@ pub mod counters;
 mod decl_provider;
 mod decl_queries;
 pub mod decl_syntax;
+mod declaration_resolver;
 mod expanded_type;
 pub mod expect_actual;
 pub mod extensions;
@@ -83,15 +83,15 @@ pub use decl_queries::{
     compilation_sees, copies_differ, declarations_in, declared_member, declared_member_loc,
     declared_nested_type_id, declared_nested_type_id_in, declaring_language,
     enclosing_class_type_id, enclosing_class_type_id_in, enclosing_instance_class,
-    enclosing_instance_class_in, hierarchy_copies_differ, inherited_nested_types,
-    inherited_nested_types_in, inherited_nested_types_through, is_friend_archive,
-    is_importable_from, is_importable_from_in, is_internal_proprietary, later_copy_supertypes,
-    locate_class_path, method_type_param_owner, method_type_param_owner_in_view,
-    own_view_dependence, package_declares_types, package_exists, resolve_nested_type,
-    resolve_nested_type_in, resolve_type_id, resolve_type_id_from, resolve_type_id_in_view,
-    source_facade, source_facade_name, source_facade_parts, source_method_type_param_owner,
-    type_decl, type_decl_from, type_decl_in, visible_types, workspace_type_index,
+    enclosing_instance_class_in, hierarchy_copies_differ, is_friend_archive, is_importable_from,
+    is_importable_from_in, is_internal_proprietary, later_copy_supertypes, locate_class_path,
+    method_type_param_owner, method_type_param_owner_in_view, own_view_dependence,
+    package_declares_types, package_exists, resolve_type_id, resolve_type_id_from,
+    resolve_type_id_in_view, source_facade, source_facade_name, source_facade_parts,
+    source_method_type_param_owner, type_decl, type_decl_from, type_decl_in, visible_types,
+    workspace_type_index,
 };
+pub use declaration_resolver::{DeclarationResolver, DirectSupertypes, TypeScope};
 pub use expanded_type::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 pub use import_spans::{ImportSpan, LazyImportSpans};
 pub use item_tree::{

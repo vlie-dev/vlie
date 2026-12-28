@@ -644,7 +644,7 @@ fn names_through_type<'db>(
             return members;
         }
         let view = vlie_def::ClassViewKey::of_file(db, from);
-        return match vlie_def::resolve_nested_type_in(db, view, class, name) {
+        return match crate::resolve_nested_type_in(db, view, class, name) {
             vlie_def::NestedLookup::Declared(type_id)
             | vlie_def::NestedLookup::Inherited { type_id, .. } => {
                 smallvec![ResolvedName::Type(type_id)]
@@ -1148,7 +1148,7 @@ fn kotlin_class_call_members<'db>(
         if let Some(own) = vlie_def::declared_nested_type_id_in(db, view, owner, name) {
             smallvec![own]
         } else {
-            vlie_def::inherited_nested_types_in(db, view, owner, name)
+            crate::inherited_nested_types_in(db, view, owner, name)
                 .into_iter()
                 .map(|(class, _)| class)
                 .collect()
@@ -1924,11 +1924,10 @@ fn supertypes_of<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> Vec<Ty
     ) {
         return crate::hierarchy::resolved_direct_supertypes(db, tid).into_vec();
     }
-    let decl = vlie_def::type_decl_from(db, from, tid);
-    let mut v: Vec<TypeId<'db>> = decl.interfaces(db).to_vec();
-    if let Some(sc) = decl.superclass(db) {
-        v.push(sc);
-    }
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let supertypes = crate::direct_supertypes_in(db, view, tid);
+    let mut v = supertypes.interfaces.to_vec();
+    v.extend(supertypes.superclass);
     v
 }
 

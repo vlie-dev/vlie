@@ -377,9 +377,10 @@ impl<'db> SemanticContext<'db> {
                         return None;
                     }
                     if let Some(super_tid) = self.anonymous_super(&anc)
-                        && let Some(head_tid) =
-                            vlie_def::resolve_nested_type_in(self.db, self.view, super_tid, head)
-                                .type_id()
+                        && let Some(head_tid) = vlie_resolve::resolve_nested_type_in(
+                            self.db, self.view, super_tid, head,
+                        )
+                        .type_id()
                     {
                         if qualifier.is_empty() {
                             return Some(head_tid);
@@ -387,7 +388,7 @@ impl<'db> SemanticContext<'db> {
                         return qualifier[1..].iter().chain(std::iter::once(name)).try_fold(
                             head_tid,
                             |owner, seg| {
-                                vlie_def::resolve_nested_type_in(
+                                vlie_resolve::resolve_nested_type_in(
                                     self.db,
                                     self.view,
                                     owner,
@@ -540,7 +541,9 @@ pub(crate) fn type_name_at<'db>(
             &vlie_def::java_type_ref(ty),
             &enclosing_class_path(db, import_map.file, ty),
         )
-        .and_then(|super_tid| vlie_def::resolve_nested_type_in(db, view, super_tid, name).type_id())
+        .and_then(|super_tid| {
+            vlie_resolve::resolve_nested_type_in(db, view, super_tid, name).type_id()
+        })
         .is_some()
     };
     let mut child = node.clone();

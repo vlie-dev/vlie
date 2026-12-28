@@ -495,7 +495,7 @@ impl<'db> NameScope<'db> {
         if let Some(found) = companion {
             return Some(Binding::Class(found));
         }
-        let inherited = vlie_def::inherited_nested_types_in(db, view, class, name);
+        let inherited = vlie_resolve::inherited_nested_types_in(db, view, class, name);
         match &inherited[..] {
             [] => None,
             [(found, _)] => Some(Binding::Class(*found)),
@@ -538,7 +538,7 @@ impl<'db> NameScope<'db> {
         self.written_supertypes(node).into_iter().any(|class| {
             vlie_def::declared_nested_type_id_in(db, view, class, name).is_some()
                 || self.names_member_alias(class, name)
-                || !vlie_def::inherited_nested_types_in(db, view, class, name).is_empty()
+                || !vlie_resolve::inherited_nested_types_in(db, view, class, name).is_empty()
         })
     }
 }

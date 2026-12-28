@@ -10,10 +10,11 @@
 
 use vlie_salsa::{Db, FileId, TypeId};
 
-use crate::decl_provider::{expand_alias_in, resolve_type_ref_to_id};
+use crate::decl_provider::expand_alias_in;
 use crate::decl_queries::{ClassViewKey, FileTypes, declared_nested_type_id_in, type_decl_in};
+use crate::declaration_resolver::class_named;
 use crate::item_tree::{ClassItem, Item, ItemTree, MemberItem, Name, Nullability, TypeRef};
-use crate::queries::{file_header, item_tree};
+use crate::queries::item_tree;
 use crate::{ImportItem, ItemLoc, kotlin_builtin_type_id_from};
 
 /// What a written type is once its typealiases are expanded.
@@ -69,7 +70,6 @@ pub fn expand_kotlin_type(
     let Some(source) = db.lookup_file(file) else {
         return ExpandedType::Other;
     };
-    let header = file_header(db, source);
     let enclosing = enclosing_classes(db, file, item_tree(db, source), class_path);
     // A type parameter of an enclosing class shadows the file's names.
     let view = ClassViewKey::of_file(db, file);
@@ -82,12 +82,12 @@ pub fn expand_kotlin_type(
     {
         return ExpandedType::Other;
     }
-    let expanded = expand_alias_in(db, &header, written, &enclosing);
+    let expanded = expand_alias_in(db, file, written, &enclosing);
     let target = peel(expanded.as_ref().unwrap_or(written));
     if !matches!(target, TypeRef::Named { nullable, .. } if *nullable != Nullability::Nullable) {
         return ExpandedType::Other;
     }
-    let Some(class) = resolve_type_ref_to_id(db, &header, target, &enclosing)
+    let Some(class) = class_named(db, file, &enclosing, target)
         .or_else(|| unlisted_builtin(db, file, item_tree(db, source), target))
     else {
         return ExpandedType::Other;

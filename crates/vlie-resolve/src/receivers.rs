@@ -42,9 +42,7 @@ use vlie_hir::{BodyWithSourceMap, FunctionLoc, ImplicitReceiver, ImplicitReceive
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::import_map::FileImportMap;
-use crate::types::ImportTarget;
-use crate::types::StarImport;
-use crate::types::StarImportSource;
+use crate::type_imports::resolve_type_ref_to_id;
 
 /// Static receivers in lexical order. The extension function introduces a
 /// receiver inside the dispatch receiver's class scope (REQ-2524).
@@ -338,12 +336,7 @@ fn resolve_in_class_scope<'db>(
                     Some(QualifierHead::Member(start)) => {
                         let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
                         return rest.iter().chain([name]).try_fold(start, |owner, segment| {
-                            match vlie_def::resolve_nested_type_in(
-                                db,
-                                view,
-                                owner,
-                                segment.as_str(),
-                            ) {
+                            match crate::resolve_nested_type_in(db, view, owner, segment.as_str()) {
                                 vlie_def::NestedLookup::Declared(id)
                                 | vlie_def::NestedLookup::Inherited { type_id: id, .. } => Some(id),
                                 vlie_def::NestedLookup::Absent => None,
@@ -540,7 +533,7 @@ fn innermost_class_scope_name<'db>(
         {
             return found(ClassScopeDenotes::TypeVar(tp.clone()));
         }
-        let inherited = vlie_def::inherited_nested_types_in(db, view, class, name);
+        let inherited = crate::inherited_nested_types_in(db, view, class, name);
         if !inherited.is_empty() {
             return found(ClassScopeDenotes::Members(
                 inherited.into_iter().map(|(t, _)| t).collect(),
@@ -581,7 +574,7 @@ pub fn class_inherits_member_type<'db>(
     }
     let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
     let class = class_on_path(db, file_import_map, class_path);
-    !vlie_def::inherited_nested_types_in(db, view, class, name).is_empty()
+    !crate::inherited_nested_types_in(db, view, class, name).is_empty()
 }
 
 /// The static member type `rest.name` selected from a type variable whose
@@ -737,7 +730,7 @@ fn bound_static_member_type<'db>(
     visiting: &[VisitingTypeVar<'db>],
 ) -> Option<TypeId<'db>> {
     let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
-    let nested = |owner, segment: &vlie_def::Name| match vlie_def::resolve_nested_type_in(
+    let nested = |owner, segment: &vlie_def::Name| match crate::resolve_nested_type_in(
         db,
         view,
         owner,
@@ -834,7 +827,7 @@ pub fn bound_offers_member<'db>(
     let invoked = member_use == MemberUse::Invocation;
     let view = vlie_def::ClassViewKey::of_file(db, from_file);
     if !invoked
-        && vlie_def::resolve_nested_type_in(db, view, bound, name)
+        && crate::resolve_nested_type_in(db, view, bound, name)
             .type_id()
             .is_some_and(|nested| {
                 vlie_def::type_decl(db, nested).visibility(db) != vlie_def::Visibility::Private
@@ -898,286 +891,6 @@ pub fn enclosing_member_type_is_ambiguous<'db>(
     )
 }
 
-/// Resolve a `TypeRef` to a `TypeId` using the file import map and workspace index.
-///
-/// A name resolves to its class and a function type to the `FunctionN` it is.
-/// All other variants (primitives, arrays, wildcards) return `None` — these need type
-/// inference to produce a `TypeId`.
-pub fn resolve_type_ref_to_id<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    type_ref: &TypeRef,
-) -> Option<TypeId<'db>> {
-    resolve_type_ref_to_id_with(
-        db,
-        file_import_map,
-        type_ref,
-        vlie_def::resolve_nested_type_in,
-    )
-}
-
-/// The nested-member lookup used by the file import tiers.
-pub(crate) type NestedLookupFn<'db> =
-    fn(&'db dyn Db, vlie_def::ClassViewKey<'db>, TypeId<'db>, &str) -> vlie_def::NestedLookup<'db>;
-
-pub(crate) fn resolve_type_ref_to_id_with<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    type_ref: &TypeRef,
-    nested: NestedLookupFn<'db>,
-) -> Option<TypeId<'db>> {
-    if let Some(TypeRef::Named { name, .. }) = type_ref.function_class() {
-        return vlie_def::kotlin_builtin_type_id_from(db, file_import_map.file, name.as_str());
-    }
-    let type_ref = type_ref.unannotated();
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = type_ref
-    else {
-        return None;
-    };
-
-    let name_str = name.as_str();
-    if name_str.is_empty() {
-        return None;
-    }
-
-    if let Some(aliased) = vlie_def::expand_type_alias(db, file_import_map.file, type_ref) {
-        return resolve_type_ref_to_id_with(db, file_import_map, &aliased, nested);
-    }
-
-    // Qualified path: `qualifier.Name` — try as package + class name directly
-    // (source types first, then the classpath lazily).
-    if !qualifier.is_empty() {
-        let pkg = qualifier
-            .iter()
-            .map(|n| n.as_str())
-            .collect::<Vec<_>>()
-            .join(".");
-        if let Some(tid) = vlie_def::resolve_type_id_from(db, file_import_map.file, &pkg, name_str)
-        {
-            return Some(tid);
-        }
-
-        // `qualifier` may itself name a type reached only through an import,
-        // not a package (`new ThreadPoolExecutor.CallerRunsPolicy()`, where
-        // `ThreadPoolExecutor` is `java.util.concurrent.ThreadPoolExecutor`
-        // via an ordinary single-type import, not a package prefix). Resolve
-        // its first segment through the *same* import-aware machinery this
-        // function itself provides, then walk the rest as a nested-type
-        // chain — the qualifier-is-a-package guess above can never see this
-        // shape at all.
-        let qualifier_head = TypeRef::named([], qualifier[0].clone());
-        if let Some(mut current) =
-            resolve_type_ref_to_id_with(db, file_import_map, &qualifier_head, nested)
-        {
-            let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
-            let mut resolved = true;
-            for seg in qualifier[1..].iter().chain([name]) {
-                match nested(db, view, current, seg.as_str()) {
-                    vlie_def::NestedLookup::Declared(child) => current = child,
-                    vlie_def::NestedLookup::Inherited { type_id, .. } => current = type_id,
-                    vlie_def::NestedLookup::Absent => {
-                        resolved = false;
-                        break;
-                    }
-                }
-            }
-            if resolved {
-                return Some(current);
-            }
-        }
-
-        // Last resort: the fully dotted path is itself a static-import-style
-        // nested chain rooted at a top-level type (`import a.b.Outer.Inner`'s
-        // own split-walk), for a qualifier this file never imports as a
-        // standalone type.
-        let full_path: Vec<Name> = qualifier.iter().cloned().chain([name.clone()]).collect();
-        if let Some((tid, _)) = crate::import_map::walk_nested_type_path_with(
-            db,
-            &full_path,
-            file_import_map.file,
-            false,
-            nested,
-        ) {
-            return Some(tid);
-        }
-        return None;
-    }
-
-    // Unqualified: check explicit imports first, then same-package, then star imports.
-    if let Some(targets) = file_import_map.explicit.get(name_str) {
-        for t in targets.iter() {
-            if let ImportTarget::Type(type_id) = t {
-                return Some(*type_id);
-            }
-        }
-    }
-
-    let from_pkg_str = file_import_map
-        .package
-        .as_ref()
-        .map(|pkg| {
-            pkg.segments()
-                .iter()
-                .map(|n| n.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-        })
-        .unwrap_or_default();
-    if let Some(type_id) =
-        vlie_def::resolve_type_id_from(db, file_import_map.file, &from_pkg_str, name_str)
-    {
-        return Some(type_id);
-    }
-
-    // Kotlin builtin types (`Int`, `String`, `List`, …). Checked after explicit
-    // imports and same-package source types (so a user type shadowing a builtin
-    // name still wins) but **before** the default star imports — otherwise
-    // Kotlin's implicit `java.lang.*` star would resolve `String` to
-    // `java.lang.String`, splitting its identity from the `kotlin.String` a
-    // literal is typed to. The lookup itself prefers the real
-    // classpath declaration and falls back to the hand-modeled stand-in only
-    // when no kotlin-stdlib is present, so this ordering no longer costs a
-    // Kotlin file its core types' members.
-    if file_import_map.language.is_kotlin()
-        && let Some(id) = vlie_def::kotlin_builtin_type_id_from(db, file_import_map.file, name_str)
-    {
-        return Some(id);
-    }
-
-    // JLS 6.4.1: no on-demand import shadows another, so the tier answers only
-    // when every type it makes visible under the name is the same one; two
-    // different ones leave the name unresolved, and the use reports `J06003`.
-    match on_demand_types_with(db, file_import_map, name_str, nested).as_slice() {
-        [only] => Some(*only),
-        _ => None,
-    }
-}
-
-/// Every type the on-demand tier makes visible under the simple name
-/// `name_str`: the accessible top-level types of each imported package, the
-/// implicit `java.lang` among them, and the member types of each
-/// static-import-on-demand owner, once each, in import order.
-///
-/// Java collects the whole tier, because two different types here make a
-/// use of the name ambiguous (JLS 7.5.2); Kotlin keeps the first, because its
-/// default imports are ordered by priority.
-pub fn on_demand_types<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    name_str: &str,
-) -> SmallVec<[TypeId<'db>; 1]> {
-    on_demand_types_with(
-        db,
-        file_import_map,
-        name_str,
-        vlie_def::resolve_nested_type_in,
-    )
-}
-
-fn on_demand_types_with<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    name_str: &str,
-    nested: NestedLookupFn<'db>,
-) -> SmallVec<[TypeId<'db>; 1]> {
-    let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
-    let from_pkg_str = file_import_map
-        .package
-        .as_ref()
-        .map(|pkg| {
-            pkg.segments()
-                .iter()
-                .map(|n| n.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-        })
-        .unwrap_or_default();
-    let java = file_import_map.language == vlie_common::Language::Java;
-    let mut found: SmallVec<[TypeId<'db>; 1]> = SmallVec::new();
-    let add = |type_id: TypeId<'db>, found: &mut SmallVec<[TypeId<'db>; 1]>| {
-        if !found.contains(&type_id) {
-            found.push(type_id);
-        }
-        !java
-    };
-    // A module import never shadows a type-import-on-demand (JLS 6.4.1), so
-    // its tier is searched only when the on-demand tier has no answer.
-    let tiers: [&[StarImport<'db>]; 2] = [
-        &file_import_map.on_demand,
-        &file_import_map.module_on_demand,
-    ];
-    for star in tiers
-        .into_iter()
-        .enumerate()
-        .flat_map(|(i, tier)| tier.iter().map(move |star| (i, star)))
-    {
-        let (tier, star) = star;
-        if tier == 1 && !found.is_empty() {
-            break;
-        }
-        match &star.source {
-            StarImportSource::Package(pkg) => {
-                let pkg_str = pkg
-                    .segments()
-                    .iter()
-                    .map(|n| n.as_str())
-                    .collect::<Vec<_>>()
-                    .join(".");
-                if let Some(type_id) =
-                    vlie_def::resolve_type_id_from(db, file_import_map.file, &pkg_str, name_str)
-                {
-                    // JLS §7.5.2 (Java-only): a type-import-on-demand
-                    // introduces only the *accessible* top-level types of the
-                    // package. A package-private type from a different
-                    // package (e.g. the JDK-internal `java.io.FileSystem`) is
-                    // not one of them — it must not shadow the real candidate
-                    // a later star import in the same file would otherwise
-                    // supply (`java.nio.file.FileSystem`, brought in by a
-                    // subsequent `import java.nio.file.*`).
-                    //
-                    // Kotlin is deliberately excluded: `class_visibility_from_flags`
-                    // (vlie-stubs) collapses Kotlin's module-scoped `internal`
-                    // into this same `PackagePrivate` bucket for bytecode/builtins
-                    // decoding (documented there — there is no JVM-level modifier
-                    // for `internal`), so the package-equality check below would
-                    // wrongly reject a real `internal` (or misclassified) star
-                    // import candidate like `kotlin.IntArray`. Enforcing this for
-                    // Kotlin needs `internal` modeled as its own visibility first.
-                    let visible =
-                        !java || vlie_def::is_importable_from_in(db, view, type_id, &from_pkg_str);
-                    if visible && add(type_id, &mut found) {
-                        return found;
-                    }
-                }
-            }
-            // `import Owner.*` brings in the member types `Owner` declares
-            // (JLS 7.5.2), and `import static Owner.*` every static member
-            // `Owner` declares or inherits, member types among them (JLS
-            // 7.5.4). Either import brings in only the accessible ones.
-            StarImportSource::Type(owner) | StarImportSource::Static(owner) => {
-                let member = if matches!(star.source, StarImportSource::Static(_)) {
-                    match nested(db, view, *owner, name_str) {
-                        vlie_def::NestedLookup::Declared(id)
-                        | vlie_def::NestedLookup::Inherited { type_id: id, .. } => Some(id),
-                        vlie_def::NestedLookup::Absent => None,
-                    }
-                } else {
-                    vlie_def::declared_nested_type_id_in(db, view, *owner, name_str)
-                };
-                if let Some(type_id) = member
-                    && (!java || vlie_def::is_importable_from_in(db, view, type_id, &from_pkg_str))
-                    && add(type_id, &mut found)
-                {
-                    return found;
-                }
-            }
-        }
-    }
-    found
-}
-
 /// The DSL markers of `type_id`: the annotation classes on it or on one of
 /// its supertypes that are themselves annotated with `@kotlin.DslMarker`.
 /// Two receivers clash when they share one.
@@ -1197,7 +910,8 @@ pub fn dsl_markers_of<'db>(
     let mut next = 0;
     while let Some(&class) = visited.get(next) {
         next += 1;
-        let decl = vlie_def::type_decl_from(db, from.file_id(db), class);
+        let view = vlie_def::ClassViewKey::of_file(db, from.file_id(db));
+        let decl = vlie_def::type_decl_in(db, view, class);
         let scope = declaring_file(db, class).unwrap_or(from);
         for annotation in decl.annotations(db).iter() {
             if let Some(marker) = annotation_class(db, scope, annotation)
@@ -1207,11 +921,7 @@ pub fn dsl_markers_of<'db>(
                 markers.push(marker);
             }
         }
-        for supertype in decl
-            .superclass(db)
-            .into_iter()
-            .chain(decl.interfaces(db).iter().copied())
-        {
+        for supertype in crate::direct_supertypes_in(db, view, class).iter() {
             if !visited.contains(&supertype) {
                 visited.push(supertype);
             }
@@ -1516,16 +1226,13 @@ mod tests {
         let db = db.db();
         for (form, name, sf) in probes {
             let map = file_import_map(db, sf);
-            let from_imports = match on_demand_types(db, &map, name).as_slice() {
+            let from_imports = match crate::on_demand_types(db, &map, name).as_slice() {
                 [only] => Some(*only),
                 _ => None,
             };
             let probe =
                 vlie_def::workspace_type_index(db).lookup("app", &format!("{form}{name}"))[0];
-            let from_supertype = vlie_def::type_decl(db, probe)
-                .interfaces(db)
-                .first()
-                .copied();
+            let from_supertype = crate::resolved_interfaces(db, probe).first().copied();
             assert_eq!(from_supertype, from_imports, "{form} {name}");
             let expected = match form {
                 "Static" => matches!(name, "Own" | "Inherited" | "Top" | "Terminator"),

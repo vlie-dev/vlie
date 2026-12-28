@@ -856,11 +856,11 @@ fn check_super_constructor(
         return;
     };
     let mut checker = SubtypeChecker::new(db, cx.view());
-    let mut sup = cx.type_decl(this).superclass(db);
+    let mut sup = vlie_resolve::resolved_superclass_in(db, cx.view(), this);
     while let Some(s) = sup
         && subtype(db, &mut checker, s, serializable)
     {
-        sup = cx.type_decl(s).superclass(db);
+        sup = vlie_resolve::resolved_superclass_in(db, cx.view(), s);
     }
     let Some(s) = sup.filter(|&s| s != object) else {
         return;

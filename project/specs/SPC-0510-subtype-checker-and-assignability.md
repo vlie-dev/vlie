@@ -105,14 +105,14 @@ constraint solving and overload applicability policies live in
   (`admits_kotlin_fun_interface`). A Java target (Java source, or a
   class file without `@kotlin.Metadata`, sealed or not) is eligible as
   an interface (`admits_java_sam`), as is a target of unknown or
-  non-Kotlin origin. The rules share abstract-method classification. The
-  first written supertype of a Kotlin source interface occupies the item
-  tree's superclass slot and contributes abstract methods when it
-  resolves to an interface. Member parameter erasure on the JVM maps a
-  Kotlin non-null primitive to its JVM primitive, a nullable primitive
-  to its boxed class, and a specialized array to the JVM primitive
-  array. Erasure preserves the substituted nullability of a type
-  variable, applies a nullable occurrence or definitely non-null
+  non-Kotlin origin. The rules share abstract-method classification.
+  Every superinterface that `vlie_resolve::resolved_interfaces_in` gives
+  contributes abstract methods, which for a Kotlin source interface
+  includes the first supertype it writes. Member parameter erasure on
+  the JVM maps a Kotlin non-null primitive to its JVM primitive, a
+  nullable primitive to its boxed class, and a specialized array to the
+  JVM primitive array. Erasure preserves the substituted nullability of
+  a type variable, applies a nullable occurrence or definitely non-null
   intersection to its argument or bound, and expands Kotlin aliases
   before choosing the canonical name. A Kotlin declaration can also
   override a Java platform wrapper parameter with its non-null primitive

@@ -247,12 +247,11 @@ impl<'db> Reader<'_, 'db> {
                 .chain(item.interfaces.iter())
                 .map(|sref| vlie_resolve::resolve_supertype_ref(db, tid, sref))
                 .collect(),
-            None => {
-                let decl = self.cx.type_decl(tid);
-                let mut types: Vec<TypeId<'db>> = decl.superclass(db).into_iter().collect();
-                types.extend(decl.interfaces(db).iter().copied());
-                Some(types)
-            }
+            None => Some(
+                vlie_resolve::direct_supertypes_in(db, self.cx.view(), tid)
+                    .iter()
+                    .collect(),
+            ),
         }
     }
 

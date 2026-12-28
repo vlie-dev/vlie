@@ -405,8 +405,7 @@ candidate.
   `vlie_hir::local_or_anon_member_method` (including generic methods),
   and a local class constructor's explicit or implicit `super(...)` call
   resolves its superclass through `supertypes::local_supertypes` /
-  `local_superclass` because `DeclProvider::superclass` does not cover
-  `DeclOrigin::Local`.
+  `local_superclass`, which keep the type arguments of its clause.
 - After Java overload selection, `infer_call_combine` checks whether the
   selected method needs an instance. A simple call uses the nearest
   enclosing class that declares or inherits the method. A type qualifier

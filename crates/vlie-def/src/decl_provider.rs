@@ -24,6 +24,7 @@ use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
+use crate::declaration_resolver::{DirectSupertypes, class_named, nested_type_in};
 use crate::item_tree::{
     Annotation, ClassItem, ClassKind, FileHeader, Item, ItemTree, Modifiers, Name, TypeRef,
     Visibility,
@@ -181,14 +182,21 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     fn type_param_bound_vars(&self, _db: &dyn Db, _index: usize) -> Arc<[u16]> {
         Arc::from([])
     }
-    // `superclass` and `interfaces` must stay plain methods, never tracked
-    // queries or callers of one that reaches `inherited_nested_types`: that
-    // lookup's cycle guard is invisible to Salsa (see `INHERITED_LOOKUPS`).
-    fn superclass<'db>(&self, db: &'db dyn Db) -> Option<TypeId<'db>>;
-    fn interfaces<'db>(&self, db: &'db dyn Db) -> Arc<[TypeId<'db>]>;
-    /// Every member, built from this declaration's own data. Only
-    /// [`TypeDecl`] holds the token, so every reader goes through
-    /// [`TypeDecl::members`], which builds them once and indexes them.
+    /// The superclass reference as the declaration writes it, `None` when it
+    /// writes none. A Kotlin clause list doesn't say which entry is the
+    /// class, so its first entry stands here. An implicit superclass isn't
+    /// written. The class a reference names is
+    /// [`crate::DeclarationResolver`]'s to find, through the declaring file's
+    /// imports; one a class file writes is named by its binary name, which
+    /// [`TypeDecl::binary_supertypes`] reads.
+    fn superclass(&self) -> Option<TypeRef> {
+        None
+    }
+    /// The other supertype references as the declaration writes them, in
+    /// declaration order.
+    fn interfaces(&self) -> Box<[TypeRef]> {
+        Box::default()
+    }
     fn build_members(&self, db: &dyn Db, token: BuildMembersToken) -> Arc<[MemberDecl]>;
     fn nested_types(&self, _db: &dyn Db) -> Arc<[u32]>;
     /// Whether this is an inner class (JLS 8.1.3): a member class that is
@@ -792,9 +800,8 @@ impl SourceTypeDecl {
     /// parent's parent, ... up to the top-level class). Empty for a
     /// top-level declaration.
     ///
-    /// Used to check JLS §6.5.5 member-type-shadows-package-type precedence
-    /// before falling back to package/import resolution — see
-    /// `resolve_type_ref_to_id`.
+    /// The scope of a name the declaration's own clauses write: a member type
+    /// of one of them shadows what the file imports (JLS 6.4.1).
     fn enclosing_type_ids<'db>(&self, db: &'db dyn Db) -> Vec<TypeId<'db>> {
         self.enclosing
             .iter()
@@ -1058,7 +1065,7 @@ impl DeclProvider for SourceTypeDecl {
         let enclosing = self.enclosing_type_ids(db);
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(db, &self.header, type_ref, &enclosing, &mut ids);
+            push_bound_ids(db, self.file, type_ref, &enclosing, &mut ids);
         }
         ids.into_iter()
             .map(|tid| self.canonicalize(db, tid))
@@ -1085,122 +1092,12 @@ impl DeclProvider for SourceTypeDecl {
         Arc::from(out)
     }
 
-    fn superclass<'db>(&self, db: &'db dyn Db) -> Option<TypeId<'db>> {
-        let class_item = &self.class;
-        if let Some(type_ref) = class_item.superclass.as_ref() {
-            let enclosing = self.enclosing_type_ids(db);
-            return resolve_type_ref_to_id(db, &self.header, type_ref, &enclosing)
-                .map(|tid| self.canonicalize(db, tid));
-        }
-        // JLS 8.1.4: a Java class with no `extends` clause implicitly
-        // extends `Object`. Leaving this `None` (as a bare "no explicit
-        // clause" read of the item tree does) meant `parameterized_
-        // supertypes`'s ancestor walk never reached `Object` for the
-        // overwhelming majority of real classes, so an *explicit*-receiver
-        // call to any of its methods (`this.getClass()`, `this.toString()`,
-        // `x.equals(y)`, ...) misreported as an unresolved method — bare/
-        // implicit-receiver calls to the same methods happened to go through
-        // a different, already Object-aware resolution path, which is why
-        // this went unnoticed for so long. Kotlin's implicit root is `Any`,
-        // a different type with a different (smaller) member set, so this
-        // only applies to a Java `class` (not `interface`/`enum`/`record`,
-        // which have their own JLS-mandated implicit supertypes, and not
-        // `Object` itself, which has none).
-        let is_java = self.jvm_projection || is_java_file(db, self.file);
-        if !is_java
-            && !matches!(
-                class_item.kind,
-                ClassKind::Interface | ClassKind::AnnotationDecl
-            )
-        {
-            let root = match class_item.kind {
-                ClassKind::Enum => "Enum",
-                _ => "Any",
-            };
-            if self.fqn.package == "kotlin"
-                && self.fqn.class_path.first().is_some_and(|s| s == root)
-            {
-                return None;
-            }
-            return crate::resolve_type_id_from(db, self.file, "kotlin", root)
-                .or_else(|| kotlin_builtin_type_id(db, root));
-        }
-        if (class_item.kind == ClassKind::Class
-            || (self.jvm_projection
-                && matches!(
-                    class_item.kind,
-                    ClassKind::Object | ClassKind::CompanionObject
-                )))
-            && is_java
-            && !self.fqn.is(vlie_salsa::WellKnownType::JavaLangObject)
-        {
-            return crate::resolve_type_id_from(db, self.file, "java.lang", "Object")
-                .map(|tid| self.canonicalize(db, tid));
-        }
-        // JLS 8.1.5/8.9: a Java enum with no explicit `extends` clause (the
-        // item tree never populates one for `enum` — it isn't legal syntax)
-        // implicitly extends `java.lang.Enum`. Leaving this `None` meant
-        // `parameterized_supertypes`'s ancestor walk never reached `Enum` (or
-        // transitively `Object`, via `Enum`'s own bytecode-backed
-        // `superclass()`) for any enum type, so an *explicit*-receiver call
-        // to an inherited method on an enum constant (`x.hashCode()`,
-        // `x.equals(y)`, `x.toString()`, ...) fell through to unrelated
-        // lexically-visible candidates (e.g. a same-named static helper in
-        // the enclosing class) and misreported an arity or overload mismatch.
-        // Only Java is affected: Kotlin `enum class` already models its
-        // implicit `kotlin.Enum` supertype elsewhere.
-        if is_java && class_item.kind == ClassKind::Enum {
-            return crate::resolve_type_id_from(db, self.file, "java.lang", "Enum")
-                .map(|tid| self.canonicalize(db, tid));
-        }
-        // JLS 8.10: a record class's direct superclass is `java.lang.Record`,
-        // which a record declaration can't name, so a record is a `Record`.
-        if is_java && class_item.kind == ClassKind::Record {
-            return crate::resolve_type_id_from(db, self.file, "java.lang", "Record")
-                .map(|tid| self.canonicalize(db, tid));
-        }
-        // JLS §4.10.2: an interface with no direct superinterfaces has
-        // `Object` as a direct supertype, and §9.2 gives it an implicit
-        // abstract member for each of `Object`'s public instance methods. One
-        // that *does* declare superinterfaces reaches `Object` through them,
-        // so the edge belongs only on the bare case — adding it to both would
-        // duplicate the walk rather than extend it.
-        //
-        // The same symptom the enum arm above describes: with the walk ending
-        // at the interface, an explicit-receiver `x.hashCode()` on an
-        // interface-typed value found no member at all, fell through to
-        // lexically-visible candidates, and misreported an arity mismatch
-        // against an unrelated same-named static in the enclosing class.
-        // byte-buddy's `describe(method).hashCode()` meets its own
-        // `hashCode(Method)` helper exactly that way. Java only: a Kotlin
-        // interface's implicit root is `Any`.
-        if is_java && class_item.kind == ClassKind::Interface && class_item.interfaces.is_empty() {
-            return crate::resolve_type_id_from(db, self.file, "java.lang", "Object")
-                .map(|tid| self.canonicalize(db, tid));
-        }
-        None
+    fn superclass(&self) -> Option<TypeRef> {
+        self.class.superclass.clone()
     }
 
-    fn interfaces<'db>(&self, db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
-        let class_item = &self.class;
-        let enclosing = self.enclosing_type_ids(db);
-        let mut ids: Vec<TypeId<'db>> = class_item
-            .interfaces
-            .iter()
-            .filter_map(|type_ref| resolve_type_ref_to_id(db, &self.header, type_ref, &enclosing))
-            .collect();
-        if class_item.kind == ClassKind::AnnotationDecl {
-            let root = if self.jvm_projection || is_java_file(db, self.file) {
-                crate::resolve_type_id_from(db, self.file, "java.lang.annotation", "Annotation")
-            } else {
-                crate::resolve_type_id_from(db, self.file, "kotlin", "Annotation")
-                    .or_else(|| kotlin_builtin_type_id(db, "Annotation"))
-            };
-            ids.extend(root);
-        }
-        ids.into_iter()
-            .map(|tid| self.canonicalize(db, tid))
-            .collect()
+    fn interfaces(&self) -> Box<[TypeRef]> {
+        self.class.interfaces.clone()
     }
 
     fn supertype_type_args<'db>(
@@ -1238,15 +1135,14 @@ impl DeclProvider for SourceTypeDecl {
             .iter()
             .chain(class_item.interfaces.iter());
         for written in refs {
-            let aliased = expand_alias_in(db, &self.header, written, &enclosing);
+            let aliased = expand_alias_in(db, self.file, written, &enclosing);
             let type_ref = aliased.as_ref().unwrap_or(written).unannotated();
             let function = type_ref.function_class();
             let type_ref = function.as_ref().unwrap_or(type_ref);
             let TypeRef::Named { type_args, .. } = type_ref else {
                 continue;
             };
-            let Some(resolved) = resolve_type_ref_to_id(db, &self.header, type_ref, &enclosing)
-            else {
+            let Some(resolved) = class_named(db, self.file, &enclosing, type_ref) else {
                 continue;
             };
             if self.canonicalize(db, resolved) != supertype {
@@ -1435,29 +1331,13 @@ impl DeclProvider for SourceTypeDecl {
     }
 }
 
-/// Resolve a `TypeRef` naming a supertype/interface to its `u32` ordinal in
-/// the workspace type index (see `TypeIndex::ordinal_of`).
-///
-/// Only `TypeRef::Named` can be resolved; other variants (primitives, arrays,
-/// function types, etc.) are not valid supertypes and return `None`.
-///
-/// Resolution order mirrors `vlie_resolve::resolve_type_ref_to_id`'s
-/// non-import-map paths, since `vlie-def` sits below `vlie-resolve` in the
-/// dependency graph and cannot consult per-file import maps:
-/// 1. Qualified name (`pkg.Name`) — looked up directly as `(pkg, Name)`.
-/// 2. Unqualified name — looked up in the declaring file's own package.
-///
-/// Names resolved only through explicit imports or star imports (e.g. a
-/// superclass from another package referenced by simple name) are not found
-/// here and yield `None`; full import-aware resolution requires `vlie-resolve`
-/// and is out of scope for this pass.
 /// Resolve a type-parameter bound `TypeRef` to the nominal type ID(s) it
 /// denotes, flattening a `T extends A & B` intersection into each component so
 /// every constituent bound is recorded. A component that does not resolve to a
 /// nominal type (e.g. a bound naming another type parameter) is skipped.
 fn push_bound_ids<'db>(
     db: &'db dyn Db,
-    header: &FileHeader,
+    file: FileId,
     type_ref: &TypeRef,
     enclosing: &[TypeId<'db>],
     out: &mut Vec<TypeId<'db>>,
@@ -1465,11 +1345,11 @@ fn push_bound_ids<'db>(
     match type_ref {
         TypeRef::Intersection(parts) => {
             for part in parts.iter() {
-                push_bound_ids(db, header, part, enclosing, out);
+                push_bound_ids(db, file, part, enclosing, out);
             }
         }
         other => {
-            if let Some(id) = resolve_type_ref_to_id(db, header, other, enclosing) {
+            if let Some(id) = class_named(db, file, enclosing, other) {
                 out.push(id);
             }
         }
@@ -1643,11 +1523,11 @@ fn resolve_supertype_type_arg<'db>(
         return found;
     }
     if let Some(ty) =
-        expand_alias_in(db, &owner.header, arg, enclosing).or_else(|| arg.function_class())
+        expand_alias_in(db, owner.file, arg, enclosing).or_else(|| arg.function_class())
     {
         return supertype_type_arg_from_ref(db, owner, own_param_names, enclosing, &ty);
     }
-    match resolve_type_ref_to_id(db, &owner.header, arg, enclosing) {
+    match class_named(db, owner.file, enclosing, arg) {
         Some(tid) => {
             let tid = owner.canonicalize(db, tid);
             let nested_refs: &[TypeRef] = match arg {
@@ -1692,136 +1572,23 @@ fn enclosing_type_param<'db>(
     })
 }
 
-/// Resolve a `TypeRef` naming a supertype/interface/bound to its `TypeId`.
-///
-/// `enclosing` is the chain of classes lexically enclosing the declaring
-/// class, innermost first (see `SourceTypeDecl::enclosing_type_ids`) — for an
-/// unqualified name, a member type declared or inherited by one of them is
-/// checked *before* package/import resolution, matching JLS §6.5.5/§6.4.1:
-/// a member type of an enclosing class shadows a same-package top-level type
-/// (and a single-type import) of the same simple name. Without this, a
-/// sibling nested type referenced from another nested type of the same
-/// enclosing class (`class Outer { class Item {} class Sub extends Item {} }`
-/// where an unrelated top-level `Item` also exists in the same package)
-/// resolved `Sub`'s superclass to the wrong, same-package `Item` instead of
-/// `Outer.Item`, silently breaking the whole inheritance chain.
-pub(crate) fn resolve_type_ref_to_id<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    type_ref: &TypeRef,
-    enclosing: &[TypeId<'db>],
-) -> Option<TypeId<'db>> {
-    if let Some(class) = resolve_class_ref(db, header, type_ref, enclosing) {
-        return Some(class);
-    }
-    // `Outer.Alias` names no class, and denotes the one the alias stands for.
-    let TypeRef::Named { qualifier, .. } = type_ref.unannotated() else {
-        return None;
-    };
-    if qualifier.is_empty() {
-        return None;
-    }
-    let aliased = expand_alias_in(db, header, type_ref, enclosing)?;
-    aliased_class(db, header, &aliased)
-}
-
-/// [`resolve_type_ref_to_id`] for a name whose last segment is no typealias
-/// a class declares.
-pub(crate) fn resolve_class_ref<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    type_ref: &TypeRef,
-    enclosing: &[TypeId<'db>],
-) -> Option<TypeId<'db>> {
-    if let Some(class) = type_ref.function_class() {
-        return function_class_id(db, header.file, &class);
-    }
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = type_ref.unannotated()
-    else {
-        return None;
-    };
-
-    let name_str = name.as_str();
-    if name_str.is_empty() {
-        return None;
-    }
-
-    if !qualifier.is_empty() {
-        // The first segment names a type when one of that name is in scope,
-        // and a package only when none is: a type obscures a package of the
-        // same name (JLS 6.4.2, 6.5.2). Each later segment of a type then
-        // names one of its member types (JLS 6.5.5.2).
-        if let Some(head) =
-            resolve_unqualified_type_name(db, header, enclosing, qualifier[0].as_str())
-        {
-            let view = crate::ClassViewKey::of_file(db, header.file);
-            return qualifier[1..]
-                .iter()
-                .chain([name])
-                .try_fold(head, |current, seg| {
-                    member_type(db, view, current, seg.as_str())
-                });
-        }
-        // A fully qualified name: a package prefix, a top-level type, then any
-        // member types (`java.util.concurrent.Flow.Subscription`).
-        let path: Vec<Name> = qualifier.iter().chain([name]).cloned().collect();
-        return resolve_type_path(db, header, &path);
-    }
-
-    resolve_unqualified_type_name(db, header, enclosing, name_str)
-}
-
-/// The class an expanded typealias's type `aliased` is.
-fn aliased_class<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    aliased: &TypeRef,
-) -> Option<TypeId<'db>> {
-    if let Some(class) = aliased.function_class() {
-        return function_class_id(db, header.file, &class);
-    }
-    let TypeRef::Named {
-        qualifier, name, ..
-    } = aliased.unannotated()
-    else {
-        return None;
-    };
-    let path: Vec<Name> = qualifier.iter().chain([name]).cloned().collect();
-    resolve_type_path(db, header, &path)
-}
-
-/// The class a function type is, given as [`TypeRef::function_class`] writes
-/// it, to the file `from`. An interface that no library declares is modeled.
-fn function_class_id<'db>(
-    db: &'db dyn Db,
-    from: vlie_common::FileId,
-    class: &TypeRef,
-) -> Option<TypeId<'db>> {
-    let TypeRef::Named { name, .. } = class else {
-        return None;
-    };
-    kotlin_builtin_type_id_from(db, from, name.as_str())
-}
-
-/// The type `ty` stands for when it names a typealias in `header`'s file, the
-/// member types of the `enclosing` classes shadowing the file's aliases.
+/// The type `ty` stands for when it names a typealias in `file`, the member
+/// types of the `enclosing` classes shadowing the file's aliases.
 pub(crate) fn expand_alias_in(
     db: &dyn Db,
-    header: &FileHeader,
+    file: FileId,
     ty: &TypeRef,
     enclosing: &[TypeId<'_>],
 ) -> Option<TypeRef> {
-    if let Some(aliased) = crate::expand_enclosing_type_alias(db, header.file, enclosing, ty) {
+    if let Some(aliased) = crate::expand_enclosing_type_alias(db, file, enclosing, ty) {
         return Some(aliased);
     }
-    let aliased = crate::expand_type_alias(db, header.file, ty)?;
+    let aliased = crate::expand_type_alias(db, file, ty)?;
     if let TypeRef::Named {
         qualifier, name, ..
     } = ty.unannotated()
         && qualifier.is_empty()
-        && member_type_of_any(db, header, enclosing, name.as_str()).is_some()
+        && member_type_of_any(db, file, enclosing, name.as_str()).is_some()
     {
         return None;
     }
@@ -1832,295 +1599,14 @@ pub(crate) fn expand_alias_in(
 /// one declares or inherits.
 pub(crate) fn member_type_of_any<'db>(
     db: &'db dyn Db,
-    header: &FileHeader,
+    file: FileId,
     enclosing: &[TypeId<'db>],
     name: &str,
 ) -> Option<TypeId<'db>> {
-    let view = crate::ClassViewKey::of_file(db, header.file);
-    enclosing.iter().find_map(
-        |&outer| match crate::resolve_nested_type_in(db, view, outer, name) {
-            crate::NestedLookup::Declared(tid)
-            | crate::NestedLookup::Inherited { type_id: tid, .. } => Some(tid),
-            crate::NestedLookup::Absent => None,
-        },
-    )
-}
-
-/// Resolve a bare (unqualified) type name — a supertype name itself
-/// (`implements Foo`), or the head segment of a qualified supertype
-/// reference (`Foo.Bar`) — against `enclosing`'s own member types (JLS
-/// §6.5.5/§6.4.1 shadowing, see `resolve_type_ref_to_id`), then `header`'s
-/// single imports, its own package, its on-demand imports, and finally the
-/// implicit `java.lang.*` import.
-fn resolve_unqualified_type_name<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    enclosing: &[TypeId<'db>],
-    name_str: &str,
-) -> Option<TypeId<'db>> {
-    let written = TypeRef::named([], Name::new(name_str));
-    if let Some(aliased) = crate::expand_enclosing_type_alias(db, header.file, enclosing, &written)
-    {
-        return aliased_class(db, header, &aliased);
-    }
-    if let Some(tid) = member_type_of_any(db, header, enclosing, name_str) {
-        return Some(tid);
-    }
-
-    // A Kotlin name that denotes a typealias denotes the class it stands for.
-    if let Some(aliased) = crate::expand_type_alias(db, header.file, &written) {
-        return aliased_class(db, header, &aliased);
-    }
-
-    // A single import shadows a top-level type of the same name that another
-    // compilation unit of the package declares (JLS 6.4.1), and one this unit
-    // declares can't share its name (JLS 7.5.1), so the imports come first.
-    // This layer can't depend on `vlie-resolve`'s `FileImportMap` (an upward
-    // crate dependency), so it re-derives just enough from `header.imports`.
-    if let Some(tid) = resolve_single_import(db, header, name_str) {
-        return Some(tid);
-    }
-
-    let pkg = header_package_str(header);
-    if let Some(tid) = crate::resolve_type_id_from(db, header.file, &pkg, name_str) {
-        return Some(tid);
-    }
-
-    // An on-demand (star) import (`import java.util.concurrent.*;`) is just
-    // as reachable a source for an unqualified supertype name as an explicit
-    // one — without this, any nested class implementing a JDK interface
-    // brought in only via a wildcard import (a common style, e.g.
-    // `RejectedExecutionHandler` via `import java.util.concurrent.*;`) reads
-    // as declaring *no* interfaces at all, breaking every subtype check
-    // against it.
-    if let Some(tid) = resolve_on_demand_import(db, header, name_str) {
-        return tid;
-    }
-
-    // JLS 7.5.3: every compilation unit implicitly on-demand imports
-    // `java.lang.*`. Without this, `extends RuntimeException`/`extends
-    // Exception`/`extends Error` (all bare, unimported java.lang names —
-    // exactly how every user-defined exception class in practice is
-    // written) resolved to no superclass at all: the `Some(type_ref)` arm
-    // above returns directly instead of falling through to this function's
-    // caller's own implicit-`Object` fallback, so a genuinely unresolvable
-    // supertype and a same-package/explicit-import miss both silently
-    // dropped the entire superclass chain — losing every inherited method
-    // (`getMessage`, `getCause`, ...) from `Throwable` down.
-    if !is_java_file(db, header.file) {
-        for &package in vlie_salsa::target_platform_of(db, header.file).kotlin_imports() {
-            let found = if package == "java.lang" {
-                implicit_java_lang_type(db, header, name_str)
-            } else {
-                crate::resolve_type_id_from(db, header.file, package, name_str)
-            };
-            if found.is_some() {
-                return found;
-            }
-        }
-        return None;
-    }
-    implicit_java_lang_type(db, header, name_str)
-}
-
-/// The type named `name_str` that the implicit `import java.lang.*;` brings
-/// into `header`'s file (JLS 7.3): one the file's release has (ADR-0405) and
-/// one accessible to it, since an on-demand import brings in only accessible
-/// types (JLS 7.5.2) and `java.lang` declares package-private ones, such as
-/// `AbstractStringBuilder`.
-fn implicit_java_lang_type<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    name_str: &str,
-) -> Option<TypeId<'db>> {
-    let view = crate::ClassViewKey::of_file(db, header.file);
-    crate::resolve_type_id_from(db, header.file, "java.lang", name_str)
-        .filter(|&tid| crate::is_importable_from_in(db, view, tid, &header_package_str(header)))
-}
-
-/// Resolve `name_str` against `header`'s own single imports whose bound name
-/// is `name_str` (its alias, or its last segment): a plain `package.Type`
-/// import, a nested-type import (`import a.b.Outer.Inner`), or a
-/// single-static-import of a member type (`import static a.b.Outer.Inner`),
-/// which JLS 7.5.3 allows since a member type is a static member.
-fn resolve_single_import<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    name_str: &str,
-) -> Option<TypeId<'db>> {
-    use crate::item_tree::ImportItem;
-    let view = crate::ClassViewKey::of_file(db, header.file);
-    header.imports.iter().find_map(|imp| match imp {
-        ImportItem::Named { path, alias, .. } => {
-            let bound = alias.as_ref().or_else(|| path.last()).map(|n| n.as_str())?;
-            (bound == name_str)
-                .then(|| resolve_type_path(db, header, path))
-                .flatten()
-        }
-        ImportItem::StaticNamed {
-            path,
-            member,
-            alias,
-            ..
-        } => {
-            let bound = alias.as_ref().unwrap_or(member).as_str();
-            (bound == name_str)
-                .then(|| {
-                    member_type(
-                        db,
-                        view,
-                        resolve_type_path(db, header, path)?,
-                        member.as_str(),
-                    )
-                })
-                .flatten()
-        }
-        _ => None,
-    })
-}
-
-/// The type named `name_str` that `header`'s on-demand imports bring into
-/// scope: `Some(None)` when they bring in two different ones, and `None`
-/// when they bring in none.
-///
-/// A type-import-on-demand names a package, whose top-level types it brings
-/// in, or a type, whose declared member types it brings in (JLS 7.5.2); a
-/// static-import-on-demand brings in the member types its type declares or
-/// inherits (JLS 7.5.4). In Java no on-demand import shadows another, so two
-/// different types under one name leave the name unresolved (JLS 6.4.1), and
-/// each import brings in only the types accessible to it. Kotlin keeps the
-/// first, as `on_demand_types` in `vlie-resolve` does.
-fn resolve_on_demand_import<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    name_str: &str,
-) -> Option<Option<TypeId<'db>>> {
-    use crate::item_tree::ImportItem;
-    let view = crate::ClassViewKey::of_file(db, header.file);
-    let java = is_java_file(db, header.file);
-    let from_package = header_package_str(header);
-    let type_imports = header.imports.iter().filter_map(|imp| match imp {
-        ImportItem::Star { path, .. } => {
-            let pkg = path
-                .iter()
-                .map(|n| n.as_str())
-                .collect::<Vec<_>>()
-                .join(".");
-            if crate::package_exists(db, &pkg) {
-                crate::resolve_type_id_from(db, header.file, &pkg, name_str)
-            } else {
-                let owner = resolve_type_path(db, header, path)?;
-                crate::decl_queries::declared_nested_type_id_in(db, view, owner, name_str)
-            }
-        }
-        _ => None,
-    });
-    let static_imports = header.imports.iter().filter_map(|imp| match imp {
-        ImportItem::StaticStar { path, .. } => {
-            member_type(db, view, resolve_type_path(db, header, path)?, name_str)
-        }
-        _ => None,
-    });
-    let mut found: smallvec::SmallVec<[TypeId<'db>; 1]> = smallvec::SmallVec::new();
-    for tid in type_imports.chain(static_imports) {
-        if java && !crate::is_importable_from_in(db, view, tid, &from_package) {
-            continue;
-        }
-        if !java {
-            return Some(Some(tid));
-        }
-        if !found.contains(&tid) {
-            found.push(tid);
-        }
-    }
-    // The implicit `import java.lang.*;` is one more on-demand import (JLS
-    // 7.3), so a type it brings in under the name makes the name ambiguous
-    // too, if the file's release has it (ADR-0405) and the file can access it.
-    if java
-        && !found.is_empty()
-        && let Some(tid) = implicit_java_lang_type(db, header, name_str)
-        && !found.contains(&tid)
-    {
-        found.push(tid);
-    }
-    match found.as_slice() {
-        [] => None,
-        [only] => Some(Some(*only)),
-        _ => Some(None),
-    }
-}
-
-fn is_java_file(db: &dyn Db, file: FileId) -> bool {
-    db.lookup_file(file)
-        .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java)
-}
-
-/// The member type `name` of `owner`, declared or inherited.
-fn member_type<'db>(
-    db: &'db dyn Db,
-    view: crate::ClassViewKey<'db>,
-    owner: TypeId<'db>,
-    name: &str,
-) -> Option<TypeId<'db>> {
-    match crate::resolve_nested_type_in(db, view, owner, name) {
-        crate::NestedLookup::Declared(tid)
-        | crate::NestedLookup::Inherited { type_id: tid, .. } => Some(tid),
-        crate::NestedLookup::Absent => None,
-    }
-}
-
-/// The type a dotted import path names: a top-level `package.Type`, or a
-/// top-level type followed by a chain of member types, the same split
-/// `resolve_nested_import` in `vlie-resolve` performs.
-///
-/// Only a Java file in the unnamed package sees its top-level types (JLS
-/// 7.4.2), so a Java path starts with one of them only there. Kotlin imports
-/// a root-package declaration by its simple name from any package.
-fn resolve_type_path<'db>(
-    db: &'db dyn Db,
-    header: &FileHeader,
-    path: &[Name],
-) -> Option<TypeId<'db>> {
-    let view = crate::ClassViewKey::of_file(db, header.file);
-    let (last, package) = path.split_last()?;
-    let pkg = package
+    let view = crate::ClassViewKey::of_file(db, file);
+    enclosing
         .iter()
-        .map(|n| n.as_str())
-        .collect::<Vec<_>>()
-        .join(".");
-    let sees_unnamed = !is_java_file(db, header.file) || header_package_str(header).is_empty();
-    if (sees_unnamed || !pkg.is_empty())
-        && let Some(tid) = crate::resolve_type_id_from(db, header.file, &pkg, last.as_str())
-    {
-        return Some(tid);
-    }
-    let first_split = usize::from(!sees_unnamed);
-    (first_split..path.len().saturating_sub(1)).find_map(|split| {
-        let pkg = path[..split]
-            .iter()
-            .map(|n| n.as_str())
-            .collect::<Vec<_>>()
-            .join(".");
-        let top = crate::resolve_type_id_from(db, header.file, &pkg, path[split].as_str())?;
-        path[split + 1..].iter().try_fold(top, |current, seg| {
-            member_type(db, view, current, seg.as_str())
-        })
-    })
-}
-
-fn header_package_str(header: &FileHeader) -> smol_str::SmolStr {
-    header
-        .package
-        .as_ref()
-        .map(|p| {
-            p.segments()
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(".")
-                .into()
-        })
-        .unwrap_or_default()
+        .find_map(|&outer| nested_type_in(db, view, outer, name))
 }
 
 /// Compute the fully-qualified name of the class at `loc` within `tree`: the
@@ -2185,12 +1671,6 @@ impl DeclProvider for ErrorDecl {
         Modifiers::EMPTY
     }
     fn type_params(&self, _db: &dyn Db) -> Arc<[TypeParamDecl]> {
-        Arc::from([])
-    }
-    fn superclass<'db>(&self, _db: &'db dyn Db) -> Option<TypeId<'db>> {
-        None
-    }
-    fn interfaces<'db>(&self, _db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
         Arc::from([])
     }
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
@@ -2520,7 +2000,7 @@ impl DeclProvider for MethodTypeParamsDecl {
         let enclosing = self.enclosing_type_ids(db);
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(db, &self.header, type_ref, &enclosing, &mut ids);
+            push_bound_ids(db, self.file, type_ref, &enclosing, &mut ids);
         }
         if let Some(comp) = &self.compilation {
             let view = crate::ClassViewKey::of_compilation(db, comp.clone());
@@ -2541,12 +2021,6 @@ impl DeclProvider for MethodTypeParamsDecl {
             push_bound_var_indices(type_ref, &names, &mut out);
         }
         Arc::from(out)
-    }
-    fn superclass<'db>(&self, _db: &'db dyn Db) -> Option<TypeId<'db>> {
-        None
-    }
-    fn interfaces<'db>(&self, _db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
-        Arc::from([])
     }
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
         Arc::from([])
@@ -2672,12 +2146,6 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
             .iter()
             .any(|&(member, tp)| member == self.member_index && usize::from(tp) == index)
     }
-    fn superclass<'db>(&self, _db: &'db dyn Db) -> Option<TypeId<'db>> {
-        None
-    }
-    fn interfaces<'db>(&self, _db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
-        Arc::from([])
-    }
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
         Arc::from([])
     }
@@ -2800,12 +2268,6 @@ impl DeclProvider for SourceFacadeDecl {
         Modifiers::FINAL
     }
     fn type_params(&self, _db: &dyn Db) -> Arc<[TypeParamDecl]> {
-        Arc::from([])
-    }
-    fn superclass<'db>(&self, _db: &'db dyn Db) -> Option<TypeId<'db>> {
-        None
-    }
-    fn interfaces<'db>(&self, _db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
         Arc::from([])
     }
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
@@ -3002,7 +2464,7 @@ impl BytecodeTypeDecl {
         // `Map.Entry` never matched a declared `Map.Entry` variable type —
         // spurious `J08001`). Mirrors `named_type_ref`'s identical `$`-split
         // fix for member/field type references; walk each further segment
-        // via `resolve_nested_type` instead of `resolve_type_id`'s flat
+        // via its declared member types instead of `resolve_type_id`'s flat
         // (package, name) lookup, so this converges on the same canonical
         // `TypeId` the source-side nested-type path resolves to.
         let mut segments = simple.split('$');
@@ -3032,9 +2494,27 @@ impl BytecodeTypeDecl {
             (tid, crate::ClassViewKey::POOL)
         };
         for segment in segments {
-            tid = crate::resolve_nested_type_in(db, nested_view, tid, segment).type_id()?;
+            tid = crate::declared_nested_type_id_in(db, nested_view, tid, segment)?;
         }
         Some(tid)
+    }
+
+    /// The classes the class file's `super_class` and `interfaces` name.
+    fn supertypes<'db>(&self, db: &'db dyn Db) -> DirectSupertypes<'db> {
+        let written = self.stub.superclass.as_ref();
+        let superclass = written.and_then(|sc| self.resolve_type_ref(db, sc));
+        let interfaces: Arc<[TypeId<'db>]> = self
+            .stub
+            .interfaces
+            .iter()
+            .filter_map(|iface| self.resolve_type_ref(db, iface))
+            .collect();
+        DirectSupertypes {
+            complete: written.is_some() == superclass.is_some()
+                && interfaces.len() == self.stub.interfaces.len(),
+            superclass,
+            interfaces,
+        }
     }
 
     /// The generic signature of the `extends` or `implements` entry that
@@ -3679,19 +3159,19 @@ impl DeclProvider for BytecodeTypeDecl {
         Arc::from(ids)
     }
 
-    fn superclass<'db>(&self, db: &'db dyn Db) -> Option<TypeId<'db>> {
-        let sc = self.stub.superclass.as_ref()?;
-        self.resolve_type_ref(db, sc)
+    fn superclass(&self) -> Option<TypeRef> {
+        self.stub
+            .superclass
+            .as_ref()
+            .map(stub_type_ref_to_def_type_ref)
     }
 
-    fn interfaces<'db>(&self, db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
-        let ids: Vec<TypeId<'db>> = self
-            .stub
+    fn interfaces(&self) -> Box<[TypeRef]> {
+        self.stub
             .interfaces
             .iter()
-            .filter_map(|iface| self.resolve_type_ref(db, iface))
-            .collect();
-        Arc::from(ids)
+            .map(stub_type_ref_to_def_type_ref)
+            .collect()
     }
 
     fn supertype_type_args<'db>(
@@ -4471,22 +3951,21 @@ impl TypeDecl {
                     }
                     // Resolve in the declaring scope, including imports that the
                     // caller cannot see. Preserve a named import on incomplete classpaths.
-                    let resolved =
-                        resolve_type_ref_to_id(db, &decl.header, ty, &decl.enclosing_type_ids(db))
-                            .map(|id| id.fqn(db).display())
-                            .or_else(|| {
-                                decl.header.imports.iter().find_map(|i| {
-                                    let crate::item_tree::ImportItem::Named { path, alias, .. } = i
-                                    else {
-                                        return None;
-                                    };
-                                    (qualifier.is_empty()
-                                        && alias.as_ref().or(path.last()) == Some(name))
-                                    .then(|| {
-                                        path.iter().map(Name::as_str).collect::<Vec<_>>().join(".")
-                                    })
+                    let resolved = class_named(db, decl.file, &decl.enclosing_type_ids(db), ty)
+                        .map(|id| id.fqn(db).display())
+                        .or_else(|| {
+                            decl.header.imports.iter().find_map(|i| {
+                                let crate::item_tree::ImportItem::Named { path, alias, .. } = i
+                                else {
+                                    return None;
+                                };
+                                (qualifier.is_empty()
+                                    && alias.as_ref().or(path.last()) == Some(name))
+                                .then(|| {
+                                    path.iter().map(Name::as_str).collect::<Vec<_>>().join(".")
                                 })
-                            });
+                            })
+                        });
                     if let Some(path) = resolved {
                         return Some(named_type_ref(&path, type_args.clone(), *nullable));
                     }
@@ -4738,25 +4217,19 @@ impl TypeDecl {
         })
     }
 
-    /// Whether the resolved superclass and interfaces account for every
-    /// explicit edge in the source declaration or class file. Implicit
-    /// supertypes cannot stand in for a missing interface.
-    pub fn all_supertypes_resolved(
-        &self,
-        superclass: Option<TypeId<'_>>,
-        interfaces: &[TypeId<'_>],
-    ) -> bool {
+    /// The direct supertypes of a declaration whose file's imports bind none
+    /// of them: a class file and a modeled Kotlin builtin name each by its
+    /// binary name, and a file facade or a method's type parameters have
+    /// none. `None` for a source class and for no declaration.
+    pub fn binary_supertypes<'db>(&self, db: &'db dyn Db) -> Option<DirectSupertypes<'db>> {
         match &self.kind {
-            TypeDeclKind::Source(source) => {
-                (source.class.superclass.is_none() || superclass.is_some())
-                    && interfaces.len() >= source.class.interfaces.len()
-            }
-            TypeDeclKind::Bytecode(binary) => {
-                (binary.stub.superclass.is_none() || superclass.is_some())
-                    && interfaces.len() == binary.stub.interfaces.len()
-            }
-            TypeDeclKind::Error(_) => false,
-            _ => true,
+            TypeDeclKind::Bytecode(decl) => Some(decl.supertypes(db)),
+            TypeDeclKind::KotlinBuiltin(decl) => Some(decl.supertypes(db)),
+            TypeDeclKind::Source(_) | TypeDeclKind::Error(_) => None,
+            _ => Some(DirectSupertypes {
+                complete: true,
+                ..DirectSupertypes::default()
+            }),
         }
     }
 
@@ -5047,745 +4520,41 @@ mod tests {
     }
 
     #[test]
-    fn java_superclass_resolves_to_supertype_index() {
+    fn supertypes_are_the_references_a_declaration_writes() {
+        // Neither an import nor an implicit root takes part, and the first
+        // supertype of a Kotlin class stands in the superclass's place.
         let mut db = TestDb::new();
-        db.add_java("class Animal {}");
-        db.add_java("class Dog extends Animal {}");
+        db.add_java("import p.Base; class J extends Base<String> implements q.I, Missing {}");
+        db.add_java("class Bare {}");
+        db.add_kotlin("class K : I, Base<String>()");
         db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let animal_id = index.lookup("", "Animal").first().copied().unwrap();
-
-        let dog = decl_for(db.db(), "Dog");
-        let superclass = dog.superclass(db.db());
-        assert_eq!(superclass, Some(animal_id));
-    }
-
-    #[test]
-    fn java_class_without_extends_clause_implicitly_extends_object() {
-        // JLS 8.1.4: a class with no `extends` clause implicitly extends
-        // `Object`. Regression test: `superclass()` used to return `None`
-        // for such a class unconditionally, so `Object`'s own methods
-        // (`getClass`, `toString`, `equals`, ...) were unreachable through
-        // an explicit receiver (`this.getClass()`) on the overwhelming
-        // majority of real-world classes.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Object {}");
-        db.add_java("class Standalone {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let object_id = index
-            .lookup("java.lang", "Object")
-            .first()
-            .copied()
-            .unwrap();
-
-        let standalone = decl_for(db.db(), "Standalone");
-        assert_eq!(standalone.superclass(db.db()), Some(object_id));
-    }
-
-    #[test]
-    fn java_object_itself_has_no_implicit_superclass() {
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Object {}");
-        db.seal_workspace();
-
-        let object_decl = decl_for_in(db.db(), "java.lang", "Object");
-        assert_eq!(object_decl.superclass(db.db()), None);
-    }
-
-    #[test]
-    fn java_interface_without_superinterfaces_has_object_as_implicit_supertype() {
-        // JLS §4.10.2: if an interface has no direct superinterfaces, `Object`
-        // is a direct supertype of it; §9.2 correspondingly gives it an
-        // implicit abstract member for each public instance method of
-        // `Object`. Without this the ancestor walk never reaches `Object`, so
-        // an explicit-receiver `x.hashCode()` on an interface-typed value
-        // found no member, fell through to lexically-visible candidates, and
-        // misreported an arity mismatch against an unrelated same-named
-        // static helper in the enclosing class — byte-buddy's
-        // `describe(method).hashCode()` against its own `hashCode(Method)`.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Object {}");
-        db.add_java("interface Bare {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let object_id = index
-            .lookup("java.lang", "Object")
-            .first()
-            .copied()
-            .unwrap();
-
-        let bare = decl_for(db.db(), "Bare");
-        assert_eq!(bare.superclass(db.db()), Some(object_id));
-    }
-
-    #[test]
-    fn java_interface_with_a_superinterface_reaches_object_through_it() {
-        // §4.10.2 names `Object` a direct supertype only when there are no
-        // direct superinterfaces; with one, the walk reaches `Object` through
-        // that superinterface instead, so the implicit edge must not be added
-        // here as well.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Object {}");
-        db.add_java("interface Base {} interface Derived extends Base {}");
-        db.seal_workspace();
-
-        let derived = decl_for(db.db(), "Derived");
-        assert_eq!(derived.superclass(db.db()), None);
-    }
-
-    #[test]
-    fn kotlin_interface_has_no_implicit_java_object_supertype() {
-        // Kotlin's implicit root is `Any`, exactly as for a Kotlin class.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Object {}");
-        db.add_kotlin("interface Bare");
-        db.seal_workspace();
-
-        let bare = decl_for(db.db(), "Bare");
-        assert_eq!(bare.superclass(db.db()), None);
-    }
-
-    #[test]
-    fn kotlin_annotation_and_jvm_roots_use_the_requesting_view() {
-        let mut fixture = TestDb::new();
-        let (_, java) = fixture.add_java("package java.lang; public class Object {}");
-        fixture.add_java("package java.lang; public class Enum {}");
-        fixture.add_java("package java.lang; public class Record {}");
-        fixture.add_kotlin("annotation class Mark\nclass C\nenum class Color { RED }\n@JvmRecord data class Point(val x: Int)");
-        fixture.seal_workspace();
-        let db = fixture.db();
-        let annotation = decl_for(db, "Mark");
-        assert_eq!(annotation.superclass(db), None);
-        assert_eq!(
-            annotation.interfaces(db).as_ref(),
-            &[kotlin_builtin_type_id(db, "Annotation").unwrap()]
-        );
-        let index = workspace_type_index(db);
-        for (name, root) in [("C", "Object"), ("Color", "Enum"), ("Point", "Record")] {
-            let tid = index
-                .types_in_package("")
+        let db = db.db();
+        let name = |ty: &TypeRef| match ty {
+            TypeRef::Named {
+                qualifier, name, ..
+            } => qualifier
                 .iter()
-                .find(|(n, _)| n.as_str() == name)
-                .unwrap()
-                .1;
-            let projected = crate::type_decl_from(db, java, tid);
-            assert_eq!(
-                projected.superclass(db).unwrap().fqn(db).display(),
-                format!("java.lang.{root}")
-            );
-        }
-    }
-
-    #[test]
-    fn kotlin_class_without_supertype_has_no_implicit_java_object_superclass() {
-        // Kotlin's implicit root is `Any`, a distinct type with a smaller
-        // member set than `java.lang.Object` — the implicit-Object fix must
-        // not cross languages.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Object {}");
-        db.add_kotlin("class Standalone");
-        db.seal_workspace();
-
-        let standalone = decl_for(db.db(), "Standalone");
-        assert_eq!(
-            standalone.superclass(db.db()),
-            kotlin_builtin_type_id(db.db(), "Any")
-        );
-    }
-
-    #[test]
-    fn java_explicit_extends_of_bare_unimported_java_lang_name_resolves() {
-        // JLS 7.5.3: every compilation unit implicitly on-demand imports
-        // `java.lang.*`. Regression test: `extends RuntimeException` (no
-        // explicit import — how essentially every user-defined exception in
-        // real code is written) used to resolve to no superclass at all,
-        // since the same-package guess and the explicit-imports scan both
-        // miss a bare java.lang name, and (unlike the no-`extends`-clause
-        // case) that failure short-circuited before ever reaching the
-        // implicit-`Object` fallback.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class RuntimeException {}");
-        db.add_java("class MyException extends RuntimeException {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let runtime_ex_id = index
-            .lookup("java.lang", "RuntimeException")
-            .first()
-            .copied()
-            .unwrap();
-
-        let my_ex = decl_for(db.db(), "MyException");
-        assert_eq!(my_ex.superclass(db.db()), Some(runtime_ex_id));
-    }
-
-    #[test]
-    fn kotlin_superclass_resolves_to_supertype_index() {
-        let mut db = TestDb::new();
-        db.add_kotlin("open class Animal");
-        db.add_kotlin("class Dog : Animal()");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let animal_id = index.lookup("", "Animal").first().copied().unwrap();
-
-        let dog = decl_for(db.db(), "Dog");
-        let superclass = dog.superclass(db.db());
-        assert_eq!(superclass, Some(animal_id));
-    }
-
-    #[test]
-    fn interfaces_resolve_to_multiple_indices() {
-        let mut db = TestDb::new();
-        db.add_java("interface A {}");
-        db.add_java("interface B {}");
-        db.add_java("class Foo implements A, B {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let a_id = index.lookup("", "A").first().copied().unwrap();
-        let b_id = index.lookup("", "B").first().copied().unwrap();
-
-        let foo = decl_for(db.db(), "Foo");
-        let interfaces = foo.interfaces(db.db());
-        assert_eq!(interfaces.len(), 2);
-        assert!(interfaces.contains(&a_id));
-        assert!(interfaces.contains(&b_id));
-    }
-
-    #[test]
-    fn interface_imported_from_another_package_resolves() {
-        // `resolve_type_ref_to_id`'s same-package guess can never see a
-        // supertype named through an explicit import rather than declared in
-        // this file's own package — regression test for the bug where every
-        // cross-package `implements`/`extends` silently dropped the
-        // supertype, making every inherited member (fields *and* methods)
-        // unreachable by its unqualified name.
-        let mut db = TestDb::new();
-        db.add_java("package util; public interface IEntry {}");
-        db.add_java("package pool; import util.IEntry; class Impl implements IEntry {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let entry_id = index.lookup("util", "IEntry").first().copied().unwrap();
-
-        let impl_decl = decl_for_in(db.db(), "pool", "Impl");
-        assert_eq!(impl_decl.interfaces(db.db()).as_ref(), [entry_id]);
-    }
-
-    #[test]
-    fn nested_interface_imported_from_another_package_resolves() {
-        // Same gap as `interface_imported_from_another_package_resolves`, but
-        // through a nested-type import (`import a.b.Outer.Inner`) — the
-        // shape that broke HikariCP's `PoolEntry implements
-        // ConcurrentBag.IConcurrentBagEntry` (via a plain import of the
-        // nested interface).
-        let mut db = TestDb::new();
-        db.add_java("package util; public class Outer { public interface Inner {} }");
-        db.add_java("package pool; import util.Outer.Inner; class Impl implements Inner {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let outer_id = index.lookup("util", "Outer").first().copied().unwrap();
-        let inner_id = crate::decl_queries::declared_nested_type_id(db.db(), outer_id, "Inner")
-            .expect("Outer.Inner should resolve");
-
-        let impl_decl = decl_for_in(db.db(), "pool", "Impl");
-        assert_eq!(impl_decl.interfaces(db.db()).as_ref(), [inner_id]);
-    }
-
-    #[test]
-    fn qualified_superclass_via_import_of_enclosing_type_resolves() {
-        // Regression test for #327: `extends Outer.Nested` where `Outer` is
-        // reached only through an explicit single-type import of `Outer`
-        // itself (not a literal package prefix, and not an import of
-        // `Nested` directly) previously resolved to no superclass at all —
-        // the qualified branch of `resolve_type_ref_to_id` only tried the
-        // dotted qualifier as a literal package, with no fallback through
-        // this file's own imports the way the unqualified branch already
-        // has. This silently severed the whole superclass chain, hiding
-        // every member declared on `Nested` (and its own ancestors) from
-        // member lookup.
-        let mut db = TestDb::new();
-        db.add_java(
-            "package util; public class Outer { public static class Nested { protected int out; } }",
-        );
-        db.add_java("package app; import util.Outer; class Impl extends Outer.Nested {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let outer_id = index.lookup("util", "Outer").first().copied().unwrap();
-        let nested_id = crate::decl_queries::declared_nested_type_id(db.db(), outer_id, "Nested")
-            .expect("Outer.Nested should resolve");
-
-        let impl_decl = decl_for_in(db.db(), "app", "Impl");
-        assert_eq!(impl_decl.superclass(db.db()), Some(nested_id));
-    }
-
-    /// A workspace with `f.Flow`, a class holding the member interfaces
-    /// `Publisher<T>` and `Subscription`, and `app.Consumer<T>`, plus `app`
-    /// source.
-    fn flow_workspace(app: &str) -> TestDb {
-        let mut db = TestDb::new();
-        db.add_java(
-            "package f; public class Flow { public interface Publisher<T> {} public interface Subscription {} }",
-        );
-        db.add_java("package app; public interface Consumer<T> {}");
-        db.add_java(app);
-        db.seal_workspace();
-        db
-    }
-
-    /// The member type `name` of the `f.Flow` that [`flow_workspace`] declares.
-    fn flow_member<'db>(db: &'db dyn Db, name: &str) -> TypeId<'db> {
-        let flow = workspace_type_index(db)
-            .lookup("f", "Flow")
-            .first()
-            .copied()
-            .unwrap();
-        crate::decl_queries::declared_nested_type_id(db, flow, name).unwrap()
-    }
-
-    #[test]
-    fn supertype_through_type_import_on_demand_resolves() {
-        // JLS 7.5.2: `import f.Flow.*;` names a class, so it imports
-        // `Flow`'s member types, not a package's top-level types.
-        let db = flow_workspace(
-            "package app; import f.Flow.*; abstract class P implements Publisher<String> {}",
-        );
-        let p = decl_for_in(db.db(), "app", "P");
-        assert_eq!(
-            p.interfaces(db.db()).as_ref(),
-            [flow_member(db.db(), "Publisher")]
-        );
-    }
-
-    #[test]
-    fn package_qualified_nested_supertype_resolves() {
-        // JLS 6.5.5.2: `f.Flow.Publisher` is the package `f`, the class
-        // `Flow`, then its member type `Publisher`.
-        let db =
-            flow_workspace("package app; abstract class P implements f.Flow.Publisher<String> {}");
-        let p = decl_for_in(db.db(), "app", "P");
-        assert_eq!(
-            p.interfaces(db.db()).as_ref(),
-            [flow_member(db.db(), "Publisher")]
-        );
-    }
-
-    #[test]
-    fn a_header_naming_its_own_member_type_is_a_cycle_not_an_overflow() {
-        // Each superclass name asks for a member type of the class being
-        // declared, whose supertypes are the clause being resolved (JLS 8.1.4).
-        for source in [
-            "package p; import p.A.*; public class A extends Missing {}",
-            "package p; import static p.A.*; public class A extends Missing {}",
-            "package p; public class A extends A.Missing {}",
-        ] {
-            let mut db = TestDb::new();
-            db.add_java(source);
-            db.seal_workspace();
-            assert_eq!(decl_for_in(db.db(), "p", "A").superclass(db.db()), None);
-        }
-    }
-
-    #[test]
-    fn supertype_through_type_import_on_demand_of_its_own_class_resolves() {
-        // The import of a class's own member types still serves its other
-        // classes' headers.
-        let mut db = TestDb::new();
-        db.add_java(
-            "package p; import p.A.*; public class A { public static class Base {} } class B extends Base {}",
-        );
-        db.seal_workspace();
-        let a = workspace_type_index(db.db())
-            .lookup("p", "A")
-            .first()
-            .copied()
-            .unwrap();
-        let base = crate::decl_queries::declared_nested_type_id(db.db(), a, "Base").unwrap();
-        assert_eq!(
-            decl_for_in(db.db(), "p", "B").superclass(db.db()),
-            Some(base)
-        );
-    }
-
-    #[test]
-    fn supertype_argument_through_type_import_on_demand_resolves() {
-        let db = flow_workspace(
-            "package app; import f.Flow.*; class RM implements Consumer<Subscription> {}",
-        );
-        let subscription = flow_member(db.db(), "Subscription");
-        let rm = decl_for_in(db.db(), "app", "RM");
-        let consumer = rm.interfaces(db.db())[0];
-        assert_eq!(
-            rm.supertype_type_args(db.db(), consumer).as_ref(),
-            [SupertypeTypeArg::Concrete(
-                subscription,
-                Arc::from([]),
-                None
-            )]
-        );
-    }
-
-    #[test]
-    fn supertype_argument_tells_a_wildcard_from_an_unresolved_name() {
-        let mut db = TestDb::new();
-        db.add_java("interface C<T> {}");
-        db.add_java("class Wild implements C<C<?>> {}");
-        db.add_java("class Named implements C<Missing> {}");
-        db.seal_workspace();
-        let c = workspace_type_index(db.db())
-            .lookup("", "C")
-            .first()
-            .copied()
-            .unwrap();
-        assert_eq!(
-            decl_for(db.db(), "Wild")
-                .supertype_type_args(db.db(), c)
-                .as_ref(),
-            [SupertypeTypeArg::Concrete(
-                c,
-                Arc::from([SupertypeTypeArg::Wildcard]),
-                None
-            )]
-        );
-        assert_eq!(
-            decl_for(db.db(), "Named")
-                .supertype_type_args(db.db(), c)
-                .as_ref(),
-            [SupertypeTypeArg::Unresolved]
-        );
-    }
-
-    #[test]
-    fn package_qualified_nested_supertype_argument_resolves() {
-        let db =
-            flow_workspace("package app; class RM implements Consumer<f.Flow.Subscription> {}");
-        let subscription = flow_member(db.db(), "Subscription");
-        let rm = decl_for_in(db.db(), "app", "RM");
-        let consumer = rm.interfaces(db.db())[0];
-        assert_eq!(
-            rm.supertype_type_args(db.db(), consumer).as_ref(),
-            [SupertypeTypeArg::Concrete(
-                subscription,
-                Arc::from([]),
-                None
-            )]
-        );
-    }
-
-    /// The member type at `path` below the top-level type `package.top`.
-    fn member_at<'db>(db: &'db dyn Db, package: &str, top: &str, path: &[&str]) -> TypeId<'db> {
-        let top = workspace_type_index(db)
-            .lookup(package, top)
-            .first()
-            .copied()
-            .unwrap();
-        path.iter().fold(top, |owner, name| {
-            crate::decl_queries::declared_nested_type_id(db, owner, name).unwrap()
-        })
-    }
-
-    #[test]
-    fn a_type_in_scope_obscures_a_package_of_its_name() {
-        // JLS 6.4.2: `lib` names the class `app.lib`, not the package `lib`.
-        let mut db = TestDb::new();
-        db.add_java("package lib; public class Outer { public interface Inner {} }");
-        db.add_java(
-            "package app; public class lib { public static class Outer { public interface Inner {} } }",
-        );
-        db.add_java("package app; class C implements lib.Outer.Inner {}");
-        db.add_java(
-            "package app; class Use { static class lib { static class Outer { interface Inner {} } } \
-             static class D implements lib.Outer.Inner {} }",
-        );
-        db.add_java("package app; class Missing implements lib.Absent {}");
-        db.seal_workspace();
-        let db = db.db();
-        assert_eq!(
-            decl_for_in(db, "app", "C").interfaces(db).as_ref(),
-            [member_at(db, "app", "lib", &["Outer", "Inner"])]
-        );
-        let d = crate::decl_queries::declared_nested_type_id(
-            db,
-            workspace_type_index(db).lookup("app", "Use")[0],
-            "D",
-        )
-        .unwrap();
-        assert_eq!(
-            type_decl(db, d).interfaces(db).as_ref(),
-            [member_at(db, "app", "Use", &["lib", "Outer", "Inner"])]
-        );
-        // The type found first leaves no package to fall back to.
-        assert!(decl_for_in(db, "app", "Missing").interfaces(db).is_empty());
-    }
-
-    #[test]
-    fn a_named_package_never_sees_the_unnamed_package() {
-        // JLS 7.4.2: `Outer` is no package, and the unnamed package's
-        // `Outer` is out of scope in `app`.
-        let mut db = TestDb::new();
-        db.add_java("public class Outer { public static class Inner {} }");
-        db.add_java("package app; class C extends Outer.Inner {}");
-        db.add_java("class D extends Outer.Inner {}");
-        db.seal_workspace();
-        let db = db.db();
-        assert_eq!(decl_for_in(db, "app", "C").superclass(db), None);
-        assert_eq!(
-            decl_for(db, "D").superclass(db),
-            Some(member_at(db, "", "Outer", &["Inner"]))
-        );
-    }
-
-    #[test]
-    fn implicit_java_lang_import_sees_only_the_files_own_release() {
-        // JLS 7.3, 6.4.1 and ADR-0405: in a workspace that reads one JDK
-        // view, the latest, a release-21 file has no `java.lang.IO` beside
-        // `lib.IO`, so its `extends IO` names `lib.IO`, while a release-25
-        // file sees both and its `extends IO` names neither.
-        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
-            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
-            return;
+                .chain([name])
+                .map(Name::as_str)
+                .collect::<Vec<_>>()
+                .join("."),
+            other => panic!("{other:?}"),
         };
-        let mut db = TestDb::new();
-        db.add_java("package lib; public class IO {}");
-        let (_, old) = db.add_java("package app; import lib.*; class Old extends IO {}");
-        db.add_java("package app; import lib.*; class New extends IO {}");
-        db.seal_workspace();
-        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([jdk.clone()].as_slice());
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        let release = |java| vlie_common::TargetVersions {
-            java: vlie_common::JavaVersion(java),
-            java_release: true,
-            ..vlie_common::TargetVersions::default()
+        let written = |class: &str| {
+            let decl = decl_for(db, class);
+            assert!(decl.binary_supertypes(db).is_none(), "{class}");
+            (
+                decl.superclass().as_ref().map(name),
+                decl.interfaces().iter().map(name).collect::<Vec<_>>(),
+            )
         };
-        let versions = vlie_salsa::LanguageVersions::new(
-            db.db(),
-            std::collections::BTreeMap::from([(old, release(21))]),
-            release(25),
-        );
-        db.db_mut().set_language_versions(versions);
-        let db = db.db();
-        if vlie_common::testing::lacks(
-            "a JDK 25 or newer, which declares java.lang.IO",
-            crate::resolve_type_id(db, "java.lang", "IO").is_some(),
-        ) {
-            return;
-        }
-        let lib_io = workspace_type_index(db).lookup("lib", "IO")[0];
-        assert_eq!(decl_for_in(db, "app", "Old").superclass(db), Some(lib_io));
-        assert_eq!(decl_for_in(db, "app", "New").superclass(db), None);
-    }
-
-    #[test]
-    fn a_class_files_supertype_is_the_classpaths_class_not_a_same_named_source() {
-        // A workspace source class with the name of a JDK class doesn't
-        // become a JDK class's supertype: `ArrayList extends AbstractList`
-        // names the JDK's `AbstractList`, as javac reads the class file.
-        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
-            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
-            return;
-        };
-        let mut db = TestDb::new();
-        db.add_java("package java.util; public abstract class AbstractList {}");
-        db.seal_workspace();
-        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([jdk.clone()].as_slice());
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        let db = db.db();
-        let array_list = crate::classpath_type_id(db, "java.util", "ArrayList").expect("ArrayList");
-        let superclass = crate::type_decl(db, array_list)
-            .superclass(db)
-            .expect("ArrayList has a superclass");
-        assert!(
-            matches!(superclass.origin(db), DeclOrigin::Bytecode),
-            "the superclass resolved to {:?}",
-            superclass.origin(db)
-        );
-    }
-
-    #[test]
-    fn a_non_platform_class_files_supertype_resolves_to_workspace_source() {
-        // BUG-1006: a non-platform dependency jar that shades a workspace
-        // source class must resolve supertypes to the same workspace `TypeId`
-        // that source expressions and `named_type_ref` signatures use, rather
-        // than splitting identity into a second `DeclOrigin::Bytecode` type.
-        let mut db = TestDb::new();
-        let jar = fixture_jar_path("java-fixtures.jar");
-        let entry = vlie_salsa::JarEntry::new(jar, [0u8; 16]);
-        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([entry].as_slice());
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        db.add_java("package com.example; public interface Swimmer {}");
-        db.seal_workspace();
-        let db = db.db();
-
-        let dog = crate::classpath_type_id(db, "com.example", "Dog").expect("Dog");
-        let source_swimmer =
-            crate::resolve_type_id(db, "com.example", "Swimmer").expect("source Swimmer");
-        assert!(
-            matches!(source_swimmer.origin(db), DeclOrigin::Source(_)),
-            "expected workspace source Swimmer, got {:?}",
-            source_swimmer.origin(db)
-        );
-        let ifaces = crate::type_decl(db, dog).interfaces(db);
+        let some = |name: &str| Some(name.to_owned());
         assert_eq!(
-            ifaces.as_ref(),
-            &[source_swimmer],
-            "Dog's interface must match workspace source Swimmer, not a split bytecode TypeId"
+            written("J"),
+            (some("Base"), vec!["q.I".to_owned(), "Missing".to_owned()])
         );
-    }
-
-    #[test]
-    fn a_library_class_supertype_of_a_jdk_class_stays_on_the_classpath() {
-        // A non-platform library class extending a JDK class (`Animal extends
-        // Object`) must keep resolving the JDK supertype on the classpath even
-        // when workspace super-source declares a same-named `java.lang.Object`.
-        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
-            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
-            return;
-        };
-        let mut db = TestDb::new();
-        let jar = fixture_jar_path("java-fixtures.jar");
-        let lib = vlie_salsa::JarEntry::new(jar, [0u8; 16]);
-        let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from([jdk.clone(), lib].as_slice());
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        db.add_java("package java.lang; public class Object {}");
-        db.seal_workspace();
-        let db = db.db();
-
-        let animal = crate::classpath_type_id(db, "com.example", "Animal").expect("Animal");
-        let superclass = crate::type_decl(db, animal)
-            .superclass(db)
-            .expect("Animal has a superclass");
-        assert!(
-            matches!(superclass.origin(db), DeclOrigin::Bytecode),
-            "expected JDK Object on classpath, got {:?}",
-            superclass.origin(db)
-        );
-    }
-
-    #[test]
-    fn type_import_on_demand_brings_in_only_declared_accessible_member_types() {
-        // JLS 7.5.2: `import lib.Sub.*;` brings in the accessible member types
-        // `Sub` declares, not the one it inherits, a private one or, from
-        // another package, a package-private one.
-        let mut db = TestDb::new();
-        db.add_java("package lib; public class Base { public interface Inherited {} }");
-        db.add_java(
-            "package lib; public class Sub extends Base { public interface Own {} \
-             private interface Hidden {} interface PackageOnly {} }",
-        );
-        for (name, iface) in [
-            ("A", "Own"),
-            ("B", "Inherited"),
-            ("C", "Hidden"),
-            ("D", "PackageOnly"),
-        ] {
-            db.add_java(&format!(
-                "package app; import lib.Sub.*; class {name} implements {iface} {{}}"
-            ));
-        }
-        db.seal_workspace();
-        let db = db.db();
-        assert_eq!(
-            decl_for_in(db, "app", "A").interfaces(db).as_ref(),
-            [member_at(db, "lib", "Sub", &["Own"])]
-        );
-        for name in ["B", "C", "D"] {
-            assert!(
-                decl_for_in(db, "app", name).interfaces(db).is_empty(),
-                "{name}"
-            );
-        }
-    }
-
-    #[test]
-    fn two_on_demand_imports_of_one_name_leave_it_unresolved() {
-        // JLS 6.4.1: no on-demand import shadows another, so `Item` is
-        // ambiguous, while a name only one of them supplies resolves.
-        let mut db = TestDb::new();
-        db.add_java(
-            "package a; public class A { public interface Item {} public interface Only {} }",
-        );
-        db.add_java("package b; public class B { public interface Item {} }");
-        db.add_java("package app; import a.A.*; import b.B.*; class C implements Item {}");
-        db.add_java("package app; import a.A.*; import b.B.*; class D implements Only {}");
-        db.seal_workspace();
-        let db = db.db();
-        assert!(decl_for_in(db, "app", "C").interfaces(db).is_empty());
-        assert_eq!(
-            decl_for_in(db, "app", "D").interfaces(db).as_ref(),
-            [member_at(db, "a", "A", &["Only"])]
-        );
-    }
-
-    #[test]
-    fn java_enum_without_extends_clause_implicitly_extends_java_lang_enum() {
-        // JLS 8.9: a Java `enum` implicitly extends `java.lang.Enum` (which
-        // itself extends `Object`). Regression test: `superclass()` used to
-        // return `None` unconditionally for an enum with no `extends`
-        // clause (the only kind of clause `enum` syntax can ever have), so
-        // `java.lang.Enum`'s inherited methods (`hashCode`, `equals`,
-        // `toString`, ...) were unreachable through an explicit receiver on
-        // an enum-typed value.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Enum {}");
-        db.add_java("enum Origin { FOO, BAR }");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let enum_id = index.lookup("java.lang", "Enum").first().copied().unwrap();
-
-        let origin = decl_for(db.db(), "Origin");
-        assert_eq!(origin.superclass(db.db()), Some(enum_id));
-    }
-
-    #[test]
-    fn kotlin_enum_class_has_no_implicit_java_lang_enum_superclass() {
-        // Kotlin's implicit enum root is `kotlin.Enum`, modeled elsewhere —
-        // the Java-only fix must not cross languages.
-        let mut db = TestDb::new();
-        db.add_java("package java.lang; public class Enum {}");
-        db.add_kotlin("enum class Origin { FOO, BAR }");
-        db.seal_workspace();
-
-        let origin = decl_for(db.db(), "Origin");
-        assert_eq!(
-            origin.superclass(db.db()),
-            kotlin_builtin_type_id(db.db(), "Enum")
-        );
-    }
-
-    #[test]
-    fn class_without_superclass_or_interfaces_returns_none_and_empty() {
-        let mut db = TestDb::new();
-        db.add_java("class Standalone {}");
-        db.seal_workspace();
-
-        let decl = decl_for(db.db(), "Standalone");
-        assert_eq!(decl.superclass(db.db()), None);
-        assert!(decl.interfaces(db.db()).is_empty());
-    }
-
-    #[test]
-    fn unresolvable_superclass_returns_none() {
-        // `extends Missing` where `Missing` is not declared anywhere in the
-        // workspace — must not panic, and must not be confused with "no
-        // explicit superclass".
-        let mut db = TestDb::new();
-        db.add_java("class Orphan extends Missing {}");
-        db.seal_workspace();
-
-        let decl = decl_for(db.db(), "Orphan");
-        assert_eq!(decl.superclass(db.db()), None);
+        assert_eq!(written("Bare"), (None, vec![]));
+        assert_eq!(written("K"), (some("I"), vec!["Base".to_owned()]));
     }
 
     // ── BytecodeTypeDecl — fixture JAR tests (#278) ───────────────────────────
@@ -5849,12 +4618,12 @@ mod tests {
         );
     }
 
-    /// #278: `BytecodeTypeDecl::interfaces()` resolves interface types to index ordinals.
+    /// #278: `TypeDecl::binary_supertypes` resolves the interfaces of a class file.
     #[test]
     fn bytecode_type_decl_java_class_interfaces_resolve() {
         let db = setup_fixture_jar("java-fixtures.jar");
         let decl = bytecode_decl_for(&db, "com.example.Dog");
-        let ifaces = decl.interfaces(&db);
+        let ifaces = decl.binary_supertypes(&db).unwrap().interfaces;
         // Dog implements Swimmer; there should be exactly 1 interface.
         assert_eq!(
             ifaces.len(),
@@ -5863,12 +4632,12 @@ mod tests {
         );
     }
 
-    /// #278: `BytecodeTypeDecl::superclass()` resolves the superclass to an index ordinal.
+    /// #278: `TypeDecl::binary_supertypes` resolves the superclass of a class file.
     #[test]
     fn bytecode_type_decl_java_class_superclass_resolves() {
         let db = setup_fixture_jar("java-fixtures.jar");
         let decl = bytecode_decl_for(&db, "com.example.Dog");
-        let sc = decl.superclass(&db);
+        let sc = decl.binary_supertypes(&db).unwrap().superclass;
         assert!(
             sc.is_some(),
             "Dog extends Animal; superclass must resolve to Some(ordinal)"
@@ -5881,195 +4650,6 @@ mod tests {
         let db = setup_fixture_jar("java-fixtures.jar");
         let decl = bytecode_decl_for(&db, "com.example.Swimmer");
         assert_eq!(decl.visibility(&db), Visibility::Public);
-    }
-
-    /// #327: JLS 9.6 — every Java annotation type implicitly extends
-    /// `java.lang.annotation.Annotation`, even though its `@interface`
-    /// declaration has no `implements` clause in source. Without this, a
-    /// generic bound like `T extends Annotation` instantiated with a
-    /// concrete annotation type falsely failed its bound check.
-    #[test]
-    fn java_annotation_decl_implicitly_implements_annotation_interface() {
-        let mut db = TestDb::new();
-        db.add_java("package java.lang.annotation; public interface Annotation {}");
-        db.add_java("@interface Foo {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let annotation_id = index
-            .lookup("java.lang.annotation", "Annotation")
-            .first()
-            .copied()
-            .unwrap();
-
-        let foo = decl_for(db.db(), "Foo");
-        assert_eq!(foo.kind(db.db()), DeclKind::AnnotationDecl);
-        let interfaces = foo.interfaces(db.db());
-        assert!(
-            interfaces.contains(&annotation_id),
-            "@interface Foo must implicitly implement java.lang.annotation.Annotation"
-        );
-    }
-
-    /// #327: a qualified supertype reference (`implements Outer.Inner`) can
-    /// name a nested type reached through a same-package enclosing class,
-    /// not a fully-qualified package path. `Outer` is not a package, so the
-    /// plain `resolve_type_id(db, "Outer", "Inner")` lookup must fail and
-    /// fall back to resolving `Outer` unqualified, then `Inner` as its
-    /// nested member — without that fallback the whole interface silently
-    /// dropped out of `Impl`'s hierarchy.
-    #[test]
-    fn qualified_supertype_reference_resolves_through_enclosing_type() {
-        let mut db = TestDb::new();
-        db.add_java("class Outer { interface Inner {} }");
-        db.add_java("class Impl implements Outer.Inner {}");
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let outer_id = index.lookup("", "Outer").first().copied().unwrap();
-        let inner_id = crate::resolve_nested_type(db.db(), outer_id, "Inner")
-            .type_id()
-            .expect("Outer.Inner must resolve as a nested type");
-
-        let impl_decl = decl_for(db.db(), "Impl");
-        let interfaces = impl_decl.interfaces(db.db());
-        assert!(
-            interfaces.contains(&inner_id),
-            "Impl implements Outer.Inner must resolve through the enclosing type"
-        );
-    }
-
-    /// Regression test: `resolve_type_ref_to_id` (the tree-local resolver
-    /// `superclass()`/`interfaces()` use, since this layer cannot depend on
-    /// `vlie-resolve`'s full `FileImportMap`) only checked same-package,
-    /// explicit named imports, and the implicit `java.lang.*` fallback — an
-    /// `implements` name reachable only via an on-demand (star) import
-    /// (`import com.example.*;`, a common style for JDK packages like
-    /// `java.util.concurrent.*`) resolved to nothing, so the implementing
-    /// class read as declaring *no* interfaces at all, breaking every
-    /// subtype check against it.
-    #[test]
-    fn interfaces_resolve_through_a_star_import() {
-        use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
-
-        let mut db = TestDb::new();
-        let jar = fixture_jar_path("java-fixtures.jar");
-        let entry = JarEntry::new(jar, [0u8; 16]);
-        let jars: Arc<[JarEntry]> = Arc::from(vec![entry].as_slice());
-        let cp = ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(cp);
-        db.add_java(
-            r#"package util;
-            import com.example.*;
-
-            public class Otter implements Swimmer {}"#,
-        );
-        db.seal_workspace();
-
-        let index = workspace_type_index(db.db());
-        let (_, otter_id) = index
-            .types_in_package("util")
-            .iter()
-            .find(|(n, _)| n.as_str() == "Otter")
-            .expect("Otter must be indexed");
-        let decl = type_decl(db.db(), *otter_id);
-        assert_eq!(
-            decl.interfaces(db.db()).len(),
-            1,
-            "Otter must resolve Swimmer via the star import, not read as declaring no interfaces"
-        );
-    }
-
-    /// BUG-1028: `BytecodeTypeDecl::superclass` resolves through the viewing
-    /// compilation's `ClassViewKey`, so an unrelated sibling workspace module
-    /// never hijacks a library jar's superclass.
-    #[test]
-    fn bytecode_supertype_resolves_in_viewing_compilation() {
-        use vlie_salsa::{ClasspathInput, CompilationId, FileCompilations, JarEntry, TestDb};
-
-        let mut db = TestDb::new();
-        let jar = fixture_jar_path("java-fixtures.jar");
-        let entry = JarEntry::new(jar, [0u8; 16]);
-        let jars: Arc<[JarEntry]> = Arc::from(vec![entry].as_slice());
-        let cp = ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(cp);
-
-        // Unrelated module `:other` declares a source `com.example.Animal`,
-        // while `:consumer` depends only on the fixture jar (containing `Dog extends Animal`).
-        let (_, other_fid) = db.add_file_at(
-            "other/com/example/Animal.java",
-            "package com.example;\npublic class Animal {}\n",
-            vlie_common::Language::Java,
-        );
-        let (_, consumer_fid) = db.add_file_at(
-            "consumer/Use.java",
-            "public class Use {}\n",
-            vlie_common::Language::Java,
-        );
-        db.seal_workspace();
-
-        let other_comp = CompilationId {
-            module: "other".into(),
-            name: "main".into(),
-        };
-        let consumer_comp = CompilationId {
-            module: "consumer".into(),
-            name: "main".into(),
-        };
-        let mut fc_map = std::collections::BTreeMap::new();
-        fc_map.insert(other_fid, other_comp.clone());
-        fc_map.insert(consumer_fid, consumer_comp.clone());
-        let mut edges = std::collections::BTreeMap::new();
-        let empty_comp = || vlie_salsa::Compilation {
-            archives: None,
-            depends_on: Vec::new(),
-            platform: None,
-            patches: Arc::from([]),
-            ..Default::default()
-        };
-        edges.insert(other_comp.clone(), empty_comp());
-        edges.insert(consumer_comp.clone(), empty_comp());
-        let fc = FileCompilations::new(db.db_mut(), fc_map, edges);
-        db.db_mut().set_file_compilations(fc);
-        let mut ma_files = std::collections::BTreeMap::new();
-        ma_files.insert(other_fid, other_comp.module.clone());
-        ma_files.insert(consumer_fid, consumer_comp.module.clone());
-        let mut ma_edges = std::collections::BTreeMap::new();
-        ma_edges.insert(other_comp.module, Vec::new());
-        ma_edges.insert(consumer_comp.module, Vec::new());
-        let ma = vlie_salsa::ModuleAssignments::new(db.db_mut(), ma_files, ma_edges);
-        db.db_mut().set_module_assignments(ma);
-
-        let dog_tid = crate::classpath_type_id(db.db(), "com.example", "Dog")
-            .expect("Dog must exist in fixture jar");
-        assert!(
-            crate::copies_differ(db.db(), dog_tid),
-            "Dog's superclass Animal exists in workspace source, so copies_differ must keep per-compilation views"
-        );
-        assert_eq!(
-            crate::own_view_dependence(db.db(), dog_tid),
-            crate::ViewDependence::Compilation,
-            "a walk from Dog resolves Animal by each compilation's own modules"
-        );
-        let dog_in_consumer = crate::type_decl_from(db.db(), consumer_fid, dog_tid);
-        let super_in_consumer = dog_in_consumer
-            .superclass(db.db())
-            .expect("Dog must have superclass Animal");
-        assert_eq!(
-            super_in_consumer.origin(db.db()),
-            DeclOrigin::Bytecode,
-            "consumer compilation must resolve Dog's superclass Animal to Bytecode, not unrelated :other source"
-        );
-
-        let dog_in_other = crate::type_decl_from(db.db(), other_fid, dog_tid);
-        let super_in_other = dog_in_other
-            .superclass(db.db())
-            .expect("Dog must have superclass Animal");
-        assert_eq!(
-            super_in_other.origin(db.db()),
-            DeclOrigin::Source(other_fid),
-            ":other compilation must unify Dog's superclass Animal with its own source Animal"
-        );
     }
 }
 

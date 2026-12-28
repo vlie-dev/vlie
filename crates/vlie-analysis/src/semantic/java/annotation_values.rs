@@ -945,7 +945,7 @@ impl<'a, 'db> ValueScope<'a, 'db> {
                 // A nested type of that name is a type, not a variable,
                 // which javac reports otherwise.
                 None if !matches!(
-                    vlie_def::resolve_nested_type_in(
+                    vlie_resolve::resolve_nested_type_in(
                         db,
                         vlie_def::ClassViewKey::of_file(db, file),
                         owner,

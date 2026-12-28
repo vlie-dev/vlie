@@ -125,7 +125,7 @@ where `{0}` is the simple name.
 
 When the plain `package.Type` split fails, `resolve_nested_import`
 splits the path into package, shortest top-level type prefix, and nested
-segments through `vlie_def::resolve_nested_type`, which walks the
+segments through `vlie_resolve::resolve_nested_type_in`, which walks the
 enclosing type and its transitive supertypes. A segment reached through
 a subtype that inherits rather than declares it yields
 `NestedLookup::Inherited`, whose declaring supertype roots the canonical
