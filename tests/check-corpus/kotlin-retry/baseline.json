@@ -1,0 +1,1335 @@
+{
+  "entries": [
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 14,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 15,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 39,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 47,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/Retry.kt",
+      "line": 56,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/RunRetrying.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/RunRetrying.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/RunRetrying.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/RunRetrying.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonMain/kotlin/com/github/michaelbull/retry/result/RunRetrying.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 15,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 16,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 17,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 20,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 61,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 62,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 70,
+      "code": "K10003"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 71,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 72,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 133,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 134,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 139,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 140,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 162,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 163,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 168,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 169,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 205,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 206,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 207,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 208,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 213,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 214,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 215,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry-result/src/commonTest/kotlin/com/github/michaelbull/retry/result/RetryTest.kt",
+      "line": 216,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Math.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Math.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Math.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 10,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 11,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 12,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 21,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 32,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 39,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 47,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/Retry.kt",
+      "line": 56,
+      "code": "K12004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/RunRetrying.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/RunRetrying.kt",
+      "line": 6,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/RunRetrying.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/RunRetrying.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/RunRetrying.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/attempt/Attempt.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/attempt/Attempt.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/attempt/Attempt.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/instruction/RetryAfter.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/instruction/RetryInstruction.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 9,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 10,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 11,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 30,
+      "code": "K06007"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 35,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 49,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 49,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 55,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 55,
+      "code": "K06007"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 66,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 66,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 80,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 80,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 86,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 86,
+      "code": "K06007"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 94,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 94,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 94,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 109,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 109,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 112,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 115,
+      "code": "K06007"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 115,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 117,
+      "code": "K06007"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 124,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 126,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Backoff.kt",
+      "line": 126,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 12,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 86,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Delay.kt",
+      "line": 95,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/RetryPolicy.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/RetryPolicy.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/RetryPolicy.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Stop.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Stop.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Stop.kt",
+      "line": 78,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonMain/kotlin/com/github/michaelbull/retry/policy/Stop.kt",
+      "line": 101,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 14,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 15,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 16,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 17,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 18,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 19,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 24,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 76,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 83,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 97,
+      "code": "K10003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 100,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 133,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 134,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 139,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 140,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 162,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 163,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 168,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 169,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 205,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 206,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 207,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 208,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 213,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 214,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 215,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/RetryTest.kt",
+      "line": 216,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 9,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 19,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 20,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 21,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 22,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 23,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 24,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 25,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 26,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 27,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 28,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 29,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 34,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 42,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 43,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 44,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 45,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 46,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 47,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 48,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 49,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 50,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 51,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 52,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 79,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 86,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 87,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 88,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 89,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 90,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 91,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 92,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 93,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 94,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 95,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 96,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 97,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 109,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 110,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 111,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 112,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 113,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 114,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 115,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 116,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 117,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 118,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 119,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 120,
+      "code": "K11003"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 125,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 128,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 131,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 135,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 146,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/BackoffTest.kt",
+      "line": 158,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/DelayTest.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/DelayTest.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/DelayTest.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/DelayTest.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/DelayTest.kt",
+      "line": 60,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/DelayTest.kt",
+      "line": 76,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/DelayTest.kt",
+      "line": 92,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 16,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 34,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 52,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 70,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 82,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 88,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 92,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 106,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 118,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 124,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 128,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 136,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 142,
+      "code": "K06001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 146,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/PredicateTest.kt",
+      "line": 154,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 9,
+      "code": "K03001"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 75,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 91,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 107,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 123,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/commonTest/kotlin/com/github/michaelbull/retry/policy/StopTest.kt",
+      "line": 139,
+      "code": "K06004"
+    },
+    {
+      "file": "kotlin-retry/src/jvmTest/kotlin/com/github/michaelbull/retry/DispatcherTest.kt",
+      "line": 36,
+      "code": "K10003"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "3697be7212e249e6f3d658c7bf96fe82",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
