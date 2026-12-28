@@ -6,6 +6,7 @@
 pub(crate) mod acceptance;
 pub(crate) mod installer_smoke;
 pub(crate) mod notes;
+pub(crate) mod pgo_train;
 pub(crate) mod sbom;
 pub(crate) mod smoke;
 pub(crate) mod version;
@@ -45,6 +46,7 @@ pub(crate) fn canonical_path(path: &Path) -> Result<PathBuf> {
 
 /// Wait for `child` until `deadline`, killing it if the deadline expires.
 pub(crate) fn wait_until(child: &mut Child, deadline: Instant) -> Result<ExitStatus> {
+    let mut delay = Duration::from_millis(1);
     loop {
         if let Some(status) = child.try_wait()? {
             return Ok(status);
@@ -54,7 +56,8 @@ pub(crate) fn wait_until(child: &mut Child, deadline: Instant) -> Result<ExitSta
             let _ = child.wait();
             anyhow::bail!("timed out waiting for child process");
         };
-        std::thread::sleep(remaining.min(Duration::from_millis(20)));
+        std::thread::sleep(remaining.min(delay));
+        delay = (delay * 2).min(Duration::from_millis(20));
     }
 }
 

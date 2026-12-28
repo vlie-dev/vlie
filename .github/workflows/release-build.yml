@@ -157,7 +157,7 @@ jobs:
       # The engine is built with profile-guided optimization from a profile
       # that this leg collects on its own target (REQ-8973, REQ-7427). The
       # passes live here and in tools/pgo.sh, so developer builds never run them.
-      # tools/pgo-train.py is the training workload: ten Java, ten Kotlin and
+      # cargo xtask pgo-train is the training workload: ten Java, ten Kotlin and
       # ten mixed projects, used from the command line, through an editor
       # session and through an agent's scripts. A model names absolute jar
       # paths, so each leg prepares the projects itself. The projects are pinned
@@ -173,6 +173,13 @@ jobs:
           version: 2026.12.5
           install: false
 
+      - name: Build xtask
+        run: |
+          cargo build --locked --release -p vlie-xtask --target "$TARGET"
+          suffix=
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=.exe; fi
+          echo "VLIE_XTASK=target/$TARGET/release/xtask$suffix" >> "$GITHUB_ENV"
+
       - name: Prepare the training projects
         run: |
           set -euo pipefail
@@ -181,7 +188,7 @@ jobs:
           if [ "$PLATFORM" = win32-arm64 ]; then
             export MISE_JAVA_VERSION=zulu-25.38.201.0
           fi
-          mise install java maven gradle python
+          mise install java maven gradle
           # The JDKs that some of the builds ask Gradle for. The sync finds them
           # among mise's; no vendor has all of them for Windows on ARM64.
           for major in 11 17 21 26; do
@@ -195,8 +202,6 @@ jobs:
           JAVA_HOME=$(mise where java)
           export JAVA_HOME
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
-          mise exec python -- python -c 'import os, sys; print(os.path.dirname(sys.executable))' \
-            | tr -d '\r' >> "$GITHUB_PATH"
           cargo build --locked --release -p vlie-corpus --target "$TARGET"
           # Two builds at a time: much of one is waiting for downloads. A
           # repository can refuse a request when there are many, so a failed
@@ -213,7 +218,7 @@ jobs:
           export -f prepare
           # The inner shell expands "$1".
           # shellcheck disable=SC2016
-          mise exec python -- python tools/pgo-train.py list ${TRAINING:+"$TRAINING"} | tr -d '\r' \
+          "$VLIE_XTASK" pgo-train list ${TRAINING:+"$TRAINING"} | tr -d '\r' \
             | xargs -P 2 -I '{}' bash -c 'prepare "$1"' prepare '{}'
           if [ -s "$RUNNER_TEMP/unprepared-projects" ]; then
             echo "::error::these training projects can't be prepared: $(tr '\n' ' ' < "$RUNNER_TEMP/unprepared-projects")"
@@ -283,13 +288,6 @@ jobs:
             echo "### PGO and BOLT against plain dist ($PLATFORM)"
             tools/pgo.sh compare "target/baseline/$TARGET/dist/$(basename "$ENGINE")" "$ENGINE" 5
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Build xtask
-        run: |
-          cargo build --locked --release -p vlie-xtask --target "$TARGET"
-          suffix=
-          if [ "$RUNNER_OS" = "Windows" ]; then suffix=.exe; fi
-          echo "VLIE_XTASK=target/$TARGET/release/xtask$suffix" >> "$GITHUB_ENV"
 
       - name: Verify static Linux linkage and smoke test in Alpine
         if: endsWith(matrix.target, '-musl')
