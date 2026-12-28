@@ -603,3 +603,23 @@ fn consecutive_edits_restart_from_decoded_non_default_checkpoints() {
     );
     assert_matches_fresh(&db, java_sf, "Escapes.java");
 }
+
+/// REQ-8017: whitespace and comment edits anywhere in an open Java, Kotlin, or
+/// KotlinScript file — in a body, between members, adjacent to strings, in a
+/// signature, among imports, and at Kotlin script top level — reuse the cached
+/// token snapshot without running a full-file lex, even when the parse falls
+/// back to a full parse, and match a fresh lex and parse.
+#[test]
+fn trivia_only_edits_anywhere_reuse_cached_tokens_across_languages() {
+    super::trivia_edit_tests::run_java_trivia_edits();
+    super::trivia_edit_tests::run_kotlin_trivia_edits();
+    super::trivia_edit_tests::run_kotlin_script_trivia_edits();
+}
+
+/// Sibling check for REQ-8017: `module-info.java` always falls back to a full
+/// module parse, and trivia-only edits between directives or in the header
+/// still reuse the cached token snapshot without running a full-file lex.
+#[test]
+fn module_info_trivia_only_edits_reuse_cached_tokens() {
+    super::trivia_edit_tests::run_module_info_trivia_edits();
+}

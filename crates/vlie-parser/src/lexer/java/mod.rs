@@ -102,9 +102,26 @@ pub fn token_stream(input: &str) -> LexOutput {
     })
 }
 
-/// Record one Java lexer run that produced `tokens` tokens.
+/// Lex a Java source slice (an incremental window or body reparse) into a
+/// `LexOutput` without counting a full-file lex in `FILES_LEXED`.
+pub(crate) fn lex_slice(input: &str) -> LexOutput {
+    use vlie_common::counters::AnalysisPhase;
+    vlie_common::phase_spans::phase_span(AnalysisPhase::Lexing, || {
+        let output = lex(input);
+        record_lexed_window(output.tokens.len() as u64);
+        output
+    })
+}
+
+/// Record one full Java lexer run that produced `tokens` tokens.
 pub(crate) fn record_lexed_run(tokens: u64) {
     crate::counters::FILES_LEXED.incr();
+    record_lexed_window(tokens);
+}
+
+/// Record an incremental Java lexer window that produced `tokens` tokens
+/// without counting a full-file lex.
+pub(crate) fn record_lexed_window(tokens: u64) {
     crate::counters::TOKENS_LEXED.add(tokens);
     vlie_common::counters::record_stage(CODES, tokens);
 }

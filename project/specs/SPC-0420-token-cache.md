@@ -98,12 +98,12 @@ snapshot, and `TokenCache::snapshot` returns `&Arc<TokenSnapshot>`.
 `TokenCache::edit(&mut self, new_source: Arc<str>, edits: &[Edit]) -> EditResult`
 returns one of four outcomes:
 
-| `EditResult` variant                | Meaning                                                                                                                                                                                          |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `Unchanged`                         | Source text did not change; the existing snapshot is retained                                                                                                                                    |
-| `Trivial`                           | Non-trivia tokens (kind, length, and exact source bytes) and lexer diagnostics in the replaced region are unchanged; the cache holds the updated snapshot (`REQ-1653`)                           |
-| `FallbackFullLex`                   | Incremental reuse could not be proved or was disallowed by a guard; the file was lexed once from scratch and installed in the cache (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`, `REQ-8018`) |
-| `Replaced { old_range, new_range }` | Incremental re-lexing updated the cache and returned the replaced old and new byte ranges                                                                                                        |
+| `EditResult` variant                | Meaning                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Unchanged`                         | Source text did not change; the existing snapshot is retained                                                                                                                                                                                                                                                                                                  |
+| `Trivial`                           | Non-trivia tokens (kind, length, and exact source bytes) and lexer diagnostics in the replaced region are unchanged; the cache holds the updated snapshot (`REQ-1653`). The CST is lossless, so parsing still runs—reusing the updated snapshot both on whole-file parses via `lexed` and on query-driven body reparses via `ReparseBase::tokens` (`REQ-8017`) |
+| `FallbackFullLex`                   | Incremental reuse could not be proved or was disallowed by a guard; the file was lexed once from scratch and installed in the cache (`REQ-1650`, `REQ-1651`, `REQ-1652`, `REQ-7602`, `REQ-8018`)                                                                                                                                                               |
+| `Replaced { old_range, new_range }` | Incremental re-lexing updated the cache and returned the replaced old and new byte ranges                                                                                                                                                                                                                                                                      |
 
 On every `EditResult` variant—including `FallbackFullLex`—the cache's
 source, tokens, offsets, and lexer diagnostics equal a fresh lex of
@@ -134,9 +134,13 @@ of Java and Kotlin lexer internals. Any structural or checkpoint
 validation failure during decoding returns `None` and triggers a full
 lex in `lexed` (`SPC-0470`).
 
-Both `TokenSnapshot::lex` and incremental checkpoint re-lex passes
-record `AnalysisPhase::Lexing`, `FILES_LEXED`, `TOKENS_LEXED`, and the
-language lexer check counters (`crates/vlie-parser/src/counters.rs`).
+Full-file lexes (`TokenSnapshot::lex`, standalone `token_stream`, and a
+token-0-to-EOF pass without suffix reuse) record
+`AnalysisPhase::Lexing`, `FILES_LEXED`, `TOKENS_LEXED`, and the language
+lexer check counters (`crates/vlie-parser/src/counters.rs`). Incremental
+single-token and checkpoint-window re-lexes record
+`AnalysisPhase::Lexing`, `TOKENS_LEXED`, and the language lexer check
+counters without incrementing `FILES_LEXED` (`REQ-8017`).
 
 ## Behaviour
 
@@ -189,7 +193,12 @@ returns `EditResult::FallbackFullLex`.
    and fall back to a full lex if any has kind `STRING_LITERAL`,
    `TEXT_BLOCK`, `STRING_TEMPLATE_START`, `STRING_TEMPLATE_END`,
    `STRING_TEMPLATE_PART`, `STRING_REF`, `TEMPLATE_ENTRY_START`,
-   `TEMPLATE_ENTRY_END`, or `INTERPOLATION_PREFIX`.
+   `TEMPLATE_ENTRY_END`, or `INTERPOLATION_PREFIX`, except for pure
+   horizontal-whitespace edits strictly outside a string/template token
+   (a zero-length horizontal-whitespace insertion at an outer boundary,
+   or lengthening/shortening an adjacent horizontal-whitespace token
+   without deleting it to empty, never between two string/template
+   tokens), which stay incremental (`REQ-8017`).
 6. **Large-edit threshold (`REQ-1652`)**: count tokens touched by the
    coalesced edit (1 for a zero-length insertion, or the overlapping
    token count); if the count strictly exceeds `total_tokens / 2`
@@ -204,11 +213,18 @@ returns `EditResult::FallbackFullLex`.
    `*/`, or a plain identifier or keyword between non-merging
    delimiter/whitespace barriers, with no Java backslashes and no
    preceding Kotlin `INTERPOLATION_PREFIX`), re-lex the edited token
-   slice in place. Require a single diagnostic-free token of exact
-   post-edit length and preserved category, shift offsets strictly from
-   `start_idx + 1`, rebase suffix diagnostics and suffix checkpoints by
-   the edit delta, and return `Trivial` when both old and new tokens are
-   trivia or `Replaced` otherwise.
+   slice in place without counting a full-file lex in `FILES_LEXED`.
+   Require a single diagnostic-free token of exact post-edit length and
+   preserved category, shift offsets strictly from `start_idx + 1`,
+   rebase suffix diagnostics and suffix checkpoints by the edit delta,
+   and return `Trivial` when both old and new tokens are trivia or
+   `Replaced` otherwise. A zero-length insertion at the start of a token
+   attaches to an immediately preceding isolated `WHITESPACE` token (for
+   horizontal whitespace) or `LINE_COMMENT` token (for non-newline
+   text). Returning `Trivial` indicates that the non-trivia token stream
+   is unchanged; it does not skip parsing, because the CST is lossless
+   and updates to reflect the edited trivia (reusing the updated
+   snapshot in both whole-file parses and query-driven body reparses).
 8. **Stateful checkpoint restart and suffix splice (`REQ-1650`,
    `REQ-8018`)**: step back two tokens before the first affected token
    (and past any contiguous Kotlin `$` `ERROR` run) and pick the last

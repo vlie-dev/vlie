@@ -73,7 +73,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
 | `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157).                                                                           |
-| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from`; fall back to a full parse over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                                                                     |
+| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from` (reusing `ReparseBase::tokens` when aligned); fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                  |
 
 ## Behaviour
 
@@ -161,10 +161,10 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 
 ```mermaid
 flowchart LR
- E["edit_open_document (stores ReparseBase)"] --> Q["full_cst / diet_cst"]
- Q --> R{"reparse_from -> incremental_reparse"}
- R -->|"inside valid body & balanced"| S["Splice GreenNode + shift diagnostics"]
- R -->|"declined (None)"| F["Full parse over lexed fallback"]
+ E["edit_open_document (stores ReparseBase + tokens)"] --> Q["full_cst / diet_cst"]
+ Q --> R{"reparse_from -> incremental_reparse_with_snapshot"}
+ R -->|"inside valid body & balanced"| S["Splice GreenNode + shift diagnostics (reuses cached tokens)"]
+ R -->|"declined (None)"| F["Whole-file parse over lexed (full lex only if snapshot absent/invalid)"]
 ```
 
 Every spliced tree and diagnostic list must be byte-for-byte and
@@ -194,16 +194,20 @@ than a full reparse.
   `KT_FUN_DECL` (Kotlin `inline` functions whose bodies are parsed in
   diet mode).
 
-1. **Delimiter balance and isolated parse (`parse_body`)**: Re-lexes
-   only the edited body slice, checks `delimiters_pair_within_body`
-   (starts with `{`, every `{`, `(`, `[` pairs cleanly, and the opening
-   `{` closes only at the final significant token), parses with the
-   matching grammar entry (Java `statements::parse_body` in either mode,
-   Kotlin `parse_block` or `diet_skip_block`), and verifies `p.at_end`,
-   expected root `SyntaxKind`, and exact byte length. A Java member-body
-   parse that stops at the following member’s access modifier or its
-   annotation and modifier prefix leaves input unconsumed and triggers a
-   whole-file parse.
+1. **Delimiter balance and isolated parse (`parse_body`)**: In
+   query-driven reparses, slices the edited body's tokens and
+   body-relative Java lexer diagnostics directly from
+   `ReparseBase::tokens` when aligned (re-lexing only the edited body
+   slice in standalone `incremental_reparse` or when no aligned snapshot
+   is available), checks `delimiters_pair_within_body` (starts with `{`,
+   every `{`, `(`, `[` pairs cleanly, and the opening `{` closes only at
+   the final significant token), parses with the matching grammar entry
+   (Java `statements::parse_body` in either mode, Kotlin `parse_block`
+   or `diet_skip_block`), and verifies `p.at_end`, expected root
+   `SyntaxKind`, and exact byte length. A Java member-body parse that
+   stops at the following member’s access modifier or its annotation and
+   modifier prefix leaves input unconsumed and triggers a whole-file
+   parse.
 2. **Splice and diagnostic merge**: Calls
    `boundary.replace_with(body_green)` so unchanged subtrees share their
    `Arc` allocations, verifies total tree byte length matches the edited

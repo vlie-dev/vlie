@@ -9,7 +9,7 @@ use std::sync::Arc;
 use vlie_common::{DiagnosticKind, Language, SyntaxKind};
 
 use super::splice::{incremental_relex_and_splice, rebase_diagnostic, shift_u32};
-use super::{Checkpoint, Edit, EditResult, TokenSnapshot, token_stream_in_range};
+use super::{Checkpoint, Edit, EditResult, TokenSnapshot, lex_slice_in_range};
 
 /// Validated edit span normalized into original and post-edit coordinates.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -55,7 +55,7 @@ pub(super) fn apply_edit(
     }
 
     if snapshot.tokens().is_empty()
-        || touches_string_or_template_token(snapshot, edit)
+        || touches_string_or_template_token(snapshot, &new_source, edit)
         || exceeds_half_tokens(snapshot, edit)
     {
         return fallback_full_lex(language, new_source);
@@ -188,9 +188,27 @@ fn is_string_or_template_token(kind: SyntaxKind) -> bool {
     )
 }
 
-/// Returns `true` when `edit` overlaps, encloses, or touches a boundary of any
-/// string, text-block, or template token in `snapshot` (`REQ-1651`).
-fn touches_string_or_template_token(snapshot: &TokenSnapshot, edit: NormalizedEdit) -> bool {
+/// Returns `true` when `edit` overlaps, encloses, or unsafely touches a
+/// boundary of any string, text-block, or template token in `snapshot`
+/// (`REQ-1651`).
+///
+/// Pure horizontal-whitespace edits strictly outside a string/template token
+/// (inserting horizontal whitespace at an outer boundary, or editing an
+/// existing adjacent whitespace token while keeping it non-empty) cannot alter
+/// the string or template token and stay incremental (`REQ-8017`).
+fn touches_string_or_template_token(
+    snapshot: &TokenSnapshot,
+    new_source: &str,
+    edit: NormalizedEdit,
+) -> bool {
+    let language = snapshot.language();
+    let old_bytes = &snapshot.source().as_bytes()[edit.old_start as usize..edit.old_end as usize];
+    let new_bytes = &new_source.as_bytes()[edit.new_start as usize..edit.new_end as usize];
+    let pure_outer_ws = (old_bytes.is_empty()
+        || is_horizontal_whitespace_bytes(language, old_bytes))
+        && !new_bytes.is_empty()
+        && is_horizontal_whitespace_bytes(language, new_bytes);
+
     let offsets = snapshot.offsets();
     let tokens = snapshot.tokens();
     let start_scan = offsets
@@ -198,13 +216,24 @@ fn touches_string_or_template_token(snapshot: &TokenSnapshot, edit: NormalizedEd
         .saturating_sub(1);
     let end_scan = offsets.partition_point(|&o| o <= edit.old_end);
     for i in start_scan..end_scan {
+        if !is_string_or_template_token(tokens[i].kind) {
+            continue;
+        }
         let tok_start = offsets[i];
         let tok_end = tok_start.saturating_add(tokens[i].len);
-        if tok_start <= edit.old_end
-            && edit.old_start <= tok_end
-            && is_string_or_template_token(tokens[i].kind)
-        {
+        if edit.old_start < tok_end && tok_start < edit.old_end {
             return true;
+        }
+        if tok_start <= edit.old_end && edit.old_start <= tok_end {
+            let between_template_tokens = (edit.old_start == tok_start
+                && i > 0
+                && is_string_or_template_token(tokens[i - 1].kind))
+                || (edit.old_end == tok_end
+                    && i + 1 < tokens.len()
+                    && is_string_or_template_token(tokens[i + 1].kind));
+            if between_template_tokens || !pure_outer_ws {
+                return true;
+            }
         }
     }
     false
@@ -294,9 +323,20 @@ fn try_single_token_fast_path(
 
     let tokens = snapshot.tokens();
     let offsets = snapshot.offsets();
-    let start_idx = offsets
+    let mut start_idx = offsets
         .partition_point(|&o| o <= edit.old_start)
         .saturating_sub(1);
+    if edit.old_start == edit.old_end && edit.old_start == offsets[start_idx] && start_idx > 0 {
+        let inserted = &new_source.as_bytes()[edit.new_start as usize..edit.new_end as usize];
+        let prev_kind = tokens[start_idx - 1].kind;
+        let attaches_to_prev = (prev_kind == SyntaxKind::WHITESPACE
+            && is_horizontal_whitespace_bytes(snapshot.language(), inserted))
+            || (prev_kind == SyntaxKind::LINE_COMMENT
+                && !inserted.iter().any(|&b| b == b'\n' || b == b'\r'));
+        if attaches_to_prev {
+            start_idx -= 1;
+        }
+    }
     let tok_start = offsets[start_idx];
     let old_token = tokens[start_idx];
     let tok_end = tok_start.checked_add(old_token.len)?;
@@ -341,7 +381,7 @@ fn try_single_token_fast_path(
         return None;
     }
 
-    let lexed = token_stream_in_range(
+    let lexed = lex_slice_in_range(
         language,
         new_source,
         tok_start as usize..new_tok_end as usize,
