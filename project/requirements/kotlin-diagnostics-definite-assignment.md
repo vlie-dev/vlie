@@ -13,7 +13,9 @@ revised: 2026-12-27
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadBeforeAssign.kt,
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalLateinitCallback.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitValReadReportsModifier.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadBeforeAssign.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadOnOnePath.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/NothingBranchAssignsOnAllPathsIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/SafeValueInvocationReadsItsOperands.kt,
@@ -41,9 +43,11 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every
-path, the flow analysis MUST report K21001 UninitializedVariable. A read
-after a jump retains the facts at the jump. A property read that reports
-K10001 under the cycle rule in REQ-6051 MUST be excluded from K21001.
+path, the flow analysis MUST report K21001 UninitializedVariable unless
+the local carries the `lateinit` modifier, including invalid `lateinit`
+declarations that report their own modifier error. A read after a jump
+retains the facts at the jump. A property read that reports K10001 under
+the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 ## REQ-6602
 

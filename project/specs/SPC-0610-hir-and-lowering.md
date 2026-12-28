@@ -327,6 +327,12 @@ statement, so a reader of one local's declaration, such as the constant
 evaluator (`SPC-0600`), finds it without scanning the body's statements
 (`REQ-8530`).
 
+`lateinit_locals` records Kotlin local declarations carrying the
+`lateinit` modifier in source order, including an invalid
+`lateinit val`. Flow diagnostics exclude reads of these bindings from
+compile-time definite assignment, while declaration validation reports
+invalid modifiers (SPC-1720). Member properties do not enter this list.
+
 ### Expressions, operators, and literals
 
 Java integer literals retain their two's-complement bits at the declared
