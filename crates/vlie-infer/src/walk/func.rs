@@ -4319,7 +4319,25 @@ fn call_candidates<'db>(
     {
         return constructor_candidates(ctx, expr_id, class, args, known_arg_tys);
     }
-    if let Some(recv) = receiver {
+    if let Some(mut recv) = receiver {
+        // A class's name: its static functions, and then its companion object.
+        if let Some(class) = super::receivers::call_class_qualifier(ctx, expr_id, recv) {
+            let mut statics = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
+            statics.retain(|candidate| {
+                !matches!(
+                    candidate.name,
+                    ResolvedName::Member { owner, member_index }
+                        if super::resolve::is_instance_member(ctx, owner, member_index)
+                )
+            });
+            let applicable = statics
+                .iter()
+                .any(|candidate| potentially_applicable(ctx, candidate, args));
+            match super::receivers::companion_value(ctx, class) {
+                Some(companion) if !applicable => recv = companion,
+                _ => return CallCandidates::Functions(statics),
+            }
+        }
         let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
         if members
             .iter()

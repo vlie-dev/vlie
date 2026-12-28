@@ -445,7 +445,7 @@ pub(super) fn type_receiver_call<'db>(
     fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
     let call = lookup.call;
-    let members = receiver_members(
+    let mut members = receiver_members(
         ctx,
         lookup.tid,
         &lookup.receiver_args,
@@ -453,6 +453,15 @@ pub(super) fn type_receiver_call<'db>(
         &lookup.supers,
         call.method_name,
     );
+    if lookup.through_class_name {
+        members.retain(|member| {
+            !matches!(
+                member.candidate.name,
+                ResolvedName::Member { owner, member_index }
+                    if super::resolve::is_instance_member(ctx, owner, member_index)
+            )
+        });
+    }
     if members.is_empty() {
         return None;
     }

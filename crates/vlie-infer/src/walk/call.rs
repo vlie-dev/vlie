@@ -849,7 +849,28 @@ pub(super) fn called_through_receiver<'db>(
     if matches!(site.kind(ctx.db), TypeKind::Function { .. }) {
         return (name == ConventionName::Invoke.as_str()).then_some(InferTy::Resolved(site));
     }
-    if has_member_function(ctx, site, name) {
+    // A class's name: its static scope, and then its companion object.
+    if let Some(written) = receiver
+        && let TypeKind::Applied { base, .. } = site.kind(ctx.db)
+        && super::receivers::class_qualifier(ctx, written) == Some(*base)
+    {
+        if has_member_function(ctx, site, name, MemberScope::Static) {
+            return None;
+        }
+        if has_static_property(ctx, site, name) {
+            return super::receivers::member_property(
+                ctx,
+                site,
+                name,
+                super::resolve::FieldScope::Any,
+            )
+            .map(|(_, ty)| InferTy::Resolved(ty));
+        }
+        let companion = super::receivers::companion_value(ctx, *base)?;
+        let companion_ty = Some(InferTy::Resolved(companion));
+        return called_through_receiver(ctx, expr_id, receiver, &companion_ty, companion, name);
+    }
+    if has_member_function(ctx, site, name, MemberScope::All) {
         return None;
     }
     if let Some(property) = property_of_receiver(ctx, receiver, receiver_ty, name) {
@@ -862,8 +883,23 @@ pub(super) fn called_through_receiver<'db>(
     })
 }
 
-/// Whether the class of `site` has a function `name`, its own or inherited.
-fn has_member_function<'db>(ctx: &InferenceContext<'db>, site: Type<'db>, name: &str) -> bool {
+/// The members of a class a receiver reaches.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemberScope {
+    /// A value of the class: every member.
+    All,
+    /// The class's name: its static members.
+    Static,
+}
+
+/// Whether the class of `site` has a function `name` in `scope`, its own or
+/// inherited.
+fn has_member_function<'db>(
+    ctx: &InferenceContext<'db>,
+    site: Type<'db>,
+    name: &str,
+    scope: MemberScope,
+) -> bool {
     let from = ctx.func.file(ctx.db);
     super::receivers::member_classes(ctx, site)
         .into_iter()
@@ -876,7 +912,11 @@ fn has_member_function<'db>(ctx: &InferenceContext<'db>, site: Type<'db>, name: 
             ResolvedName::Member {
                 owner,
                 member_index,
-            } => !super::resolve::member_is_value(ctx, owner, member_index),
+            } => {
+                !super::resolve::member_is_value(ctx, owner, member_index)
+                    && (scope == MemberScope::All
+                        || !super::resolve::is_instance_member(ctx, owner, member_index))
+            }
             _ => false,
         })
 }
@@ -906,9 +946,84 @@ pub(super) fn report_function_expected<'db>(
         ));
 }
 
-/// The property `name` of the call receiver `receiver`, whose type is `ty`. A
-/// class's name as the receiver reads its companion object's, and an
-/// `object`'s name its own.
+/// Whether the property `name` of the class type `class` is static, as an
+/// enum's entry is, so that the class's name reads it.
+fn has_static_property<'db>(ctx: &InferenceContext<'db>, class: Type<'db>, name: &str) -> bool {
+    matches!(
+        super::receivers::member_property(ctx, class, name, super::resolve::FieldScope::Any),
+        Some((ResolvedName::Extension { receiver: owner, member_index }, _))
+            if !super::resolve::is_instance_member(ctx, owner, member_index)
+    )
+}
+
+/// The Kotlin call `call` through the name of the class of type `class` as its
+/// static scope alone diagnoses it: a static function of the name takes it
+/// with its arguments diagnosed, and a static value of the name that can't be
+/// invoked is K06007. `None` when the scope has neither.
+fn static_miss<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    class: Type<'db>,
+) -> Option<InferTy<'db>> {
+    if let Some(result) = SelectionLookup::at_class_name(ctx, call, class).and_then(|lookup| {
+        super::kotlin_call::type_receiver_call(
+            ctx,
+            &lookup,
+            super::kotlin_call::ArityFallback::Allowed,
+        )
+    }) {
+        return Some(finish_receiver_call(ctx, call, class, result));
+    }
+    if !has_static_property(ctx, class, call.method_name) {
+        return None;
+    }
+    let (_, ty) = super::receivers::member_property(
+        ctx,
+        class,
+        call.method_name,
+        super::resolve::FieldScope::Any,
+    )?;
+    let callee_ty = InferTy::Resolved(ty);
+    if value_not_invokable(ctx, call.expr_id, &callee_ty) {
+        report_function_expected(ctx, call.expr_id, call.method_name, &callee_ty);
+    }
+    Some(ctx.error_ty())
+}
+
+/// The Kotlin call `call` through the name of a class without a companion
+/// object, of type `class`, that no static member takes as it is written: a
+/// static function of the name takes it with its arguments diagnosed, and
+/// otherwise the name is unresolved, a static value of the name included, as
+/// kotlinc reports it.
+fn class_name_miss<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    class: Type<'db>,
+) -> InferTy<'db> {
+    if let Some(result) = SelectionLookup::at_class_name(ctx, call, class).and_then(|lookup| {
+        super::kotlin_call::type_receiver_call(
+            ctx,
+            &lookup,
+            super::kotlin_call::ArityFallback::Allowed,
+        )
+    }) {
+        return finish_receiver_call(ctx, call, class, result);
+    }
+    let range = ctx.expr_diagnostic_range(call.expr_id);
+    if !range.is_empty() && members_are_known(ctx, class) {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KUnresolvedReference,
+                range,
+                [smol_str::SmolStr::new(call.method_name)],
+            ));
+    }
+    ctx.error_ty()
+}
+
+/// The property `name` of the call receiver `receiver`, whose type is `ty`, the
+/// value it gives: the companion object for a class's name.
 fn property_of_receiver<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Option<ExprId<'db>>,
@@ -924,29 +1039,12 @@ fn property_of_receiver<'db>(
     super::receivers::member_classes(ctx, *ty)
         .into_iter()
         .find_map(|site| {
-            let TypeKind::Applied { base, .. } = site.kind(ctx.db) else {
-                return None;
-            };
-            let site = if !ctx.in_progress.is_type_name(receiver) {
-                site
-            } else if let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *base)
-            {
-                crate::supertypes::erased_class_type(
-                    ctx.db,
-                    ctx.view,
-                    companion,
-                    Nullability::NotNull,
-                )
-            } else if ctx.type_decl(*base).kind(ctx.db) == vlie_def::DeclKind::Object {
-                site
-            } else {
-                return None;
-            };
             let field_scope = if ctx.in_progress.is_type_name(receiver) {
                 super::resolve::FieldScope::Any
             } else {
                 super::resolve::FieldScope::InstanceOnly
             };
+            let field_scope = super::receivers::narrow_field_scope(ctx, site, field_scope);
             super::resolve::select_field(ctx, site, name, field_scope)
         })
 }
@@ -2522,6 +2620,67 @@ fn infer_call<'db>(
         }
         builtin_invoke_fallback = Some((invoke_selection, *ret));
     }
+    // `Outer.Nested(x)` creates a nested class, which the class's own scope
+    // declares, so its constructors come before the companion's functions. An
+    // inner class needs an instance of the outer one.
+    let nested = match (receiver, &receiver_ty) {
+        (Some(outer), Some(InferTy::Resolved(ty))) if kotlin_caller => {
+            nested_class_of_name(ctx, outer, *ty, method_name)
+        }
+        _ => None,
+    };
+    let constructed = nested.filter(|nested| {
+        matches!(
+            ctx.type_decl(*nested).kind(ctx.db),
+            vlie_def::DeclKind::Class | vlie_def::DeclKind::ValueClass
+        )
+    });
+
+    // A class's name reaches the class's static members and nested classes,
+    // and then stands for its companion object, which is the receiver of the
+    // rest of the call (REQ-9948). `static_scope` is the class a call that the
+    // companion doesn't take is diagnosed against.
+    let mut receiver_ty = receiver_ty;
+    let mut static_scope = None;
+    if let Some(InferTy::Resolved(class_ty)) = receiver_ty
+        && kotlin_caller
+        && let Some(class) = super::receivers::call_class_qualifier(ctx, expr_id, class_ty)
+    {
+        if let Some(result) =
+            SelectionLookup::at_class_name(ctx, &call, class_ty).and_then(|lookup| {
+                super::kotlin_call::type_receiver_call(
+                    ctx,
+                    &lookup,
+                    super::kotlin_call::ArityFallback::Refused,
+                )
+            })
+        {
+            return finish_receiver_call(ctx, &call, class_ty, result);
+        }
+        if has_static_property(ctx, class_ty, method_name)
+            && let Some(result) = super::invoke::member_property_call(ctx, &call, class_ty)
+        {
+            return result;
+        }
+        if let Some(nested) = constructed {
+            return infer_constructor_call(ctx, &call, nested, None);
+        }
+        match super::receivers::companion_value(ctx, class) {
+            Some(companion) => {
+                receiver_ty = Some(InferTy::Resolved(companion));
+                static_scope = Some(class_ty);
+            }
+            // Without one, the name reaches no value, so no extension takes it
+            // either; an object nested in the class still takes the arguments.
+            None => {
+                return match nested {
+                    Some(nested) => infer_constructor_call(ctx, &call, nested, None),
+                    None => class_name_miss(ctx, &call, class_ty),
+                };
+            }
+        }
+    }
+
     if let Some(recv) = &receiver_ty
         && let InferTy::Resolved(recv_type) = recv
         && let Some(result) = if kotlin_caller {
@@ -2549,51 +2708,11 @@ fn infer_call<'db>(
         return result;
     }
 
-    // `Outer.Nested(x)` creates a nested class, which the class's own scope
-    // declares, so its constructors come before the companion's functions. An
-    // inner class needs an instance of the outer one.
-    let nested = match (receiver, &receiver_ty) {
-        (Some(outer), Some(InferTy::Resolved(ty))) if kotlin_caller => {
-            nested_class_of_name(ctx, outer, *ty, method_name)
-        }
-        _ => None,
-    };
-    if let Some(nested) = nested
-        && matches!(
-            ctx.type_decl(nested).kind(ctx.db),
-            vlie_def::DeclKind::Class | vlie_def::DeclKind::ValueClass
-        )
+    // The companion's nested classes are none the class's name reaches.
+    if static_scope.is_none()
+        && let Some(nested) = constructed
     {
         return infer_constructor_call(ctx, &call, nested, None);
-    }
-
-    // `C.f(x)` where `C` is a *class name* is shorthand for
-    // `C.Companion.f(x)`: a companion object's members are reachable through
-    // the containing class's name, but they are declared on the companion,
-    // never on the class. Only a static (class-name) receiver takes this hop
-    // — Kotlin does not let an *instance* reach its class's companion
-    // members. `kotlin.Result.success` is the shape that exposed this: its
-    // `@InlineOnly` companion function is emitted `private` on
-    // `kotlin/Result$Companion` and appears nowhere on `kotlin/Result`, so
-    // the call had no resolution at all and reported K06004.
-    if let Some(recv_expr) = receiver
-        && ctx.in_progress.is_type_name(recv_expr)
-        && let Some(InferTy::Resolved(recv_type)) = &receiver_ty
-        && let TypeKind::Applied { base: tid, .. } = recv_type.kind(ctx.db)
-        && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *tid)
-        && let Some(result) = lookup_method_in_type(
-            ctx,
-            expr_id,
-            companion,
-            method_name,
-            &arg_tys,
-            args,
-            &[],
-            type_args,
-            None,
-        )
-    {
-        return result;
     }
 
     // `Outer.Object(x)` calls the `invoke` of an object nested in the class.
@@ -3207,6 +3326,14 @@ fn infer_call<'db>(
             && matches!(recv_t.kind(ctx.db), TypeKind::Error)
         {
             return ctx.error_ty();
+        }
+        // The companion takes no such call, so a static function of the class
+        // the name is diagnoses its arguments, and a static value of the name
+        // is one that can't be invoked.
+        if let Some(class_ty) = static_scope
+            && let Some(result) = static_miss(ctx, &call, class_ty)
+        {
+            return result;
         }
         // The name is a property's after all: one the call can't access, one
         // whose value can't be invoked, or one of unknown type, which leaves
@@ -7965,6 +8092,9 @@ pub(super) struct SelectionLookup<'a, 'db> {
     /// substituted. The receiver's own class sees the raw arguments, since it
     /// capture-converts against the right owner already.
     pub(super) supers: Vec<Type<'db>>,
+    /// Whether the call selects in a class through its name, which reaches no
+    /// instance member (`class_qualifier`).
+    pub(super) through_class_name: bool,
 }
 
 impl<'a, 'db> SelectionLookup<'a, 'db> {
@@ -7999,6 +8129,7 @@ impl<'a, 'db> SelectionLookup<'a, 'db> {
             site: site.unwrap_or(receiver_ty),
             written: site,
             supers,
+            through_class_name: false,
         }
     }
 
@@ -8013,6 +8144,19 @@ impl<'a, 'db> SelectionLookup<'a, 'db> {
             return None;
         };
         Some(Self::new(ctx, call, *base, args, Some(site)))
+    }
+
+    /// The lookup of `call` in the class of `class` through its name, which
+    /// reaches no instance member.
+    pub(super) fn at_class_name(
+        ctx: &InferenceContext<'db>,
+        call: &'a ReceiverCall<'a, 'db>,
+        class: Type<'db>,
+    ) -> Option<Self> {
+        Self::at_site(ctx, call, class).map(|lookup| Self {
+            through_class_name: true,
+            ..lookup
+        })
     }
 
     /// The receiver's class type with its arguments, enclosing type left out.

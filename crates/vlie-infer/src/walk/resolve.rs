@@ -555,7 +555,7 @@ pub(super) fn infer_path<'db>(
             // receiver lies across a static boundary.
             if segments.len() == 1
                 && super::flow::is_java(ctx)
-                && is_instance_field(ctx, owner, member_index)
+                && is_instance_member(ctx, owner, member_index)
                 && member_scope_is_static_context(ctx, owner)
             {
                 ctx.in_progress
@@ -901,7 +901,7 @@ fn report_instance_field_through_type<'db>(
 ) {
     if matches!(ctx.fim().language, vlie_common::Language::Java)
         && ctx.in_progress.is_type_name(receiver_expr)
-        && is_instance_field(ctx, owner, member_index)
+        && is_instance_member(ctx, owner, member_index)
     {
         ctx.in_progress
             .diagnostics
@@ -1002,9 +1002,9 @@ pub(super) fn member_is_value<'db>(
         })
 }
 
-/// Only fields need an instance here. In particular a class file represents
-/// an enum constant by its own member kind (JLS 8.9.3).
-fn is_instance_field<'db>(
+/// Whether the member needs an instance. A class file represents an enum
+/// constant by its own member kind (JLS 8.9.3), which needs none.
+pub(super) fn is_instance_member<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
@@ -1012,17 +1012,25 @@ fn is_instance_field<'db>(
     use vlie_def::{MemberDeclKind, MemberItem, Modifiers};
     if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
         let members = vlie_hir::local_or_anon_members(ctx.db, owner);
-        return matches!(
-            members.as_deref().and_then(|items| items.get(member_index as usize)),
-            Some(MemberItem::Field(f)) if !f.modifiers.contains(Modifiers::STATIC)
-        );
+        let modifiers = match members
+            .as_deref()
+            .and_then(|items| items.get(member_index as usize))
+        {
+            Some(MemberItem::Field(f)) => f.modifiers,
+            Some(MemberItem::Property(p)) => p.modifiers,
+            Some(MemberItem::Method(m)) => m.modifiers,
+            _ => return false,
+        };
+        return !modifiers.contains(Modifiers::STATIC);
     }
     ctx.type_decl(owner)
         .member(ctx.db, member_index)
         .is_some_and(|m| {
             matches!(
                 m.kind,
-                MemberDeclKind::Field { .. } | MemberDeclKind::Property { .. }
+                MemberDeclKind::Field { .. }
+                    | MemberDeclKind::Property { .. }
+                    | MemberDeclKind::Method { .. }
             ) && !m.modifiers.contains(Modifiers::STATIC)
         })
 }
@@ -4317,6 +4325,158 @@ fn inherited_field_accessible<'db>(
     !not_inherited && !member_access_denied(ctx, owner, vis)
 }
 
+/// The type of `receiver.field_name` where the name is a type nested in
+/// `owner`: a static type reference (`Outer.Inner`), not a field. Its own
+/// accessibility is checked (J04004).
+fn nested_type_access<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    receiver_t: Type<'db>,
+    owner: TypeId<'db>,
+    field_name: &str,
+) -> Option<InferTy<'db>> {
+    if let Some(nested_tid) =
+        vlie_resolve::resolve_nested_type_in(ctx.db, ctx.view, owner, field_name)
+            .type_id()
+            .or_else(|| {
+                ctx.in_progress
+                    .is_type_name(receiver_expr)
+                    .then(|| qualified_nested_class(ctx, owner, field_name))
+                    .flatten()
+            })
+    {
+        report_inaccessible_enclosing_type(ctx, nested_tid, expr_id);
+        // K06006: a nested class reached through an *instance* receiver
+        // (`o.Nested`) rather than the enclosing class name (`Outer.Nested`). The
+        // receiver is a static qualifier exactly when it is itself a type
+        // reference (a bare classifier name, or a nested-type access such as the
+        // inner `Outer.Inner` in `Outer.Inner.Nested`); every other receiver — a
+        // local, parameter, `this`, property, or call result — is an instance
+        // value. So the access is instance-based iff the receiver is not a
+        // recorded static type reference.
+        if matches!(
+            ctx.fim().language,
+            vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
+        ) && !ctx.in_progress.is_type_name(receiver_expr)
+        {
+            let owner_label = ctx.type_printer().display_type(receiver_t);
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KNestedClassViaInstance,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [
+                        SmolStr::new(field_name),
+                        smol_str::format_smolstr!("{owner_label}.{field_name}"),
+                    ],
+                ));
+        }
+        // K04004: a Java access through an inaccessible nested type is J04004,
+        // which the member it selects reports.
+        if !super::flow::is_java(ctx) && ctx.in_progress.is_type_name(receiver_expr) {
+            let range = ctx.selected_name_range(expr_id);
+            report_inaccessible_type(ctx, nested_tid, range);
+        }
+        // This access is itself a static type reference (`Outer.Inner`), so record
+        // it for an outer `.Nested` in a longer chain.
+        ctx.in_progress.record_type_name(expr_id, nested_tid);
+        return Some(InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: nested_tid,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )));
+    }
+    None
+}
+
+/// The type of `A.field_name` where `A` is a class's name, which reads no
+/// instance member: a static field or property of the class, a type nested in
+/// it, one of its enum entries, or else what its companion object gives as a
+/// receiver (REQ-9948).
+fn infer_class_name_access<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    receiver_t: Type<'db>,
+    field_name: &str,
+) -> InferTy<'db> {
+    let TypeKind::Applied { base: class, .. } = *receiver_t.kind(ctx.db) else {
+        return ctx.error_ty();
+    };
+    if let Some(field) = select_field(ctx, receiver_t, field_name, FieldScope::Any)
+        .filter(|field| !is_instance_member(ctx, field.owner, field.member_index))
+    {
+        ctx.in_progress
+            .field_resolutions
+            .insert(expr_id, Some((field.owner, field.member_index)));
+        check_member_visible(ctx, field.owner, field.member_index, expr_id);
+        return InferTy::Resolved(field_smartcast(
+            ctx,
+            expr_id,
+            receiver_expr,
+            field_name,
+            field.owner,
+            field.member_index,
+            field.ty,
+        ));
+    }
+    if let Some(ty) = nested_type_access(ctx, expr_id, receiver_expr, receiver_t, class, field_name)
+    {
+        return ty;
+    }
+    if let Some(index) = enum_constant_member(ctx, class, field_name) {
+        ctx.in_progress
+            .field_resolutions
+            .insert(expr_id, Some((class, index)));
+        return InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: class,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        ));
+    }
+    if let Some(value) = super::receivers::companion_value(ctx, class) {
+        // K04004: the class's name stands for a companion that is hidden.
+        if let TypeKind::Applied {
+            base: companion, ..
+        } = *value.kind(ctx.db)
+            && inaccessible_type_visibility(ctx, companion).is_some()
+        {
+            let range = ctx.selected_name_range(receiver_expr);
+            report_inaccessible_type(ctx, companion, range);
+        }
+        return infer_field_access(
+            ctx,
+            expr_id,
+            receiver_expr,
+            &InferTy::Resolved(value),
+            field_name,
+        );
+    }
+    // No value stands behind the name, so no extension takes it. A companion
+    // the declaration can't rule out could hold the member.
+    if ctx.type_decl(class).companion_fact(ctx.db) != vlie_def::CompanionFact::Unknown
+        && super::call::members_are_known(ctx, receiver_t)
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KUnresolvedReference,
+                ctx.expr_diagnostic_range(expr_id),
+                [SmolStr::new(field_name)],
+            ));
+    }
+    ctx.error_ty()
+}
+
 pub(super) fn infer_field_access<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -4493,26 +4653,25 @@ pub(super) fn infer_field_access<'db>(
         return InferTy::Resolved(object_type(ctx.db, ctx.view));
     };
 
+    if super::receivers::class_qualifier(ctx, receiver_expr) == Some(*owner_tid) {
+        return infer_class_name_access(ctx, expr_id, receiver_expr, receiver_t, field_name);
+    }
+
     let field_scope = if !super::flow::is_java(ctx) && !ctx.in_progress.is_type_name(receiver_expr)
     {
         FieldScope::InstanceOnly
     } else {
         FieldScope::Any
     };
+    let field_scope = super::receivers::narrow_field_scope(ctx, receiver_t, field_scope);
 
     // A field or property the code can't access yields to the property of a
     // Java getter it can, and then to an extension (REQ-9917).
     if !super::flow::is_java(ctx)
         && kotlin_property_hidden(ctx, receiver_t, field_name, field_scope)
     {
-        if !ctx.in_progress.is_type_name(receiver_expr)
-            && let Some(property) = super::java_property::find(
-                ctx,
-                expr_id,
-                receiver_t,
-                field_name,
-                Getters::Accessible,
-            )
+        if let Some(property) =
+            super::java_property::find(ctx, expr_id, receiver_t, field_name, Getters::Accessible)
         {
             return super::java_property::read(ctx, expr_id, property);
         }
@@ -4552,66 +4711,23 @@ pub(super) fn infer_field_access<'db>(
         ));
     }
 
-    // A `.Name` selection where `Name` is a *nested type* of the owner is a
-    // static type reference (`Outer.Inner`), not a field. Type it as the nested
-    // type so a following static-member access (`Outer.Inner.VALUE`) resolves,
-    // and check the nested type's own accessibility (J04004). This must precede
-    // the J06006 report, which would otherwise mis-flag the nested-type segment
-    // as an unresolved field.
-    if let Some(nested_tid) =
-        vlie_resolve::resolve_nested_type_in(ctx.db, ctx.view, *owner_tid, field_name)
-            .type_id()
-            .or_else(|| {
-                ctx.in_progress
-                    .is_type_name(receiver_expr)
-                    .then(|| qualified_nested_class(ctx, *owner_tid, field_name))
-                    .flatten()
-            })
+    // Past its static scope, a class's name reads the companion object, whose
+    // own nested types the name doesn't reach.
+    let companion_of_name = ctx
+        .in_progress
+        .type_name(receiver_expr)
+        .is_some_and(|named| named != *owner_tid);
+    if !companion_of_name
+        && let Some(ty) = nested_type_access(
+            ctx,
+            expr_id,
+            receiver_expr,
+            receiver_t,
+            *owner_tid,
+            field_name,
+        )
     {
-        report_inaccessible_enclosing_type(ctx, nested_tid, expr_id);
-        // K06006: a nested class reached through an *instance* receiver
-        // (`o.Nested`) rather than the enclosing class name (`Outer.Nested`). The
-        // receiver is a static qualifier exactly when it is itself a type
-        // reference (a bare classifier name, or a nested-type access such as the
-        // inner `Outer.Inner` in `Outer.Inner.Nested`); every other receiver — a
-        // local, parameter, `this`, property, or call result — is an instance
-        // value. So the access is instance-based iff the receiver is not a
-        // recorded static type reference.
-        if matches!(
-            ctx.fim().language,
-            vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-        ) && !ctx.in_progress.is_type_name(receiver_expr)
-        {
-            let owner_label = ctx.type_printer().display_type(receiver_t);
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::KNestedClassViaInstance,
-                    ctx.expr_diagnostic_range(expr_id),
-                    [
-                        SmolStr::new(field_name),
-                        SmolStr::new(format!("{owner_label}.{field_name}")),
-                    ],
-                ));
-        }
-        // K04004: a Java access through an inaccessible nested type is J04004,
-        // which the member it selects reports.
-        if !super::flow::is_java(ctx) && ctx.in_progress.is_type_name(receiver_expr) {
-            let range = ctx.selected_name_range(expr_id);
-            report_inaccessible_type(ctx, nested_tid, range);
-        }
-        // This access is itself a static type reference (`Outer.Inner`), so record
-        // it for an outer `.Nested` in a longer chain.
-        ctx.in_progress.record_type_name(expr_id, nested_tid);
-        return InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: nested_tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        ));
+        return ty;
     }
 
     // Kotlin reads a Java instance getter as a property: `file.name` is
@@ -4621,9 +4737,8 @@ pub(super) fn infer_field_access<'db>(
     if matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) && !ctx.in_progress.is_type_name(receiver_expr)
-        && let Some(property) =
-            super::java_property::find(ctx, expr_id, receiver_t, field_name, Getters::Any)
+    ) && let Some(property) =
+        super::java_property::find(ctx, expr_id, receiver_t, field_name, Getters::Any)
     {
         return super::java_property::read(ctx, expr_id, property);
     }
@@ -4648,26 +4763,6 @@ pub(super) fn infer_field_access<'db>(
             },
             Nullability::NotNull,
         ));
-    }
-
-    // A `.name` selection against a class name (`Config.default`) resolves through
-    // the class's companion object; type it as the companion member.
-    if ctx.in_progress.is_type_name(receiver_expr)
-        && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *owner_tid)
-        && let Some((member_ty, member_idx)) =
-            lookup_field_in_type(ctx, companion, field_name, FieldScope::Any)
-    {
-        // K04004: the class's name stands for a companion that is hidden.
-        if inaccessible_type_visibility(ctx, companion).is_some() {
-            let range = ctx.selected_name_range(receiver_expr);
-            report_inaccessible_type(ctx, companion, range);
-        } else {
-            check_member_visible(ctx, companion, member_idx, expr_id);
-        }
-        ctx.in_progress
-            .field_resolutions
-            .insert(expr_id, Some((companion, member_idx)));
-        return InferTy::Resolved(member_ty);
     }
 
     // A fully-qualified type reference used in expression position
@@ -4759,34 +4854,6 @@ pub(super) fn infer_field_access<'db>(
     // of the name is no property: Kotlin reads one only by calling it.
     // A receiver typed `Any` goes unreported: its members come from a smart
     // cast, and inference doesn't follow every one kotlinc does.
-    // `A.member` where `A` is a class name with no companion object in its
-    // known closure reaches only `A`'s static scope, which holds no `member`,
-    // so kotlinc reports an unresolved reference (REQ-9948). No extension on
-    // an instance of `A` applies to the name itself, so none is looked for.
-    if matches!(
-        ctx.fim().language,
-        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) && ctx.in_progress.is_type_name(receiver_expr)
-        && matches!(owner_tid.origin(ctx.db), DeclOrigin::Source(_))
-        && matches!(
-            ctx.type_decl(*owner_tid).kind(ctx.db),
-            vlie_def::DeclKind::Class
-                | vlie_def::DeclKind::ValueClass
-                | vlie_def::DeclKind::Interface
-                | vlie_def::DeclKind::FunInterface
-        )
-        && no_companion_in_closure(ctx, receiver_t)
-    {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KUnresolvedReference,
-                ctx.expr_diagnostic_range(expr_id),
-                [SmolStr::new(field_name)],
-            ));
-        return ctx.error_ty();
-    }
-
     if matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
@@ -5302,50 +5369,6 @@ fn file_declares_type_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> boo
         Item::Class(cls) => class_matches(cls, name),
         _ => false,
     })
-}
-
-/// Whether the **source** class `tid` declares a companion object directly in its
-/// body (a nested member whose kind is `CompanionObject`).
-fn source_type_declares_companion<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
-    use vlie_def::{ClassKind, MemberItem, class_item_for_fqn};
-    let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
-        return false;
-    };
-    let Some(sf) = ctx.db.lookup_file(file_id) else {
-        return false;
-    };
-    let owner_fqn = tid.fqn(ctx.db);
-    let Some(cls) = class_item_for_fqn(ctx.declarations(sf), &owner_fqn) else {
-        return false;
-    };
-    cls.members.iter().any(
-        |m| matches!(m, MemberItem::Nested(nested) if nested.kind == ClassKind::CompanionObject),
-    )
-}
-
-/// Whether `receiver_t` and its whole known supertype closure declare **no**
-/// companion object — so `Receiver.member` cannot resolve through a companion.
-/// `true` only when the closure is fully known (every ancestor is a source type or
-/// a builtin, which carry no companion) and none declares one; an opaque classpath
-/// ancestor could hide a companion, so the walk returns `false` (do not flag).
-fn no_companion_in_closure<'db>(ctx: &InferenceContext<'db>, receiver_t: Type<'db>) -> bool {
-    if !member_closure_complete(ctx, receiver_t) {
-        return false;
-    }
-    let mut chain = vec![receiver_t];
-    chain.extend(
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
-            .iter()
-            .copied(),
-    );
-    for ty in chain {
-        if let TypeKind::Applied { base, .. } = ty.kind(ctx.db)
-            && source_type_declares_companion(ctx, *base)
-        {
-            return false;
-        }
-    }
-    true
 }
 
 /// Whether the type `tid` declares an enum constant named `name` (so `Type.name`

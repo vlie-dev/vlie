@@ -363,17 +363,26 @@ access.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/ClassNameReachesNoInstanceMember.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassNameReachesItsCompanionPastInstanceMembersClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionPropertyOverEnumEntryProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassNameCompanionCallbacksAndJavaGettersClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassNameCompanionDiagnostics.kt]
 
-When a Kotlin member access uses a source class or interface name as its
-receiver, as in `Foo.bar` or `J.stat`, the selector names no nested
-type, enum entry, companion member or static member, and the class's
-fully known closure has no companion object, the type inference MUST
-report K06004 UnresolvedReference at the access.
+When a Kotlin member read or call uses the name of a class, interface or
+enum class as its receiver, as in `Foo.bar` or `J.stat()`, type
+inference MUST select only among the class's static members, its nested
+classifiers, and the members and extensions of its own companion object,
+the inherited ones included. An instance member MUST neither answer the
+access nor hide a companion member. When nothing there takes the name
+and the closures of the class and of its companion are fully known, type
+inference MUST report an unresolved reference at the access.
 
 kotlinc 2.x reports `UNRESOLVED_REFERENCE` there, for a Kotlin class and
-a Java one alike, because the class name reaches only its static scope
-and that scope holds no such member. A Java static getter `getStat()`
-gives no property `stat`, since Kotlin reads only instance getters as
-properties.
+a Java one alike, because a class name is no instance of the class. A
+superclass's companion object isn't reached through a subclass's name. A
+Java static getter `getStat()` gives no property `stat`, since Kotlin
+reads only instance getters as properties.
