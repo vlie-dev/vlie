@@ -1,0 +1,265 @@
+{
+  "entries": [
+    {
+      "file": "plugins/src/main/kotlin/AppPlugin.kt",
+      "line": 13,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/ComposePlugin.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/ComposePlugin.kt",
+      "line": 58,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/KtfmtPlugin.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/KtfmtPlugin.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/LibraryPlugin.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/LibraryPlugin.kt",
+      "line": 23,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/LibraryPlugin.kt",
+      "line": 26,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 29,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 30,
+      "code": "K11003"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 43,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 51,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 53,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 53,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 57,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 59,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 71,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 73,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 77,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 78,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 79,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 84,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 84,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 85,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 85,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 86,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 89,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 91,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 93,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 100,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 101,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 101,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 102,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 108,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 108,
+      "code": "K11002"
+    },
+    {
+      "file": "plugins/src/main/kotlin/baseSetup.kt",
+      "line": 115,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/checkModuleDependencies.kt",
+      "line": 8,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/checkModuleDependencies.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/checkModuleDependencies.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "plugins/src/main/kotlin/configureRobolectricSdk.kt",
+      "line": 21,
+      "code": "K10006"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "a76dea5ba955e45603a495d5ac68e76a",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
