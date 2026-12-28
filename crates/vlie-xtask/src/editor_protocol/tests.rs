@@ -168,6 +168,23 @@ fn new_custom_method_requires_a_bump() {
 }
 
 #[test]
+fn a_test_module_method_does_not_require_a_bump() {
+    let base = live();
+    for path in [
+        "delivery/scope_tests.rs",
+        "poison/tests.rs",
+        "guard/tests/x.rs",
+    ] {
+        let mut changed = base.clone();
+        changed.insert(
+            format!("{LSP}{path}"),
+            r#"LspRequestMethod::Custom("test/request")"#.to_owned(),
+        );
+        check(&base, &changed).unwrap();
+    }
+}
+
+#[test]
 fn version_cannot_decrease() {
     let base = live();
     let mut changed = base.clone();

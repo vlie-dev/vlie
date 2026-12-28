@@ -88,6 +88,13 @@ fn production(source: &str) -> &str {
     source.split("\n#[cfg(test)]").next().unwrap_or(source)
 }
 
+/// Whether `path` holds only a test module, whose methods no client sees:
+/// `tests.rs`, `*_tests.rs` or a file under `tests/`.
+fn test_module(path: &str) -> bool {
+    path.split('/')
+        .any(|part| matches!(part, "tests" | "tests.rs") || part.ends_with("_tests.rs"))
+}
+
 fn range(source: &str, start: &str, end: &str) -> Option<String> {
     let mut index = source.find(start)?;
     let after = index + start.len();
@@ -105,7 +112,7 @@ fn range(source: &str, start: &str, end: &str) -> Option<String> {
 fn surface(files: &Sources) -> BTreeMap<String, Surface> {
     let mut result = BTreeMap::new();
     let mut methods = Vec::new();
-    for (path, source) in files {
+    for (path, source) in files.iter().filter(|(path, _)| !test_module(path)) {
         let source = production(source);
         methods.extend(
             METHOD

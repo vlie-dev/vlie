@@ -50,6 +50,9 @@ pub enum Cause {
     /// A panic left an open document's text unknown, so its pulled
     /// diagnostics are no longer answered (REQ-9942).
     DocumentPoisoned,
+    /// A document outside the working set closed, so its pulled
+    /// diagnostics no longer stand (REQ-9907).
+    LeftWorkingSet,
     /// Collection installed changed usage counts or persisted handles after
     /// indexing, opening, closing, saving, or the edit debounce.
     UsagesCollected,
@@ -126,7 +129,7 @@ impl Cause {
             // which collection counts after the debounce or save. Refreshing
             // lenses then avoids rerunning every visible lens on each keystroke.
             Cause::DocumentEdited => &[Feature::InlineValues],
-            Cause::DocumentPoisoned => &[Feature::Diagnostics],
+            Cause::DocumentPoisoned | Cause::LeftWorkingSet => &[Feature::Diagnostics],
             Cause::UsagesCollected => &[Feature::CodeLenses],
         }
     }

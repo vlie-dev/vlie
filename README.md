@@ -982,6 +982,11 @@ The user guide has a setup page for each editor:
 [Sublime Text](https://vlie.dev/editors/sublime) and
 [Zed](https://vlie.dev/editors/zed).
 
+When `.vlie/project.json` names a `working_set`, the language server
+reports diagnostics for the files of those modules and for the files you
+have open. A closed file outside the set shows none, though navigation
+still reaches it.
+
 Vlie reports failed and incomplete project syncs. The VS Code, Neovim,
 and coc.nvim extensions open the server log when you choose **Show Log**
 on a failure. Choose **Retry** to run sync again for that folder. In VS

@@ -629,3 +629,357 @@ async fn multi_root_duplicate_module_ids_keep_independent_descriptor_diagnostics
         }
     }
 }
+
+/// A two-module workspace: `:core` depends on `:web`, and each module's one
+/// file has an error of its own.
+struct TwoModules {
+    workspace: tempfile::TempDir,
+    language: &'static str,
+    core: (&'static str, &'static str),
+    web: (&'static str, &'static str),
+}
+
+impl TwoModules {
+    fn each() -> [TwoModules; 2] {
+        [
+            (
+                "java",
+                (
+                    "core/src/Core.java",
+                    "class Core { Web web; Missing field; }",
+                ),
+                ("web/src/Web.java", "class Web { Absent field; }"),
+            ),
+            (
+                "kotlin",
+                (
+                    "core/src/Core.kt",
+                    "class Core(val web: Web, val field: Missing)",
+                ),
+                ("web/src/Web.kt", "class Web(val field: Absent)"),
+            ),
+        ]
+        .map(|(language, core, web)| {
+            let workspace = tempfile::tempdir().unwrap();
+            for (path, text) in [core, web] {
+                let path = workspace.path().join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            }
+            TwoModules {
+                workspace,
+                language,
+                core,
+                web,
+            }
+        })
+    }
+
+    fn select(&self, working_set: &[&str]) {
+        let module = |id: &str, root: &str, deps: Value| {
+            json!({
+                "id": id,
+                "source_roots": [{"path": root, "kind": "source", "language": self.language}],
+                "module_deps": deps,
+            })
+        };
+        let model = json!({
+            "version": 4,
+            "build_system": "gradle",
+            "working_set": working_set,
+            "modules": [
+                module(":core", "core/src", json!([{"id": ":web"}])),
+                module(":web", "web/src", json!([])),
+            ],
+        });
+        let directory = self.workspace.path().join(".vlie");
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(directory.join("project.json"), model.to_string()).unwrap();
+    }
+
+    fn uri(&self, path: &str) -> String {
+        vlie_lsp::uri::from_path(&self.workspace.path().join(path)).0
+    }
+
+    async fn start(&self, capabilities: Value) -> (TestClient, tokio::task::JoinHandle<i32>) {
+        let (mut client, server) = start();
+        let root = vlie_lsp::uri::from_path(self.workspace.path()).0;
+        client
+            .request(
+                1,
+                "initialize",
+                json!({"processId": null, "rootUri": root, "capabilities": capabilities}),
+            )
+            .await;
+        client.notify("initialized", json!({})).await;
+        (client, server)
+    }
+
+    async fn open(&self, client: &mut TestClient, (path, text): (&str, &str)) {
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {
+                    "uri": self.uri(path), "languageId": self.language,
+                    "version": 1, "text": text
+                }}),
+            )
+            .await;
+    }
+
+    async fn close(&self, client: &mut TestClient, path: &str) {
+        client
+            .notify(
+                "textDocument/didClose",
+                json!({"textDocument": {"uri": self.uri(path)}}),
+            )
+            .await;
+    }
+}
+
+const PULLS: &str = "textDocument/diagnostic";
+const REFRESH: &str = "workspace/diagnostic/refresh";
+
+fn pull_capabilities() -> Value {
+    json!({
+        "textDocument": {"diagnostic": {}},
+        "workspace": {"diagnostics": {"refreshSupport": true}}
+    })
+}
+
+/// The workspace reports on source files, without the build descriptor's.
+fn source_reports(items: &[Value]) -> Vec<Value> {
+    items
+        .iter()
+        .filter(|item| !item["uri"].as_str().unwrap().ends_with("project.json"))
+        .cloned()
+        .collect()
+}
+
+async fn pull_workspace(client: &mut TestClient, id: i64, previous: &[Value]) -> Vec<Value> {
+    let previous: Vec<_> = previous
+        .iter()
+        .map(|r| json!({"uri": r["uri"], "value": r["resultId"]}))
+        .collect();
+    let response = client
+        .request(
+            id,
+            "workspace/diagnostic",
+            json!({"previousResultIds": previous}),
+        )
+        .await;
+    source_reports(response["result"]["items"].as_array().unwrap())
+}
+
+async fn pull_document(client: &mut TestClient, id: i64, uri: &str) -> Value {
+    client
+        .request(id, PULLS, json!({"textDocument": {"uri": uri}}))
+        .await["result"]["items"]
+        .clone()
+}
+
+fn uris(reports: &[Value]) -> Vec<&str> {
+    let mut uris: Vec<_> = reports.iter().map(|r| r["uri"].as_str().unwrap()).collect();
+    uris.sort_unstable();
+    uris
+}
+
+fn items_of<'a>(reports: &'a [Value], uri: &str) -> &'a [Value] {
+    reports
+        .iter()
+        .find(|report| report["uri"] == uri)
+        .and_then(|report| report["items"].as_array())
+        .unwrap()
+}
+
+/// REQ-9907: pulls report only the working set's files, navigation reaches
+/// every module, and a file outside the set is analyzed while it is open.
+#[tokio::test]
+async fn pulls_report_the_working_set_and_open_files() {
+    for modules in TwoModules::each() {
+        modules.select(&[":core"]);
+        let (core, web) = (modules.uri(modules.core.0), modules.uri(modules.web.0));
+        let (mut client, _server) = modules.start(pull_capabilities()).await;
+
+        let reports = pull_workspace(&mut client, 2, &[]).await;
+        assert_eq!(uris(&reports), [core.as_str()], "{reports:?}");
+        assert_eq!(items_of(&reports, &core).len(), 1, "{reports:?}");
+        assert_eq!(pull_document(&mut client, 3, &web).await, json!([]));
+
+        let at = modules.core.1.find("Web").unwrap();
+        let position = json!({
+            "textDocument": {"uri": core},
+            "position": {"line": 0, "character": at},
+            "context": {"includeDeclaration": true}
+        });
+        let definition = client
+            .request(4, "textDocument/definition", position.clone())
+            .await;
+        assert!(definition.to_string().contains(&web), "{definition}");
+        let references = client.request(5, "textDocument/references", position).await;
+        let references = references["result"].as_array().unwrap();
+        for uri in [&core, &web] {
+            assert!(
+                references.iter().any(|r| r["uri"] == *uri),
+                "{references:?}"
+            );
+        }
+
+        for round in [10, 20] {
+            modules.open(&mut client, modules.web).await;
+            let shown = pull_document(&mut client, round, &web).await;
+            assert_eq!(shown.as_array().unwrap().len(), 1, "{shown}");
+            let held = pull_workspace(&mut client, round + 1, &[]).await;
+            assert_eq!(uris(&held), [core.as_str(), web.as_str()], "{held:?}");
+
+            client.skipped.clear();
+            modules.close(&mut client, modules.web.0).await;
+            client.server_request(REFRESH).await;
+            assert_eq!(pull_document(&mut client, round + 2, &web).await, json!([]));
+            let cleared = pull_workspace(&mut client, round + 3, &held).await;
+            assert_eq!(items_of(&cleared, &web), [] as [Value; 0], "{cleared:?}");
+            let fresh = pull_workspace(&mut client, round + 4, &[]).await;
+            assert_eq!(uris(&fresh), [core.as_str()], "{fresh:?}");
+        }
+    }
+}
+
+/// REQ-9907: a reload applies the new working set to later pulls, partial
+/// results included, and no working set reports every file.
+#[tokio::test]
+async fn a_reload_applies_the_new_working_set_to_pulls() {
+    for modules in TwoModules::each() {
+        modules.select(&[]);
+        let (core, web) = (modules.uri(modules.core.0), modules.uri(modules.web.0));
+        let (mut client, _server) = modules.start(pull_capabilities()).await;
+        let every = pull_workspace(&mut client, 2, &[]).await;
+        assert_eq!(uris(&every), [core.as_str(), web.as_str()], "{every:?}");
+
+        let mut held = every;
+        for (id, selected, excluded) in [(10, ":core", &web), (20, ":web", &core)] {
+            modules.select(&[selected]);
+            client
+                .request(
+                    id,
+                    "workspace/executeCommand",
+                    json!({"command": "vlie.restart"}),
+                )
+                .await;
+            client.indexed().await;
+            let previous: Vec<_> = held
+                .iter()
+                .map(|r| json!({"uri": r["uri"], "value": r["resultId"]}))
+                .collect();
+            let (_, batches) = client
+                .streamed(
+                    id + 1,
+                    "workspace/diagnostic",
+                    json!({"previousResultIds": previous}),
+                )
+                .await;
+            let cleared: Vec<Value> = batches
+                .iter()
+                .flat_map(|batch| source_reports(batch["items"].as_array().unwrap()))
+                .collect();
+            assert_eq!(
+                items_of(&cleared, excluded),
+                [] as [Value; 0],
+                "{cleared:?}"
+            );
+            let (response, batches) = client
+                .streamed(
+                    id + 2,
+                    "workspace/diagnostic",
+                    json!({"previousResultIds": []}),
+                )
+                .await;
+            assert_eq!(response["result"]["items"], json!([]), "{response}");
+            let streamed: Vec<Value> = batches
+                .iter()
+                .flat_map(|batch| source_reports(batch["items"].as_array().unwrap()))
+                .collect();
+            let included = if selected == ":core" { &core } else { &web };
+            assert_eq!(uris(&streamed), [included.as_str()], "{streamed:?}");
+            held = streamed;
+        }
+    }
+}
+
+/// The next publish of `uri`.
+async fn publish_of(client: &mut TestClient, uri: &str) -> Value {
+    let until = deadline();
+    loop {
+        let published = client.notification_by(PUBLISH, until).await;
+        if published["params"]["uri"] == uri {
+            return published["params"].clone();
+        }
+    }
+}
+
+/// REQ-9907: push publishes a file outside the working set while it is open,
+/// clears it on close, and never rechecks it afterwards.
+#[tokio::test]
+async fn push_forgets_an_excluded_file_on_close() {
+    for modules in TwoModules::each() {
+        modules.select(&[":core"]);
+        let other = if modules.language == "java" {
+            ("core/src/Other.java", "class Other {}")
+        } else {
+            ("core/src/Other.kt", "class Other")
+        };
+        std::fs::write(modules.workspace.path().join(other.0), other.1).unwrap();
+        let (core, web) = (modules.uri(modules.core.0), modules.uri(modules.web.0));
+        let (mut client, _server) = modules.start(json!({})).await;
+        modules.open(&mut client, other).await;
+        modules.open(&mut client, modules.core).await;
+        publish_of(&mut client, &core).await;
+        modules.close(&mut client, modules.core.0).await;
+        modules.open(&mut client, modules.web).await;
+        let shown = publish_of(&mut client, &web).await;
+        assert_eq!(shown["diagnostics"].as_array().unwrap().len(), 1, "{shown}");
+        // Opening a file rechecks the included closed one, which an edit
+        // would otherwise drop before it ran.
+        while publish_of(&mut client, &core).await["diagnostics"] == json!([]) {}
+
+        modules.close(&mut client, modules.web.0).await;
+        let cleared = publish_of(&mut client, &web).await;
+        assert_eq!(cleared["diagnostics"], json!([]), "{cleared}");
+        client.skipped.clear();
+
+        // Declaring the missing type changes the included closed file, so
+        // its empty publish shows that the closed files were rechecked.
+        let declared = other.1.replace("Other", "Missing");
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": modules.uri(other.0), "version": 2},
+                    "contentChanges": [{"text": declared}]
+                }),
+            )
+            .await;
+        let mut published = Vec::new();
+        loop {
+            let params = client.notification(PUBLISH).await["params"].clone();
+            let rechecked = params["uri"] == core && params["diagnostics"] == json!([]);
+            published.push(params);
+            if rechecked {
+                break;
+            }
+        }
+        // One turn of the server publishes a whole tick, so a request sent
+        // now is answered after anything that tick holds.
+        client.request(2, "vlie/metrics", Value::Null).await;
+        published.extend(
+            client
+                .skipped
+                .iter()
+                .filter(|m| m["method"] == PUBLISH)
+                .map(|m| m["params"].clone()),
+        );
+        assert!(
+            published.iter().all(|params| params["uri"] != web),
+            "{published:?}"
+        );
+    }
+}
