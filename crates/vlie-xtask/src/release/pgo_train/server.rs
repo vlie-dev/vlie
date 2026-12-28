@@ -4,7 +4,7 @@
 //! JSON-RPC stdio client for LSP (Content-Length framed) and MCP
 //! (newline-delimited) training sessions.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -35,11 +35,11 @@ pub(super) struct JsonRpcServer {
 }
 
 impl JsonRpcServer {
-    /// Spawn a JSON-RPC server process with `args` and `env`.
+    /// Spawn a JSON-RPC server process with `args` and `env` overrides.
     pub(super) fn spawn<I, S>(
         binary: &OsStr,
         args: I,
-        env: &[(String, String)],
+        env: &[(&'static str, OsString)],
         framed: bool,
         timeout: Duration,
     ) -> Result<Self>
@@ -53,8 +53,7 @@ impl JsonRpcServer {
         let mut command = Command::new(binary);
         command
             .args(args)
-            .env_clear()
-            .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::from(stderr_log));
@@ -303,12 +302,22 @@ fn read_loop<R: Read>(stream: R, framed: bool, tx: &mpsc::Sender<Result<Value, S
     }
 }
 
-/// Read up to the last `LOG_TAIL_BYTES` of a temporary log file as lossy UTF-8.
-pub(super) fn read_log_tail(file: &mut File) -> String {
+/// Read all bytes written to a temporary log file.
+pub(super) fn read_log_bytes(file: &mut File) -> Vec<u8> {
     let mut bytes = Vec::new();
     if file.seek(SeekFrom::Start(0)).is_ok() {
         let _ = file.read_to_end(&mut bytes);
     }
+    bytes
+}
+
+/// Format up to the last `LOG_TAIL_BYTES` of `bytes` as lossy UTF-8.
+pub(super) fn log_tail(bytes: &[u8]) -> String {
     let start = bytes.len().saturating_sub(LOG_TAIL_BYTES);
     String::from_utf8_lossy(&bytes[start..]).into_owned()
+}
+
+/// Read up to the last `LOG_TAIL_BYTES` of a temporary log file as lossy UTF-8.
+pub(super) fn read_log_tail(file: &mut File) -> String {
+    log_tail(&read_log_bytes(file))
 }

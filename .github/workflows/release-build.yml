@@ -188,7 +188,7 @@ jobs:
           if [ "$PLATFORM" = win32-arm64 ]; then
             export MISE_JAVA_VERSION=zulu-25.38.201.0
           fi
-          mise install java maven gradle python
+          mise install java maven gradle
           # The JDKs that some of the builds ask Gradle for. The sync finds them
           # among mise's; no vendor has all of them for Windows on ARM64.
           for major in 11 17 21 26; do
@@ -202,8 +202,6 @@ jobs:
           JAVA_HOME=$(mise where java)
           export JAVA_HOME
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
-          mise exec python -- python -c 'import os, sys; print(os.path.dirname(sys.executable))' \
-            | tr -d '\r' >> "$GITHUB_PATH"
           cargo build --locked --release -p vlie-corpus --target "$TARGET"
           # Two builds at a time: much of one is waiting for downloads. A
           # repository can refuse a request when there are many, so a failed

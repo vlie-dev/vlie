@@ -44,7 +44,10 @@ pub(super) struct Source {
 
 impl Source {
     fn new(root: &Path, name: String, text: String) -> Self {
-        let path = root.join(&name);
+        let mut path = root.to_path_buf();
+        for segment in name.split('/') {
+            path.push(segment);
+        }
         let language = if name.ends_with(".kt") {
             "kotlin"
         } else {
@@ -214,4 +217,53 @@ pub(super) fn file_uri(path: &Path) -> Result<String> {
     Url::from_file_path(path)
         .map(Url::into)
         .map_err(|()| anyhow!("cannot turn {} into a file URI", path.display()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_skips_comments_imports_and_keywords_and_counts_utf16() {
+        let text = "\
+package demo;
+import foo.bar();
+/* start comment
+   hiddenCall();
+*/
+class A {
+    void f() {
+        return(1);
+        while(true) {}
+        String s = \"😀\"; alpha();
+        beta.call();
+        gamma();
+    }
+}
+";
+        let source = Source::new(Path::new("/root"), "src/A.java".to_owned(), text.to_owned());
+        let words = source.words(2);
+        assert_eq!(words.len(), 2);
+        assert_eq!(words[0].1, "alpha");
+        assert_eq!(words[0].0.line, 9);
+        // UTF-16 length of `        String s = "😀"; ` is 25 (emoji is 2 code units), +1 = 26.
+        assert_eq!(words[0].0.character, 26);
+        assert_eq!(words[1].1, "beta");
+        assert_eq!(words[1].0.line, 10);
+    }
+
+    #[test]
+    fn first_per_language_preserves_reverse_dedup_order() {
+        let files = vec![
+            Source::new(Path::new("/root"), "A.java".to_owned(), String::new()),
+            Source::new(Path::new("/root"), "B.java".to_owned(), String::new()),
+            Source::new(Path::new("/root"), "C.kt".to_owned(), String::new()),
+            Source::new(Path::new("/root"), "D.kt".to_owned(), String::new()),
+        ];
+        let picked: Vec<&str> = first_per_language(&files)
+            .into_iter()
+            .map(|s| s.name.as_str())
+            .collect();
+        assert_eq!(picked, vec!["C.kt", "A.java"]);
+    }
 }

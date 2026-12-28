@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Args, Subcommand, ValueEnum};
 
-use self::server::read_log_tail;
+use self::server::{log_tail, read_log_bytes};
 use self::sources::{Source, sources};
 use crate::release::{canonical_path, wait_until};
 use crate::workspace::workspace_root;
@@ -309,6 +309,9 @@ pub(super) struct Trainer {
 
 impl Trainer {
     fn new(repo_root: PathBuf, corpus: PathBuf, args: &RunArgs) -> Result<Self> {
+        if args.static_profile.is_some() && args.merge_fdata.is_none() {
+            bail!("--static-profile requires --merge-fdata");
+        }
         let binary = canonical_path(&args.binary)?;
         let profiles = args
             .profiles
@@ -334,31 +337,24 @@ impl Trainer {
         })
     }
 
-    pub(super) fn env(&self, scenario: Scenario, cache: &Path) -> Result<Vec<(String, String)>> {
-        let mut env: Vec<(String, String)> = std::env::vars().collect();
-        let set = |env: &mut Vec<(String, String)>, key: &str, value: String| {
-            if let Some(entry) = env.iter_mut().find(|(k, _)| k == key) {
-                entry.1 = value;
-            } else {
-                env.push((key.to_owned(), value));
-            }
-        };
-        let cache_str = cache.to_string_lossy().into_owned();
-        set(&mut env, "XDG_CACHE_HOME", cache_str.clone());
-        set(&mut env, "LOCALAPPDATA", cache_str);
-        set(&mut env, "VLIE_NO_DAEMON", "1".to_owned());
+    pub(super) fn env(
+        &self,
+        scenario: Scenario,
+        cache: &Path,
+    ) -> Result<Vec<(&'static str, OsString)>> {
+        let mut env = vec![
+            ("XDG_CACHE_HOME", cache.as_os_str().to_os_string()),
+            ("LOCALAPPDATA", cache.as_os_str().to_os_string()),
+            ("VLIE_NO_DAEMON", OsString::from("1")),
+        ];
         if self.parallel {
-            set(&mut env, "VLIE_JOBS", "1".to_owned());
+            env.push(("VLIE_JOBS", OsString::from("1")));
         }
         if let Some(profiles) = &self.profiles {
             let directory = profiles.join(scenario.as_str());
             fs::create_dir_all(&directory)?;
             let profile_file = directory.join("vlie-%m.profraw");
-            set(
-                &mut env,
-                "LLVM_PROFILE_FILE",
-                profile_file.to_string_lossy().into_owned(),
-            );
+            env.push(("LLVM_PROFILE_FILE", profile_file.into_os_string()));
         }
         Ok(env)
     }
@@ -423,7 +419,7 @@ impl Trainer {
 
     pub(super) fn command<I, S>(
         &self,
-        env: &[(String, String)],
+        env: &[(&'static str, OsString)],
         args: I,
         statuses: &[i32],
     ) -> std::result::Result<(), TrainError>
@@ -447,21 +443,22 @@ impl Trainer {
         let mut child = Command::new(&self.binary)
             .arg("--oneshot")
             .args(&args)
-            .env_clear()
-            .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .envs(env.iter().map(|(k, v)| (*k, v.as_os_str())))
             .stdout(Stdio::null())
             .stderr(Stdio::from(stderr_log))
             .spawn()
             .with_context(|| format!("spawning {}", self.binary.display()))?;
 
         let status = wait_until(&mut child, Instant::now() + TIMEOUT)?;
-        let errors = read_log_tail(&mut log);
+        let raw_errors = read_log_bytes(&mut log);
 
         // 1 means the command found something, as a check of a corpus project
         // does; anything else is a crash or a failed start.
         // 2 is also a wrong argument, which would train nothing.
         let ok_status = status.code().is_some_and(|code| statuses.contains(&code));
-        if !ok_status || errors.contains("usage: vlie") {
+        let printed_usage = raw_errors.windows(11).any(|w| w == b"usage: vlie");
+        if !ok_status || printed_usage {
+            let errors = log_tail(&raw_errors);
             let code = status
                 .code()
                 .map_or_else(|| "signal".to_owned(), |c| c.to_string());
@@ -604,6 +601,98 @@ impl Trainer {
         for result in results {
             result?;
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn empty_filter() -> FilterArgs {
+        FilterArgs {
+            bolt: false,
+            half: false,
+            language: None,
+            project: None,
+        }
+    }
+
+    #[test]
+    fn selected_respects_filters_and_rejects_unknown_project() -> Result<()> {
+        assert_eq!(selected(&empty_filter())?.len(), 30);
+
+        let mut half_bolt = empty_filter();
+        half_bolt.half = true;
+        half_bolt.bolt = true;
+        assert_eq!(
+            selected(&half_bolt)?,
+            vec!["vavr", "kotlin-result", "jackson-module-kotlin", "moshi"]
+        );
+
+        let mut bad = empty_filter();
+        bad.project = Some("not-a-project".to_owned());
+        let err = selected(&bad).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("not-a-project isn't a training project")
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn trainer_env_returns_only_training_overrides() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = dir.path().join("vlied");
+        fs::write(&binary, b"")?;
+        let profiles = dir.path().join("profiles");
+        let cache = dir.path().join("cache");
+        let args = RunArgs {
+            binary,
+            profiles: Some(profiles.clone()),
+            parallel: true,
+            static_profile: None,
+            merge_fdata: None,
+            filter: empty_filter(),
+        };
+        let trainer = Trainer::new(dir.path().to_path_buf(), dir.path().to_path_buf(), &args)?;
+        let env = trainer.env(Scenario::Lsp, &cache)?;
+        let keys: Vec<&str> = env.iter().map(|(k, _)| *k).collect();
+        assert_eq!(
+            keys,
+            vec![
+                "XDG_CACHE_HOME",
+                "LOCALAPPDATA",
+                "VLIE_NO_DAEMON",
+                "VLIE_JOBS",
+                "LLVM_PROFILE_FILE",
+            ]
+        );
+        assert!(profiles.join("lsp").is_dir());
+        Ok(())
+    }
+
+    #[test]
+    fn trainer_rejects_static_profile_without_merge_fdata() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let binary = dir.path().join("vlied");
+        fs::write(&binary, b"")?;
+        let args = RunArgs {
+            binary,
+            profiles: None,
+            parallel: false,
+            static_profile: Some(dir.path().join("profile.fdata")),
+            merge_fdata: None,
+            filter: empty_filter(),
+        };
+        let Err(err) = Trainer::new(dir.path().to_path_buf(), dir.path().to_path_buf(), &args)
+        else {
+            bail!("expected missing --merge-fdata to fail");
+        };
+        assert!(
+            err.to_string()
+                .contains("--static-profile requires --merge-fdata")
+        );
         Ok(())
     }
 }

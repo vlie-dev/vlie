@@ -6,7 +6,6 @@
 #![cfg(unix)]
 
 use std::collections::BTreeSet;
-use std::env;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -605,9 +604,25 @@ fn release_builds_with_a_collected_profile_and_bolt_on_linux_only() -> Result<()
         "-C profile-use=$RUNNER_TEMP/vlie.profdata",
         "tools/pgo.sh train",
         "tools/pgo.sh merge",
+        r#""$VLIE_XTASK" pgo-train list"#,
     ] {
         assert!(text.contains(needle), "missing {needle}");
     }
+    assert!(
+        !text.contains("pgo-train.py"),
+        "release workflows must not reference pgo-train.py"
+    );
+    let prep_start = text
+        .find("      - name: Prepare the training projects\n")
+        .context("missing Prepare the training projects step")?;
+    let prep_end = text
+        .find("      - name: Build the instrumented engine")
+        .context("missing Build the instrumented engine step")?;
+    let prep = &text[prep_start..prep_end];
+    assert!(
+        !prep.contains("python"),
+        "Prepare the training projects should not install or run python"
+    );
     let build_start = text
         .find("      - name: Build the client and engine\n")
         .context("missing Build the client and engine step")?;
@@ -647,6 +662,33 @@ fn developer_builds_never_enable_the_passes() -> Result<()> {
             }
         }
     }
-    let _ = env::var_os("PATH");
+    Ok(())
+}
+
+#[test]
+fn pgo_train_rejects_unknown_project_and_missing_merge_fdata() -> Result<()> {
+    let bad_list = Command::new(xtask())
+        .args(["pgo-train", "list", "--project", "nonexistent"])
+        .output()?;
+    assert_eq!(bad_list.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&bad_list.stderr)
+            .contains("::error::pgo: nonexistent isn't a training project")
+    );
+
+    let fx = PgoFixture::new()?;
+    let engine = fx.engine(0, "", "")?;
+    let bad_static = Command::new(xtask())
+        .args(["pgo-train", "run"])
+        .arg(&engine)
+        .args(["--project", "jsoup", "--static-profile"])
+        .arg(fx.dir.join("profile.fdata"))
+        .env("VLIE_PGO_CORPUS", &fx.corpus)
+        .output()?;
+    assert_eq!(bad_static.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&bad_static.stderr)
+            .contains("::error::pgo: --static-profile requires --merge-fdata")
+    );
     Ok(())
 }
