@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use tar::Archive;
 use zip::ZipArchive;
 
+use crate::executable::write_executable;
 use crate::support::{prepend_path, repo_root};
 
 struct PackagedArchive {
@@ -74,7 +75,7 @@ fn package_archive(
     });
 
     let cargo = root.join("cargo");
-    fs::write(
+    write_executable(
         &cargo,
         r#"#!/bin/sh
 case "$1" in
@@ -95,7 +96,6 @@ case "$1" in
 esac
 "#,
     )?;
-    fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755))?;
 
     let result = Command::new("bash")
         .arg(repo_root()?.join("tools/package-server-archive.sh"))

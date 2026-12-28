@@ -35,7 +35,10 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DestructuringWithoutValueIsAssigned.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalsOfNestedBodies.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt]
 
 When a read of a Kotlin local is not preceded by an assignment on every
 path, the flow analysis MUST report K21001 UninitializedVariable. A read
@@ -46,7 +49,7 @@ K10001 under the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ParamReassigned.kt,
@@ -65,7 +68,8 @@ K10001 under the cycle rule in REQ-6051 MUST be excluded from K21001.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt,
   crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LocalsOfNestedBodies.kt]
 
 When Kotlin code writes to a val that is already definitely assigned, or
 writes to any parameter, the flow analysis MUST report K21002

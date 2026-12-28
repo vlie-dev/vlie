@@ -10,13 +10,13 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 
 ## Status
 
-| Metric            | Value                                                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                          |
-| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                       |
-| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                  |
-| Gold fixtures     | `45` (`K21001`: 16, `K21002`: 16, both: 7, `K21003`: 7, `K20003` only: 1, clean: 12)                                                              |
-| Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
+| Metric            | Value                                                                                                                                        |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
+| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
+| Gold fixtures     | `53` (`K21001`: 11, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, clean: 13)                                                         |
+| Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
 
@@ -28,30 +28,37 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
 ## Boundary
 
 - `K21001`, and `K21002` for a local or a parameter, run in flow
-  analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) over each
-  function body's CFG (`builder::kotlin_cfg`), reusing the shared
-  `vlie-cfg` definite-assignment and finality passes rather than
-  separate Kotlin-only dataflow passes because those passes consume only
+  analysis (`crates/vlie-cfg/src/kotlin_flow.rs`) over each function
+  body's CFG (`builder::kotlin_cfg`), reusing the shared `vlie-cfg`
+  definite-assignment and finality passes rather than separate
+  Kotlin-only dataflow passes because those passes consume only
   `CfgOp::Declare`, `CfgOp::Read`, and `CfgOp::Write` operations without
   depending on `clean_parse`. `builder::kotlin_cfg` stays free of
-  `InferenceResult`, taking predicates and call IDs computed from
-  `InferenceResult` as explicit side inputs: compound-assignment
+  `InferenceResult`, taking predicates and call IDs as explicit side
+  inputs. Three are computed from `InferenceResult`: compound-assignment
   rebinding, so in-place `*Assign` mutations do not emit local writes,
   whether a lambda is run in place, and the set of calls inferred to
   have non-null `Nothing` with reliable normal-completion information
   (`SPC-0620`). Such calls end normal flow, so a branch containing one
-  imposes no assignment requirement on a live join. Conditions that the
-  shared CFG cannot detect soundly without risking false positives (such
-  as uninitialized properties, uninitialized enum entries, and captured
-  `val` initialization inside closures) are omitted from this stage
-  rather than approximated with heuristics.
+  imposes no assignment requirement on a live join. The fourth comes
+  from the body's source map: whether a jump names a label nothing has,
+  so the jump leads nowhere. Conditions that the shared CFG cannot
+  detect soundly without risking false positives (such as uninitialized
+  properties, uninitialized enum entries, and captured `val`
+  initialization inside closures) are omitted from this stage rather
+  than approximated with heuristics.
 - Kotlin flow analysis diverges from the shared Java CFG only when a
   Kotlin HIR construct is mis-modeled by Java CFG semantics (for
   example, `when` break targets, elvis control flow, or inline
   scope-function lambdas) or when a Kotlin flow rule requires type-model
   facts inside CFG construction. Flow analysis supplies the
   compound-assignment rebinding predicate, the in-place lambda
-  predicate, and non-returning call IDs to the type-free CFG builder.
+  predicate, the non-returning call IDs, and the unknown-label predicate
+  to the type-free CFG builder.
+- Both codes also check the graph of every lambda, anonymous function
+  and local function in the body, for the locals and parameters declared
+  there (`REQ-6601`, `REQ-6602`). A local such a body captures is
+  checked only in the body that declares it.
 - `K21002` for the property of a Java getter runs in type inference
   (`crates/vlie-infer/src/walk/setter_access.rs`), which resolves the
   setter a write calls.
@@ -109,10 +116,15 @@ lint category, and `Counterpart::Kotlinc` in
   `val v: Int; 1.also { v = it }; return v` reads an assigned `v`. A
   lambda that may not run, such as one passed to `forEach`, assigns
   nothing there. A property read covered by the K10001 cycle rule
-  (SPC-1610) is excluded from K21001. A forward read such as `val a = c`
-  before `val c = "p" + c` still reports K21001 at the read in `a`.
+  (SPC-1610) is excluded from K21001. So is a read of a `lateinit` local
+  (`Body::lateinit_locals`), which throws at run time when nothing has
+  assigned it. So is a read of a component of a destructuring
+  declaration, whose value never comes from an assignment: a missing
+  initializer is the declaration's own error. A forward read such as
+  `val a = c` before `val c = "p" + c` still reports K21001 at the read
+  in `a`.
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the read
+  (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the read
   expression.
 - **Message template**:
   `"Variable '{0}' is read before it is assigned. Assign it on every path before this use."`
@@ -145,7 +157,7 @@ lint category, and `Counterpart::Kotlinc` in
   receiver doesn't resolve. A property whose getter is hidden and has no
   setter reports `K04002` too, as `kotlinc` does.
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`), anchored on the write
+  (`crates/vlie-cfg/src/kotlin_flow.rs`), anchored on the write
   expression, and type inference
   (`crates/vlie-infer/src/walk/setter_access.rs`), anchored on the
   property's name.

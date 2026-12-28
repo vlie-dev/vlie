@@ -302,14 +302,14 @@ fn collect_diagnostics(
             None
         }
     });
-    let syntax = collected[0].as_deref().unwrap_or_default();
+    let syntax_len = collected[0].as_deref().map_or(0, <[Diagnostic]>::len);
     let mut out = Vec::with_capacity(collected.iter().flatten().map(|stage| stage.len()).sum());
     for stage in collected.iter().flatten() {
         out.extend(stage.iter().cloned());
     }
 
     failures.run("diagnostic post-processing", || {
-        process_diagnostics(db, file, effective, syntax, &mut out);
+        process_diagnostics(db, file, effective, syntax_len, &mut out);
     });
     let mut report = failures.finish(out);
     report.capped = effective < level;
@@ -320,80 +320,17 @@ fn process_diagnostics(
     db: &dyn Db,
     file: SourceFile,
     level: AvailabilityLevel,
-    syntax: &[Diagnostic],
+    syntax_len: usize,
     out: &mut Vec<Diagnostic>,
 ) {
-    // Only error-severity Kotlin syntax findings make the affected recovery
-    // diagnostics unreliable. Java keeps findings across stages.
-    let has_syntax_errors = file.language(db) != vlie_common::Language::Java
-        && syntax
-            .iter()
-            .any(|d| d.kind.default_severity() == vlie_common::Severity::Error);
-    trim_ranges(db, file, out, syntax.len());
+    trim_ranges(db, file, out, syntax_len);
     if file.language(db) == vlie_common::Language::Java {
-        place_not_a_statement(db, file, out, syntax.len());
-        let syntax_len = drop_syntax_errors_javac_drops(out, syntax.len());
+        place_not_a_statement(db, file, out, syntax_len);
+        let syntax_len = drop_syntax_errors_javac_drops(out, syntax_len);
         keep_first_use_of_each_feature(out, syntax_len);
         if level == AvailabilityLevel::FullSemantic {
             keep_first_source_path_miss(db, file, out);
         }
-    }
-
-    // Reachability, definite-assignment, and return-completeness/return-value
-    // reconciliation all depend on well-formed control flow. Error recovery
-    // synthesizes control flow and leaves dangling operands, so these are
-    // unreliable when the file failed to parse — drop them when any syntax error
-    // is present. Everything else survives.
-    if has_syntax_errors {
-        use vlie_common::DiagnosticKind::*;
-        out.retain(|d| {
-            !matches!(
-                d.kind,
-                UnreachableStatement
-                    | KUnreachableCode
-                    | InitializerCannotCompleteNormally
-                    | SwitchExpressionCompletesNormally
-                    | SwitchExpressionNoResultExpressions
-                    | VariableMightNotBeInitialized
-                    | FinalParameterAssignment
-                    | AssignmentToFinal
-                    | FinalVariableMightAlreadyBeAssigned
-                    | FinalVariableAssignedInLoop
-                    | MissingReturnStatement
-                    | KNoReturnInFunctionWithBlockBody
-                    | KReturnNotAllowed
-                    | KUninitializedVariable
-                    | KValReassignment
-                    | KUnusedVariable
-                    | KVariableNeverRead
-                    | KAssignedValueIsNeverRead
-                    | KVariableInitializerIsRedundant
-                    | MissingReturnValue
-                    | UnexpectedReturnValue
-                    | NonExhaustiveSwitchExpression
-                    | NonExhaustiveSwitchStatement
-                    // Error recovery synthesizes bogus paths and type refs
-                    // (a bare type name mis-parsed into value position, an
-                    // operand dropped from a broken cast), so "cannot find
-                    // symbol" reports are unreliable on a file that failed to
-                    // parse. Drop them; the syntax error is the real report.
-                    | UnresolvedName
-                    | UnresolvedTypeRef
-                    | KUnresolvedTypeRef
-                    | KInvisibleReference
-                    | KInvisibleSetter
-                    | KNoThis
-                    | KSuperNotAvailable
-                    | KAmbiguousSuper
-                    | KInaccessibleOuterClassReceiver
-                    | UnresolvedQualifierSegment
-                    // Same rationale: recovery can mis-parse a type name into a
-                    // value position (`catch(T e)` with no `try`), so a
-                    // "type used as a value" report is unreliable here.
-                    | UnexpectedType
-                    | JPatternExpected
-            )
-        });
     }
 
     // Catch-all files and convention sources in unsynced builds lack a

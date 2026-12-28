@@ -29,8 +29,8 @@ states:
 | Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                      |
 | Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                               |
 | Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                 |
-| Gold fixtures     | `46` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 7; 10 clean fixtures with no diagnostic) |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                                    |
+| Gold fixtures     | `47` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 8; 10 clean fixtures with no diagnostic) |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/kotlin_jumps.rs`)                                        |
 
 ## Scope
 
@@ -48,7 +48,7 @@ jumps crossing non-inline lambdas. It defines ten error codes
   `ControlFlowCheck`, `LoopLabelTarget`, `ReturnLabelTarget`,
   `MultipleLabelsForbidden`, and `DuplicateLabel`.
 - Non-local jump rules (`K19009`–`K19011`) run in flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`) as a Kotlin-only built-in
+  (`crates/vlie-cfg/src/kotlin_jumps.rs`) as a Kotlin-only built-in
   pass, walking each HIR body alongside `InferenceResult` using a task
   worklist and an explicit frame stack of loops, local/anonymous
   functions, and lambdas (SPC-0620). The pass lives in `vlie-cfg` rather
@@ -66,11 +66,11 @@ jumps crossing non-inline lambdas. It defines ten error codes
   diagnostic, with no redundant later-stage twin diagnostics. In this
   theme, `ControlFlowCheck` keeps `loop_depth` across `KT_LAMBDA_EXPR`
   boundaries so a loop jump inside a lambda within a loop falls to flow
-  analysis (`K19010`/`K19011`), while `check_jump` in
-  `flow_diagnostics.rs` skips jumps with no enclosing loop so syntax
-  analysis owns `K19001`/`K19002`. Ownership moves to a later stage only
-  if a condition proves soundly detectable only at a later stage for
-  some shapes (leaving the structural check missing real cases) or if
+  analysis (`K19010`/`K19011`), while `check_jump` in `kotlin_jumps.rs`
+  skips jumps with no enclosing loop so syntax analysis owns
+  `K19001`/`K19002`. Ownership moves to a later stage only if a
+  condition proves soundly detectable only at a later stage for some
+  shapes (leaving the structural check missing real cases) or if
   cross-stage suppression cannot be kept consistent without one root
   cause firing two codes.
 - One function, `return_target`
@@ -173,7 +173,7 @@ category and `Counterpart::Kotlinc` in
 #### K19009 ReturnNotAllowed
 
 - **Trigger**: `Walker::check_return` in
-  `crates/vlie-cfg/src/flow_diagnostics.rs` inspects every unlabeled
+  `crates/vlie-cfg/src/kotlin_jumps.rs` inspects every unlabeled
   `Expr::Return`, a `return@f` to the function `f` around it included
   (excluding labeled returns and entries in
   `source_map.unresolved_jump_labels`) by walking the active frame stack
@@ -203,7 +203,7 @@ category and `Counterpart::Kotlinc` in
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
   (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`).
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`) and semantic analysis;
+  (`crates/vlie-cfg/src/kotlin_jumps.rs`) and semantic analysis;
   anchored on the return expression.
 - **Message template**:
   `"'return' is not allowed here. Use a labeled return ('return@run'), or remove it."`
@@ -311,11 +311,11 @@ category and `Counterpart::Kotlinc` in
 #### K19010 NonLocalBreakInNonInlineLambda
 
 - **Trigger**: `Walker::check_jump`
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`) walks the active frame
-  stack outward for a Kotlin `Expr::Break` (labeled or unlabeled),
-  stopping at `Frame::LocalFunction` or the matching `Frame::Loop`, and
-  emits `K19010` when it finds a matching enclosing loop after crossing
-  at least one `Frame::Lambda { transparent: false }`. (REQ-6510)
+  (`crates/vlie-cfg/src/kotlin_jumps.rs`) walks the active frame stack
+  outward for a Kotlin `Expr::Break` (labeled or unlabeled), stopping at
+  `Frame::LocalFunction` or the matching `Frame::Loop`, and emits
+  `K19010` when it finds a matching enclosing loop after crossing at
+  least one `Frame::Lambda { transparent: false }`. (REQ-6510)
 - **Stage and range**: flow analysis; anchored on the break expression.
 - **Message template**:
   `"'break' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'."`
@@ -345,11 +345,12 @@ category and `Counterpart::Kotlinc` in
 - Syntax-analysis checks (`K19001`–`K19008`) emit and continue with all
   jump and label nodes preserved in the tree. For `K19008`, inner nested
   duplicates continue to be checked and a label reference binds to the
-  innermost enclosing label. In `all_diagnostics_inner`
-  (`crates/vlie-analysis/src/lib.rs`), a Kotlin `syntax_diagnostics`
-  finding of `Error` severity sets `has_syntax_errors`, suppressing
-  reachability, definite-assignment, and return-completeness diagnostics
-  for that file; a `K19008` warning alone suppresses nothing.
+  innermost enclosing label. None of them suppresses a flow, resolution
+  or type diagnostic of the file (`SPC-0240`).
+- The flow check of `K19009` is silent in a body that holds an
+  `Expr::Missing`. A call that recovery changed can resolve to no
+  callee, which makes the lambda it takes look like one a `return` can't
+  leave (`SPC-0620`).
 - Flow-analysis checks (`K19009`–`K19011`) emit without halting CFG or
   flow analysis of the remaining body. Jumps with no enclosing loop or
   with unresolved `return@label` targets stay silent in

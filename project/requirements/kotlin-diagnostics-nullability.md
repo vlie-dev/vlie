@@ -198,7 +198,7 @@ marker.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
@@ -206,6 +206,7 @@ marker.
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnValDeclarationIsFlagged.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReassignmentIsFlagged.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/46-nullness/PlatformTypeFromWhenWithSubjectIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ClassLiteralJavaPropertyTypesAsClassClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredReturnTypeGuidesGenericCalls.kt]
 

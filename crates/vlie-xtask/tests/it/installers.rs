@@ -10,13 +10,14 @@ use std::env;
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::{PermissionsExt, symlink};
+use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use anyhow::{Context, Result, bail};
 use tempfile::TempDir;
 
+use crate::executable::write_executable;
 use crate::support::{repo_root, sha256_hex, write_tar_gz};
 
 enum Flavor {
@@ -198,8 +199,7 @@ esac
 
     fn stub(&self, name: &str, body: &str) -> Result<()> {
         let script = self.bin.join(name);
-        fs::write(&script, format!("#!/bin/sh\nset -eu\n{body}\n"))?;
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
+        write_executable(&script, format!("#!/bin/sh\nset -eu\n{body}\n"))?;
         Ok(())
     }
 
@@ -359,7 +359,7 @@ fn run_all_cases(mut make: impl FnMut() -> Result<Option<InstallerFixture>>) -> 
         let client = f.destination.join("vlie");
         let out = Command::new(&client).arg("version").output()?;
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "vlie 1.2.3");
-        fs::write(&client, "#!/bin/sh\necho 'vlie 2.0.0'\n")?;
+        write_executable(&client, "#!/bin/sh\necho 'vlie 2.0.0'\n")?;
         let res = f.install(&[])?;
         assert!(
             String::from_utf8_lossy(&res.stderr)
@@ -405,8 +405,7 @@ fn run_all_cases(mut make: impl FnMut() -> Result<Option<InstallerFixture>>) -> 
         fs::create_dir_all(&f.destination)?;
         for name in ["vlie", "vlied"] {
             let binary = f.destination.join(name);
-            fs::write(&binary, "#!/bin/sh\necho 'vlie 1.0.0'\n")?;
-            fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+            write_executable(&binary, "#!/bin/sh\necho 'vlie 1.0.0'\n")?;
         }
         let res = f.install(&[])?;
         assert!(
@@ -444,8 +443,7 @@ fn run_all_cases(mut make: impl FnMut() -> Result<Option<InstallerFixture>>) -> 
         let client = f.destination.join("vlie");
         let engine = f.destination.join("vlied");
         for binary in [&client, &engine] {
-            fs::write(binary, "#!/bin/sh\necho 'vlie 1.0.0'\n")?;
-            fs::set_permissions(binary, fs::Permissions::from_mode(0o755))?;
+            write_executable(binary, "#!/bin/sh\necho 'vlie 1.0.0'\n")?;
         }
         let before = (fs::read(&client)?, fs::read(&engine)?);
         for failure in ["copy", "rename"] {

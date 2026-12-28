@@ -118,6 +118,16 @@ pub(crate) fn is_annotated_trailing_lambda(p: &Parser) -> bool {
         && p.nth(i + 2) == SyntaxKind::L_BRACE
 }
 
+/// Parse an expression right after the `(`, the `[` or the `,` of the list it
+/// stands in. There is none where a declaration shows the list was never
+/// closed.
+pub(crate) fn parse_enclosed_expr(p: &mut Parser) -> Option<CompletedMarker> {
+    if crate::parser::kotlin::statements::at_declaration_after_unclosed_list(p) {
+        return None;
+    }
+    parse_expr(p)
+}
+
 /// Parse value argument list: `(a, b, name = c)` — public for use by declarations.
 pub(crate) fn parse_value_arg_list_raw(p: &mut Parser) {
     parse_value_arg_list(p);
@@ -132,14 +142,43 @@ pub(crate) fn parse_value_arg_list(p: &mut Parser) {
             p.context_error_code = Some(DiagnosticKind::KUnexpectedInCallArguments);
         }
         p.kt_expect(SyntaxKind::L_PAREN);
-        while !p.at(SyntaxKind::R_PAREN) && !p.at_end() {
+        // Whether the last token read, the `(` or a `,`, opens the place of
+        // one more argument.
+        let mut in_argument_place = true;
+        // A declaration in the place of an argument, the first one included,
+        // ends a list that was never closed.
+        while !p.at(SyntaxKind::R_PAREN)
+            && !p.at_end()
+            && !crate::parser::kotlin::statements::at_declaration_after_unclosed_list(p)
+        {
             let before = p.current_pos();
             parse_value_arg(p);
-            if !p.at(SyntaxKind::R_PAREN) && !p.eat(SyntaxKind::COMMA) && p.current_pos() == before
-            {
+            in_argument_place = p.eat(SyntaxKind::COMMA);
+            if in_argument_place || p.at(SyntaxKind::R_PAREN) {
+                continue;
+            }
+            // The list was never closed: what follows is not an argument.
+            if matches!(
+                p.current(),
+                SyntaxKind::SEMICOLON
+                    | SyntaxKind::R_BRACE
+                    | SyntaxKind::TEMPLATE_ENTRY_END
+                    | SyntaxKind::STRING_TEMPLATE_END
+            ) {
+                break;
+            }
+            if p.current_pos() == before {
                 // Recovery: if we didn't advance and no comma, skip the stuck token
                 p.error_and_bump_context_diagnostic(DiagnosticKind::KUnexpectedInCallArguments);
             }
+        }
+        // kotlinc counts an argument in that place, whatever ends the list.
+        // The missing `)` reports the error.
+        if in_argument_place && !p.at(SyntaxKind::R_PAREN) {
+            let argument = p.start();
+            let absent = p.start();
+            absent.complete(p, SyntaxKind::ERROR);
+            argument.complete(p, SyntaxKind::KT_VALUE_ARG);
         }
         if p.context_error_code.is_none() {
             p.context_error_code = Some(DiagnosticKind::KUnexpectedInCallArguments);

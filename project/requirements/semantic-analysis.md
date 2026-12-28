@@ -186,12 +186,19 @@ when a compiler reports the same condition from a later phase.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/04-visibility-and-access/SyntaxErrorAfterReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/SyntaxErrorInTypePosition.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedArgumentListKeepsNextDeclaration.kt]
 
-When a file fails to parse, `all_diagnostics` MUST NOT report
-control-flow-dependent diagnostics for the unparsed file.
+A syntax error in a Java or Kotlin file MUST NOT make `all_diagnostics`
+drop another stage's diagnostics for the file. A body that holds a
+recovery node withholds only the diagnostics `REQ-2723` names, and every
+other body in the file MUST report what it reports when the file parses.
 
 ## REQ-1220
 

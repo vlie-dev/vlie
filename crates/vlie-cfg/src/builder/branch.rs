@@ -415,7 +415,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 Terminator::Switch {
                     scrutinee: test.scrutinee,
                     arms: Box::new([(Some(part), test.matched)]),
-                    default: (!self.pat_is_irrefutable(part)).then_some(next),
+                    // Only an `else` makes the last test fail to the exit, so
+                    // that one can't fail. Kotlin still tests the arms after
+                    // an `else` that isn't last, which is its own error.
+                    default: (next != self.exit).then_some(next),
                 },
             );
             self.current = Some(next);

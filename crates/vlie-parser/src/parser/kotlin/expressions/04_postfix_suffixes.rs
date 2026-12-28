@@ -331,7 +331,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                         p.error_context_diagnostic(DiagnosticKind::KUnexpectedInIndexArguments);
                         em.complete(p, SyntaxKind::ERROR);
                     } else {
-                        if parse_expr(p).is_none() {
+                        if parse_enclosed_expr(p).is_none() {
                             p.error_context_diagnostic(DiagnosticKind::KUnexpectedInIndexArguments);
                             let em = p.start();
                             em.complete(p, SyntaxKind::ERROR);
@@ -342,7 +342,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                             if p.at(SyntaxKind::R_BRACKET) {
                                 break;
                             }
-                            if parse_expr(p).is_none() {
+                            if parse_enclosed_expr(p).is_none() {
                                 p.error_context_diagnostic(
                                     DiagnosticKind::KUnexpectedInIndexArguments,
                                 );
@@ -422,7 +422,9 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
     lhs
 }
 
-/// Skip stuck tokens in an index expression up to `]` or `,`.
+/// Skip stuck tokens in an index expression up to `]` or `,`, or to where an
+/// expression with no `]` ends: a brace, a `;` or a declaration on a line of
+/// its own.
 fn skip_to_index_recovery(p: &mut Parser) {
     p.skip_to_recovery_point(|p| {
         matches!(
@@ -432,6 +434,6 @@ fn skip_to_index_recovery(p: &mut Parser) {
                 | SyntaxKind::L_BRACE
                 | SyntaxKind::R_BRACE
                 | SyntaxKind::SEMICOLON
-        )
+        ) || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
     });
 }

@@ -276,6 +276,7 @@ pub struct Body<'db> {
  pub params: Box<[PatId<'db>]>,
  pub param_defaults: Box<[(PatId<'db>, ExprId<'db>)]>,
  pub properties: Box<[BindingId<'db>]>,
+ pub lateinit_locals: Box<[BindingId<'db>]>,
  pub backing_field: Option<BindingId<'db>>,
  pub constructor_delegations: Box<[(ExprId<'db>, TypeRef)]>,
  pub body_expr: Option<ExprId<'db>>,

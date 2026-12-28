@@ -106,7 +106,9 @@ pub(crate) fn parse_full_form_destructuring_property(p: &mut Parser) {
 /// The bare-identifier case requires no newline before it and that its text isn't `by`:
 /// `val (a, b)\n    a` (destructuring followed by a statement starting with `a`) and
 /// `val (a, b) by delegate` (destructuring with an invalid — but structurally complete —
-/// delegate) must NOT be misparsed as parenthesized receiver types.
+/// delegate) must NOT be misparsed as parenthesized receiver types. Nor must
+/// `val (a, b) field = pair`: a receiver is one type, so a comma between the
+/// parentheses makes them a destructuring's.
 pub(crate) fn looks_like_paren_receiver(p: &Parser) -> bool {
     let Some(end) = parenthesized_receiver_end(p, 0) else {
         return false;
@@ -114,7 +116,23 @@ pub(crate) fn looks_like_paren_receiver(p: &Parser) -> bool {
     matches!(p.nth(end), SyntaxKind::DOT | SyntaxKind::SAFE_DOT)
         || (p.nth(end) == SyntaxKind::IDENT
             && !p.has_newline_before_nth(end)
-            && p.nth_text(end) != "by")
+            && p.nth_text(end) != "by"
+            && !has_top_level_comma(p, end))
+}
+
+/// Whether a comma separates what the parentheses that open at the current
+/// token and close before `end` hold.
+fn has_top_level_comma(p: &Parser, end: usize) -> bool {
+    let mut depth = 0usize;
+    (0..end).any(|at| {
+        match p.nth(at) {
+            SyntaxKind::L_PAREN | SyntaxKind::LT => depth += 1,
+            SyntaxKind::R_PAREN | SyntaxKind::GT => depth = depth.saturating_sub(1),
+            SyntaxKind::COMMA => return depth == 1,
+            _ => {}
+        }
+        false
+    })
 }
 
 /// The offset after a parenthesized extension receiver and its nullable markers.

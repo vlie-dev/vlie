@@ -680,6 +680,73 @@ mod tests {
         assert_eq!(expression_stubs(src, ParseMode::Diet), [" =", " = 1"]);
     }
 
+    #[test]
+    fn kotlin_diet_expression_ends_at_the_declaration_an_open_list_runs_into() {
+        for (body, next) in [
+            ("use(1,", "fun next() { }"),
+            ("use(", "fun <K, V> next(a: Map<K, V>) { }"),
+            ("use(1", "private fun next() = 1"),
+            ("use(1,", "class Next { fun f() { } }"),
+            ("use(f(1,", "val next = 1"),
+            ("use({ g(1, }", "fun next() { }"),
+            ("list[1", "fun next() { }"),
+            ("(1 + 2", "class Next"),
+            ("(", "fun next() { }"),
+            ("[1", "fun next() { }"),
+            ("[1,", "fun next() { }"),
+            ("[+", "class Next"),
+            ("list[", "fun next() { }"),
+            ("use(1 +", "class Next"),
+            ("if (flag", "class Next"),
+            ("if (flag", "fun next() { }"),
+            ("if (", "fun next() { }"),
+            ("try { } catch (e: Exception", "fun next() { }"),
+        ] {
+            let src = format!("fun broken() = {body}\n{next}\nfun last() {{ }}\n");
+            let full = member_declarations(&src, ParseMode::Full);
+            assert!(full.len() >= 3, "{src}: {full:?}");
+            assert_eq!(member_declarations(&src, ParseMode::Diet), full, "{src}");
+        }
+        // Each `val`, `class` and `fun` here belongs to the expression.
+        for body in [
+            "when (\n    val x = 1\n) { else -> x }",
+            "use(\n    fun named(a: Int, b: Int): Int = 1,\n    2\n)",
+            "use(1, {\n    class Inner(\n        val a: Int\n    )\n})",
+        ] {
+            let src = format!("fun whole() = {body}\nfun last() {{ }}\n");
+            let full = member_declarations(&src, ParseMode::Full);
+            assert_eq!(full.len(), 2, "{src}: {full:?}");
+            assert_eq!(member_declarations(&src, ParseMode::Diet), full, "{src}");
+        }
+    }
+
+    /// A `(` or a `,` opens the place of an argument, which an unclosed list
+    /// keeps whatever ends it.
+    #[test]
+    fn kotlin_unclosed_argument_list_keeps_the_place_it_ends_in() {
+        for (call, arguments) in [
+            ("use(\nfun next() { }", 1),
+            ("use(1,\nfun next() { }", 2),
+            ("use(1\nfun next() { }", 1),
+            ("use(1,\nclass Next", 2),
+            ("use(", 1),
+            ("use(1,", 2),
+            ("use(1", 1),
+            ("run { use(1, }", 2),
+            ("use()", 0),
+            ("use(1,)", 1),
+        ] {
+            let src = format!("fun broken() = {call}");
+            let count = parse_kotlin(&src, ParseMode::Full)
+                .tree()
+                .syntax()
+                .descendants()
+                .filter(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
+                .count();
+            assert_eq!(count, arguments, "{src}");
+        }
+    }
+
     /// Kind and range of every declaration node the diet tree keeps: those reachable from
     /// the root through declarations and class bodies only, never through a body.
     fn member_declarations(src: &str, mode: ParseMode) -> Vec<(String, rowan::TextRange)> {

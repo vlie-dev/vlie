@@ -1,0 +1,57 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=9aaf4f690dbee0c1 INACCESSIBLE_OUTER_CLASS_RECEIVER@12:22 INACCESSIBLE_OUTER_CLASS_RECEIVER@21:19 INACCESSIBLE_OUTER_CLASS_RECEIVER@25:19 INACCESSIBLE_OUTER_CLASS_RECEIVER@29:29 INACCESSIBLE_OUTER_CLASS_RECEIVER@30:22 INACCESSIBLE_OUTER_CLASS_RECEIVER@31:21 INACCESSIBLE_OUTER_CLASS_RECEIVER@32:24 INACCESSIBLE_OUTER_CLASS_RECEIVER@34:13 INACCESSIBLE_OUTER_CLASS_RECEIVER@36:32 INACCESSIBLE_OUTER_CLASS_RECEIVER@37:45 INACCESSIBLE_OUTER_CLASS_RECEIVER@39:23
+// An instance member of a class around a class that is not inner has no
+// instance to be read from, whatever kind of class or body names it.
+open class Base {
+    val inherited = 1
+}
+
+interface Shape {
+    val side: Int
+
+    class Square {
+        fun area() = side //~ K07004 outer-member-from-nested
+    }
+}
+
+class Outer : Base() {
+    var p = 1
+    fun q() = 2
+
+    object Single {
+        fun f() = p //~ K07004 outer-member-from-nested
+    }
+
+    interface Face {
+        fun f() = p //~ K07004 outer-member-from-nested
+    }
+
+    class Nested : Shape {
+        override val side = p //~ K07004 outer-member-from-nested
+        fun call() = q() //~ K07004 outer-member-from-nested
+        fun own() = inherited //~ K07004 outer-member-from-nested
+        fun text() = "$p" //~ K07004 outer-member-from-nested
+        fun write() {
+            p = 2 //~ K07004 outer-member-from-nested
+        }
+        fun parameter(x: Int = p) = x //~ K07004 outer-member-from-nested
+        fun lambda() = listOf(1).map { it + p } //~ K07004 outer-member-from-nested
+        inner class Deep {
+            fun f() = p //~ K07004 outer-member-from-nested
+        }
+    }
+}
+
+## Diagnostics
+  (count: 11)
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Shape' of a non-inner class cannot be used as a receiver. Mark 'Square' as 'inner', or pass the outer instance explicitly.  12:22..12:26  "side"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Single' as 'inner', or pass the outer instance explicitly.  21:19..21:20  "p"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Face' as 'inner', or pass the outer instance explicitly.  25:19..25:20  "p"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  29:29..29:30  "p"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  30:22..30:23  "q"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  31:21..31:30  "inherited"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  32:24..32:25  "p"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  34:13..34:14  "p"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  36:32..36:33  "p"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  37:45..37:46  "p"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  39:23..39:24  "p"

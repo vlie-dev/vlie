@@ -53,10 +53,13 @@ MUST report K07003 AmbiguousSuper.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/OuterInstancePropertyFromNestedIsFlagged.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/OuterInstancePropertyFromNestedIsFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/OuterInstanceMemberFromNestedIsFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/NameNearerThanOuterMemberIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
 
 When a bare name inside a nested Kotlin class that is not inner binds
 only to an instance member of an enclosing outer class, the semantic

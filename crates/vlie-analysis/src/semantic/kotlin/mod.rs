@@ -67,7 +67,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(receivers::KotlinNoThisCheck),
             Box::new(receivers::KotlinSuperNotAvailableCheck),
             Box::new(receivers::KotlinAmbiguousSuperCheck),
-            Box::new(receivers::KotlinInaccessibleOuterClassReceiverCheck),
             Box::new(operators::KotlinAssignmentOperatorCheck),
             Box::new(operators::KotlinOperatorArityCheck),
             Box::new(operators::KotlinCompareToOperatorCheck),

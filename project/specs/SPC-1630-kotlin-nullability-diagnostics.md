@@ -448,9 +448,8 @@ Each condition for `K12013`–`K12017`, paired with its fixture
 - `K12003`: the safe-call walk still types the inner call and receiver,
   wrapping non-primitive, non-error results in `Nullability::Nullable`
   (bridging `Unit` to `kotlin.Unit?`).
-- `K12012`: as a warning it does not count as a syntax error, so
-  resolution, type, and flow diagnostics in the same Kotlin file still
-  report; only a `Severity::Error` syntax finding suppresses them. Each
+- `K12012`: resolution, type, and flow diagnostics in the same Kotlin
+  file still report, as beside any syntax finding (`SPC-0200`). Each
   extra `?` remains nested in the CST as `KT_NULLABLE_TYPE`, and
   semantic resolution treats the type as nullable. The CST preserves
   each `?` as a separate wrapper. Collectors and HIR lowering unwrap

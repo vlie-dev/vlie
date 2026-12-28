@@ -20,36 +20,15 @@
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
-use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{Modifiers, queries::item_tree};
+use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_hir::{
     BindingId, Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode,
-    InferenceResult, LabelId, StmtId, each_child, each_pat_expr, file_functions, function_body,
+    each_child, each_pat_expr, file_functions, function_body,
 };
 use vlie_infer::inference;
-use vlie_salsa::{Db, SourceFile, resolve_target_versions};
+use vlie_salsa::{Db, SourceFile};
 
 use crate::effective_finality::{CapturedUse, Reassigned, inner_class_uses};
-
-/// A frame on the jump-resolution stack: an enclosing loop, or a lambda /
-/// anonymous-function boundary.
-enum Frame {
-    Loop(Option<LabelId>),
-    /// A lambda-literal boundary. `true` when the lambda is passed to an
-    /// inline-transparent parameter, so jumps may cross it.
-    Lambda {
-        transparent: bool,
-    },
-    /// A local named function (`fun a() { ... }` as a block statement) or an
-    /// anonymous function-expression (`fun() { ... }`) boundary — both lower
-    /// to the same `Expr::Lambda` shape (see [`Walker::is_local_function_literal`]).
-    /// Kotlin never inlines either literal form regardless of the parameter
-    /// or scope it sits in, so this frame is never transparent: an unlabeled
-    /// `return` inside it always targets that function itself (see
-    /// [`DiagnosticKind::KReturnNotAllowed`]), and a `break`/`continue` can
-    /// never cross it to reach a loop outside.
-    LocalFunction,
-}
 
 /// The Java diagnostics flow analysis reports. Each one's check inspects the
 /// whole body, so the flow query counts it once per body (REQ-3916).
@@ -71,19 +50,6 @@ const JAVA_CODES: &[DiagnosticKind] = &[
     DiagnosticKind::VariableMightNotBeInitialized,
 ];
 
-/// The Kotlin diagnostics flow analysis reports, counted as [`JAVA_CODES`]
-/// are. `KUnreachableCode` and `KTailRecursionInTry` are configurable and
-/// count themselves.
-const KOTLIN_CODES: &[DiagnosticKind] = &[
-    DiagnosticKind::KBreakContinueInInlineLambdaBelowMinVersion,
-    DiagnosticKind::KNonLocalBreakInNonInlineLambda,
-    DiagnosticKind::KNonLocalContinueInNonInlineLambda,
-    DiagnosticKind::KNoReturnInFunctionWithBlockBody,
-    DiagnosticKind::KReturnNotAllowed,
-    DiagnosticKind::KUninitializedVariable,
-    DiagnosticKind::KValReassignment,
-];
-
 /// Compute the flow-analysis diagnostics for a function body.
 ///
 /// Salsa query: depends on the body, the inference result (for resolved call
@@ -95,23 +61,18 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
     let _span = vlie_common::phase_spans::enter(vlie_common::counters::AnalysisPhase::Flow);
     crate::counters::FLOW_BODIES.incr();
     let codes = if is_kotlin_file(db, func) {
-        KOTLIN_CODES
+        crate::kotlin_flow::CODES
     } else {
         JAVA_CODES
     };
     vlie_common::counters::record_stage(codes, 1);
     let mut out = Vec::new();
     if bwsm.body.roots().next().is_some() {
-        Walker {
-            db,
-            func,
-            bwsm: &bwsm,
-            infer: &infer,
-            is_kotlin: is_kotlin_file(db, func),
-            out: &mut out,
-        }
-        .walk();
-
+        let clean_parse = !bwsm
+            .body
+            .exprs
+            .iter()
+            .any(|(_, e)| matches!(e, Expr::Missing));
         // A broken parse leaves `Expr::Missing` nodes; error recovery around
         // them can make a diagnostic that depends on *which paths the CFG
         // takes* misleading (see the `clean_parse`-gated block below). Poison
@@ -127,14 +88,10 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
         // per-binding read/write-count checks, none of them CFG-topology- or
         // completion-sensitive — are sound to run unconditionally, even when
         // the body has a `Missing` node elsewhere. Only the
-        // reachability/completion-sensitive diagnostics further down need
-        // the blanket gate. See "Poison Lattice for Malformed Bodies" in the
-        // book for the full alternatives comparison.
-        let clean_parse = !bwsm
-            .body
-            .exprs
-            .iter()
-            .any(|(_, e)| matches!(e, Expr::Missing));
+        // reachability/completion-sensitive diagnostics further down, and the
+        // K19009 of the jump walk, need the blanket gate, `clean_parse`. See
+        // "Poison Lattice for Malformed Bodies" in the book for the full
+        // alternatives comparison.
         if is_java_file(db, func)
             && let Some(sf) = db.lookup_file(func.file(db))
         {
@@ -350,183 +307,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
         }
 
         if is_kotlin_file(db, func) {
-            // Kotlin bodies have no evaluator results; the graph folds a bare
-            // boolean literal on its own. A `when` keeps its edge past the
-            // arms unless an arm is irrefutable. A compound assignment writes
-            // its local unless it selects an assignment operator; when
-            // inference leaves the choice open, only a `var` can take the
-            // value operator, which reassigns it.
-            let cfg = {
-                let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
-                crate::flow_body::kotlin_body_cfg(
-                    &bwsm,
-                    &infer,
-                    &crate::flow_body::nothing_calls(db, &bwsm, &infer),
-                )
-            };
-            let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
-
-            // K21001: a local read where the variable is not definitely assigned
-            // on every incoming path. The definite-assignment dataflow is
-            // type-free (it consumes only `CfgOp::Decl`/`Read`/`Write`), so it is
-            // sound for Kotlin without inference — and, per the poison-lattice
-            // note above, unaffected by a `Missing` node elsewhere in the body.
-            // The arguments of a superclass's constructor run before the
-            // instance exists, so a property of it that one reads is K24005,
-            // not an unassigned variable.
-            let before_instance: Vec<rowan::TextRange> = bwsm
-                .body
-                .constructor_delegations
-                .iter()
-                .filter_map(|(call, _)| expr_range(&bwsm.source_map, *call))
-                .collect();
-            for err in crate::definite_assignment(&cfg).errors {
-                if let Some(range) = expr_range(&bwsm.source_map, err.use_expr) {
-                    let name = bwsm.body.bindings[err.binding].name.clone();
-                    // A local around the class hides its property. A read
-                    // involved in recursive property typing reports K10001.
-                    if bwsm.body.is_property(err.binding)
-                        && (before_instance
-                            .iter()
-                            .any(|call| call.contains_range(range))
-                            || vlie_resolve::captured_local(db, func, &name).is_some()
-                            || infer
-                                .implicit_return_read(err.use_expr)
-                                .is_some_and(|read| {
-                                    vlie_infer::implicit_read_reports_cycle(db, func, range, read)
-                                }))
-                    {
-                        continue;
-                    }
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::KUninitializedVariable,
-                        range,
-                        [name],
-                    ));
-                }
-            }
-
-            // K21002: a write to a `val` (immutable binding) that is possibly
-            // assigned already, or to a parameter. Kotlin parameters and `val`
-            // locals are both immutable, so every `FinalViolation` variant maps
-            // to the one `VAL_REASSIGNMENT` card.
-            for err in crate::final_write_violations(&cfg, |b| !bwsm.body.bindings[b].is_mutable) {
-                if let Some(range) = expr_range(&bwsm.source_map, err.write_expr) {
-                    let name = bwsm.body.bindings[err.binding].name.clone();
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::KValReassignment,
-                        range,
-                        [name],
-                    ));
-                }
-            }
-
-            // K11010: a `tailrec` self-call inside a `try` block cannot occupy a
-            // tail position. A block inside a `try` region has an exception
-            // edge, so a self-recursive call (`infer.self_recursive_calls`,
-            // computed structurally during inference — see K11001) in such a
-            // block is this shape. A purely structural walk, so also
-            // unaffected by `Missing`. A warning, matching kotlinc
-            // `TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`, so configuration can
-            // turn it off, and then the walk doesn't run (REQ-3915).
-            let tailrec_check =
-                vlie_salsa::check_enabled(db, func.file(db), DiagnosticKind::KTailRecursionInTry);
-            if tailrec_check {
-                vlie_common::counters::record_check(DiagnosticKind::KTailRecursionInTry);
-            }
-            if tailrec_check && enclosing_is_tailrec(db, func) {
-                for (_, block) in cfg.blocks.iter() {
-                    if block.exception.is_none() {
-                        continue;
-                    }
-                    for op in &block.ops {
-                        if let crate::CfgOp::Expr(call_expr) = op
-                            && infer.is_self_recursive_call(*call_expr)
-                            && let Some(range) = expr_range(&bwsm.source_map, *call_expr)
-                        {
-                            out.push(Diagnostic::new(DiagnosticKind::KTailRecursionInTry, range));
-                        }
-                    }
-                }
-            }
-
-            // The remaining Kotlin CFG diagnostics depend on which paths the
-            // CFG considers taken or completing, or, as K29001–K29004 do, on
-            // every read being lowered, the same risk as the Java block
-            // above, so they stay behind `clean_parse`.
-            if clean_parse {
-                crate::unused_locals::collect(db, func, &bwsm, &cfg, &mut out);
-
-                // K20003: code the CFG proves unreachable (the statements after
-                // a `return`/`throw`/`break`/`continue` and the rest of the
-                // expression that holds it). No control-flow edge enters the
-                // block such a jump or Nothing-returning call continues in.
-                // Reported once, at the first unreachable expression. A
-                // warning, matching kotlinc
-                // `UNREACHABLE_CODE`, so configuration can turn it off, and
-                // then the reachability pass doesn't run (REQ-3915).
-                if vlie_salsa::check_enabled(db, func.file(db), DiagnosticKind::KUnreachableCode) {
-                    vlie_common::counters::record_check(DiagnosticKind::KUnreachableCode);
-                    if let Some(range) = crate::unreachable_code(&cfg)
-                        .exprs
-                        .iter()
-                        .filter_map(|e| expr_range(&bwsm.source_map, *e))
-                        .min_by_key(|r| r.start())
-                    {
-                        out.push(Diagnostic::new(DiagnosticKind::KUnreachableCode, range));
-                    }
-                }
-
-                // K20001: a non-`Unit` block-body function that can fall off the
-                // end. This is the reachability twin of Java's J20003: the CFG
-                // fall-through fact, where a call of type `Nothing`, `TODO()`,
-                // ends its path as a `throw` does.
-                if let Some((name, ty)) = kotlin_function_returns_value(db, func)
-                    && falls_through(db, &cfg, &bwsm.body, &infer)
-                {
-                    let range = bwsm
-                        .body
-                        .body_expr
-                        .and_then(|e| expr_range(&bwsm.source_map, e))
-                        .map(closing_brace_range)
-                        .unwrap_or_default();
-                    out.push(Diagnostic::with_args(
-                        DiagnosticKind::KNoReturnInFunctionWithBlockBody,
-                        range,
-                        [smol_str::SmolStr::new(name), smol_str::SmolStr::new(ty)],
-                    ));
-                }
-            }
+            crate::kotlin_flow::collect(db, func, &bwsm, &infer, clean_parse, &mut out);
         }
     }
     crate::counters::flush_state_work();
     Arc::from(out)
-}
-
-/// Narrow a block's full source range down to its closing brace (the last
-/// character), the missing-return site K20001 points at.
-fn closing_brace_range(r: rowan::TextRange) -> rowan::TextRange {
-    let one = rowan::TextSize::from(1);
-    if r.len() > one {
-        rowan::TextRange::new(r.end() - one, r.end())
-    } else {
-        r
-    }
-}
-
-/// Whether `func` carries the Kotlin `tailrec` modifier — a top-level function or
-/// a direct method of a top-level class; anonymous-class members never match
-/// (mirrors `vlie-infer`'s `enclosing_is_inline`).
-fn enclosing_is_tailrec<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
-    if func.inner_class(db).is_some() {
-        return false;
-    }
-    let Some(sf) = db.lookup_file(func.file(db)) else {
-        return false;
-    };
-    let tree = item_tree(db, sf);
-    func.function_item(db, tree)
-        .is_some_and(|f| f.modifiers.contains(Modifiers::TAILREC))
 }
 
 /// Whether `func`'s source file is Kotlin (or a Kotlin script).
@@ -539,40 +324,6 @@ pub(crate) fn is_kotlin_file<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bo
             )
         })
         .unwrap_or(false)
-}
-
-/// For a Kotlin top-level or member function, or a function of a class declared
-/// inside a body, with a **block** body and a declared return type that doesn't
-/// expand to `Unit` or `Nothing`, returns `(function name, return type name)`.
-/// Returns `None` otherwise: an expression body (`= expr`), a missing or
-/// `Unit`/`Nothing` return type, or a non-function item. A missing return type on
-/// a block-body function defaults to `Unit`, so it is correctly excluded.
-fn kotlin_function_returns_value<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-) -> Option<(String, String)> {
-    let sf = db.lookup_file(func.file(db))?;
-    let tree = item_tree(db, sf);
-    let f = func.declaration(db, tree)?;
-    if f.has_expression_body || !f.has_body {
-        return None;
-    }
-    let return_type = f.return_type.as_ref()?;
-    let vlie_def::TypeRef::Named { name, .. } = return_type.unannotated() else {
-        return None;
-    };
-    let class_path = func
-        .item_loc(db)
-        .map(|loc| vlie_def::item_loc_class_path(tree, loc))
-        .unwrap_or_default();
-    // A fall-through is no missing `return` for a type that expands to `Unit`
-    // or `Nothing` through typealiases, which kotlinc sees through.
-    match vlie_def::expand_kotlin_type(db, func.file(db), &class_path, return_type) {
-        vlie_def::ExpandedType::Other => {
-            Some((f.name.as_str().to_string(), name.as_str().to_string()))
-        }
-        vlie_def::ExpandedType::Unit | vlie_def::ExpandedType::Nothing => None,
-    }
 }
 
 /// The source range of `expr` via the body source map, if it maps to a CST node.
@@ -614,57 +365,6 @@ fn function_returns_value<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool 
         .is_some_and(|f| f.return_type.is_some())
 }
 
-/// Whether a Kotlin body's end is reachable from its entry along a path that
-/// meets no non-completing expression or in-place lambda, such as
-/// `with(b) { return build(b) }`. Non-returning calls already have abrupt
-/// CFG edges, including any exceptional continuation to a handler.
-/// The builder wires the sole normal fall-through as a `Goto(exit)`;
-/// returns and throws use dedicated
-/// terminators.
-fn falls_through<'db>(
-    db: &'db dyn Db,
-    cfg: &crate::Cfg<'db>,
-    body: &Body<'db>,
-    infer: &InferenceResult<'db>,
-) -> bool {
-    use crate::Terminator;
-    let diverges = |block: crate::BasicBlockId<'db>| {
-        let block = &cfg.blocks[block];
-        block.ops.iter().any(|op| match op {
-            // An abrupt edge already models a Nothing call, including its
-            // exceptional continuation. Preserve divergence of other values.
-            crate::CfgOp::Expr(e)
-                if !matches!(body.exprs[*e], Expr::Call { .. })
-                    && !matches!(block.terminator, Terminator::Throw { .. }) =>
-            {
-                infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db))
-            }
-            crate::CfgOp::Nested(index) => {
-                let nested = &cfg.nested[*index as usize];
-                nested.called_in_place && !nested.graph.completes_normally()
-            }
-            _ => false,
-        })
-    };
-    let mut seen = rustc_hash::FxHashSet::default();
-    let mut stack = vec![cfg.entry];
-    seen.insert(cfg.entry);
-    while let Some(block) = stack.pop() {
-        if diverges(block) {
-            continue;
-        }
-        if matches!(cfg.blocks[block].terminator, Terminator::Goto(t) if t == cfg.exit) {
-            return true;
-        }
-        for next in cfg.successors(block) {
-            if seen.insert(next) {
-                stack.push(next);
-            }
-        }
-    }
-    false
-}
-
 /// File-level flow-analysis diagnostics (`E5xxx`), surfaced for aggregation by
 /// `all_diagnostics`.
 ///
@@ -689,317 +389,6 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
         out.extend(crate::field_init::java_field_init_diagnostics(db, file));
     }
     Arc::from(out)
-}
-
-enum Task<'db> {
-    Visit(ExprId<'db>),
-    VisitStmt(StmtId<'db>),
-    VisitArgument {
-        expr: ExprId<'db>,
-        call: ExprId<'db>,
-        index: usize,
-    },
-    PushFrame(Frame),
-    PopFrame,
-    CheckJump {
-        expr: ExprId<'db>,
-        label: Option<LabelId>,
-        is_break: bool,
-    },
-    CheckReturn(ExprId<'db>),
-}
-
-struct Walker<'a, 'db> {
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    bwsm: &'a BodyWithSourceMap<'db>,
-    infer: &'a InferenceResult<'db>,
-    /// Whether the body under analysis is Kotlin. [`DiagnosticKind::KReturnNotAllowed`]
-    /// and the non-local break/continue diagnostics apply only to Kotlin.
-    is_kotlin: bool,
-    out: &'a mut Vec<Diagnostic>,
-}
-
-impl<'a, 'db> Walker<'a, 'db> {
-    fn walk(&mut self) {
-        let mut tasks: Vec<_> = self.bwsm.body.roots().map(Task::Visit).collect();
-        tasks.reverse();
-        let mut frames = Vec::new();
-        while let Some(task) = tasks.pop() {
-            match task {
-                Task::Visit(expr) => self.schedule_expr(expr, &mut tasks),
-                Task::VisitStmt(stmt) => self.schedule_children(HirNode::Stmt(stmt), &mut tasks),
-                Task::VisitArgument { expr, call, index } => {
-                    let literal = unannotated(&self.bwsm.body, expr);
-                    if let Expr::Lambda { body, .. } = &self.bwsm.body.exprs[literal] {
-                        tasks.push(Task::PopFrame);
-                        tasks.push(Task::Visit(*body));
-                        tasks.push(Task::PushFrame(self.lambda_frame(literal, call, index)));
-                    } else {
-                        tasks.push(Task::Visit(expr));
-                    }
-                }
-                Task::PushFrame(frame) => frames.push(frame),
-                Task::PopFrame => {
-                    frames.pop();
-                }
-                Task::CheckJump {
-                    expr,
-                    label,
-                    is_break,
-                } => self.check_jump(expr, label, &frames, is_break),
-                Task::CheckReturn(expr) => self.check_return(expr, &frames),
-            }
-        }
-    }
-
-    fn schedule_expr(&self, expr: ExprId<'db>, tasks: &mut Vec<Task<'db>>) {
-        // Push tasks in reverse execution order so a frame encloses exactly
-        // its own descendants and a jump's value is visited before its check.
-        match &self.bwsm.body.exprs[expr] {
-            Expr::Loop { body, step, label } => {
-                tasks.push(Task::PopFrame);
-                tasks.extend(step.map(Task::Visit));
-                tasks.push(Task::Visit(*body));
-                tasks.push(Task::PushFrame(Frame::Loop(*label)));
-            }
-            Expr::Break { label, value } => {
-                tasks.push(Task::CheckJump {
-                    expr,
-                    label: *label,
-                    is_break: true,
-                });
-                tasks.extend(value.map(Task::Visit));
-            }
-            Expr::Continue { label } => tasks.push(Task::CheckJump {
-                expr,
-                label: *label,
-                is_break: false,
-            }),
-            Expr::Return { value, target } => {
-                // A labeled return to a loop belongs to the structural
-                // K19006 check. A return to a lambda's label is local to it.
-                // Resolution handles other labels, including implicit call
-                // labels that this frame-only walk cannot resolve.
-                if target.is_none()
-                    && !self
-                        .bwsm
-                        .source_map
-                        .unresolved_jump_labels
-                        .contains_key(&expr)
-                {
-                    tasks.push(Task::CheckReturn(expr));
-                }
-                tasks.extend(value.map(Task::Visit));
-            }
-            Expr::Call {
-                receiver,
-                args,
-                outer,
-                ..
-            } => {
-                tasks.extend(args.iter().enumerate().rev().map(|(index, &arg)| {
-                    Task::VisitArgument {
-                        expr: arg,
-                        call: expr,
-                        index,
-                    }
-                }));
-                tasks.extend(receiver.map(Task::Visit));
-                tasks.extend(outer.map(Task::Visit));
-            }
-            Expr::Lambda { .. } => {
-                let frame = if self.is_local_function_literal(expr) {
-                    Frame::LocalFunction
-                } else {
-                    Frame::Lambda { transparent: false }
-                };
-                tasks.push(Task::PopFrame);
-                // Standalone literals visit parameter defaults before the body.
-                self.schedule_children(HirNode::Expr(expr), tasks);
-                tasks.push(Task::PushFrame(frame));
-            }
-            _ => self.schedule_children(HirNode::Expr(expr), tasks),
-        }
-    }
-
-    fn schedule_children(&self, node: HirNode<'db>, tasks: &mut Vec<Task<'db>>) {
-        let start = tasks.len();
-        each_child(&self.bwsm.body, node, |child| {
-            tasks.push(match child {
-                HirNode::Expr(expr) => Task::Visit(expr),
-                HirNode::Stmt(stmt) => Task::VisitStmt(stmt),
-            });
-        });
-        tasks[start..].reverse();
-    }
-
-    /// The frame to push for a lambda-literal argument (`arg`) at position
-    /// `arg_index` of the call `call_expr`: [`Frame::LocalFunction`] for an
-    /// anonymous function-expression literal (`fun() { ... }`), which is
-    /// never inline-transparent regardless of the parameter it binds to,
-    /// otherwise [`Frame::Lambda`] with transparency from the resolved
-    /// callee's `inline`/`noinline`/`crossinline` modifiers.
-    fn lambda_frame(&self, arg: ExprId<'db>, call_expr: ExprId<'db>, arg_index: usize) -> Frame {
-        if self.is_local_function_literal(arg) {
-            return Frame::LocalFunction;
-        }
-        let transparent = self
-            .lambda_arg_is_inline_transparent(call_expr, arg_index)
-            .unwrap_or(false);
-        Frame::Lambda { transparent }
-    }
-
-    /// Whether `expr` (a HIR `Expr::Lambda`) was lowered from a Kotlin
-    /// `KT_ANONYMOUS_FUN_EXPR` (`fun() { ... }`) or a local named function
-    /// declaration (`KT_FUN_DECL` as a block statement, lowered as `let name =
-    /// fun(...) { ... }`) rather than a lambda literal (`{ ... }`) — all three
-    /// shapes lower to the same `Expr::Lambda` node, so the distinction is
-    /// read back from the body source map's CST pointer.
-    fn is_local_function_literal(&self, expr: ExprId<'db>) -> bool {
-        self.bwsm
-            .source_map
-            .expr_map_back
-            .get(expr)
-            .and_then(|p| p.as_ref())
-            .is_some_and(|ptr| {
-                matches!(
-                    ptr.kind,
-                    SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
-                )
-            })
-    }
-
-    /// Flag a `break`/`continue` whose target loop can only be reached by
-    /// crossing a non-inline-transparent lambda boundary.
-    ///
-    /// Kotlin-only: gated by `self.is_kotlin` since Java has no `inline`
-    /// lambda concept — a Java lambda boundary is always opaque, so this
-    /// check would fire on every Java break/continue that crosses one,
-    /// duplicating the structural "outside switch or loop" check that
-    /// already treats a lambda body as its own scope for Java.
-    fn check_jump(
-        &mut self,
-        jump: ExprId<'db>,
-        label: Option<LabelId>,
-        frames: &[Frame],
-        is_break: bool,
-    ) {
-        if !self.is_kotlin {
-            return;
-        }
-        let mut crossed_opaque = false;
-        let mut crossed_inline = false;
-        let mut found_target = false;
-        for frame in frames.iter().rev() {
-            match frame {
-                Frame::Lambda { transparent } => {
-                    if *transparent {
-                        crossed_inline = true;
-                    } else {
-                        crossed_opaque = true;
-                    }
-                }
-                // A local named function or anonymous function-expression
-                // boundary is never crossed by break/continue — a loop
-                // outside it is unreachable, same as reaching no loop at all
-                // (handled by the structural K19001/K19002 outside-loop
-                // checks, not here).
-                Frame::LocalFunction => break,
-                Frame::Loop(loop_label) => {
-                    // Unlabeled jump → nearest loop; labeled jump → the loop
-                    // carrying that label.
-                    if label.is_none() || label == *loop_label {
-                        found_target = true;
-                        break;
-                    }
-                }
-            }
-        }
-
-        // No enclosing loop at all is a "jump outside loop" — reported by the
-        // syntax analysis (K19001/K19002), not here.
-        let gated = crossed_inline
-            && !resolve_target_versions(self.db, self.func.file(self.db))
-                .kotlin_feature_enabled("BreakContinueInInlineLambdas");
-        let kind = match (crossed_opaque, is_break) {
-            _ if !found_target => return,
-            (true, true) => DiagnosticKind::KNonLocalBreakInNonInlineLambda,
-            (true, false) => DiagnosticKind::KNonLocalContinueInNonInlineLambda,
-            (false, _) if gated => DiagnosticKind::KBreakContinueInInlineLambdaBelowMinVersion,
-            (false, _) => return,
-        };
-        if let Some(range) = self.expr_range(jump) {
-            self.out.push(Diagnostic::new(kind, range));
-        }
-    }
-
-    /// Flag an unlabeled `return` (K19009 `KReturnNotAllowed`) that resolves
-    /// to no targetable enclosing function frame: walking the frame stack
-    /// from innermost outward, the walk stops as soon as it finds a legal
-    /// target — a local named/anonymous function-expression boundary (a local
-    /// return to that function itself) or the bottom of the stack (a
-    /// non-local return to the enclosing named function, legal only because
-    /// every lambda frame crossed to get there was inline-transparent) — or,
-    /// first, a non-transparent lambda frame, which makes the return illegal.
-    ///
-    /// Kotlin-only: gated by `self.is_kotlin` since Java has no lambda/inline
-    /// non-local-return distinction.
-    fn check_return(&mut self, ret: ExprId<'db>, frames: &[Frame]) {
-        if !self.is_kotlin {
-            return;
-        }
-        for frame in frames.iter().rev() {
-            match frame {
-                // A local return to the enclosing named/anonymous function
-                // itself: always legal.
-                Frame::LocalFunction => return,
-                Frame::Lambda { transparent: true } => continue,
-                Frame::Lambda { transparent: false } => {
-                    if let Some(range) = self.expr_range(ret) {
-                        self.out
-                            .push(Diagnostic::new(DiagnosticKind::KReturnNotAllowed, range));
-                    }
-                    return;
-                }
-                Frame::Loop(_) => {}
-            }
-        }
-        // Every frame crossed (if any) was an inline-transparent lambda: a
-        // legal non-local return to the enclosing function.
-    }
-
-    fn expr_range(&self, expr: ExprId<'db>) -> Option<rowan::TextRange> {
-        self.bwsm
-            .source_map
-            .expr_map_back
-            .get(expr)
-            .and_then(|p| p.as_ref())
-            .map(|ptr| ptr.range)
-    }
-
-    fn lambda_arg_is_inline_transparent(
-        &self,
-        call_expr: ExprId<'db>,
-        arg_index: usize,
-    ) -> Option<bool> {
-        let selected = self.infer.call_resolutions.get(call_expr).and_then(|def| {
-            if let vlie_hir::DefKind::Function(member) = &def.kind {
-                Some((member.owner, member.index))
-            } else {
-                None
-            }
-        });
-        vlie_infer::inline_argument_is_transparent(
-            self.db,
-            self.func.file(self.db),
-            self.bwsm,
-            call_expr,
-            arg_index,
-            selected,
-            |expr| self.infer.expr_types.get(expr),
-        )
-    }
 }
 
 /// J21007 — flag a use, inside a lambda body or a switch guard, of a local
@@ -1436,7 +825,7 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
 }
 
 /// The expression `expr` annotates, itself when it has no annotation.
-fn unannotated<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
+pub(crate) fn unannotated<'db>(body: &Body<'db>, mut expr: ExprId<'db>) -> ExprId<'db> {
     while let Expr::Annotated { expr: inner, .. } = &body.exprs[expr] {
         expr = *inner;
     }

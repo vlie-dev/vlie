@@ -475,7 +475,7 @@ pub(crate) fn parse_fun_param_list(p: &mut Parser) {
         p.context_error_code = Some(DiagnosticKind::KUnexpectedInParameterList);
         while !p.at(SyntaxKind::R_PAREN)
             && !p.at_end()
-            && !matches!(p.current(), SyntaxKind::L_BRACE | SyntaxKind::R_BRACE)
+            && !crate::parser::kotlin::statements::at_unclosed_parameter_list_end(p)
         {
             let before = p.current_pos();
             parse_fun_param(p);

@@ -2,7 +2,7 @@
 id: SPC-1710
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-27
 states: [REQ-6551, REQ-6552, REQ-6593]
 ---
 
@@ -10,14 +10,14 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 
 ## Status
 
-| Metric            | Value                                                                                     |
-| ----------------- | ----------------------------------------------------------------------------------------- |
-| Theme             | `20` (`reachability-and-returns`, compiler rule)                                          |
-| Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                |
-| Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                       |
-| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                          |
-| Gold fixtures     | `25` (`K20001`: 6, `K20002`: 1, `K20003`: 4, clean: 13, resolution errors only: 1)        |
-| Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`) |
+| Metric            | Value                                                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Theme             | `20` (`reachability-and-returns`, compiler rule)                                                                  |
+| Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                                        |
+| Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                                               |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                  |
+| Gold fixtures     | `28` (`K20001`: 8, `K20002`: 1, `K20003`: 4, both `K20001` and `K20003`: 1, clean: 13, resolution errors only: 1) |
+| Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`)                              |
 
 ## Scope
 
@@ -30,7 +30,7 @@ warning (`K20003`).
 ## Boundary
 
 - `K20001` and `K20003` run in flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`) over each function's
+  (`crates/vlie-cfg/src/kotlin_flow.rs`) over each function's
   control-flow graph (`builder::kotlin_cfg`), gated on `clean_parse` (no
   `Expr::Missing` nodes in the body).
 - An unlabeled `break` inside a `when` arm exits the enclosing loop. A
@@ -71,10 +71,11 @@ warning (`K20003`).
   excluded; non-`Named` return types (such as function types) are
   skipped. A `break@label` or `continue@label` jumps to the loop the
   label is written on, never to the function's exit, so it is no
-  fall-through path. (REQ-6551)
+  fall-through path. Neither is a `break` or `continue` with no loop to
+  go to, outside one or to a label nothing has. (REQ-6551)
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the body
-  block's closing brace (`closing_brace_range`).
+  (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the body block's
+  closing brace (`closing_brace_range`).
 - **Message template**:
   `"Not all paths of '{0}' return a '{1}'. Add a 'return' on the fall-through path."`
 - **Counterpart**: `kotlinc["NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY"]` in
@@ -113,14 +114,15 @@ warning (`K20003`).
   unreachable expression by source start offset. The code after a
   `while`, a `do`-`while` or a `for` loop is reachable through the
   loop's exit test (`SPC-0610`), except after a loop whose condition is
-  the constant `true` and that no `break` leaves. An abrupt exit out of
+  the constant `true` and that no `break` leaves. The arms of a `when`
+  after an `else` that is not last are reachable. An abrupt exit out of
   a `try` routes through a fresh copy of each enclosing `finally`; calls
   inferred to return non-null `Nothing` (such as `error`) end their
   normal CFG path and can trigger `K20003` when the receiver type is
   known and no in-place lambda jumps to an enclosing loop (`SPC-0620`).
   (REQ-6593)
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the earliest
+  (`crates/vlie-cfg/src/kotlin_flow.rs`); anchored on the earliest
   unreachable expression; `Severity::Warning` with
   `DiagnosticTag::Unnecessary`.
 - **Message template**:

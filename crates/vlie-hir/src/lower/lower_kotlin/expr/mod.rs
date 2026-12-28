@@ -15,14 +15,13 @@ use super::super::{
     LoweringCtx, child_node, kt_value_arg_expr, kt_value_arg_name, left_spine, node_ident_range,
     node_ident_text, parse_kotlin_int_literal, parse_kotlin_unsigned_literal,
 };
+use super::jump::{lower_kt_jump_expr, lower_kt_labeled_expr};
 use super::kind::{detect_kt_in_op, is_kt_type, kt_binary_op, kt_type_args, kt_type_ref};
 use super::lower_kt_block;
 use super::lower_kt_fun_decl_as_lambda;
 use super::significant_range;
-use super::stmt::{
-    lower_kt_for_stmt, lower_kt_if_expr, lower_kt_jump_expr, lower_kt_labeled_expr,
-    lower_kt_try_expr, lower_kt_when_expr, lower_kt_while_stmt,
-};
+use super::stmt::{lower_kt_for_stmt, lower_kt_if_expr, lower_kt_try_expr, lower_kt_while_stmt};
+use super::when::lower_kt_when_expr;
 use crate::{ConventionSiteKind, Expr, ExprId, Literal, LiteralKind, Path, UnaryOp};
 
 /// Lower one Kotlin expression, taking one level of the thread's recursion

@@ -1,0 +1,57 @@
+## Source
+//! at: K01064@15:9 K01061@16:5 K07003@19:15 K07004@27:24 K07004@28:23 K01022@34:1 K07001@37:13 K07002@38:5 K01064@42:5 K01061@43:1
+//! verdict: kotlinc 2.4.20 reject h=c802df705180f95f SUPER_IS_NOT_AN_EXPRESSION@15:9 SYNTAX@15:15 AMBIGUOUS_SUPER@19:9 INACCESSIBLE_OUTER_CLASS_RECEIVER@27:24 SYNTAX@27:30 INACCESSIBLE_OUTER_CLASS_RECEIVER@28:23 SYNTAX@33:23 NO_THIS@37:13 SUPER_NOT_AVAILABLE@38:5 SUPER_IS_NOT_AN_EXPRESSION@42:5 SYNTAX@42:11
+// `super.` with no member names no supertype's member, so it's no ambiguity.
+// Each receiver error outside the recovered expression is still reported.
+interface First {
+    fun run() {}
+}
+
+interface Second {
+    fun run() {}
+}
+
+class Both : First, Second {
+    override fun run() {
+        super.
+    }
+
+    fun other() {
+        super.run()
+    }
+}
+
+class Outer {
+    val size = 1
+
+    class Nested {
+        fun broken() = size +
+        fun other() = size
+    }
+}
+
+fun broken() {
+    val pending: Int =
+}
+
+fun noReceiver() {
+    println(this)
+    super.toString()
+}
+
+fun noSupertype() {
+    super.
+}
+
+## Diagnostics
+  (count: 10)
+K01064    KSuperIsNotAnExpression              'super' cannot be used as a value. Only member access such as 'super.member' is allowed.  15:9..15:14   "super"
+K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  16:5..16:6    "}"
+K07003    KAmbiguousSuper                      Multiple supertypes define 'run'. Specify the intended supertype in angle brackets, e.g. 'super<Type>.run()'.  19:15..19:18  "run"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  27:24..27:28  "size"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  28:23..28:27  "size"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  34:1..34:2    "}"
+K07001    KNoThis                              'this' is not defined in this context. Use 'this' inside a class, an object, or a function with a receiver.  37:13..37:17  "this"
+K07002    KSuperNotAvailable                   No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype.  38:5..38:10   "super"
+K01064    KSuperIsNotAnExpression              'super' cannot be used as a value. Only member access such as 'super.member' is allowed.  42:5..42:10   "super"
+K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  43:1..43:2    "}"

@@ -2,8 +2,7 @@
 fun @[a()] T.<T : @[a] (a) -> b>(a : foo) : bar {}
 
 ## Diagnostics
-  (count: 4)
-K06001    KUnresolvedTypeRef                   Unresolved reference 'a' in type position. Import the type, add the dependency, or correct the name.  1:25..1:26    "a"
+  (count: 3)
 K06001    KUnresolvedTypeRef                   Unresolved reference 'a' in type position. Import the type, add the dependency, or correct the name.  1:25..1:26    "a"
 K06001    KUnresolvedTypeRef                   Unresolved reference 'b' in type position. Import the type, add the dependency, or correct the name.  1:31..1:32    "b"
 K06001    KUnresolvedTypeRef                   Unresolved reference 'foo' in type position. Import the type, add the dependency, or correct the name.  1:38..1:41    "foo"

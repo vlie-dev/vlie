@@ -187,8 +187,10 @@ ExpectedConstructorDelegation.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt,
+  tests/diagnostics/kotlin/06-resolution/TypealiasRecoveryResolvesNothing.kt]
 
 When a Kotlin typealias name and its optional type parameters are not
 followed by an equals sign, the parser MUST report K01018 ExpectedEq.
@@ -466,8 +468,10 @@ MUST report K01043 UnexpectedInTryBlock.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeader.kt]
 
 When the parameter of a Kotlin catch clause fails to parse, the parser
 MUST report K01044 UnexpectedInCatchClause.
@@ -672,8 +676,10 @@ clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
 
 When a Kotlin super token stands alone as a value instead of being the
 receiver of a qualified access, the syntax analysis MUST report K01064

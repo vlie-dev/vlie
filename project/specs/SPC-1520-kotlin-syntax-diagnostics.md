@@ -2,7 +2,7 @@
 id: SPC-1520
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-27
 states:
   [
     REQ-5551,
@@ -275,7 +275,7 @@ during `syntax_check_diagnostics`:
 - **`K01064` `SuperIsNotAnExpression`** (`REQ-5614`): A `KT_SUPER_EXPR`
   node is not the first child of a `KT_DOT_EXPR` (`super.member`) or
   `KT_SAFE_ACCESS_EXPR` (`super?.member`, which defers to `K12003` in
-  `vlie-infer`). Message:
+  `vlie-infer`), or no member follows it there (`super.`). Message:
   `"'super' cannot be used as a value. Only member access such as 'super.member' is allowed."`;
   `kotlinc` `SUPER_IS_NOT_AN_EXPRESSION`.
 - **`K01065` `AssignmentInExpressionContext`** (`REQ-5615`): A

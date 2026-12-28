@@ -82,6 +82,7 @@ pub(crate) fn kotlin_cfg<'db>(
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     nothing_calls: &FxHashSet<ExprId<'db>>,
+    names_unknown_label: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cfg<'db> {
     let constants = Default::default();
     let exhaustive = Default::default();
@@ -91,6 +92,7 @@ pub(crate) fn kotlin_cfg<'db>(
         called_in_place,
         nonlocal_loop_jumps,
         nothing_calls,
+        names_unknown_label,
         finallys: Vec::new(),
     });
     build_body(builder)
@@ -248,6 +250,9 @@ struct KotlinFlow<'a, 'db> {
     nonlocal_loop_jumps: &'a dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     /// Calls whose inferred return type is non-null Nothing.
     nothing_calls: &'a FxHashSet<ExprId<'db>>,
+    /// Whether the `break` or `continue` names a label nothing around it
+    /// has. Its `label` is `None`, as an unlabeled jump's is.
+    names_unknown_label: &'a dyn Fn(ExprId<'db>) -> bool,
 }
 
 /// The copy of a `finally` that runs when its `try` completes normally.

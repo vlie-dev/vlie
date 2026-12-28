@@ -7,13 +7,13 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use anyhow::Result;
 use serde_json::json;
 
+use crate::executable::write_executable;
 use crate::support::{
     prepend_path, release_workflows, repo_root, sha256_hex, tools_dir, workflow_jobs, write_tar_gz,
 };
@@ -124,7 +124,7 @@ fn release_acceptance_maven_model_cache_retries_using_the_mirror() -> Result<()>
     let captured = root.join("captured-settings.xml");
 
     let mvn = bin.join("mvn");
-    fs::write(
+    write_executable(
         &mvn,
         format!(
             r#"#!/bin/sh
@@ -151,7 +151,6 @@ exit 0
             captured = captured.display(),
         ),
     )?;
-    fs::set_permissions(&mvn, fs::Permissions::from_mode(0o755))?;
 
     let out = Command::new(crate::xtask())
         .args(["editor-test", "prepare-e2e", "--model-project"])
@@ -215,8 +214,7 @@ esac"#,
     ];
     for (name, body) in stubs {
         let stub = root.join(name);
-        fs::write(&stub, format!("#!/bin/sh\n{body}\n"))?;
-        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755))?;
+        write_executable(&stub, format!("#!/bin/sh\n{body}\n"))?;
     }
     let result = Command::new("bash")
         .arg(tools_dir()?.join("verify-server-pair.sh"))
@@ -279,20 +277,20 @@ esac"#,
     ];
     for (name, body) in stubs {
         let stub = root.join(name);
-        fs::write(&stub, format!("#!/bin/sh\n{body}\n"))?;
-        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755))?;
+        write_executable(&stub, format!("#!/bin/sh\n{body}\n"))?;
     }
     let verifier = root.join("verify-macos-release.sh");
     fs::copy(tools_dir()?.join("verify-macos-release.sh"), &verifier)?;
     let pair_check = root.join("verify-server-pair.sh");
-    fs::copy(tools_dir()?.join("verify-server-pair.sh"), &pair_check)?;
-    fs::set_permissions(&pair_check, fs::Permissions::from_mode(0o755))?;
+    write_executable(
+        &pair_check,
+        fs::read(tools_dir()?.join("verify-server-pair.sh"))?,
+    )?;
     let smoke = root.join("release-smoke.sh");
-    fs::write(
+    write_executable(
         &smoke,
         "#!/bin/sh\ntest -x \"$1\" && test \"${STUB_FAIL:-}\" != smoke\n",
     )?;
-    fs::set_permissions(&smoke, fs::Permissions::from_mode(0o755))?;
 
     let archive = root.join("vlie-1.2.3-darwin-arm64.tar.gz");
     let vlie_body = format!("#!/bin/sh\n{binary}\n");
@@ -569,7 +567,7 @@ impl VerifyReleaseFixture {
         fs::write(assets.join("SHA256SUMS"), sums)?;
 
         let gh = bin.join("gh");
-        fs::write(
+        write_executable(
             &gh,
             r#"#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
@@ -583,7 +581,6 @@ fi
 if [ -n "${GH_FAIL_ON:-}" ] && [[ "$3" == *"$GH_FAIL_ON"* ]]; then exit 1; fi
 "#,
         )?;
-        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755))?;
 
         Ok(Self {
             _tmp: tmp,
@@ -733,8 +730,7 @@ fn run_coc_publish(
     let dir = tempfile::tempdir()?;
     let root = dir.path();
     let npm = root.join("npm");
-    fs::write(&npm, NPM_STUB)?;
-    fs::set_permissions(&npm, fs::Permissions::from_mode(0o755))?;
+    write_executable(&npm, NPM_STUB)?;
     let tarball = root.join("coc-vlie.tgz");
     fs::write(&tarball, b"tested")?;
     if let Some(bytes) = served {

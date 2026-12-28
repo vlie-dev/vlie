@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! K07004 `KInaccessibleOuterClassReceiver` (SPC-1580, REQ-5904): a bare name
+//! inside a nested class that isn't `inner`, which only an instance of a
+//! class around it has.
+//!
+//! The rule reads the names each lowered body resolves, and what inference
+//! found out about the receivers of the lambdas around them. A name that
+//! anything known or unknown could bind nearer is no finding.
+
+use rowan::TextRange;
+use rustc_hash::FxHashSet;
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
+use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, ScopeIdx};
+use vlie_resolve::{Namespace, ResolvedName};
+use vlie_salsa::{Db, TypeId};
+use vlie_types::TypeKind;
+
+use crate::hir::HirFileCheck;
+use crate::semantic::SemanticContext;
+
+/// The check that reports K07004 on each bare name that needs an instance of
+/// an outer class.
+pub struct InaccessibleOuterClassReceiver;
+
+impl HirFileCheck for InaccessibleOuterClassReceiver {
+    fn name(&self) -> &'static str {
+        "KotlinInaccessibleOuterClassReceiver"
+    }
+
+    fn kinds(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::KInaccessibleOuterClassReceiver]
+    }
+
+    fn check<'db>(&self, cx: &SemanticContext<'db>, out: &mut Vec<Diagnostic>) {
+        // A property's value can be lowered in more than one body.
+        let mut reported = FxHashSet::default();
+        for func in cx.functions() {
+            check_outer_names(cx, func, &mut reported, out);
+        }
+    }
+}
+
+/// Report the bare names of `func` that only an instance of a class around it
+/// has, with no instance of that class to read them from.
+fn check_outer_names<'db>(
+    cx: &SemanticContext<'db>,
+    func: FunctionLoc<'db>,
+    reported: &mut FxHashSet<TextRange>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let db = cx.db();
+    let enclosing = vlie_resolve::enclosing_type_ids(db, func);
+    // The innermost class that holds no instance of the class around it.
+    let Some(boundary) = enclosing
+        .iter()
+        .position(|&class| !cx.type_decl(class).is_inner_class(db))
+    else {
+        return;
+    };
+    let (nested, outer) = enclosing.split_at(boundary + 1);
+    if outer.is_empty() {
+        return;
+    }
+    let body = vlie_hir::function_body(db, func);
+    for (expr, node) in body.body.exprs.iter() {
+        let name = match node {
+            Expr::Path(path) if path.segments.len() == 1 => &path.segments[0],
+            Expr::Call {
+                receiver: None,
+                method_name,
+                ..
+            } => method_name,
+            _ => continue,
+        };
+        let Some(range) = name_range(cx, &body, expr, name) else {
+            continue;
+        };
+        let scope = body
+            .scopes
+            .expr_scopes
+            .get(&expr)
+            .copied()
+            .unwrap_or(body.scopes.root);
+        let Some(owner) = inaccessible_owner(cx, func, &body, scope, name, nested, outer) else {
+            continue;
+        };
+        if reported.insert(range) {
+            let simple_name = |class: TypeId<'db>| {
+                let path = class.fqn(db).class_path;
+                path.last().map(|name| SmolStr::new(name.as_str()))
+            };
+            let (Some(outer_name), Some(nested_name)) =
+                (simple_name(owner), simple_name(nested[boundary]))
+            else {
+                continue;
+            };
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::KInaccessibleOuterClassReceiver,
+                range,
+                [outer_name, nested_name],
+            ));
+        }
+    }
+}
+
+/// The class of `outer` whose instance alone has the member `name` reads at
+/// `scope`. `None` when the name binds to anything the body can reach, and
+/// when a receiver or a supertype that could have the name isn't known.
+fn inaccessible_owner<'db>(
+    cx: &SemanticContext<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &SmolStr,
+    nested: &[TypeId<'db>],
+    outer: &[TypeId<'db>],
+) -> Option<TypeId<'db>> {
+    let db = cx.db();
+    let file = func.file(db);
+    let imports = cx.import_map();
+    let resolved = vlie_resolve::resolve_name_in_body(
+        db,
+        &imports,
+        func,
+        body,
+        scope,
+        name,
+        Namespace::Value,
+        &vlie_infer::InferredFacts,
+    );
+    let instance_member = |found: &ResolvedName<'db>| match *found {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => is_instance_member(cx, owner, member_index),
+        _ => false,
+    };
+    if resolved.is_empty() || !resolved.iter().all(instance_member) {
+        return None;
+    }
+    let has_member = |class: TypeId<'db>| {
+        !vlie_resolve::members_over_type_closure(db, class, name, file).is_empty()
+    };
+    // Every object is its own instance.
+    let holder = outer.iter().copied().find(|&class| has_member(class))?;
+    let is_object = |class: TypeId<'db>| {
+        matches!(
+            cx.type_decl(class).kind(db),
+            DeclKind::Object | DeclKind::CompanionObject
+        )
+    };
+    if is_object(holder)
+        || nested
+            .iter()
+            .any(|&class| cx.type_decl(class).kind(db) == DeclKind::CompanionObject)
+    {
+        return None;
+    }
+    let reachable = nested
+        .iter()
+        .any(|&class| has_member(class) || !vlie_infer::supertypes_resolved(db, cx.view(), class))
+        || outer
+            .iter()
+            .filter_map(|&class| vlie_def::companion_type_id(db, class))
+            .any(has_member)
+        || !vlie_resolve::resolve_name_in_class(db, &imports, file, &[], name, Namespace::Value)
+            .is_empty();
+    if reachable || in_lambda_of_unknown_call(db, func, body, scope) {
+        return None;
+    }
+    // A function literal's receiver, as `with(outer) { name }` gives one, and
+    // an extension's. One that is no class type can still have the member.
+    let received = vlie_infer::implicit_receivers_at(db, func, scope)
+        .into_iter()
+        .any(|receiver| match receiver.kind(db) {
+            TypeKind::Applied { base, .. } => has_member(*base),
+            _ => true,
+        });
+    (!received).then_some(holder)
+}
+
+/// Whether the member of `owner` at `member_index` is read from an instance.
+fn is_instance_member<'db>(
+    cx: &SemanticContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    let decl = cx.type_decl(owner);
+    decl.members(cx.db())
+        .iter()
+        .find(|member| member.member_index == member_index)
+        .is_some_and(|member| {
+            matches!(
+                member.kind,
+                MemberDeclKind::Method { .. } | MemberDeclKind::Property { .. }
+            ) && !member.modifiers.contains(Modifiers::STATIC)
+                && !member.modifiers.contains(Modifiers::CONST)
+                && !member.modifiers.contains(Modifiers::COMPANION)
+        })
+}
+
+/// Whether `scope` is in a function literal passed to a call that resolves to
+/// nothing, which could give the literal any receiver.
+fn in_lambda_of_unknown_call<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+) -> bool {
+    if body.scopes.lambda_scopes(scope).next().is_none() {
+        return false;
+    }
+    let inferred = vlie_infer::inference(db, func);
+    body.body.exprs.iter().any(|(call, expr)| {
+        let Expr::Call { args, .. } = expr else {
+            return false;
+        };
+        inferred.call_resolutions.get(call).is_none()
+            && args.iter().any(|&arg| {
+                matches!(&body.body.exprs[arg], Expr::Lambda { body: inner, .. }
+                    if body
+                        .scopes
+                        .expr_scopes
+                        .get(inner)
+                        .is_some_and(|&inner| body.scopes.encloses(inner, scope)))
+            })
+    })
+}
+
+/// The range of `name` where `expr` writes it. `None` for a read lowering
+/// makes up, which the source doesn't write.
+fn name_range<'db>(
+    cx: &SemanticContext<'db>,
+    body: &BodyWithSourceMap<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+) -> Option<TextRange> {
+    let ptr = body.source_map.expr_map_back.get(expr)?.as_ref()?;
+    if ptr.kind == SyntaxKind::STRING_REF {
+        return Some(ptr.range);
+    }
+    // A node holds the trivia before its first token.
+    let written = ptr
+        .to_node(&cx.cst_root())?
+        .descendants_with_tokens()
+        .filter_map(|child| child.into_token())
+        .find(|token| !token.kind().is_trivia())?;
+    (written.kind() == SyntaxKind::IDENT && vlie_parser::identifier_name(written.text()) == name)
+        .then(|| written.text_range())
+}

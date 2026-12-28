@@ -82,12 +82,13 @@ The non-local jump check MUST NOT run on a Java file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/10-type-inference/CannotInferLocalVariableType_self_reference.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_declared_in_fallthrough_group_negative.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_field_named_before_switch_block_local_negative.java]
+  tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_field_named_before_switch_block_local_negative.java,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorKeepsBindingChecks.kt]
 
 The per-binding flow diagnostics (`J21001`, `K21001`, `J21002`,
 `J21005`, `J21006`, `K21002`, `J21003` and `J21007`) MUST be reported
@@ -97,17 +98,21 @@ even when the body contains an `Expr::Missing` node elsewhere.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
-  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java]
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java,
+  tests/diagnostics/kotlin/19-control-flow-jumps/SyntaxErrorSilencesReturnInItsBodyOnly.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/SyntaxErrorSilencesItsBodyOnly.kt]
 
 When a function body contains an `Expr::Missing` node, the flow analysis
 MUST NOT report the reachability or completion diagnostics `J20001`,
-`K20003`, `J20003`, `K20001`, `J20006`, `J20007` or `J22001` for that
-body.
+`K20003`, `J20003`, `K20001`, `J20006`, `J20007` or `J22001`, the
+liveness diagnostics `J50002`, `J50003` or `K29001` to `K29004`, or
+`K19009` for a `return` in a lambda, for that body.
 
 ## REQ-2724
 

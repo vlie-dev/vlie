@@ -95,6 +95,16 @@ pub(super) struct TryState<'a, 'db> {
     conts: Vec<Option<BasicBlockId<'db>>>,
 }
 
+/// Where a `break` or `continue` to `frame` goes, and the `finally` depth
+/// there. One with no frame, outside a loop or to a label nothing has, is an
+/// error of its own and goes nowhere: the body doesn't complete through it.
+fn jump_to<'db>(frame: Option<(BasicBlockId<'db>, usize)>) -> (Terminator<'db>, usize) {
+    match frame {
+        Some((target, depth)) => (Terminator::Goto(target), depth),
+        None => (Terminator::Unreachable, 0),
+    }
+}
+
 impl<'a, 'db> CfgBuilder<'a, 'db> {
     pub(super) fn lower_jump(&mut self, jump: Jump<'db>) {
         let Some(block) = self.current else {
@@ -113,17 +123,12 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.current = self.after_jump(block);
                 return;
             }
-            Jump::Break(label) => {
-                let (target, depth) = self.break_frame(label).unwrap_or((self.exit, 0));
-                (Terminator::Goto(target), depth)
-            }
-            Jump::Continue(label) => {
-                let (target, depth) = self
-                    .loop_frame(label)
-                    .map(|f| (f.continue_target, f.finally_depth))
-                    .unwrap_or((self.exit, 0));
-                (Terminator::Goto(target), depth)
-            }
+            Jump::Nowhere => jump_to(None),
+            Jump::Break(label) => jump_to(self.break_frame(label)),
+            Jump::Continue(label) => jump_to(
+                self.loop_frame(label)
+                    .map(|f| (f.continue_target, f.finally_depth)),
+            ),
         };
         if self.finally_stack.len() > target_depth {
             self.route_through_finally(Box::new(FinallyRoute {

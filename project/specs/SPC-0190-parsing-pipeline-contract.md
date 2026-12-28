@@ -89,6 +89,10 @@ pub struct Parse<T: AstNode> {
 | `Full` | Expands every declaration and body into CST nodes                                                                                                                                                                                                                      | `full_cst`, `syntax_check_diagnostics`, `syntax_diagnostics`, HIR lowering, formatting, open-file IDE features |
 | `Diet` | Parses declarations in full; wraps skipped method, constructor, initializer, non-inline Kotlin function, non-`const` Kotlin property initializer, and accessor/delegate bodies in flat composite `BLOCK_STUB` or `EXPRESSION_BODY_STUB` nodes holding their raw tokens | `diet_cst`, `expanded_cst`, `parser_diagnostics`, `ItemTree` (`vlie-def`), cross-file indexing                 |
 
+A Kotlin expression stub ends where the full parser ends the expression.
+An unclosed `(` or `[` in one ends at the declaration it runs into, so
+the declarations after it stay in the diet tree.
+
 In `Diet` mode, Kotlin `inline fun` bodies remain parsed in full, as do
 Java `static final` field initializers, Kotlin `const val` initializers
 (a non-`const` property initializer is stubbed), annotation arguments,

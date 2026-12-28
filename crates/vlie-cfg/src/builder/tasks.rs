@@ -112,6 +112,8 @@ pub(super) enum Jump<'db> {
     Continue(Option<LabelId>),
     /// An inline lambda jumps to a loop in a different graph.
     ExternalLoop(ExprId<'db>),
+    /// A `break` or `continue` to a label nothing around it has.
+    Nowhere,
 }
 
 #[derive(Clone, Copy)]
@@ -334,6 +336,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             called_in_place: flow.called_in_place,
             nonlocal_loop_jumps: flow.nonlocal_loop_jumps,
             nothing_calls: flow.nothing_calls,
+            names_unknown_label: flow.names_unknown_label,
         });
         // A local declared outside the lambda keeps how its declaration
         // assigned it, so assignment in the lambda can distinguish that case.

@@ -264,7 +264,7 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
             let m = p.start();
             p.with_disabled_newlines(|p| {
                 p.bump(); // (
-                if parse_expr(p).is_none() {
+                if parse_enclosed_expr(p).is_none() {
                     let em = p.start();
                     p.error_diagnostic(DiagnosticKind::KEmptyParenthesizedExpression);
                     em.complete(p, SyntaxKind::ERROR);
@@ -281,21 +281,17 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
                 let saved = p.context_error_code;
                 p.context_error_code = Some(DiagnosticKind::KUnexpectedInCollectionLiteral);
                 if !p.at(SyntaxKind::R_BRACKET) {
-                    if parse_expr(p).is_none() {
+                    if parse_enclosed_expr(p).is_none() {
                         p.error_diagnostic(DiagnosticKind::KUnexpectedInCollectionLiteral);
-                        while !p.at(SyntaxKind::R_BRACKET) && !p.at_end() {
-                            p.bump();
-                        }
+                        skip_to_literal_end(p);
                     } else {
                         while p.eat(SyntaxKind::COMMA) {
                             if p.at(SyntaxKind::R_BRACKET) {
                                 break; // trailing comma
                             }
-                            if parse_expr(p).is_none() {
+                            if parse_enclosed_expr(p).is_none() {
                                 p.error_diagnostic(DiagnosticKind::KUnexpectedInCollectionLiteral);
-                                while !p.at(SyntaxKind::R_BRACKET) && !p.at_end() {
-                                    p.bump();
-                                }
+                                skip_to_literal_end(p);
                                 break;
                             }
                         }
@@ -313,22 +309,27 @@ pub(crate) fn parse_primary(p: &mut Parser) -> Option<CompletedMarker> {
             let m = p.start();
             p.bump(); // if
             // condition
-            if p.at(SyntaxKind::L_PAREN) {
+            let closed = if p.at(SyntaxKind::L_PAREN) {
                 p.with_disabled_newlines(|p| {
                     p.bump();
-                    parse_expr(p);
-                    p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
-                });
+                    parse_enclosed_expr(p);
+                    p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen)
+                })
             } else {
                 p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
-            }
+                true
+            };
+            // The declaration that an unclosed condition runs into is no branch.
+            let interrupted =
+                !closed && crate::parser::kotlin::statements::declaration_on_new_line(p).is_some();
             // then branch (may be empty).
             // `;` is the then-body ONLY when `else` immediately follows (e.g. `if (x) ; else y`).
             // For `if (cond);` with no else, `;` is a block-level separator — leave it for
             // parse_statements. PSI: THEN(<empty list>), SEMICOLON as sibling of IF in BLOCK.
             let semicolon_then_body =
                 p.at(SyntaxKind::SEMICOLON) && p.nth(1) == SyntaxKind::KT_ELSE_KW;
-            if !p.at(SyntaxKind::KT_ELSE_KW)
+            if !interrupted
+                && !p.at(SyntaxKind::KT_ELSE_KW)
                 && !p.at_end()
                 && !p.at(SyntaxKind::R_BRACE)
                 && (semicolon_then_body || !p.at(SyntaxKind::SEMICOLON))
@@ -511,6 +512,15 @@ pub(crate) fn parse_anon_fun_rest(p: &mut Parser<'_>) -> bool {
         parse_required_expr(p);
     }
     has_name
+}
+
+/// Skip the tokens of a collection literal that are no element, up to its `]`
+/// or to the declaration that shows the `]` is missing.
+fn skip_to_literal_end(p: &mut Parser) {
+    p.skip_to_recovery_point(|p| {
+        p.at(SyntaxKind::R_BRACKET)
+            || crate::parser::kotlin::statements::declaration_on_new_line(p).is_some()
+    });
 }
 
 #[cfg(test)]

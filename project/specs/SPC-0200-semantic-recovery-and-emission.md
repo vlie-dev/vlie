@@ -106,7 +106,7 @@ rather than per source file.
 
 ## Behaviour
 
-### Parse-failure gating (Java vs. Kotlin)
+### Analysis past a syntax error
 
 The per-file availability caps in `SPC-0240` select syntax-only
 composition for saturated parse errors or a slow parse. The following
@@ -114,32 +114,31 @@ rules apply to the stages that remain available.
 
 - **Regions with syntax errors**: Unparsed expression regions lower to
   `Expr::Missing`, whose `TypeKind::Error` absorbs downstream type
-  checks (`REQ-8409`). In `vlie-cfg/src/flow_diagnostics.rs`, a body
-  containing `Expr::Missing` (`!clean_parse`) skips reachability,
-  completion and liveness diagnostics (`REQ-2723`) while running
-  definite assignment and finality checks (`REQ-2722`).
-- **Java files**: No pipeline stage hides another stage's findings;
-  `process_diagnostics` does **not** apply a file-wide parse-failure
-  filter to Java files (`has_syntax_errors` is always `false` for Java),
-  matching `javac --should-stop=ifError=FLOW`, so Java's `REQ-2722`
-  per-binding flow diagnostics survive end-to-end through
-  `all_diagnostics`. Cascading syntax errors are pruned by
+  checks (`REQ-8409`). In `vlie-cfg` flow analysis, a body containing
+  `Expr::Missing` (`!clean_parse`) skips reachability, completion and
+  liveness diagnostics and the Kotlin `K19009` check of a `return` in a
+  lambda (`REQ-2723`) while running definite assignment and finality
+  checks (`REQ-2722`).
+- **Java and Kotlin files**: No pipeline stage hides another stage's
+  findings, and `process_diagnostics` has no parse-failure filter
+  (`REQ-1209`). A syntax error in one body leaves the diagnostics of
+  every other body and declaration in the file in place, and the
+  per-binding flow diagnostics of `REQ-2722` survive through
+  `all_diagnostics` even in the body that holds the error. This matches
+  `javac --should-stop=ifError=FLOW` and kotlinc, which analyzes the
+  recovered tree.
+- **Java syntax errors**: Cascading syntax errors are pruned by
   `drop_syntax_errors_javac_drops` (`REQ-9787`), and `finish` keeps at
   most one `Error` per `Diagnostic::reported_at` offset, earliest stage
   winning (`REQ-1272`).
-- **Kotlin files**: `process_diagnostics`
-  (`crates/vlie-analysis/src/lib.rs`) sets `has_syntax_errors` when a
-  syntax diagnostic's default severity is `Error` (a warning such as
-  `K12012` or `K19008` does not) and drops control-flow diagnostics
-  (`KNoReturnInFunctionWithBlockBody`, `KReturnNotAllowed`,
-  `KUninitializedVariable`, `KValReassignment`, `K29001`–`K29004`) plus
-  recovery-sensitive resolution and receiver diagnostics
-  (`KUnresolvedTypeRef`, `KInvisibleReference`, `KInvisibleSetter`,
-  `KNoThis`, `KSuperNotAvailable`, `KAmbiguousSuper`,
-  `KInaccessibleOuterClassReceiver`, and shared codes) whenever an
-  error-severity syntax diagnostic is present in the file (`REQ-1209`),
-  which also drops `KUninitializedVariable` and `KValReassignment`
-  despite per-body `REQ-2722` emission.
+- **Kotlin recovery**: A diagnostic that recovery could cause is absent
+  at its cause, and no later stage filters it. The parser puts what it
+  skips in `ERROR` nodes, which lower to `TypeRef::Error` or
+  `Expr::Missing` and which no name resolution reads, and it ends an
+  unclosed list before the next declaration (`SPC-0440`). The receiver
+  checks skip a `super.` with no member (`SPC-1580`). The flow checks
+  that depend on every path or every read skip a body with an
+  `Expr::Missing` (`REQ-2723`).
 
 ### Diagnostic emission and stage responsibilities
 
@@ -234,10 +233,11 @@ rules apply to the stages that remain available.
   literal checks of `SPC-1932`, `builtin_hir_file_checks` holds the
   file-level `HirFileCheck`s that read inference results (type-dependent
   version gates, synthetic names, `this` escape, anonymous-class
-  constructors, early construction-context uses, and local annotation
-  values, and Kotlin unused imports), and `hir_diagnostics` also
-  forwards lowering diagnostics from `BodySourceMap::diagnostics` (such
-  as `JInternalLimit` / `KInternalLimit`). Structural HIR validation
+  constructors, early construction-context uses, local annotation
+  values, Kotlin unused imports, and Kotlin outer-class receivers), and
+  `hir_diagnostics` also forwards lowering diagnostics from
+  `BodySourceMap::diagnostics` (such as `JInternalLimit` /
+  `KInternalLimit`). Structural HIR validation
   (`vlie_hir::validate_body`) runs in `vlie-corpus`.
 - **Post-processing in `all_diagnostics`**:
 
@@ -249,8 +249,7 @@ rules apply to the stages that remain available.
    version-gate diagnostics, and deduplicates `J06010` source-path
    misses across earlier files of the compilation eligible for full
    semantic analysis (`SPC-0240`).
-4. For Kotlin: applies the `has_syntax_errors` filter.
-5. When `ClasspathCompleteness` marks a file or compilation view
+4. When `ClasspathCompleteness` marks a file or compilation view
    incomplete, suppresses unresolved-symbol and missing-import-target
    diagnostics on that view while keeping complete sibling compilation
    views of the same file active. This applies to catch-all files,
@@ -259,15 +258,15 @@ rules apply to the stages that remain available.
    incomplete (`SPC-0150`). Compilation-level configuration advisories
    explain classpath incompleteness and absent platform libraries
    (SPC-1833, REQ-7514).
-6. When `DefaultBuild` marks a file outside the default build, retains
+5. When `DefaultBuild` marks a file outside the default build, retains
    warnings and drops `Error` diagnostics (`REQ-9760`).
-7. In `finish`: filters by `vlie_salsa::check_enabled`, applies
+6. In `finish`: filters by `vlie_salsa::check_enabled`, applies
    file-local source suppressions via `suppression::suppressions`, and
    enforces Java's one-`Error`-per-`reported_at` rule (`REQ-1272`).
-8. `StageFailures::finish` appends internal errors for recovered panics
+7. `StageFailures::finish` appends internal errors for recovered panics
    and stably sorts the combined findings by `(range.start, range.end)`
    (`REQ-9893`). There is no per-file count cap (`REQ-1273`).
-9. Consumers apply `DiagnosticsConfig::resolve_severity_in` with the
+8. Consumers apply `DiagnosticsConfig::resolve_severity_in` with the
    file’s source origin (`SPC-0250`) to the reports from the analysis
    driver. The driver calls `compute_file_diagnostics` at the current
    availability level (`SPC-0240`).

@@ -7,9 +7,10 @@
 //! inferred type or a body's call and name resolutions belongs to the HIR
 //! tier (`crates/vlie-analysis/src/hir`), so a body's inference result
 //! doesn't reach `semantic_diagnostics`. This test reads the sources of the
-//! semantic tier and fails on a line that names `inference`, `infer_body` or
-//! `expr_type`, the entry points to an inference result, as a call, an
-//! import (aliased or on a line of its own), or a function value.
+//! semantic tier and fails on a line that names `inference`, `infer_body`,
+//! `expr_type` or `implicit_receivers_at`, the entry points to an inference
+//! result, as a call, an import (aliased or on a line of its own), or a
+//! function value.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,7 +28,12 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The entry points to an inference result.
-const ENTRY_POINTS: [&str; 3] = ["inference", "infer_body", "expr_type"];
+const ENTRY_POINTS: [&str; 4] = [
+    "inference",
+    "infer_body",
+    "expr_type",
+    "implicit_receivers_at",
+];
 
 /// Whether a line of Rust source, its `//` comment dropped, names one of the
 /// [`ENTRY_POINTS`] as an identifier of its own. A method `x.inference()` and
@@ -55,6 +61,7 @@ fn the_matcher_reads_every_call_path_and_import() {
         "use vlie_infer::{inference, member_parameters};",
         "pub use vlie_infer::infer_body;",
         "let r = vlie_infer::expr_type(db, func, expr);",
+        "let r = vlie_infer::implicit_receivers_at(db, func, scope);",
         "let f = vlie_infer::inference;",
         "    inference as inferred,",
         "    infer_body,",

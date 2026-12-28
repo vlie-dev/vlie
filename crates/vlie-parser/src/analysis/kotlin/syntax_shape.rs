@@ -31,7 +31,7 @@ fn assignment_lhs(node: &SyntaxNode) -> Option<SyntaxNode> {
 }
 
 /// K01064 — `super` used as a value rather than as the receiver of a member
-/// access.
+/// access. A `super.` that names no member is such a value.
 pub(super) struct SuperIsNotAnExpression;
 
 impl SyntaxCheck for SuperIsNotAnExpression {
@@ -72,9 +72,11 @@ impl SyntaxCheck for SuperIsNotAnExpression {
                     SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
                 )
             })
-            .and_then(|p| p.children().next())
-            .as_ref()
-            == Some(node);
+            .is_some_and(|access| {
+                let mut parts = access.children();
+                parts.next().as_ref() == Some(node)
+                    && parts.any(|part| part.kind() != SyntaxKind::ERROR)
+            });
         if !ok {
             out.push(Diagnostic::new(
                 DiagnosticKind::KSuperIsNotAnExpression,

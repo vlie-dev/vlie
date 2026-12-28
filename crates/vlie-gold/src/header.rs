@@ -445,6 +445,9 @@ fn parse_options(
         // `-Xuse-fir-experimental-checkers` those only its experimental
         // checkers report, and `-Xjsr305`/`-Xjspecify-annotations`/
         // `-Xnullability-annotations` set Java nullability annotation modes.
+        // `-Xreport-all-warnings` makes kotlinc print the warnings of a file
+        // with an error too, as Vlie always does, so the verdict of such a
+        // fixture can hold them.
         if let Some(features) = language_features.as_deref_mut()
             && vlie_common::is_kotlin_fixture_option(word)
         {

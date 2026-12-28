@@ -2,7 +2,8 @@
 fun f(vararg x: T...) {}
 
 ## Diagnostics
-  (count: 1)
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'T' in type position. Import the type, add the dependency, or correct the name.  1:17..1:18    "T"
 K01027    KUnexpectedInParameterList           This token is not valid in a parameter list. Parameters take the form 'name: Type' or 'modifier name: Type = default'.  1:18..1:18    ""
 
 ## Lexer

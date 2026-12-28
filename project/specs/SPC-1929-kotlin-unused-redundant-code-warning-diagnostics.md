@@ -2,7 +2,7 @@
 id: SPC-1929
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-3427,
@@ -223,7 +223,10 @@ fixture's warnings match those kotlinc `-Wextra` reports on it.
 | `K29003` | `value-operator`                 | A `var` whose `plusAssign` takes no operand of the right type, so `+=` assigns the result of `plus`, and nothing reads it after.                                                                                                                                                       |
 | `K29003` | `lambda-write-of-unread-local`   | A lambda's assignment of a local no expression reads, which also reports `K29002` on the local.                                                                                                                                                                                        |
 | `K29001` | `call-before-declaration`        | A local initialized by a call to the function its name shadows from the next statement on, and nothing reads after.                                                                                                                                                                    |
-| `K29001` | `recovery-in-file`               | A file with a syntax error in one function reports nothing in a sibling function.                                                                                                                                                                                                      |
+| `K29001` | `recovery-in-body`               | A syntax error in one function silences that function alone. A sibling function reports.                                                                                                                                                                                               |
+| `K29002` | `recovery-in-body`               | The never-read `var` of a body with a syntax error reports nothing. The same `var` in a sibling function reports.                                                                                                                                                                      |
+| `K29003` | `recovery-in-body`               | The overwritten assignment of a body with a syntax error reports nothing. The same assignment in a sibling function reports.                                                                                                                                                           |
+| `K29004` | `recovery-in-body`               | The overwritten initializer of a body with a syntax error reports nothing. The same initializer in a sibling function reports.                                                                                                                                                         |
 | `K29001` | `unicode-name-range`             | The name of a local after a supplementary character, and a non-ASCII name, each mark their name's range.                                                                                                                                                                               |
 | `K29004` | `overwritten-before-read`        | an initializer both branches of an `if` overwrite, and one a plain assignment overwrites before an increment reads it                                                                                                                                                                  |
 | `K29004` | `try-body-overwrite`             | An initializer overwritten in a `try` whose `finally` reads nothing.                                                                                                                                                                                                                   |
@@ -239,11 +242,9 @@ fixture's warnings match those kotlinc `-Wextra` reports on it.
 ## Failure paths
 
 - A body holding an `Expr::Missing` reports no theme-29 code, because
-  recovery can drop the read that keeps a value live (`REQ-2723`).
-  Kotlin also drops these findings throughout a file with any
-  error-severity syntax diagnostic, since recovery can lose references
-  across bodies (`SPC-0200`). Java keeps findings from other bodies
-  under its independent reporting policy (`SPC-1850`).
+  recovery can drop the read that keeps a value live (`REQ-2723`). The
+  other bodies of the file keep their findings (`SPC-0200`), as Java's
+  do (`SPC-1850`).
 - A declaration in a dead block is never a candidate, including locals
   in dead `when` arms. Kotlinc can report `UNUSED_VARIABLE` there.
 - Captured values are kept live for dead-store analysis. A captured
