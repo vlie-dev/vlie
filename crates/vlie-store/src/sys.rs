@@ -271,3 +271,46 @@ impl Guard {
             .is_some_and(|end| self.file.metadata().is_ok_and(|m| m.len() >= end as u64))
     }
 }
+
+#[cfg(all(test, unix))]
+mod tests {
+    #![expect(
+        clippy::unwrap_used,
+        reason = "test code: a failed unwrap fails the test"
+    )]
+
+    use crate::Store;
+
+    /// REQ-8632: opening a cursor reads the table's record from the B-tree, so
+    /// pages lost there must abort the read. A zero page substituted under
+    /// LMDB gives it root page 0, on which it aborts the process.
+    #[test]
+    fn a_cursor_opened_over_lost_pages_never_substitutes_a_zero_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::shared(dir.path()).unwrap();
+        let data = std::fs::OpenOptions::new()
+            .write(true)
+            .open(store.path().join("data.mdb"))
+            .unwrap();
+        let len = data.metadata().unwrap().len();
+        assert_ne!(store.guard.mapping(store.env).len, 0);
+
+        let result = store.read(|txn| {
+            data.set_len(0).unwrap();
+            store.checkouts(txn)
+        });
+
+        assert!(result.is_err());
+        assert!(store.is_corrupt());
+        // `mapping` reads the meta page outside any guard, so give the file
+        // its length back first. A substituted page stays substituted.
+        data.set_len(len).unwrap();
+        // A substituted page splits the data file's mapping, so no region of
+        // the map's full length is left to find.
+        assert_ne!(
+            store.guard.mapping(store.env).len,
+            0,
+            "a zero page replaced part of the map under LMDB"
+        );
+    }
+}
