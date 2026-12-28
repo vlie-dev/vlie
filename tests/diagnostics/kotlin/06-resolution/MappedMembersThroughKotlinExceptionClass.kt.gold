@@ -1,0 +1,29 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f6a8d9ed6c461c0e UNRESOLVED_REFERENCE@10:31 INITIALIZER_TYPE_MISMATCH@20:20 UNRESOLVED_REFERENCE@21:18
+// A mapped type's properties are inherited through source classes:
+// a bare `message` reads `Throwable.message` in `Sub` and in `Direct`.
+open class Failure(val code: Int) : RuntimeException("x")
+
+class Sub : Failure(1) {
+    fun text(): String = "$message"
+    fun own(): String? = message
+    fun origin(): Throwable? = cause
+    fun missing(): String = "$nothing" //~ K06004
+}
+
+class Direct : RuntimeException("x") {
+    fun text(): String = "$message"
+}
+
+fun read(e: Sub) {
+    val message: String? = e.message
+    val cause: Throwable? = e.cause
+    val wrong: Int = e.message //~ K08001
+    val none = e.nothing //~ K06004
+}
+
+## Diagnostics
+  (count: 3)
+K06004    KUnresolvedReference                 Unresolved reference 'nothing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:31..10:38  "nothing"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String?'. Convert the value, or change the declared type.  20:22..20:31  "e.message"
+K06004    KUnresolvedReference                 Unresolved reference 'nothing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  21:16..21:25  "e.nothing"

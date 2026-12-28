@@ -159,6 +159,49 @@ pub fn direct_supertypes_in<'db>(
     supertypes
 }
 
+/// The Kotlin class that the class `java` is as well to `view`'s reader when
+/// that is Kotlin and `java` is a mapped type it reads by its members: a
+/// `java.util.List` is a `MutableList`. `None` when no library declares it.
+/// `java.lang.Object` has none, since every type is an `Any`.
+pub fn kotlin_side<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    java: vlie_salsa::TypeId<'db>,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let fqn = java.fqn_ref(db);
+    if view.source_view() != SourceView::Declared || !fqn.package.starts_with("java.") {
+        return None;
+    }
+    let dotted = format!("{}.{}", fqn.package, fqn.class_path.join("."));
+    if dotted == "java.lang.Object" {
+        return None;
+    }
+    let mapped = vlie_def::kotlin_inherited_name(&dotted)?;
+    mapped_kotlin_class(db, view, mapped, |package, name| {
+        vlie_def::resolve_type_id_in_view(db, view, package, name)
+    })
+}
+
+/// The class the dotted Kotlin name `mapped` of a mapped type names, `top`
+/// giving the top-level class of a package and a simple name:
+/// `kotlin.collections.MutableMap.MutableEntry` is the class `MutableEntry`
+/// nested in the `MutableMap` that `top` gives.
+pub fn mapped_kotlin_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    mapped: &str,
+    top: impl FnOnce(&str, &str) -> Option<TypeId<'db>>,
+) -> Option<TypeId<'db>> {
+    // The package is the leading lowercase segments.
+    let start = mapped.find(|c: char| c.is_ascii_uppercase())?;
+    let package = mapped[..start].trim_end_matches('.');
+    let mut classes = mapped[start..].split('.');
+    let outer = top(package, classes.next()?)?;
+    classes.try_fold(outer, |class, name| {
+        vlie_def::declared_nested_type_id_in(db, view, class, name)
+    })
+}
+
 /// How often a cycle of clauses is iterated before it counts as one that
 /// settles on no answer.
 const MAX_CLAUSE_ITERATIONS: u32 = 16;

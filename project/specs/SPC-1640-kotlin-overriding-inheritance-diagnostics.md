@@ -237,7 +237,8 @@ Every descriptor in theme `13` has severity `Error`.
   reported. It needs a complete table. (REQ-6205)
 - **Mapped types:** A requirement comes from the Kotlin type, never from
   the Java type it stands for, such as `java.util.List`. Under a Java
-  superclass, Kotlin builtin members are not requirements, and a
+  superclass, the members of Kotlin builtins and of mapped types, the
+  nested `MutableMap.MutableEntry` included, are not requirements, and a
   property such as `size` or `message` implements the Java method it
   maps to.
 - **Message:**

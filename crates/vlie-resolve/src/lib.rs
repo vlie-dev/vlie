@@ -75,9 +75,9 @@ pub mod word_filter;
 pub use convention::{ConventionName, is_component_name, operator_functions, operator_tokens};
 pub use declaration_tokens::{DeclarationPart, for_each_declaration_token, walk_declarations};
 pub use hierarchy::{
-    direct_supertypes_in, inherited_nested_types_in, inherited_nested_types_through,
-    resolve_nested_type_in, resolved_interfaces, resolved_interfaces_in, resolved_nested_type,
-    resolved_nested_types, resolved_superclass, resolved_superclass_in,
+    direct_supertypes_in, inherited_nested_types_in, inherited_nested_types_through, kotlin_side,
+    mapped_kotlin_class, resolve_nested_type_in, resolved_interfaces, resolved_interfaces_in,
+    resolved_nested_type, resolved_nested_types, resolved_superclass, resolved_superclass_in,
     resolved_supertypes_complete,
 };
 pub use import_map::{

@@ -119,11 +119,7 @@ pub(crate) fn view_matters<'db>(
             }
         }
     }
-    supertypes.extend(crate::kotlin_view::kotlin_side(
-        db,
-        ClassViewKey::POOL,
-        class,
-    ));
+    supertypes.extend(vlie_resolve::kotlin_side(db, ClassViewKey::POOL, class));
     supertypes.into_iter().fold(own, |dependence, sup| {
         dependence.join(db, view_matters(db, sup))
     })
@@ -411,7 +407,7 @@ fn collect_supertypes<'db>(
 
     // A mapped Java type is a Kotlin class to a Kotlin reader, whose members
     // and supertypes it has first.
-    if let Some(kotlin) = crate::kotlin_view::kotlin_side(db, view, current_base)
+    if let Some(kotlin) = vlie_resolve::kotlin_side(db, view, current_base)
         && visited.insert((current_base, kotlin))
     {
         result.push(Type::new(

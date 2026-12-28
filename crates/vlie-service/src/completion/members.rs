@@ -19,7 +19,7 @@ use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, WellKnownType};
 
-use crate::implementation::all_supertypes;
+use crate::implementation::member_supertypes;
 use crate::navigation::{def_target, is_type_declaration, type_decl};
 use crate::render::{param_text, parameters, type_ref_text};
 use crate::symbol::SymbolId;
@@ -274,7 +274,7 @@ pub(super) fn members(
         );
     let mut taken = Taken::default();
     for (depth, tid) in std::iter::once(owner)
-        .chain(all_supertypes(db, view, owner))
+        .chain(member_supertypes(db, view, owner))
         .enumerate()
     {
         let base = if depth == 0 { 40 } else { 35 };

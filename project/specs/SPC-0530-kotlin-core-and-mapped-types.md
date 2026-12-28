@@ -23,12 +23,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crates and modules | `vlie-common` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-stubs` (`kotlin_builtins.rs`, `nullability.rs`), `vlie-def` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-infer` (`kotlin_view.rs`, `java_nullability/`, `subtype_checker/mod.rs`, `infer/constraints/mod.rs`) |
-| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning crates and modules | `vlie-common` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-stubs` (`kotlin_builtins.rs`, `nullability.rs`), `vlie-def` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-resolve` (`hierarchy.rs`: `kotlin_side`), `vlie-infer` (`kotlin_view.rs`, `java_nullability/`, `subtype_checker/mod.rs`, `infer/constraints/mod.rs`) |
+| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                                                                |
 
 Classpath `.kotlin_builtins` decoding, the synthesized function classes,
 the classpath-less `KotlinBuiltinDecl` fallback, the `jvm_mapped_name`
@@ -283,11 +283,20 @@ Current consumers:
   rules for primitives, boxed wrappers, `Array`, `IntArray`, `Unit`,
   `Nothing`, and `FunctionN`.
 
-`parameterized_supertypes` gives a Java class that Kotlin reads the
-supertypes of its mapped counterparts as well
-(`kotlin_view::kotlin_side`), so a Java class that implements
+A Java class that Kotlin reads has its mapped Kotlin class as a
+supertype as well (`vlie_resolve::kotlin_side`), with the same type
+arguments. A collection's is the mutable form, and a nested class has a
+nested one: `java.util.Map.Entry` is `MutableMap.MutableEntry`.
+`java.lang.Object` has none, since every type is an `Any`.
+`parameterized_supertypes` follows it, so a Java class that implements
 `java.util.List<String>` is a `MutableList<String>`, a `List<String>`
-and a `Collection<String>`.
+and a `Collection<String>`. The member lookup of name resolution follows
+it too, so a source subclass reads the mapped class's members by their
+bare names: `message` in a subclass of `RuntimeException`, directly or
+through Kotlin classes, `size` in a subclass of `ArrayList` and `key` in
+a subclass of `AbstractMap.SimpleEntry`. Member completion for a Kotlin
+reader offers them (`reference_types::member_supertypes`); a Java reader
+has no mapped class.
 
 ### Java members of mapped types
 
