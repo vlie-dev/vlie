@@ -56,6 +56,13 @@ workflow per area: `policies.yml`, `build-and-test.yml`, `grammars.yml`,
 analyses held the runners the merge queue needs. Use `workflow_dispatch`
 of `ci.yml` for a full main verification run before tagging.
 
+The merge queue merges up to eight pull requests as one batch. Each
+entry holds the changes ahead of it, so a new entry cancels the run of
+the one before, and the last run decides for the whole batch. It selects
+its checks by everything the batch changes, compared with `main`. A
+commit inside a batch may fail on its own; the commit `main` ends on
+passed the full CI.
+
 `nightly.yml` is the only scheduled workflow. When `main` has moved, it
 runs the full CI and everything the merge queue doesn't: the editors on
 Linux, macOS, and Windows, the grammars, local IPC and the daemon on the

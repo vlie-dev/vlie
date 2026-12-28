@@ -24,9 +24,17 @@ permissions:
   actions: read
   pull-requests: read
 
+# The merge queue shares one group: a newer entry holds every change ahead of
+# it, so its run replaces theirs, and the queue merges them together. A push to
+# `main` has a group of its own, as nothing may cancel it.
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: >-
+    ci-${{ github.event_name }}-${{
+      github.event_name == 'merge_group' && 'queue' ||
+      github.event_name == 'push' && github.sha ||
+      github.ref
+    }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'merge_group' }}
 
 # Every job runs on Ubuntu 24.04: a merge group that gets no macOS runner drops
 # its PR and restarts every group behind it. `platforms.yml` tests local IPC on
@@ -63,7 +71,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
           CURRENT_SHA: ${{ github.sha }}
-          BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           quick=true
@@ -78,7 +85,14 @@ jobs:
           vim=false
           zed=false
           guide=false
+          BASE_SHA=
           case "$EVENT" in
+            merge_group)
+              # The queue merges this commit together with the entries ahead of
+              # it, whose own runs may have failed or been cancelled. The base in
+              # the event is the entry just ahead, so compare with `main`.
+              BASE_SHA=$(git merge-base origin/main "$CURRENT_SHA") || BASE_SHA=
+              ;;
             pull_request)
               # Clippy, the API documentation, and the tests picked for the
               # change; the merge queue runs every test.
