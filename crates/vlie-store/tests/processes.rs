@@ -571,6 +571,50 @@ fn child_truncate() {
                 store.present_masks(&keys, &[Table::Stubs]);
             }
         });
+    } else if mode == "4" {
+        // Truncate while several threads are actively scanning LMDB's B-tree
+        // in one read transaction each, maximizing the chance of faulting on a
+        // page mid-traversal.
+        const SCAN_KEYS: u32 = 512;
+        const READERS: usize = 16;
+        const ROUNDS: u64 = 48;
+        let keys: Vec<Vec<u8>> = (0..SCAN_KEYS).map(|k| k.to_be_bytes().to_vec()).collect();
+        for round in 0..ROUNDS {
+            let round_dir = Path::new(&dir).join(format!("round-{round}"));
+            let round_store = Store::shared_with_map_size_for_test(&round_dir, SMALL_MAP).unwrap();
+            round_store
+                .write(|w| {
+                    for key in 0..SCAN_KEYS {
+                        w.put(Table::Stubs, &key.to_be_bytes(), &value_for(key))?;
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            let round_data = std::fs::OpenOptions::new()
+                .write(true)
+                .open(round_store.path().join("data.mdb"))
+                .unwrap();
+            let ready = std::sync::Barrier::new(READERS + 1);
+            std::thread::scope(|scope| {
+                for _ in 0..READERS {
+                    scope.spawn(|| {
+                        round_store.present_masks(&keys, &[Table::Stubs]);
+                        ready.wait();
+                        while !round_store.is_corrupt() {
+                            round_store.present_masks(&keys, &[Table::Stubs]);
+                        }
+                    });
+                }
+                scope.spawn(|| {
+                    ready.wait();
+                    std::thread::sleep(Duration::from_micros(100 + (round % 10) * 100));
+                    round_data.set_len(0).unwrap();
+                });
+            });
+            assert!(round_store.is_corrupt());
+            assert!(round_store.path().join("corrupt").exists());
+        }
+        data.set_len(0).unwrap();
     } else if mode == "1" {
         // The reader's own last committed page remains readable, but the
         // latest root page belongs to a peer and is now beyond EOF.
@@ -619,6 +663,19 @@ fn truncation_during_a_read_discards_the_result() {
 fn truncation_racing_reads_never_crashes() {
     let dir = tempfile::tempdir().unwrap();
     let status = child("truncate", dir.path(), 3)
+        .stderr(Stdio::inherit())
+        .status()
+        .unwrap();
+    assert!(status.success(), "reader exited with {status}");
+}
+
+/// REQ-8632: truncating the data file while concurrent threads traverse
+/// LMDB's B-tree never crashes the process with SIGSEGV or SIGABRT.
+#[cfg(unix)]
+#[test]
+fn truncation_racing_btree_scans_never_crashes() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = child("truncate", dir.path(), 4)
         .stderr(Stdio::inherit())
         .status()
         .unwrap();
