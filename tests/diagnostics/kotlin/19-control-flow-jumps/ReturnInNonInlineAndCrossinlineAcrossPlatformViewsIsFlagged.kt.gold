@@ -1,0 +1,28 @@
+## Source
+// ===== file: javaMain/Runners.kt =====
+// MODULE: javaMain ->
+package p
+
+fun runPlain(action: () -> Unit) {
+    action()
+}
+
+inline fun runCrossinline(crossinline action: () -> Unit) {
+    action()
+}
+// ===== file: jvmMain/JvmConsumer.kt =====
+// MODULE: jvmMain -> refines:javaMain
+package p
+
+fun jvmInvalid(): String {
+    runPlain { return "plain" }
+            // ^^^^^^^^^^^^^^ K19009
+    runCrossinline { return "cross" }
+                  // ^^^^^^^^^^^^^^ K19009
+    return "done"
+}
+
+## Diagnostics
+  (count: 2)
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  17:16..17:30  "return "plain""
+K19009    KReturnNotAllowed                    'return' is not allowed here. Use a labeled return ('return@run'), or remove it.  19:22..19:36  "return "cross""

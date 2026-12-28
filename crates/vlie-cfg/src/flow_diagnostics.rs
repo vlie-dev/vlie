@@ -105,8 +105,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
         Walker {
             db,
             func,
-            body: &bwsm.body,
-            source_map: &bwsm.source_map,
+            bwsm: &bwsm,
             infer: &infer,
             is_kotlin: is_kotlin_file(db, func),
             out: &mut out,
@@ -713,8 +712,7 @@ enum Task<'db> {
 struct Walker<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
-    body: &'a Body<'db>,
-    source_map: &'a BodySourceMap<'db>,
+    bwsm: &'a BodyWithSourceMap<'db>,
     infer: &'a InferenceResult<'db>,
     /// Whether the body under analysis is Kotlin. [`DiagnosticKind::KReturnNotAllowed`]
     /// and the non-local break/continue diagnostics apply only to Kotlin.
@@ -724,7 +722,7 @@ struct Walker<'a, 'db> {
 
 impl<'a, 'db> Walker<'a, 'db> {
     fn walk(&mut self) {
-        let mut tasks: Vec<_> = self.body.roots().map(Task::Visit).collect();
+        let mut tasks: Vec<_> = self.bwsm.body.roots().map(Task::Visit).collect();
         tasks.reverse();
         let mut frames = Vec::new();
         while let Some(task) = tasks.pop() {
@@ -732,8 +730,8 @@ impl<'a, 'db> Walker<'a, 'db> {
                 Task::Visit(expr) => self.schedule_expr(expr, &mut tasks),
                 Task::VisitStmt(stmt) => self.schedule_children(HirNode::Stmt(stmt), &mut tasks),
                 Task::VisitArgument { expr, call, index } => {
-                    let literal = unannotated(self.body, expr);
-                    if let Expr::Lambda { body, .. } = &self.body.exprs[literal] {
+                    let literal = unannotated(&self.bwsm.body, expr);
+                    if let Expr::Lambda { body, .. } = &self.bwsm.body.exprs[literal] {
                         tasks.push(Task::PopFrame);
                         tasks.push(Task::Visit(*body));
                         tasks.push(Task::PushFrame(self.lambda_frame(literal, call, index)));
@@ -758,7 +756,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     fn schedule_expr(&self, expr: ExprId<'db>, tasks: &mut Vec<Task<'db>>) {
         // Push tasks in reverse execution order so a frame encloses exactly
         // its own descendants and a jump's value is visited before its check.
-        match &self.body.exprs[expr] {
+        match &self.bwsm.body.exprs[expr] {
             Expr::Loop { body, step, label } => {
                 tasks.push(Task::PopFrame);
                 tasks.extend(step.map(Task::Visit));
@@ -783,7 +781,13 @@ impl<'a, 'db> Walker<'a, 'db> {
                 // K19006 check. A return to a lambda's label is local to it.
                 // Resolution handles other labels, including implicit call
                 // labels that this frame-only walk cannot resolve.
-                if target.is_none() && !self.source_map.unresolved_jump_labels.contains_key(&expr) {
+                if target.is_none()
+                    && !self
+                        .bwsm
+                        .source_map
+                        .unresolved_jump_labels
+                        .contains_key(&expr)
+                {
                     tasks.push(Task::CheckReturn(expr));
                 }
                 tasks.extend(value.map(Task::Visit));
@@ -821,7 +825,7 @@ impl<'a, 'db> Walker<'a, 'db> {
 
     fn schedule_children(&self, node: HirNode<'db>, tasks: &mut Vec<Task<'db>>) {
         let start = tasks.len();
-        each_child(self.body, node, |child| {
+        each_child(&self.bwsm.body, node, |child| {
             tasks.push(match child {
                 HirNode::Expr(expr) => Task::Visit(expr),
                 HirNode::Stmt(stmt) => Task::VisitStmt(stmt),
@@ -853,7 +857,8 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// shapes lower to the same `Expr::Lambda` node, so the distinction is
     /// read back from the body source map's CST pointer.
     fn is_local_function_literal(&self, expr: ExprId<'db>) -> bool {
-        self.source_map
+        self.bwsm
+            .source_map
             .expr_map_back
             .get(expr)
             .and_then(|p| p.as_ref())
@@ -965,7 +970,8 @@ impl<'a, 'db> Walker<'a, 'db> {
     }
 
     fn expr_range(&self, expr: ExprId<'db>) -> Option<rowan::TextRange> {
-        self.source_map
+        self.bwsm
+            .source_map
             .expr_map_back
             .get(expr)
             .and_then(|p| p.as_ref())
@@ -986,8 +992,8 @@ impl<'a, 'db> Walker<'a, 'db> {
         });
         vlie_infer::inline_argument_is_transparent(
             self.db,
-            self.body,
-            self.source_map,
+            self.func.file(self.db),
+            self.bwsm,
             call_expr,
             arg_index,
             selected,

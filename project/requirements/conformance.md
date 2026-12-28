@@ -475,7 +475,10 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineForEachAcrossPlatformViewsIsClean.kt,
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineAcrossPlatformViewsIsFlagged.kt,
+  tests/it/multiplatform.rs]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and

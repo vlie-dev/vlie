@@ -2,7 +2,7 @@
 id: SPC-1700
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-28
 states:
   [
     REQ-6501,
@@ -29,7 +29,7 @@ states:
 | Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                     |
 | Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                              |
 | Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                |
-| Gold fixtures     | `41` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 5; 7 clean fixtures with no diagnostic) |
+| Gold fixtures     | `43` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 6; 8 clean fixtures with no diagnostic) |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                                   |
 
 ## Scope
@@ -190,9 +190,11 @@ category and `Counterpart::Kotlinc` in
   index to its 0-based Kotlin value parameter through
   `vlie_def::map_kotlin_call_args` and checks `infer.call_resolutions`
   first—answering for bytecode callees via
-  `DeclProvider::member_param_allows_non_local_return` (decoded from
+  `DeclProvider::member_param_allows_non_local_return` on the caller's
+  compilation-view declaration (`vlie_def::type_decl_from`, decoded from
   `@kotlin.Metadata` `is_inline` and parameter `noinline`/`crossinline`
-  flags) and for source callees via `ItemTree` (`inline` and neither
+  flags so refining platform views read the archive copy inference
+  selected) and for source callees via `ItemTree` (`inline` and neither
   `noinline` nor `crossinline`, including top-level source functions via
   `SourceFacadeDecl`)—falling back to explicit-receiver source top-level
   class method lookup when `call_resolutions` has no entry, and

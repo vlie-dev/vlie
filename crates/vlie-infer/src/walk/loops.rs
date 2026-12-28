@@ -103,8 +103,8 @@ pub(super) fn resolve_lambda_args<'db>(ctx: &mut InferenceContext<'db>, call: Ex
         }
         let transparent = crate::inline_argument_is_transparent(
             ctx.db,
-            &hir.body,
-            &hir.source_map,
+            ctx.file,
+            &hir,
             call,
             index,
             selected,
