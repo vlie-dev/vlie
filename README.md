@@ -16,6 +16,8 @@ applicability checked before calls of their values through `invoke`.
 
 Kotlin `when` branch analysis resolves bare singleton object names
 through sealed hierarchies in source files and classpath libraries.
+Kotlin smart casts use a proven non-null safe-cast or safe-call result
+to refine the guarded value in subsequent member access.
 
 Java callers resolve Kotlin internal member functions and property
 accessors under their JVM names when the owning Kotlin compilation's

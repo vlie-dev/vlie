@@ -10,7 +10,7 @@ use smallvec::SmallVec;
 use vlie_hir::{BinaryOp, BindingId, Body, BodyScopes, Expr, ExprId, UnaryOp};
 pub(crate) use vlie_hir::{NarrowTarget, Narrowing};
 use vlie_salsa::Db;
-use vlie_types::{Type, TypeKind};
+use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::{InferenceContext, resolve_type_ref_impl};
 use crate::subtype_checker::SubtypeChecker;
@@ -485,8 +485,16 @@ fn apply_narrowing<'db>(
         // Kotlin has no denotable complement type. Keep any positive facts.
         Narrowing::IsNotType(_) | Narrowing::Null => ty,
         Narrowing::IsType(narrow_ty) => {
-            // If narrow_ty is a subtype of the current type, adopt it.
-            // Otherwise keep the intersection conceptually but use narrow_ty for display.
+            // Both components describe the same instance, so a non-null
+            // Kotlin type test or cast also makes the original type non-null.
+            let ty = if crate::kotlin_view::is_kotlin(view)
+                && narrow_ty.nullability(db) == vlie_types::Nullability::NotNull
+                && !crate::kotlin_view::holds_null(db, view, *narrow_ty)
+            {
+                crate::kotlin_view::non_null(db, view, ty)
+            } else {
+                ty
+            };
             let mut checker = SubtypeChecker::new(db, view);
             if checker.is_subtype(*narrow_ty, ty) {
                 *narrow_ty
@@ -508,6 +516,8 @@ pub(crate) type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
 /// The facts that hold once `expr` gave a non-null value: the place it names
 /// isn't null, the selector of a safe call ran, and the operand of a safe cast
 /// `v as? T` gave a `T`, which proves the operand's own facts too.
+/// The cast target refines only the place its operand reads. A cast of
+/// another cast result proves that result non-null.
 pub(crate) fn non_null_facts<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -532,7 +542,7 @@ pub(crate) fn non_null_facts<'db>(
                 safe: true,
                 ..
             } => {
-                if let vlie_types::InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
+                if let InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
                     && !cast_ty.has_error(ctx.db)
                     && let Some(target) = resolve_narrow_target(ctx, place_read(body, *operand))
                 {
@@ -544,6 +554,50 @@ pub(crate) fn non_null_facts<'db>(
             _ => return facts,
         }
     }
+}
+
+/// Facts on a diverging Elvis continuation. Kotlin also keeps the fact
+/// from a safe cast of the source receiver if a selector writes that
+/// receiver, as in `SafeCastElvisWriteIsClean.kt`. The chain's recorded
+/// end facts still describe its other places. Follow only the original
+/// source for this additional fact, without replaying intermediate
+/// selectors' facts.
+pub(crate) fn elvis_non_null_facts<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> NarrowingVec<'db> {
+    let mut facts = non_null_facts(ctx, expr);
+    let body = &ctx.bwsm.body;
+    let mut source = expr;
+    let mut through_safe_call = false;
+    loop {
+        match &body.exprs[source] {
+            Expr::SafeCall { receiver, .. } => {
+                through_safe_call = true;
+                source = *receiver;
+            }
+            Expr::Cast {
+                expr: operand,
+                safe: true,
+                ..
+            } if matches!(
+                body.exprs[*operand],
+                Expr::SafeCall { .. } | Expr::Cast { safe: true, .. }
+            ) =>
+            {
+                source = *operand;
+            }
+            _ => break,
+        }
+    }
+    if through_safe_call && matches!(body.exprs[source], Expr::Cast { safe: true, .. }) {
+        for fact in non_null_facts(ctx, source) {
+            if !facts.contains(&fact) {
+                facts.push(fact);
+            }
+        }
+    }
+    facts
 }
 
 /// The facts that hold once `expr` gave a value of type `ty`, as a type test
@@ -642,8 +696,11 @@ pub(crate) fn extract_narrowings<'db>(
         if !positive.is_empty() || !negative.is_empty() {
             let writes = collect_assigned_targets(ctx, id);
             if !writes.is_empty() {
-                positive.retain(|(target, _)| !writes.contains(target));
-                negative.retain(|(target, _)| !writes.contains(target));
+                let keeps_fact = |(target, _): &(NarrowTarget<'db>, Narrowing<'db>)| {
+                    !writes.iter().any(|written| target.is_within(written))
+                };
+                positive.retain(keeps_fact);
+                negative.retain(keeps_fact);
             }
         }
         let mut record = |target, fact, outcome| {

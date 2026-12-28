@@ -1318,7 +1318,9 @@ pub(super) fn post_expr<'db>(
                 // on the only continuing path.
                 ctx.refinements.restore_saved();
                 if !super::flow::is_java(ctx) {
-                    super::drive::assume_expr_non_null(ctx, *lhs_e);
+                    for (target, fact) in crate::refinements::elvis_non_null_facts(ctx, *lhs_e) {
+                        ctx.refinements.narrow_target(target, fact);
+                    }
                 }
             } else {
                 ctx.refinements.join_saved();

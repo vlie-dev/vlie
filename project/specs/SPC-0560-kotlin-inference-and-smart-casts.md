@@ -535,9 +535,12 @@ return the property's type with receiver arguments substituted.
   a value or a type in scope is named like the package's first segment.
   An extension, such as the `java` property of `kotlin.jvm`, hides none.
 - **Throw-contract narrowing (`walk/call.rs`)**: When a receiverless
-  `checkNotNull(x)`, `requireNotNull(x)`, or `requireNonNull(x)` returns
-  normally, `maybe_narrow_throw_contract` records `NotNull` for the
-  first argument through the same facts as `!!` (`REQ-2257`).
+  Kotlin stdlib `checkNotNull(x)` or `requireNotNull(x)` returns
+  normally, `maybe_narrow_kotlin_contract` establishes the first
+  argument's non-null result through the same transfer as `!!`. A
+  shadowing function does not establish that fact. Receiverless
+  `requireNonNull(x)` applies the same non-null facts to its first
+  argument (`REQ-2257`).
 - **Suspend functions (`walk/expr.rs`, `walk/func.rs`)**: Source and
   bytecode `suspend` function types carry
   `TypeKind::Function { suspend: true, .. }`, and `Expr::SuspendPoint`
@@ -759,29 +762,43 @@ pub(crate) enum Narrowing<'db> {
   failure. A negated test swaps the facts. Pattern bindings receive the
   same pair. Java applies the facts only to pattern bindings (JLS
   15.20.2, `REQ-2250`).
+- `non_null_facts` transfers a proven non-null Kotlin expression result
+  to the place it reads and through its safe calls and safe casts. Only
+  a safe cast applied directly to a place, including a safe-call
+  selector's place, establishes its non-null target type through
+  `IsType`. An outer cast of a cast result proves that the inner result
+  is non-null. Safe-call facts come from the chain's last selector's
+  exit, so writes invalidate earlier facts about the written place or
+  its descendants. The transfer applies ordinary stability checks at
+  each read. A null result gives no fact about the cast's success. On a
+  diverging Elvis continuation `elvis_non_null_facts` also establishes
+  the fact from a safe cast of the source receiver across selector
+  writes, as kotlinc does (`REQ-2251`, `REQ-2252`, `REQ-2257`).
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
   or a local class keep a guard's smart cast of a captured value, and of
   a property read through it. A local that a closure reassigns passes on
   no fact.
-- `IsType(T)` selects a subtype or forms an intersection. `IsNotType(T)`
-  records exclusion while preserving the effective type, including any
-  positive narrowing. It cannot trigger a stability diagnostic by
-  itself.
+- `IsType(T)` selects a subtype or forms an intersection. For a non-null
+  Kotlin `T`, the original type in the intersection is also non-null.
+  `IsNotType(T)` records exclusion while preserving the effective type,
+  including any positive narrowing. It cannot trigger a stability
+  diagnostic by itself.
 - A bare literal condition of a Kotlin `when` with a sealed subject
   resolves to the singleton object of that name reached through sealed
   subtype edges, using source declarations or class-file metadata. A
   unique shorthand records the object's own applied type and path
   resolution (REQ-8525, SPC-1570).
-- A branch of a Kotlin `when` with a subject that is a local or a
-  property narrows the subject by its condition: `is T`, `null`, or a
-  literal or string template, which proves it non-null. When a branch
-  has no guard, its failed conditions narrow the branches after it.
-  Several conditions of one branch prove only that the subject is
-  non-null, when each of them does. A subjectless `when` tests its
-  branch conditions in order, as successive `if`s do: a branch sees each
-  condition before it fail, and the code after a `when` whose branches
-  all leave sees every condition fail.
+- A branch of a Kotlin `when` narrows the subject's place, including the
+  place a safe-call selector reads, by `is T` or `null`. Matching a
+  non-null type test, literal, or string template, or failing the `null`
+  condition, transfers the subject's non-null result to its source
+  places. When a branch has no guard, its failed conditions narrow the
+  branches after it. Several conditions of one branch prove only that
+  the subject is non-null, when each of them does. A subjectless `when`
+  tests its branch conditions in order, as successive `if`s do: a branch
+  sees each condition before it fail, and the code after a `when` whose
+  branches all leave sees every condition fail.
 - A comparison with null establishes `NotNull` on the unequal path, and
   in Kotlin `==` with a literal or a string template establishes it on
   the equal path. After a successful `x!!`, both the expression and
@@ -853,19 +870,21 @@ pub(crate) enum Narrowing<'db> {
 - An `if` joins the two exits. A missing `else` contributes the entry
   facts plus the condition's negative facts. When only one branch
   diverges, the other supplies the continuation (`REQ-2254`,
-  `REQ-9302`). A Kotlin cast `x as T` that completes, not `as?`, narrows
-  its target to `T` for what follows, so `other as Holder; other.bytes`
-  reads a `Holder`. Only the not-null `Nothing` proves divergence:
-  `TypeKind::Never`, or the `kotlin.Nothing` class a class file's
-  function returns, such as `error(..)` (`Type::is_nothing`,
-  `walk::flow::is_never`). Kotlin and Java null literals have nullable
-  and unknown nullability respectively (`REQ-2256`).
+  `REQ-9302`). A Kotlin cast `x as T` that completes narrows its target
+  to `T` for what follows, so `other as Holder; other.bytes` reads a
+  `Holder`. A safe cast requires a proven non-null result. Only the
+  not-null `Nothing` proves divergence: `TypeKind::Never`, or the
+  `kotlin.Nothing` class a class file's function returns, such as
+  `error(..)` (`Type::is_nothing`, `walk::flow::is_never`). Kotlin and
+  Java null literals have nullable and unknown nullability respectively
+  (`REQ-2256`).
 - The right operand of `&&` or `&` sees the left's positive facts. For
   `||` or `|` it sees the negative facts. A true conjunction combines
   both positive sets and a false disjunction combines both negative
   sets, also when a negation exchanges those outcomes (`REQ-2255`). A
-  write in a later operand invalidates earlier facts for that target
-  before the walk applies the guard to either branch (`REQ-2252`).
+  write in a later operand invalidates earlier facts for that target and
+  every place read through it before the walk applies the guard to
+  either branch (`REQ-2252`).
 - The logical right operand, Elvis fallback, and safe-call operation
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write
@@ -874,7 +893,7 @@ pub(crate) enum Narrowing<'db> {
   see the place `x` names as non-null (`drive::sched_safe_chain`,
   `drive::assume_expr_non_null`), so `x?.let { x.length }` is clean, and
   `(x as? T)?.let { ... }` narrows `x` to the non-null `T` inside the
-  selector; after the call, `x` is as it was.
+  selector. The facts join with the skipped path after the call.
 - Each link of a safe-call chain `x?.f(a)?.g(b)` runs only when the
   links before it gave a value, so it also sees every fact in force at
   the end of the link before it: `x` is non-null in `b`, as is `y` after
@@ -897,10 +916,12 @@ pub(crate) enum Narrowing<'db> {
   `continue`, or a call of a `Nothing` result such as `error(..)`)
   restores the facts saved after `x` — discarding writes made only on
   the dead fallback — and proves the place `x` names non-null for what
-  follows (`drive::assume_expr_non_null`), so `x ?: return; x.length`
-  reads a non-null `x`, and `x as? T ?: return` narrows `x` to the
-  non-null `T`. A fallback that completes joins with entry and proves
-  nothing.
+  follows (`refinements::elvis_non_null_facts`), so
+  `x ?: return; x.length` reads a non-null `x`, and `x as? T ?: return`
+  or `(x as? T)?.member ?: return` narrows `x` to the non-null `T`. As
+  kotlinc does, the Elvis continuation establishes a safe cast's
+  receiver fact even when the safe-call selector writes that place. A
+  fallback that completes joins with entry and proves nothing.
 - A lambda or anonymous function joins its normal exits with its entry.
   Smart casts established by a guard, assertion, or throw contract
   inside the body stay local to it, even when `callsInPlace` guarantees
@@ -993,24 +1014,25 @@ Every form of Kotlin smart cast the walk supports, each of which narrows
 a local, the implicit `it`, a stable member property named bare or
 through `this`, or a stable qualified path:
 
-| Form                            | Example                                                 | Where the smart cast holds                                  |
-| ------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------- |
-| Type test                       | `if (p is Sub) p.only()`                                | The branch where the test holds; `!is` swaps the branches.  |
-| Null check                      | `if (x != null) x.length`                               | The branch where `x` isn't null.                            |
-| Literal comparison              | `if (x == "a") x.length`                                | The branch where they are equal.                            |
-| `&&`, `\|\|` and `!`            | `if (x == null \|\| x.isEmpty()) return`                | The right operand and the combined outcome.                 |
-| Divergent branch                | `if (x == null) return; x.length`                       | The code after the `if`.                                    |
-| `when` with a subject           | `when (x) { null -> 0; is String -> x.length }`         | Each branch, and the branches after a failed condition.     |
-| Subjectless `when`              | `when { x !is String -> 0; else -> x.length }`          | Each branch and the code after branches that all leave.     |
-| Assertion and throw contract    | `x!!; x.length`, `requireNotNull(x)`, `require(x is T)` | The code after the call.                                    |
-| Cast                            | `p as Sub; p.only()`                                    | The code after the cast; `as?` proves nothing.              |
-| Elvis with a divergent fallback | `x ?: return; x.length`                                 | The code after the Elvis.                                   |
-| Safe call                       | `x?.let { x.length }`                                   | The selector, its arguments and its lambdas.                |
-| Safe-call chain                 | `x?.trim()?.get(x.length)`                              | Every later link.                                           |
-| Non-null safe-call value        | `if (x?.trim() != null) x.length`                       | Wherever the value is proven non-null.                      |
-| Assignment                      | `x = "a"; x.length`                                     | The code after the write, for a local no closure reassigns. |
-| Qualified path                  | `if (o.inner.text != null) o.inner.text.length`         | Wherever a fact on the same stable chain holds.             |
-| Captured value in a class       | `if (x != null) object { val n = x.length }`            | The members of a class the body declares after the check.   |
+| Form                             | Example                                                 | Where the smart cast holds                                  |
+| -------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------- |
+| Type test                        | `if (p is Sub) p.only()`                                | The branch where the test holds; `!is` swaps the branches.  |
+| Null check                       | `if (x != null) x.length`                               | The branch where `x` isn't null.                            |
+| Literal comparison               | `if (x == "a") x.length`                                | The branch where they are equal.                            |
+| `&&`, `\|\|` and `!`             | `if (x == null \|\| x.isEmpty()) return`                | The right operand and the combined outcome.                 |
+| Divergent branch                 | `if (x == null) return; x.length`                       | The code after the `if`.                                    |
+| `when` with a subject            | `when (x) { null -> 0; is String -> x.length }`         | Each branch, and the branches after a failed condition.     |
+| Subjectless `when`               | `when { x !is String -> 0; else -> x.length }`          | Each branch and the code after branches that all leave.     |
+| Assertion and throw contract     | `x!!; x.length`, `requireNotNull(x)`, `require(x is T)` | The code after the call.                                    |
+| Cast                             | `p as Sub; p.only()`                                    | The code after the cast.                                    |
+| Safe cast with a non-null result | `if ((p as? Sub)?.member == null) return; p.only()`     | The outcome that proves the safe cast succeeded.            |
+| Elvis with a divergent fallback  | `x ?: return; x.length`                                 | The code after the Elvis.                                   |
+| Safe call                        | `x?.let { x.length }`                                   | The selector, its arguments and its lambdas.                |
+| Safe-call chain                  | `x?.trim()?.get(x.length)`                              | Every later link.                                           |
+| Non-null safe-call value         | `if (x?.trim() != null) x.length`                       | Wherever the value is proven non-null.                      |
+| Assignment                       | `x = "a"; x.length`                                     | The code after the write, for a local no closure reassigns. |
+| Qualified path                   | `if (o.inner.text != null) o.inner.text.length`         | Wherever a fact on the same stable chain holds.             |
+| Captured value in a class        | `if (x != null) object { val n = x.length }`            | The members of a class the body declares after the check.   |
 
 ## Failure paths
 

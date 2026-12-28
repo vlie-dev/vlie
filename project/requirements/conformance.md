@@ -461,7 +461,12 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and

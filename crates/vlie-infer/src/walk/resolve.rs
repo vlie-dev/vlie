@@ -1776,19 +1776,21 @@ fn resolve_field_on_narrowed<'db>(
     narrowed: Type<'db>,
     field_name: &str,
 ) -> Option<InferTy<'db>> {
-    if !kotlin_property_hidden(ctx, narrowed, field_name)
-        && let Some(field) = select_field(ctx, narrowed, field_name)
-    {
-        ctx.in_progress
-            .field_resolutions
-            .insert(expr_id, Some((field.owner, field.member_index)));
-        check_member_visible(ctx, field.owner, field.member_index, expr_id);
-        return Some(InferTy::Resolved(field.ty));
-    }
-    if let Some(property) =
-        super::java_property::find(ctx, expr_id, narrowed, field_name, Getters::Any)
-    {
-        return Some(super::java_property::read(ctx, expr_id, property));
+    for site in super::receivers::member_classes(ctx, narrowed) {
+        if !kotlin_property_hidden(ctx, site, field_name)
+            && let Some(field) = select_field(ctx, site, field_name)
+        {
+            ctx.in_progress
+                .field_resolutions
+                .insert(expr_id, Some((field.owner, field.member_index)));
+            check_member_visible(ctx, field.owner, field.member_index, expr_id);
+            return Some(InferTy::Resolved(field.ty));
+        }
+        if let Some(property) =
+            super::java_property::find(ctx, expr_id, site, field_name, Getters::Any)
+        {
+            return Some(super::java_property::read(ctx, expr_id, property));
+        }
     }
     super::extension_property::infer_access(ctx, expr_id, receiver_expr, narrowed, field_name)
 }
@@ -4423,8 +4425,9 @@ pub(super) fn infer_field_access<'db>(
         // real context: byte-buddy's Android module reads `R.id.…` from an
         // aapt-generated class that is absent here, and each read drew a
         // second report ("requires 'int' but 'Object' was passed") beside
-        // the unresolved-qualifier one it already had. Every other
-        // non-`Applied` receiver keeps the `Object` fallback.
+        // the unresolved-qualifier one it already had. A fully known
+        // Kotlin intersection can report an absent member after extension
+        // lookup.
         if matches!(receiver_t.kind(ctx.db), TypeKind::Error) {
             if ctx.fim().language.is_kotlin()
                 && let Some(property) =
@@ -4448,6 +4451,13 @@ pub(super) fn infer_field_access<'db>(
             field_name,
         ) {
             return ty;
+        }
+        if ctx.fim().language.is_kotlin()
+            && matches!(receiver_t.kind(ctx.db), TypeKind::Intersection(_))
+            && super::call::members_are_known(ctx, receiver_t)
+            && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t)
+        {
+            return ctx.error_ty();
         }
         return InferTy::Resolved(object_type(ctx.db, ctx.view));
     };
@@ -4742,34 +4752,9 @@ pub(super) fn infer_field_access<'db>(
     ) && !receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
         && every_class_is_declared(ctx, receiver_t)
         && supertypes_fully_resolved(ctx, receiver_t)
+        && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t)
     {
-        match classify_extension_receiver(ctx, field_name, receiver_t) {
-            // An applicable extension resolves the access — report nothing.
-            ExtensionMatch::Matches => {}
-            // K06011: the name exists only as an extension on an incompatible
-            // receiver type.
-            ExtensionMatch::WrongReceiver => {
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::with_args(
-                        vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver,
-                        ctx.expr_diagnostic_range(expr_id),
-                        [SmolStr::new(field_name)],
-                    ));
-                return ctx.error_ty();
-            }
-            // K06004: the member is absent everywhere.
-            ExtensionMatch::None => {
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::with_args(
-                        vlie_common::DiagnosticKind::KUnresolvedReference,
-                        ctx.expr_diagnostic_range(expr_id),
-                        [SmolStr::new(field_name)],
-                    ));
-                return ctx.error_ty();
-            }
-        }
+        return ctx.error_ty();
     }
 
     // The field was not found on the receiver, any resolved supertype, or any
@@ -5608,6 +5593,30 @@ enum ExtensionMatch {
     WrongReceiver,
     /// No same-file extension of that name exists.
     None,
+}
+
+/// Report an absent Kotlin member once lookup has exhausted the known receiver.
+fn report_missing_kotlin_field<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    field_name: &str,
+    receiver: Type<'db>,
+) -> bool {
+    let kind = match classify_extension_receiver(ctx, field_name, receiver) {
+        ExtensionMatch::Matches => return false,
+        ExtensionMatch::WrongReceiver => {
+            vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
+        }
+        ExtensionMatch::None => vlie_common::DiagnosticKind::KUnresolvedReference,
+    };
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            kind,
+            ctx.expr_diagnostic_range(expr_id),
+            [SmolStr::new(field_name)],
+        ));
+    true
 }
 
 /// Classify a member access `receiver.name` against the same-file extensions named
