@@ -21,11 +21,11 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
-use vlie_common::{KotlinTestBundle, Language, parse_kotlin_testdata};
+use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_common::{KotlinTestBundle, Language, TargetPlatform, parse_kotlin_testdata};
 use vlie_project::sync::{
-    CompilerConfig, DependencyConfig, ModuleConfig, ModuleDepConfig, PROJECT_CONFIG_VERSION,
-    ProjectConfig, SourceRootConfig, write_project_config,
+    CompilationConfig, CompilerConfig, DependencyConfig, ModuleConfig, ModuleDepConfig,
+    PROJECT_CONFIG_VERSION, ProjectConfig, SourceRootConfig, write_project_config,
 };
 use walkdir::WalkDir;
 
@@ -122,6 +122,8 @@ struct StagedTest {
 struct StagedModule {
     name: String,
     deps: Vec<String>,
+    friends: Vec<String>,
+    refines: Vec<String>,
     root: PathBuf,
     files: Vec<(String, PathBuf, Language)>,
 }
@@ -293,6 +295,7 @@ fn stage_tests(
                 .unwrap_or("Test.kt");
             let bundle = parse_kotlin_testdata(&raw, default_name);
             if !bundle.directives.is_jvm_compatible()
+                || bundle.has_non_jvm_platform_fragment()
                 || !bundle.has_kotlin()
                 || !suite.includes(&bundle)
             {
@@ -343,6 +346,7 @@ fn stage_one_bundle(
 
     for (mod_idx, module) in bundle.modules.iter().enumerate() {
         let root = project_dir.join("src").join(format!("m{mod_idx}"));
+        fs::create_dir_all(&root)?;
         let mut files = Vec::with_capacity(module.files.len());
         for file in &module.files {
             let disk = root.join(&file.name);
@@ -360,6 +364,8 @@ fn stage_one_bundle(
         modules.push(StagedModule {
             name: module.name.clone(),
             deps: module.deps.clone(),
+            friends: module.friends.clone(),
+            refines: module.refines.clone(),
             root,
             files,
         });
@@ -389,57 +395,148 @@ fn write_bundle_project(
     modules: &[StagedModule],
     test_deps: &[DependencyConfig],
 ) -> Result<()> {
-    let known_ids: FxHashMap<&str, String> = modules
-        .iter()
-        .map(|m| (m.name.as_str(), format!(":{}", m.name)))
-        .collect();
-
     let compiler = build_compiler_config(&bundle.directives);
+    let make_root = |root_str: &str, lang: &str| SourceRootConfig {
+        path: root_str.to_string(),
+        kind: "source".to_string(),
+        language: Some(lang.to_string()),
+        generated: false,
+        package_prefix: None,
+        excludes: Vec::new(),
+    };
 
-    let module_configs: Vec<ModuleConfig> = modules
+    let uses_compilations = modules
         .iter()
-        .map(|m| {
-            let root_str = m.root.to_string_lossy().into_owned();
-            let make_root = |lang: &str| SourceRootConfig {
-                path: root_str.clone(),
-                kind: "source".to_string(),
-                language: Some(lang.to_string()),
-                generated: false,
-                package_prefix: None,
-                excludes: Vec::new(),
-            };
-            let source_roots = vec![make_root("java"), make_root("kotlin")];
-            let module_deps: Vec<ModuleDepConfig> = m
-                .deps
-                .iter()
-                .filter_map(|dep| {
-                    known_ids.get(dep.as_str()).map(|id| ModuleDepConfig {
-                        id: id.clone(),
-                        scope: "compile".to_string(),
-                        exported: false,
-                        compilation: None,
-                    })
-                })
-                .collect();
-            ModuleConfig {
-                id: format!(":{}", m.name),
-                display_name: Some(m.name.clone()),
-                path: Some(root_str),
-                source_roots,
-                dependencies: test_deps.to_vec(),
-                dependency_refs: Vec::new(),
-                module_deps,
-                compiler: compiler.clone(),
-                compilations: Vec::new(),
-                java_module: None,
-                declared_java_module: None,
-                coordinates: None,
-                exported_classpath: Vec::new(),
-                exported_classpath_incomplete: false,
-                unresolved_dependencies: Vec::new(),
+        .any(|m| !m.refines.is_empty() || !m.friends.is_empty());
+
+    let module_configs: Vec<ModuleConfig> = if uses_compilations {
+        let mut seen_names = FxHashSet::default();
+        let unique_modules: Vec<&StagedModule> = modules
+            .iter()
+            .filter(|m| seen_names.insert(m.name.as_str()))
+            .collect();
+        let known_names: FxHashSet<&str> = unique_modules.iter().map(|m| m.name.as_str()).collect();
+        // Keep only acyclic refinement edges in declaration order (earlier modules
+        // are refined by later modules) so the generated model satisfies
+        // `vlie_project`'s refinement graph validation.
+        let mut earlier = FxHashSet::default();
+        let mut valid_refines: FxHashMap<&str, Vec<String>> = FxHashMap::default();
+        let mut refined_names = FxHashSet::default();
+        for m in &unique_modules {
+            let mut parents = Vec::new();
+            for parent in &m.refines {
+                if parent != &m.name
+                    && earlier.contains(parent.as_str())
+                    && !parents.contains(parent)
+                {
+                    parents.push(parent.clone());
+                    refined_names.insert(parent.as_str());
+                }
             }
-        })
-        .collect();
+            valid_refines.insert(m.name.as_str(), parents);
+            earlier.insert(m.name.as_str());
+        }
+
+        let mut source_roots = Vec::with_capacity(unique_modules.len() * 2);
+        let mut compilations = Vec::with_capacity(unique_modules.len());
+        for m in &unique_modules {
+            let root_str = m.root.to_string_lossy().into_owned();
+            source_roots.push(make_root(&root_str, "java"));
+            source_roots.push(make_root(&root_str, "kotlin"));
+
+            let mut depends_on = Vec::new();
+            for dep in m.deps.iter().chain(&m.friends) {
+                if dep != &m.name && known_names.contains(dep.as_str()) && !depends_on.contains(dep)
+                {
+                    depends_on.push(dep.clone());
+                }
+            }
+            let mut friend_compilations = Vec::new();
+            for friend in &m.friends {
+                if friend != &m.name
+                    && known_names.contains(friend.as_str())
+                    && !friend_compilations.contains(friend)
+                {
+                    friend_compilations.push(friend.clone());
+                }
+            }
+            let kmp_depends_on = valid_refines.remove(m.name.as_str()).unwrap_or_default();
+            let target_platform = if refined_names.contains(m.name.as_str()) {
+                TargetPlatform::Common
+            } else {
+                TargetPlatform::Jvm
+            };
+            compilations.push(CompilationConfig {
+                name: m.name.clone(),
+                source_roots: vec![root_str],
+                scopes: vec!["compile".to_string()],
+                depends_on,
+                target_platform,
+                friend_compilations,
+                kmp_depends_on,
+                ..Default::default()
+            });
+        }
+        vec![ModuleConfig {
+            id: ":bundle".to_string(),
+            display_name: Some("bundle".to_string()),
+            path: Some(".".to_string()),
+            source_roots,
+            dependencies: test_deps.to_vec(),
+            dependency_refs: Vec::new(),
+            module_deps: Vec::new(),
+            compiler,
+            compilations,
+            java_module: None,
+            declared_java_module: None,
+            coordinates: None,
+            exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
+            unresolved_dependencies: Vec::new(),
+        }]
+    } else {
+        let known_ids: FxHashMap<&str, String> = modules
+            .iter()
+            .map(|m| (m.name.as_str(), format!(":{}", m.name)))
+            .collect();
+        modules
+            .iter()
+            .map(|m| {
+                let root_str = m.root.to_string_lossy().into_owned();
+                let source_roots =
+                    vec![make_root(&root_str, "java"), make_root(&root_str, "kotlin")];
+                let module_deps: Vec<ModuleDepConfig> = m
+                    .deps
+                    .iter()
+                    .filter_map(|dep| {
+                        known_ids.get(dep.as_str()).map(|id| ModuleDepConfig {
+                            id: id.clone(),
+                            scope: "compile".to_string(),
+                            exported: false,
+                            compilation: None,
+                        })
+                    })
+                    .collect();
+                ModuleConfig {
+                    id: format!(":{}", m.name),
+                    display_name: Some(m.name.clone()),
+                    path: Some(root_str),
+                    source_roots,
+                    dependencies: test_deps.to_vec(),
+                    dependency_refs: Vec::new(),
+                    module_deps,
+                    compiler: compiler.clone(),
+                    compilations: Vec::new(),
+                    java_module: None,
+                    declared_java_module: None,
+                    coordinates: None,
+                    exported_classpath: Vec::new(),
+                    exported_classpath_incomplete: false,
+                    unresolved_dependencies: Vec::new(),
+                }
+            })
+            .collect()
+    };
 
     let config = ProjectConfig {
         module_edges_complete: Some(true),
@@ -482,159 +579,7 @@ fn build_compiler_config(directives: &vlie_common::KotlinTestDirectives) -> Opti
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn fake_stdlib(dir: &Path) -> KotlinStdlib {
-        KotlinStdlib {
-            jar: dir.join("kotlin-stdlib.jar"),
-            version: "2.4.20".to_string(),
-            annotations: Some(dir.join("annotations-13.0.jar")),
-        }
-    }
-
-    #[test]
-    fn suite_filter_separates_pure_kotlin_from_mixed_tests() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src");
-        fs::create_dir_all(&src).unwrap();
-        fs::write(
-            src.join("pure.kt"),
-            "fun f(): Int = <!TYPE_MISMATCH!>\"a\"<!>\n",
-        )
-        .unwrap();
-        fs::write(
-            src.join("mixed.kt"),
-            "// FILE: J.java\npublic class J {}\n// FILE: K.kt\nclass K : J()\n",
-        )
-        .unwrap();
-        fs::write(
-            src.join("js_only.kt"),
-            "// TARGET_BACKEND: JS_IR\nfun js() {}\n",
-        )
-        .unwrap();
-
-        let stdlib = fake_stdlib(dir.path());
-        let (all, skipped_all, _) = stage_tests(
-            std::slice::from_ref(&src),
-            KotlinSuite::All,
-            Shard::ALL,
-            &dir.path().join("w_all"),
-            &stdlib,
-        )
-        .unwrap();
-        assert_eq!(all.len(), 2);
-        assert_eq!(skipped_all, 1);
-
-        let (kotlin, skipped_kt, _) = stage_tests(
-            std::slice::from_ref(&src),
-            KotlinSuite::Kotlin,
-            Shard::ALL,
-            &dir.path().join("w_kt"),
-            &stdlib,
-        )
-        .unwrap();
-        assert_eq!(kotlin.len(), 1);
-        assert_eq!(skipped_kt, 2);
-        assert!(!kotlin[0].bundle.is_mixed());
-
-        let (mixed, skipped_mx, _) = stage_tests(
-            &[src],
-            KotlinSuite::Mixed,
-            Shard::ALL,
-            &dir.path().join("w_mx"),
-            &stdlib,
-        )
-        .unwrap();
-        assert_eq!(mixed.len(), 1);
-        assert_eq!(skipped_mx, 2);
-        assert!(mixed[0].bundle.is_mixed());
-    }
-
-    /// The shards of one suite run every matching test exactly once between
-    /// them, and none counts another shard's tests as skipped.
-    #[test]
-    fn shards_partition_the_matching_tests() {
-        let dir = tempfile::tempdir().unwrap();
-        let src = dir.path().join("src");
-        fs::create_dir_all(&src).unwrap();
-        for i in 0..7 {
-            fs::write(src.join(format!("t{i}.kt")), format!("fun f{i}() {{}}\n")).unwrap();
-        }
-        fs::write(
-            src.join("js_only.kt"),
-            "// TARGET_BACKEND: JS_IR\nfun js() {}\n",
-        )
-        .unwrap();
-        let stdlib = fake_stdlib(dir.path());
-
-        let mut seen = Vec::new();
-        for k in 1..=3 {
-            let shard: Shard = format!("{k}/3").parse().unwrap();
-            let (tests, skipped, _) = stage_tests(
-                std::slice::from_ref(&src),
-                KotlinSuite::All,
-                shard,
-                &dir.path().join(format!("w{k}")),
-                &stdlib,
-            )
-            .unwrap();
-            assert_eq!(skipped, 1, "shard {shard}");
-            seen.extend(tests.into_iter().map(|t| t.modules[0].files[0].0.clone()));
-        }
-        seen.sort();
-        let expected: Vec<String> = (0..7).map(|i| format!("t{i}.kt")).collect();
-        assert_eq!(seen, expected);
-    }
-
-    #[test]
-    fn a_shard_is_written_k_of_n() {
-        assert_eq!("2/8".parse::<Shard>().unwrap().to_string(), "2/8");
-        assert_eq!("1/1".parse::<Shard>().unwrap(), Shard::ALL);
-        for bad in ["0/4", "5/4", "4", "a/b", "1/0"] {
-            assert!(bad.parse::<Shard>().is_err(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn staged_multimodule_bundle_records_deps_and_compiler_args() {
-        let dir = tempfile::tempdir().unwrap();
-        let raw = "\
-// LANGUAGE: +ContextParameters
-// LANGUAGE_VERSION: 2.2
-// MODULE: lib
-// FILE: Lib.kt
-class Lib
-// MODULE: app(lib)
-// FILE: App.kt
-fun use(l: Lib) = l
-";
-        let bundle = parse_kotlin_testdata(raw, "multi.kt");
-        let staged = stage_one_bundle(
-            &dir.path().join("p"),
-            "multi.kt",
-            bundle,
-            &fake_stdlib(dir.path()),
-        )
-        .unwrap();
-        let config = vlie_project::load_project_config(&staged.project_dir)
-            .unwrap()
-            .unwrap();
-        assert_eq!(config.modules.len(), 2);
-        assert_eq!(config.modules[0].id, ":lib");
-        assert_eq!(config.modules[1].id, ":app");
-        assert_eq!(config.modules[1].module_deps.len(), 1);
-        assert_eq!(config.modules[1].module_deps[0].id, ":lib");
-        let compiler = config.modules[1].compiler.as_ref().unwrap();
-        assert_eq!(compiler.kotlin_language_version.as_deref(), Some("2.2"));
-        assert!(
-            compiler
-                .kotlin_compiler_args
-                .iter()
-                .any(|a| a == "-XXLanguage:+ContextParameters")
-        );
-    }
-}
+mod tests;
 
 #[cfg(test)]
 mod annotation_tests;

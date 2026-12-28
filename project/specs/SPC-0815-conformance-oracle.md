@@ -2,7 +2,7 @@
 id: SPC-0815
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-7071,
@@ -99,12 +99,12 @@ cargo xtask oracle --project path/to/synced-project...
 cargo xtask oracle --javac-examples tests/.cache/java/test/langtools/tools/javac/diags/examples
 ```
 
-| Mode                  | Inputs                                                  | Compilers invoked                                     | Staging directory               | Report path                                          |
-| --------------------- | ------------------------------------------------------- | ----------------------------------------------------- | ------------------------------- | ---------------------------------------------------- |
-| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), `kotlinc` on `PATH`    | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)        |
-| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | `kotlinc` on `PATH` (per module, passing `.java`)     | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)        |
-| `--project`           | Synced Java projects with `.vlie/project.json`          | Pinned `javac` via `FullPathJavac.java` (or JDK)      | Per-project scratch (cleaned)   | `target/oracle/project/<name>/<setting>/report.json` |
-| `--javac-examples`    | OpenJDK `test/langtools/tools/javac/diags/examples` dir | Pinned `javac` via `JavacVerdict.java` + `CaptureKit` | `target/oracle/examples/run`    | `target/oracle/examples/report.json`                 |
+| Mode                  | Inputs                                                  | Compilers invoked                                                                                          | Staging directory               | Report path                                          |
+| --------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------- |
+| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), `kotlinc` on `PATH`                                                         | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)        |
+| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | `kotlinc` on `PATH` (per module, or single `-Xmulti-platform` run for refining fragments, passing `.java`) | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)        |
+| `--project`           | Synced Java projects with `.vlie/project.json`          | Pinned `javac` via `FullPathJavac.java` (or JDK)                                                           | Per-project scratch (cleaned)   | `target/oracle/project/<name>/<setting>/report.json` |
+| `--javac-examples`    | OpenJDK `test/langtools/tools/javac/diags/examples` dir | Pinned `javac` via `JavacVerdict.java` + `CaptureKit`                                                      | `target/oracle/examples/run`    | `target/oracle/examples/report.json`                 |
 
 ```mermaid
 flowchart LR
@@ -246,9 +246,14 @@ section and directive drift:
 - Splits multi-file and multi-module bundles, including mixed `.kt` and
   `.java` tests. The header determines each section's kind. Both
   `// FILE:` and `//FILE:` open a file, even when the file name starts
-  with `MODULE:`. Only `// MODULE:` opens a module. The oracle drops
-  `.kts` files and non-JVM tests (`// TARGET_BACKEND:` /
-  `// IGNORE_BACKEND*`).
+  with `MODULE:`. Only `// MODULE:` opens a module. Module headers of
+  the form `// MODULE: name(deps)(friends)(refines)` keep normal
+  dependencies, friend edges, and `dependsOn`/refines edges separate and
+  retain empty fragments that participate in `refines`. The oracle drops
+  `.kts` files, non-JVM tests (`// TARGET_BACKEND:` /
+  `// IGNORE_BACKEND*`), and multiplatform bundles that declare a
+  non-JVM platform fragment (such as `js`, `m2-js`, `commonJS`,
+  `native`, or `wasm`).
 - Honors `// LANGUAGE:`, `// LANGUAGE_VERSION:`, `// API_VERSION:`,
   `// OPT_IN:`, and `// JVM_TARGET:` directives, passing the resulting
   flags to `kotlinc` and recording them in each staged project's
@@ -259,7 +264,11 @@ section and directive drift:
 - Isolates each test bundle into
   `target/oracle/kotlin-testdata/projects/t<N>` with
   `module_edges_complete: true`, `kotlin-stdlib.jar` on every module's
-  classpath, and `all_lints_toml` as `.vlie.toml`.
+  classpath, and `all_lints_toml` as `.vlie.toml`. When any module
+  declares `refines` or `friends` edges, the staged project records each
+  module as a compilation under one module with `kmp_depends_on`,
+  `friend_compilations`, `depends_on`, and `target_platform` (`common`
+  for refined fragments and `jvm` for leaf fragments).
 - Adds the install's `annotations-13.0.jar` to every module's classpath
   in the Vlie project and to `kotlinc`'s `-cp`, ahead of the outputs of
   a module's dependency modules, for exactly the bundles that need it: a
@@ -277,10 +286,16 @@ section and directive drift:
   prints its name and counts it as `invalid`, and the report lists it
   under `invalid_comparisons`. It enters no figure, and a run holding
   only such bundles still writes its report.
-- Compiles each module holding `.kt` files in declaration order with
-  `kotlinc -Xrender-internal-diagnostic-names`, passing both `.kt` and
-  `.java` files of that module plus `-cp` and `-Xfriend-paths=` pointing
-  at prior dependency outputs.
+- Partitions modules into compilation units by connected components of
+  `refines` edges, ordered by their highest declaration index, and runs
+  `kotlinc -Xrender-internal-diagnostic-names` on each unit holding
+  `.kt` files, passing both `.kt` and `.java` files of the unit. A
+  multiplatform unit runs once with `-Xmulti-platform`,
+  `-Xfragments=<names>`, `-Xfragment-refines=<from>:<on>`, and
+  `-Xfragment-sources=<fragment>:<path>`, mapping diagnostics back to
+  their staged files across all fragments in the unit. `-cp` carries
+  prior `deps` and `friends` outputs (after `annotations-13.0.jar` when
+  present), and `-Xfriend-paths=` carries prior `friends` outputs only.
 - Decides each run's verdict in `kotlin_testdata/runs.rs`. A `kotlinc`
   run is a verdict only when it exits `0`, or exits `1` after printing
   an error diagnostic on a staged source file; a printed path names a

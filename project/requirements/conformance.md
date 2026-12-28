@@ -312,9 +312,11 @@ agrees with Vlie by construction.
 
 - class: functional
 - status: approved
-- revised: 2026-11-02
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs,
+- tests: [crates/vlie-common/src/kotlin_testdata.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs.rs,
   crates/vlie-oracle/src/oracle/test_dependencies.rs,
   crates/vlie-oracle/tests/kotlin_testdata.rs]
 
