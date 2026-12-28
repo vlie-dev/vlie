@@ -4232,7 +4232,7 @@ fn attribute_java_lambda<'db>(
         return false;
     }
     for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
-        let pty = super::resolve::project_invocation_captures(ctx.db, *pty);
+        let pty = super::resolve::project_invocation_captures(ctx.db, ctx.view, *pty);
         infer_pat(ctx, *pat_id, InferTy::Resolved(pty));
     }
     ctx.lambda_targets.insert(lambda, sam_ret);
