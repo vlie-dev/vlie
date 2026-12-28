@@ -117,16 +117,6 @@
     },
     {
       "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
-      "line": 43,
-      "code": "K11004"
-    },
-    {
-      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
-      "line": 48,
-      "code": "K11004"
-    },
-    {
-      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
       "line": 51,
       "code": "K06004"
     },
@@ -157,11 +147,6 @@
     },
     {
       "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
-      "line": 107,
-      "code": "K11004"
-    },
-    {
-      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
       "line": 118,
       "code": "K06007"
     },
@@ -172,11 +157,6 @@
     },
     {
       "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
-      "line": 125,
-      "code": "K11004"
-    },
-    {
-      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
       "line": 138,
       "code": "K06007"
     },
@@ -184,16 +164,6 @@
       "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
       "line": 144,
       "code": "K06004"
-    },
-    {
-      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
-      "line": 145,
-      "code": "K11004"
-    },
-    {
-      "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
-      "line": 146,
-      "code": "K11004"
     },
     {
       "file": "github-workflows-kt/src/test/kotlin/io/github/typesafegithub/workflows/dsl/JobBuilderTest.kt",
@@ -241,61 +211,6 @@
       "code": "K06004"
     },
     {
-      "file": "jit-binding-server/src/main/kotlin/io/github/typesafegithub/workflows/jitbindingserver/Main.kt",
-      "line": 61,
-      "code": "K06004"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/ArtifactRoutesTest.kt",
-      "line": 28,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/ArtifactRoutesTest.kt",
-      "line": 54,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/ArtifactRoutesTest.kt",
-      "line": 76,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/ArtifactRoutesTest.kt",
-      "line": 104,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/ArtifactRoutesTest.kt",
-      "line": 131,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/ArtifactRoutesTest.kt",
-      "line": 157,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/MetadataRoutesTest.kt",
-      "line": 23,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/MetadataRoutesTest.kt",
-      "line": 51,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/MetadataRoutesTest.kt",
-      "line": 78,
-      "code": "K06011"
-    },
-    {
-      "file": "jit-binding-server/src/test/kotlin/io/github/typesafegithub/workflows/jitbindingserver/MetadataRoutesTest.kt",
-      "line": 117,
-      "code": "K06011"
-    },
-    {
       "file": "shared-internal/src/main/kotlin/io/github/typesafegithub/workflows/shared/internal/GithubApi.kt",
       "line": 43,
       "code": "K06004"
@@ -307,18 +222,8 @@
     },
     {
       "file": "shared-internal/src/main/kotlin/io/github/typesafegithub/workflows/shared/internal/GithubApi.kt",
-      "line": 59,
-      "code": "K11004"
-    },
-    {
-      "file": "shared-internal/src/main/kotlin/io/github/typesafegithub/workflows/shared/internal/GithubApi.kt",
       "line": 61,
       "code": "K06011"
-    },
-    {
-      "file": "shared-internal/src/main/kotlin/io/github/typesafegithub/workflows/shared/internal/GithubApi.kt",
-      "line": 102,
-      "code": "K11002"
     }
   ],
   "excluded_paths": [],
