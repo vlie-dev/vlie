@@ -3646,7 +3646,7 @@ pub(super) fn narrow_to_assigned<'db>(
         && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(stored, declared)
     {
         Narrowing::IsType(stored)
-    } else if stored.nullability(ctx.db) == Nullability::NotNull {
+    } else if crate::refinements::excludes_null(ctx.db, ctx.view, stored) {
         Narrowing::NotNull
     } else {
         return Some(declared);

@@ -300,7 +300,10 @@ is inline-transparent and the language feature is enabled.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -391,8 +394,12 @@ contracts).
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
   crates/vlie-infer/tests/refinements.rs,
+  crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
-  tests/layers/types/kotlin/OperatorSelection.kt]
+  tests/layers/types/kotlin/OperatorSelection.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
 
 When Kotlin code writes a value of a known type to a local variable that
 no closure reassigns, by an assignment, a compound assignment that

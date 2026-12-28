@@ -826,11 +826,11 @@ pub(crate) enum Narrowing<'db> {
   or a local class keep a guard's smart cast of a captured value, of a
   property read through it, and of an implicit receiver. A local that a
   closure reassigns passes on no fact.
-- `IsType(T)` selects a subtype or forms an intersection. For a non-null
-  Kotlin `T`, the original type in the intersection is also non-null.
-  `IsNotType(T)` records exclusion while preserving the effective type,
-  including any positive narrowing. It cannot trigger a stability
-  diagnostic by itself.
+- `IsType(T)` selects a subtype or forms an intersection. When Kotlin
+  `T` excludes null, the original type in the intersection is also
+  non-null. `IsNotType(T)` records exclusion while preserving the
+  effective type, including any positive narrowing. It cannot trigger a
+  stability diagnostic by itself.
 - A bare literal condition of a Kotlin `when` with a sealed subject
   resolves to the singleton object of that name reached through sealed
   subtype edges, using source declarations or class-file metadata. A
@@ -913,8 +913,19 @@ pub(crate) enum Narrowing<'db> {
 
 - `snapshot_top` copies the current layer. `save_top` stacks it and
   `restore_saved` reinstates it. `join_saved` intersects the saved layer
-  with the current one using `merge_layers`. A fact survives only if
-  both paths retain it.
+  with the current one using `merge_layers`. Exact common facts survive.
+  Kotlin joins also retain `NotNull` when both reachable paths exclude
+  null, including when a type fact on one path and a null check or a
+  different non-null type fact on the other establish it. A bounded
+  worklist proves Kotlin types exclude null through their shape: an
+  intersection or type parameter needs a component or declared bound
+  that excludes null, including `T & Any`. A flexible type or capture
+  needs a non-null upper bound, and an alias needs a non-null expansion.
+  Nullable types, unresolved inference variables, errors, and unknown
+  bounds supply no proof. The modeled non-null `kotlin.Any` counts as a
+  known type. The same predicate determines whether an assignment
+  establishes non-nullness or a type fact excludes null from its
+  original type. Java joins retain exact common facts.
 - An `if` joins the two exits. A missing `else` contributes the entry
   facts plus the condition's negative facts. When only one branch
   diverges, the other supplies the continuation (`REQ-2254`,

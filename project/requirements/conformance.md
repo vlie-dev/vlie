@@ -522,7 +522,9 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotHideInheritedInstanceField.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/NestedConstructorParamInDelegate.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/NestedNearerBindingsShadowOuterIsClean.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/NestedLocalStatementScopeOrderIsFlagged.kt]
+  tests/diagnostics/kotlin/07-context-and-receivers/NestedLocalStatementScopeOrderIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -542,7 +544,9 @@ features.
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
   tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
-  tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt]
+  tests/diagnostics/kotlin/12-nullability/UnsafeExtensionPropertyDispatch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file
 at the project's language version and enabled features, Vlie MUST report
