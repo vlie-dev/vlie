@@ -449,6 +449,7 @@ source and `corpus check` reports no round-trip failure.
 - verification: behavioural
 - tests: [crates/vlie-parser/src/token_cache/tests.rs,
   crates/vlie-parser/tests/it/token_cache.rs,
+  crates/vlie-parser/src/queries/token_cache_tests.rs,
   crates/vlie-parser/src/queries/trivia_edit_tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 

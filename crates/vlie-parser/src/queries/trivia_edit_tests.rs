@@ -273,8 +273,7 @@ fn kotlin_script_fixture() -> String {
 /// REQ-8017: Java whitespace and comment edits among imports, between members,
 /// adjacent to a string literal, in a signature, and in a body reuse cached
 /// tokens on both the single-token fast path (1 token) and checkpoint splice.
-#[test]
-fn java_trivia_only_edits_reuse_cached_tokens() {
+pub(super) fn run_java_trivia_edits() {
     run_trivia_sequence(
         60,
         Language::Java,
@@ -389,10 +388,14 @@ fn java_trivia_only_edits_reuse_cached_tokens() {
     );
 }
 
+#[test]
+fn java_trivia_only_edits_reuse_cached_tokens() {
+    run_java_trivia_edits();
+}
+
 /// REQ-8017: Kotlin whitespace and comment edits across all file regions reuse
 /// cached tokens on both the single-token fast path and checkpoint splice.
-#[test]
-fn kotlin_trivia_only_edits_reuse_cached_tokens() {
+pub(super) fn run_kotlin_trivia_edits() {
     run_trivia_sequence(
         61,
         Language::Kotlin,
@@ -491,10 +494,14 @@ fn kotlin_trivia_only_edits_reuse_cached_tokens() {
     );
 }
 
+#[test]
+fn kotlin_trivia_only_edits_reuse_cached_tokens() {
+    run_kotlin_trivia_edits();
+}
+
 /// REQ-8017: KotlinScript whitespace and comment edits among imports, at script
 /// top level, adjacent to strings, between members, in signatures, and in bodies.
-#[test]
-fn kotlin_script_trivia_only_edits_reuse_cached_tokens() {
+pub(super) fn run_kotlin_script_trivia_edits() {
     run_trivia_sequence(
         62,
         Language::KotlinScript,
@@ -569,10 +576,14 @@ fn kotlin_script_trivia_only_edits_reuse_cached_tokens() {
     );
 }
 
+#[test]
+fn kotlin_script_trivia_only_edits_reuse_cached_tokens() {
+    run_kotlin_script_trivia_edits();
+}
+
 /// Sibling check for REQ-8017: `module-info.java` always falls back to a full
 /// module parse and still reuses cached tokens on both fast-path and splice edits.
-#[test]
-fn module_info_trivia_only_edits_reuse_cached_tokens() {
+pub(super) fn run_module_info_trivia_edits() {
     let mut source = String::from("module com.example.big {\n");
     for i in 0..220 {
         let _ = writeln!(source, "    exports com.example.pkg{i};");
