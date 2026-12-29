@@ -62,8 +62,10 @@ impl FileOpsGuard {
     }
 
     pub(super) fn clear_deleted(&mut self, canonical: &Path) {
-        self.will_create_in_flight.retain(|path| !path.starts_with(canonical));
-        self.did_create_in_flight.retain(|path, _| !path.starts_with(canonical));
+        self.will_create_in_flight
+            .retain(|path| !path.starts_with(canonical));
+        self.did_create_in_flight
+            .retain(|path, _| !path.starts_with(canonical));
     }
 }
 
@@ -242,10 +244,10 @@ pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
         let Some(generation) = state.file_ops.begin_did_create(canonical.clone()) else {
             continue;
         };
-        let (target, version) = open_document(state, &path)
-            .map_or_else(|| (uri.clone(), None), |(path, doc)| {
-                (uri::from_path(path), Some(doc.version))
-            });
+        let (target, version) = open_document(state, &path).map_or_else(
+            || (uri.clone(), None),
+            |(path, doc)| (uri::from_path(path), Some(doc.version)),
+        );
         changes.push(json!({
             "textDocument": {"uri": target.0, "version": version},
             "edits": [{

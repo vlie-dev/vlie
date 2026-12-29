@@ -39,6 +39,7 @@
 //! | concurrency or cancellation | `REQ-6225` | The hook deadline includes waiting for input | `tests/it/daemon.rs::agent_hook_deadline_includes_waiting_for_input` |
 //! | an error path that no source file can reach | `REQ-6225` | Hook checks skip unavailable models and untrusted workspaces, keep only new dependent errors, and bound the output | `tests/it/daemon.rs::agent_hook_checks_edited_sources_and_new_dependent_errors` |
 //! | configuration, project-model or command-line parsing | `REQ-6221` | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | `cli::tests::refactor_parses_kind_range_list_and_options` |
+//! | incremental recomputation | `REQ-0761` | Daemon replay preserves the last accepted document version and text | `client::relay::mirror::tests::replay_ignores_stale_changes_and_accepts_reopened_documents` |
 
 pub mod agent_setup;
 pub mod atomic_output;

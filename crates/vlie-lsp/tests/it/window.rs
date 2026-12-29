@@ -118,15 +118,16 @@ async fn assert_no_message(client: &mut TestClient, predicate: impl Fn(&Value) -
     assert!(unexpected.is_err(), "{unexpected:?}");
 }
 
+fn sync_started(message: &Value) -> bool {
+    message["method"] == "$/logTrace"
+        && message["params"]["message"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("project sync of ") && text.ends_with(" started"))
+}
+
 /// A guarded retry must never reach the sync-start trace.
 async fn assert_no_retry_started(client: &mut TestClient) {
-    assert_no_message(client, |message| {
-        message["method"] == "$/logTrace"
-            && message["params"]["message"].as_str().is_some_and(|text| {
-                text.starts_with("project sync of ") && text.ends_with(" started")
-            })
-    })
-    .await;
+    assert_no_message(client, sync_started).await;
 }
 
 #[tokio::test]
@@ -186,18 +187,114 @@ async fn a_sync_finishing_after_folder_removal_ends_progress_without_a_notice() 
         if progress["params"]["token"] == create["params"]["token"]
             && progress["params"]["value"]["kind"] == "end"
         {
-            assert_eq!(progress["params"]["value"]["message"], "Failed");
+            assert_eq!(progress["params"]["value"]["message"], "Cancelled");
             break;
         }
     }
     // Both notices would follow the end of progress if the folder were open.
+    // The superseded progress never reaches the build's start either.
     assert_no_message(&mut client, |message| {
-        matches!(
-            message["method"].as_str(),
-            Some(FAILURE_PROMPT | "vlie/syncStatus")
-        )
+        sync_started(message)
+            || matches!(
+                message["method"].as_str(),
+                Some(FAILURE_PROMPT | "vlie/syncStatus")
+            )
     })
     .await;
+}
+
+/// A later sync of the same workspace also invalidates a held progress
+/// reply. Replying to it must end only that sync's progress.
+#[tokio::test]
+async fn a_superseded_sync_ends_progress_without_starting_its_build() {
+    let (mut client, workspace) =
+        session(&[], json!({"window": {"workDoneProgress": true}}), true).await;
+    let folder = vlie_lsp::uri::from_path(workspace.path());
+    client.skipped.clear();
+    client.withheld.push(CREATE_PROGRESS.to_owned());
+    sync_workspace(&mut client, 2).await;
+    let earlier = client.server_request(CREATE_PROGRESS).await;
+    sync_workspace(&mut client, 3).await;
+    let latest = client.server_request(CREATE_PROGRESS).await;
+    client.answer(&earlier, &Value::Null);
+
+    let deadline = deadline();
+    loop {
+        let progress = client.notification_by("$/progress", deadline).await;
+        if progress["params"]["token"] == earlier["params"]["token"]
+            && progress["params"]["value"]["kind"] == "end"
+        {
+            assert_eq!(progress["params"]["value"]["message"], "Cancelled");
+            break;
+        }
+    }
+    assert_no_message(&mut client, |message| {
+        sync_started(message)
+            || matches!(
+                message["method"].as_str(),
+                Some(FAILURE_PROMPT | "vlie/syncStatus")
+            )
+    })
+    .await;
+
+    // The latest progress can still start and report its build. This empty
+    // workspace has no build descriptor, so its genuine outcome is Failed.
+    client.answer(&latest, &Value::Null);
+    let (_, end) = sync_progress(&mut client).await;
+    assert_eq!(end, "Failed");
+    assert_sync_status(&mut client, &folder.0, "failed").await;
+}
+
+/// A build-file prompt takes its trust decision again when the user answers,
+/// since the folder may have become untrusted in the meantime (REQ-9824).
+#[tokio::test]
+async fn an_accepted_build_change_does_not_sync_after_trust_revocation() {
+    let workspace = tempfile::tempdir().unwrap();
+    let trust = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    vlie_project::trust_workspace_in(root, Some(trust.path())).unwrap();
+    let mut client = session_in(
+        &workspace,
+        &[],
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}),
+        Value::Null,
+        Some(trust.path().to_path_buf()),
+    )
+    .await;
+    client.withheld.push(PROMPT.to_owned());
+    let marker = never_synced_maven(root);
+    client
+        .notify(
+            "workspace/didChangeWatchedFiles",
+            json!({"changes": [{
+                "uri": vlie_lsp::uri::from_path(&root.join("pom.xml")).0,
+                "type": 1,
+            }]}),
+        )
+        .await;
+    let asked = client.server_request(PROMPT).await;
+    assert_eq!(
+        asked["params"]["message"],
+        "pom.xml changed. Sync the project model?"
+    );
+    assert!(vlie_project::revoke_workspace_in(root, Some(trust.path())).unwrap());
+    client.skipped.clear();
+    client.answer(&asked, &json!({"title": "Sync"}));
+
+    let refused = format!("project sync of {} refused:", root.display());
+    let deadline = deadline();
+    loop {
+        let log = client.notification_by("window/logMessage", deadline).await;
+        if log["params"]["message"]
+            .as_str()
+            .is_some_and(|text| text.starts_with(&refused))
+        {
+            assert_eq!(log["params"]["type"], 1, "{log}");
+            break;
+        }
+    }
+    assert_no_retry_started(&mut client).await;
+    assert!(!marker.exists(), "a build ran after trust was revoked");
 }
 
 #[tokio::test]

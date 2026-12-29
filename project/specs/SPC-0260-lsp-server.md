@@ -353,7 +353,7 @@ While a document is poisoned:
 `ServerState` (`crates/vlie-lsp/src/server.rs`) owns the mutable
 main-loop state: `db: VlieDatabase`, `vfs: Vfs`, `client: Client`,
 workspace `roots` and `source_roots`, file-watcher handles
-(`watchers_registered`, `native_watcher`), `settings: EditorSettings`,
+(`client_watchers`, `workspace.watch`), `settings: EditorSettings`,
 `recency: recency::Recency` (the symbols accepted from completion lists,
 kept for the server session and not cleared when a document closes; see
 `SPC-0300`), `client_trust: vlie_project::TrustPolicy`,
@@ -574,9 +574,10 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   guards, and parses the whole file otherwise, such as for an edit that
   spans two bodies. A batch that holds a whole-document change, leaves
   the text unchanged or is empty replaces the text instead, and an
-  unchanged text writes no input. Each accepted notification records
-  its document version. A notification with a non-increasing version
-  is logged and ignored.
+  unchanged text writes no input. Each accepted notification records its
+  document version. A notification with a non-increasing version is
+  ignored and reported through `window/logMessage` at Error, directing
+  the editor to close and reopen the document.
 - `didClose` drops cached semantic tokens and served library state,
   removes the VFS overlay (`Vfs::remove_overlay`, which reloads current
   on-disk content through `Vfs::load_file`), and then acts on its
@@ -694,9 +695,17 @@ a private scheduler and transport runtime:
 
 - **Dispatch and snapshot handoff (`REQ-1300`)**. Handlers pass a
   request type and a closure to the executor. The type supplies the
-  method for cancellation policy. During synchronous dispatch,
-  `Priority::call` makes the background semaphore available to the
-  executor. Interactive requests and admitted background work start
+  method for cancellation policy. The session writer defers a request
+  arriving during an unsettled editor file-operation batch before
+  invoking its handler, so file IDs and URIs are read after the batch
+  applies. The wait holds no snapshot or analysis permit, and later
+  notifications can still run. The writer admits the handler on its
+  original connection when the batch settles, or the request fails
+  explicitly if the stage fails or the workspace reloads. If a
+  file-operation handler unwinds, the writer reloads the workspace
+  before the isolation layer reports the failure. During synchronous
+  dispatch, `Priority::call` makes the background semaphore available to
+  the executor. Interactive requests and admitted background work start
   immediately. When the pool is full, the request waits asynchronously
   without a snapshot or worker. After acquiring a permit, it requests
   its first snapshot through a `SnapshotWanted` event on the main loop.

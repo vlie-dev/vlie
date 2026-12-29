@@ -395,6 +395,105 @@ async fn a_restart_replaces_the_watchers_it_registered() {
     assert_eq!(seen, ["register", "unregister", "register"]);
 }
 
+/// REQ-8633: refusing unregistration leaves the old registration live.
+/// The next coverage refresh retries removal before sending a replacement.
+#[tokio::test]
+async fn refused_watcher_unregistration_retries_before_replacing_coverage() {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path();
+    std::fs::write(path.join("A.java"), "class A {}\n").unwrap();
+    let root = vlie_lsp::uri::from_path(path);
+    let mut client = initialize(json!({
+        "rootUri": root.0,
+        "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    }))
+    .await;
+
+    let initial = client.server_request("client/registerCapability").await;
+    assert_eq!(
+        initial["params"]["registrations"][0]["id"],
+        "vlie:watched-files"
+    );
+    client.indexed().await;
+    client.skipped.clear();
+    client
+        .withheld
+        .push("client/unregisterCapability".to_owned());
+
+    // A baseline configuration adds a file that the existing patterns
+    // don't cover. Change the configuration, then refuse the removal.
+    std::fs::write(path.join("baseline.jsonl"), "").unwrap();
+    let config = path.join(".vlie.toml");
+    std::fs::write(&config, "[lint]\nbaseline = \"baseline.jsonl\"\n").unwrap();
+    let change = json!({
+        "changes": [{"uri": vlie_lsp::uri::from_path(&config).0, "type": 2}]
+    });
+    client
+        .notify("workspace/didChangeWatchedFiles", change.clone())
+        .await;
+    let removal = client.server_request("client/unregisterCapability").await;
+    assert_eq!(
+        removal["params"]["unregisterations"][0]["id"],
+        "vlie:watched-files"
+    );
+    client
+        .send(json!({
+            "jsonrpc": "2.0",
+            "id": removal["id"],
+            "error": {"code": -32603, "message": "refused"}
+        }))
+        .await;
+
+    loop {
+        let log = client.notification("window/logMessage").await;
+        if log["params"]["message"]
+            .as_str()
+            .is_some_and(|text| text.contains("could not unregister file watchers"))
+        {
+            assert_eq!(log["params"]["type"], 1);
+            assert!(
+                log["params"]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("restart")
+            );
+            break;
+        }
+    }
+
+    // The configuration now describes the same desired coverage. It
+    // still needs installing, so a replay triggers unregistration again.
+    client
+        .notify("workspace/didChangeWatchedFiles", change)
+        .await;
+    let retry = client.server_request("client/unregisterCapability").await;
+    assert_eq!(
+        retry["params"]["unregisterations"][0]["id"],
+        "vlie:watched-files"
+    );
+    assert!(
+        !client
+            .skipped
+            .iter()
+            .any(|message| { message["method"] == "client/registerCapability" })
+    );
+    client.answer(&retry, Value::Null).await;
+    let replacement = client.server_request("client/registerCapability").await;
+    assert_eq!(
+        replacement["params"]["registrations"][0]["id"],
+        "vlie:watched-files"
+    );
+    assert!(
+        replacement["params"]["registrations"][0]["registerOptions"]["watchers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|watcher| watcher["globPattern"]
+                .as_str()
+                .is_some_and(|pattern| pattern.ends_with("baseline.jsonl")))
+    );
+}
+
 /// REQ-9824: `vlie.sync` with no document syncs every folder, and each
 /// folder's result counts, a failure included.
 #[tokio::test]

@@ -4198,11 +4198,85 @@ async fn refused_file_watcher_registration_is_reported() {
     let deadline = deadline();
     loop {
         let logged = client.notification_by("window/logMessage", deadline).await;
-        if logged["params"]["message"].as_str().is_some_and(|message| {
-            message.contains("could not register file watchers")
-        }) {
+        if logged["params"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("could not register file watchers"))
+        {
             break;
         }
+    }
+}
+
+/// REQ-9868: both halves of a directory rename, and a directory creation,
+/// reach the next request without waiting for a file watcher.
+#[tokio::test]
+async fn directory_file_operations_settle_before_the_next_request() {
+    // Workspace pulls omit clean files when there is no previous
+    // result ID. Give each moved and added file its own syntax finding.
+    let (mut client, workspace, _) = session_on(
+        &[
+            ("Use.java", "package p; class Use { A a; B b; }"),
+            ("old/A.java", "package p; class A { int n = ; }"),
+            ("old/B.kt", "package p\nclass B { val n = }"),
+        ],
+        json!({
+            "textDocument": {"diagnostic": {}},
+            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
+        }),
+    )
+    .await;
+    let old = workspace.path().join("old");
+    let new = workspace.path().join("new");
+    let uri = |path: &std::path::Path| vlie_lsp::uri::from_path(path).0;
+    std::fs::rename(&old, &new).unwrap();
+    client
+        .notify(
+            "workspace/didRenameFiles",
+            json!({
+                "files": [{"oldUri": uri(&old), "newUri": uri(&new)}]
+            }),
+        )
+        .await;
+    let pulled = client
+        .request(2, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
+    let items = pulled["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{pulled}"));
+    for file in ["A.java", "B.kt"] {
+        assert!(
+            items.iter().any(|item| item["uri"] == uri(&new.join(file))),
+            "{pulled}"
+        );
+        assert!(
+            !items.iter().any(|item| item["uri"] == uri(&old.join(file))),
+            "{pulled}"
+        );
+    }
+
+    let added = workspace.path().join("added");
+    std::fs::create_dir(&added).unwrap();
+    std::fs::write(added.join("C.java"), "package p; class C { int n = ; }").unwrap();
+    std::fs::write(added.join("D.kt"), "package p\nclass D { val n = }").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": uri(&added)}]}),
+        )
+        .await;
+    let pulled = client
+        .request(3, "workspace/diagnostic", json!({"previousResultIds": []}))
+        .await;
+    let items = pulled["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{pulled}"));
+    for file in ["C.java", "D.kt"] {
+        assert!(
+            items
+                .iter()
+                .any(|item| item["uri"] == uri(&added.join(file))),
+            "{pulled}"
+        );
     }
 }
 
@@ -4448,15 +4522,23 @@ async fn did_create_files_versions_open_empty_buffers() {
     let (mut client, workspace, _) = session_on(
         &[("p/Existing.java", "package p; class Existing {}")],
         json!({"workspace": {"applyEdit": true, "workspaceEdit": {"documentChanges": true}}}),
-    ).await;
+    )
+    .await;
     for (name, language) in [("New.java", "java"), ("New.kt", "kotlin")] {
         let path = workspace.path().join("p").join(name);
         let uri = vlie_lsp::uri::from_path(&path).0;
         std::fs::write(&path, "").unwrap();
-        client.notify("textDocument/didOpen", json!({
-            "textDocument": {"uri": uri, "languageId": language, "version": 7, "text": ""}
-        })).await;
-        client.notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]})).await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({
+                    "textDocument": {"uri": uri, "languageId": language, "version": 7, "text": ""}
+                }),
+            )
+            .await;
+        client
+            .notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]}))
+            .await;
         let request = client.server_request("workspace/applyEdit").await;
         let document = &request["params"]["edit"]["documentChanges"][0]["textDocument"];
         assert_eq!(document["uri"], uri);

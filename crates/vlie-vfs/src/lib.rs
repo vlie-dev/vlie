@@ -21,7 +21,7 @@ mod vfs;
 mod watcher;
 
 pub use channel::{DiskReceiver, DiskSender, OverlaySender, disk_channel};
-pub use debouncer::{Debouncer, DiskBatch, coalesce, spawn_disk_batcher};
+pub use debouncer::{CoalescedEvents, Debouncer, DiskBatch, coalesce, spawn_disk_batcher};
 pub use encoding::{Decoded, EditableSource, SourceEncoding};
 pub use exclusion::{ExclusionSet, walk_unignored_sources};
 pub use pipeline::{

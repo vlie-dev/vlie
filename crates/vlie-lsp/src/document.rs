@@ -427,11 +427,15 @@ impl ServerState {
             return;
         };
         if params.text_document.version <= document.version {
-            tracing::warn!(
-                path = %path.display(),
-                current = document.version,
-                received = params.text_document.version,
-                "ignored a document change with a non-increasing version"
+            crate::window::log_error(
+                &self.client,
+                format!(
+                    "ignored a document change for {} with version {} (current version {}); \
+                     close and reopen the document to resynchronize",
+                    path.display(),
+                    params.text_document.version,
+                    document.version
+                ),
             );
             return;
         }

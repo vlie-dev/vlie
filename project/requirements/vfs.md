@@ -65,9 +65,10 @@ without debouncing.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/workspace.rs, crates/vlie-vfs/src/validate.rs,
-  crates/vlie-vfs/src/exclusion.rs, crates/vlie-vfs/src/reader.rs,
-  crates/vlie-vfs/tests/vfs.rs, crates/vlie-workspace/tests/changes.rs]
+- tests: [crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-vfs/src/validate.rs, crates/vlie-vfs/src/exclusion.rs,
+  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/tests/vfs.rs,
+  crates/vlie-workspace/tests/changes.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,
 dependency caches, or `.vlie/cache`, or files above the configured size

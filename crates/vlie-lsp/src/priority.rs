@@ -135,20 +135,29 @@ where
         if !is_background(&request.method) {
             return Box::pin(self.inner.call(request));
         }
-        let pool = self.background.clone();
-        let (future, claimed) = with_background_pool(pool.clone(), || self.inner.call(request));
-        if claimed {
-            // The executor owns permit acquisition and waits before cloning
-            // any snapshot or spawning onto `vlie-analysis` (REQ-1300).
-            return Box::pin(future);
-        }
-        // Requests that do not dispatch through `executor` (or bare services
-        // wrapped in `PriorityLayer`) still acquire a permit before running.
-        Box::pin(async move {
-            let _permit = pool.acquire_owned().await.ok();
-            future.await
-        })
+        background_call(self.background.clone(), || self.inner.call(request))
     }
+}
+
+/// Dispatch an admitted background request with the executor's permit
+/// scope, including a request whose handler waited for a file-operation
+/// stage before it could run.
+pub(crate) fn background_call<T, F>(
+    pool: Arc<Semaphore>,
+    dispatch: impl FnOnce() -> F,
+) -> Pin<Box<dyn Future<Output = Result<T, ResponseError>> + Send>>
+where
+    F: Future<Output = Result<T, ResponseError>> + Send + 'static,
+{
+    let (future, claimed) = with_background_pool(pool.clone(), dispatch);
+    if claimed {
+        // The executor owns permit acquisition before taking a snapshot.
+        return Box::pin(future);
+    }
+    Box::pin(async move {
+        let _permit = pool.acquire_owned().await.ok();
+        future.await
+    })
 }
 
 impl<S> LspService for Priority<S>

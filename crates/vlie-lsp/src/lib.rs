@@ -54,6 +54,27 @@
 //! | `UriMapper` maps database logical paths and absent create targets under the deepest client workspace root. | a pure data structure or algorithm | REQ-9862 | `server::tests::uri_mapper_maps_database_logical_paths_under_client_roots` |
 //! | Diagnostic `relatedInformation` locations map through the connection's `UriMapper`. | a pure data structure or algorithm | REQ-9862 | `diagnostics::tests::related_information_maps_locations_through_uri_mapper` |
 //! | Package resolution canonicalizes both candidate source roots and target paths to pick the deepest root. | a pure data structure or algorithm | REQ-9867 | `workspace::file_ops::tests::a_new_file_starts_with_its_package_and_class` |
+//! | Non-increasing document versions preserve the accepted text and revision. | incremental recomputation | REQ-8798 | `document::tests::stale_document_changes_do_not_replace_newer_text` |
+//! | Creation guards retain pending paths and release only the matching generation. | a pure data structure or algorithm | REQ-9867 | `workspace::file_ops::tests::creation_guard_preserves_pending_paths_and_generations` |
+//! | A compilation view's edit carries the physical document's version and encoded ranges. | a pure data structure or algorithm | REQ-8761 | `edits::tests::edit_context_versions_every_compilation_view` |
+//! | Byte positions inside characters and CRLF map to valid protocol coordinates. | a pure data structure or algorithm | REQ-9815 | `position::tests::byte_positions_inside_characters_and_crlf_clamp` |
+//! | Unread disk events are retained for discovery. | an error path that no source file can reach | REQ-9868 | `disk_sync::tests::unread_disk_events_are_retained_for_discovery` |
+//! | File-operation notifications obey the same validated disk rules as watcher events. | incremental recomputation | REQ-9868 | `workspace::tests::file_operations_share_disk_validation` |
+//! | Post-index disk rereads keep another connection's overlay authoritative. | concurrency or cancellation | REQ-1085 | `workspace::tests::resync_after_indexing_preserves_another_connections_overlay` |
+//! | A delayed sync acceptance after folder removal starts no build. | concurrency or cancellation | REQ-9824 | `sync::tests::a_delayed_sync_acceptance_cannot_start_after_folder_removal` |
+//! | A pending file operation defers the whole request handler and releases it on settlement. | concurrency or cancellation | REQ-9868 | `session::actor::tests::a_file_operation_barrier_defers_the_whole_handler` |
+//! | A failed rescan releases waiting requests only for its generation. | an error path that no source file can reach | REQ-9868 | `disk_sync::rescan::tests::a_failed_rescan_releases_only_requests_of_its_generation` |
+//! | A file-operation notification that unwinds releases its request barrier. | an error path that no source file can reach | REQ-9942 | `workspace::tests::file_operations_that_unwind_release_waiting_requests` |
+//! | A directory move applies its deletions and arrivals together. | concurrency or cancellation | REQ-9868 | `disk_sync::rescan::tests::a_directory_file_operation_applies_both_halves_together` |
+//! | Buffered watch reports coalesce across batches and reset on discard. | a pure data structure or algorithm | REQ-8633 | `watch::tests::buffered_changes_coalesce_across_reports_and_reset_on_discard` |
+//! | A full watch buffer becomes a rescan of the workspace roots. | a pure data structure or algorithm | REQ-8633 | `watch::tests::a_full_buffer_becomes_a_walk_of_every_folder` |
+//! | A rejected watcher removal leaves the acknowledged registration and retries replacement. | concurrency or cancellation | REQ-8633 | `tests/it/lifecycle.rs::refused_watcher_unregistration_retries_before_replacing_coverage` |
+//! | A removed folder cannot start a sync on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::a_sync_finishing_after_folder_removal_ends_progress_without_a_notice` |
+//! | A superseded sync cannot start a build on a delayed progress reply. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::a_superseded_sync_ends_progress_without_starting_its_build` |
+//! | A refused watcher registration is reported to the editor. | an error path that no source file can reach | REQ-9822 | `tests/it/session.rs::refused_file_watcher_registration_is_reported` |
+//! | An edit initializing an open source carries its version. | concurrency or cancellation | REQ-9867 | `tests/it/session.rs::did_create_files_versions_open_empty_buffers` |
+//! | An accepted build change checks trust again when the prompt is answered. | concurrency or cancellation | REQ-9824 | `tests/it/window.rs::an_accepted_build_change_does_not_sync_after_trust_revocation` |
+//! | Directory file operations settle before later editor requests compute results. | concurrency or cancellation | REQ-9868 | `tests/it/session.rs::directory_file_operations_settle_before_the_next_request` |
 
 pub mod actions;
 pub mod assist;

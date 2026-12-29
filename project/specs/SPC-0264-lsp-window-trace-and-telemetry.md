@@ -208,9 +208,9 @@ progress from a lost daemon connection before replaying the editor state
   `SyncAccepted(root)`, while declining or ignoring leaves the hash
   recorded so the server does not re-prompt until the file changes
   again. On receipt of `SyncAccepted`, the server checks that the folder
-  still belongs to the workspace and is trusted; a progress reply for
-  a superseded or removed sync ends without running its build.
-  When `vlie.sync` is `"automatic"` in a trusted folder,
+  still belongs to the workspace and is trusted; a progress reply for a
+  superseded or removed sync ends with "Cancelled" without running its
+  build. When `vlie.sync` is `"automatic"` in a trusted folder,
   `workspace.rs` emits `SyncAccepted(root)` immediately. Whatever the
   user answers, and in an untrusted folder, the changed build file
   carries the stale-model diagnostic until a sync (`SPC-0262`,

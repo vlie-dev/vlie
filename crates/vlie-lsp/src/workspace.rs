@@ -7,9 +7,10 @@
 //! The server keeps its workspace model equal to the editor's: folders come
 //! and go at runtime (REQ-9862), editor settings are read per folder and
 //! applied to every later result (REQ-9863, REQ-9864), and files the editor
-//! creates, renames or deletes reach the VFS at once, before the watcher
-//! reports them (REQ-9868). A key `.vlie.toml` sets wins over the editor's
-//! setting, because the project's own configuration is what every editor and
+//! creates, renames or deletes reach the VFS before later requests run,
+//! with directory reads staged off the writer (REQ-9868). A key
+//! `.vlie.toml` sets wins over the editor's setting, because the project's
+//! own configuration is what every editor and
 //! `vlie check` share; the editor settings below are the ones `.vlie.toml`
 //! has no key for.
 
@@ -100,6 +101,29 @@ pub(crate) fn files_changed(
     state: &mut ServerState,
     changes: impl IntoIterator<Item = (PathBuf, ChangeKind)>,
 ) {
+    let applied = vlie_common::isolation::catch(std::panic::AssertUnwindSafe(|| {
+        dispatch_file_changes(state, changes);
+    }));
+    if let Err(payload) = applied {
+        // The rejected report may have changed part of the workspace.
+        // Recover from disk and release requests waiting on the operation
+        // before forwarding the unwind to notification isolation.
+        if state
+            .workspace
+            .membership
+            .wait_for_file_operations()
+            .is_some()
+        {
+            state.reload();
+        }
+        std::panic::resume_unwind(payload);
+    }
+}
+
+fn dispatch_file_changes(
+    state: &mut ServerState,
+    changes: impl IntoIterator<Item = (PathBuf, ChangeKind)>,
+) {
     let events: Vec<_> = changes
         .into_iter()
         .map(|(path, kind)| vlie_vfs::RawFileEvent { path, kind })
@@ -184,6 +208,16 @@ pub(crate) fn files_changed(
     crate::staleness::changed(state, changed.iter().map(PathBuf::as_path));
 }
 
+/// A notification from the editor must settle before later requests
+/// compute their results, even if indexing or a directory walk is in flight.
+fn file_operations_changed(
+    state: &mut ServerState,
+    changes: impl IntoIterator<Item = (PathBuf, ChangeKind)>,
+) {
+    state.workspace.membership.begin_file_operations();
+    files_changed(state, changes);
+}
+
 /// A changed configuration can affect a folder only if it lies on the
 /// folder's ancestor chain and no nearer configuration shadows it. This
 /// includes deletion, when the nearest remaining config may be farther up.
@@ -240,7 +274,11 @@ fn file_language(path: &Path) -> FileLanguage {
 /// out when it no longer exists. An open document keeps its editor text.
 pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind) {
     if !is_source(path)
-        || state.workspace.vfs.lookup(path).is_some_and(|file| state.workspace.vfs.has_overlay(file))
+        || state
+            .workspace
+            .vfs
+            .lookup(path)
+            .is_some_and(|file| state.workspace.vfs.has_overlay(file))
     {
         return;
     }
@@ -430,34 +468,47 @@ pub fn register(router: &mut Router<ServerState>) {
         })
         .notification::<DidCreateFilesNotification>(|state, params| {
             let uris: Vec<Uri> = params.files.into_iter().map(|file| file.uri).collect();
-            files_changed(
+            file_operations_changed(
                 state,
-                uris.iter().filter_map(|uri| path_of(uri).map(|path| (path, ChangeKind::Created))),
+                uris.iter()
+                    .filter_map(|uri| path_of(uri).map(|path| (path, ChangeKind::Created))),
             );
             seed_created_files(state, &uris);
             ControlFlow::Continue(())
         })
         .notification::<DidDeleteFilesNotification>(|state, params: DeleteFilesParams| {
-            let paths: Vec<_> = params.files.iter().filter_map(|file| path_of(&file.uri)).collect();
+            let paths: Vec<_> = params
+                .files
+                .iter()
+                .filter_map(|file| path_of(&file.uri))
+                .collect();
             for path in &paths {
                 state.file_ops.clear_deleted(&Vfs::canonical_path(path));
             }
-            files_changed(state, paths.into_iter().map(|path| (path, ChangeKind::Deleted)));
+            file_operations_changed(
+                state,
+                paths.into_iter().map(|path| (path, ChangeKind::Deleted)),
+            );
             ControlFlow::Continue(())
         })
         .notification::<DidRenameFilesNotification>(|state, params: RenameFilesParams| {
-            let changes: Vec<_> = params.files.iter().filter_map(|file| {
-                Some([
-                    (path_of(&file.old_uri)?, ChangeKind::Deleted),
-                    (path_of(&file.new_uri)?, ChangeKind::Created),
-                ])
-            }).flatten().collect();
+            let changes: Vec<_> = params
+                .files
+                .iter()
+                .filter_map(|file| {
+                    Some([
+                        (path_of(&file.old_uri)?, ChangeKind::Deleted),
+                        (path_of(&file.new_uri)?, ChangeKind::Created),
+                    ])
+                })
+                .flatten()
+                .collect();
             for (path, kind) in &changes {
                 if *kind == ChangeKind::Deleted {
                     state.file_ops.clear_deleted(&Vfs::canonical_path(path));
                 }
             }
-            files_changed(state, changes);
+            file_operations_changed(state, changes);
             ControlFlow::Continue(())
         })
         .notification::<DidChangeWatchedFilesNotification>(|state, params| {
@@ -533,7 +584,11 @@ mod tests {
         let mut state = ServerState::for_test();
         state.roots = vec![root.to_path_buf()];
         state.workspace.vfs = Vfs::new().with_max_file_size(32);
-        vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, root);
+        vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root,
+        );
         let filter = state.client().filter().clone();
         let mut router = Router::new(state, filter);
         register(&mut router);
@@ -547,7 +602,8 @@ mod tests {
                 {"oldUri": uri(&b), "newUri": uri(&c)},
                 {"oldUri": uri(&a), "newUri": uri(&b)}
             ]}
-        })).unwrap();
+        }))
+        .unwrap();
         let _ = router.notify(renamed);
         let state = router.state();
         assert_eq!(state.workspace.internal_changes, before + 1);
@@ -563,7 +619,8 @@ mod tests {
         let created = serde_json::from_value(json!({
             "method": "workspace/didCreateFiles",
             "params": {"files": [{"uri": uri(&a)}, {"uri": uri(&kt)}]}
-        })).unwrap();
+        }))
+        .unwrap();
         let _ = router.notify(created);
         let vfs = &router.state().workspace.vfs;
         assert!(vfs.lookup(&a).is_none_or(|file| vfs.is_deleted(file)));
@@ -576,7 +633,11 @@ mod tests {
         let path = dir.path().join("A.kt");
         std::fs::write(&path, "class A").unwrap();
         let mut state = ServerState::for_test();
-        vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, dir.path());
+        vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            dir.path(),
+        );
         let file = state.workspace.vfs.lookup(&path).unwrap();
         let editor: Arc<str> = Arc::from("class A { val editor = 1 }");
         state.workspace.vfs.set_overlay(file, editor.clone());
@@ -586,6 +647,29 @@ mod tests {
         sync_source(&mut state, &path, ChangeKind::Deleted);
         let source = state.workspace.db.lookup_file(file).unwrap();
         assert_eq!(source.content(&state.workspace.db), &editor);
+    }
+
+    #[tokio::test]
+    async fn file_operations_that_unwind_release_waiting_requests() {
+        let mut state = ServerState::for_test();
+        state.workspace.membership.begin_file_operations();
+        let wait = state
+            .workspace
+            .membership
+            .wait_for_file_operations()
+            .unwrap();
+        let failed = vlie_common::isolation::catch(std::panic::AssertUnwindSafe(|| {
+            files_changed(&mut state, std::iter::from_fn(|| panic!("report failed")));
+        }));
+        assert!(failed.is_err());
+        assert!(wait.ready().await.is_err());
+        assert!(
+            state
+                .workspace
+                .membership
+                .wait_for_file_operations()
+                .is_none()
+        );
     }
 
     /// REQ-9950: unrelated and unchanged events cause no database write;

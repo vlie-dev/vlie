@@ -116,8 +116,8 @@ configuration across a daemon restart (SPC-0755).
 - **First sync (`REQ-9953`)**: Folders present at `initialized` or added
   later that were never synced are offered a sync once the latest
   settings request is answered; an answer to an earlier request is
-  ignored (`SPC-0264`). A delayed sync acceptance starts no build for
-  a folder that has left the workspace or become untrusted. A progress
+  ignored (`SPC-0264`). A delayed sync acceptance starts no build for a
+  folder that has left the workspace or become untrusted. A progress
   reply for a removed or superseded sync ends without running its build.
 - **Reading settings**: At `initialized` and on
   `workspace/didChangeConfiguration`, the server requests the `vlie`
@@ -241,22 +241,25 @@ configuration across a daemon restart (SPC-0755).
   batcher is live while `discover_workspace` and the file reads run.
   While the scan is in flight (`ServerState::scanning_sources`),
   `files_changed` takes the changes of both sources, coalesced per path,
-  into `Watch::buffered` instead of applying them; a buffer past 65,536
-  events becomes one `Created` event per folder, which the pipeline
-  expands as a rescan of each. `install_index` replays the buffer
-  through `files_changed` after it applies the scan and rereads the
-  paths a close or a disk change settled during the scan
-  (`resync_after_indexing`). Superseding the indexing (a reload or a
-  later `index`) drops the buffer, because the scan that follows reads
-  the disk after those changes. A scan that ends without installing, a
-  failed one or one cancelled over a database that is already fully
-  indexed, leaves that database, so the main loop replays the buffer
-  onto it and starts the background scanner and trust monitor again. A
-  client that registers watchers answers asynchronously, and the scan
-  never waits for it. A rejected registration or unregistration is logged
-  with instructions to restart the editor session. A rejected
-  unregistration leaves the existing registration recorded, without
-  attempting to register the same identifier again.
+  into the path-indexed `Watch::buffered` instead of applying them; a
+  buffer past 65,536 distinct paths becomes one `Created` event per
+  folder, which the pipeline expands as a rescan of each.
+  `install_index` replays the buffer through `files_changed` after it
+  applies the scan and rereads the paths a close or a disk change
+  settled during the scan (`resync_after_indexing`). Superseding the
+  indexing (a reload or a later `index`) drops the buffer, because the
+  scan that follows reads the disk after those changes. A scan that ends
+  without installing, a failed one or one cancelled over a database that
+  is already fully indexed, leaves that database, so the main loop
+  replays the buffer onto it and starts the background scanner and trust
+  monitor again. A client that registers watchers answers
+  asynchronously, and the scan never waits for it. A rejected
+  registration or unregistration is logged with instructions to restart
+  the editor session. A rejected unregistration leaves the existing
+  registration recorded, without attempting to register the same
+  identifier again. A configuration or build-input refresh retries an
+  unacknowledged registration even if its desired coverage has not
+  changed.
 - **Background scanner and batching**: In both dynamic-watcher and
   native-watcher modes, `watch::indexed` spawns, once indexing has
   installed the classpath, `vlie_vfs::BackgroundScanner` over
@@ -323,13 +326,12 @@ configuration across a daemon restart (SPC-0755).
   discovery replaces the source layout in workspace folder order,
   clearing resolved unread paths. Rereading paths settled during
   indexing also preserves overlays held by any attached editor. A disk
-  batch records unread source paths in the layout and logs the read
-  failure, so discovery can retry them. A finite command that refreshes
-  that workspace reports an error if verification or discovery cannot
-  read a source file or directory for a reason other than confirmed
-  absence.
-  The next refresh discovers an incomplete layout again (`SPC-0140`,
-  `SPC-0755`).
+  batch records unread file or directory paths in the layout and logs
+  the read failure, so discovery can retry them. A finite command that
+  refreshes that workspace reports an error if verification or discovery
+  cannot read a source file or directory for a reason other than
+  confirmed absence. The next refresh discovers an incomplete layout
+  again (`SPC-0140`, `SPC-0755`).
 
 ### File operations (`REQ-9865`–`REQ-9869`)
 
@@ -357,19 +359,19 @@ dialogs or re-entrant `CreateFile` loops on file creation:
   `workspace/didCreateFiles` notifications from double-inserting
   starting text. An open document named by the notification, including
   through a path alias, receives its current URI and version in the edit
-  when the client supports document changes.
-  The guard clears on completion of that specific edit or deletion of
-  the file or an enclosing directory, including a rename away from that
-  path. A delayed completion cannot release a newer guard. Rejection or
-  transport failure of `workspace/applyEdit` is logged at `warn`.
+  when the client supports document changes. The guard clears on
+  completion of that specific edit or deletion of the file or an
+  enclosing directory, including a rename away from that path. A delayed
+  completion cannot release a newer guard. Rejection or transport
+  failure of `workspace/applyEdit` is logged at `warn`.
 - **`workspace/willCreateFiles` (`REQ-9867`)**: Returns `None` for
   clients declaring `workspace.applyEdit`. For clients that do not
   declare `workspace.applyEdit` and declare the `create` resource
   operation, returns a `WorkspaceEdit` (`documentChanges` with
   `CreateFile { ignoreIfExists: true }` + text insert) at most once per
   canonical path until `workspace/didCreateFiles` or
-  `workspace/didDeleteFiles` arrives, preventing re-entrant loops.
-  Each creation guard holds at most 1,024 paths. When full, it skips
+  `workspace/didDeleteFiles` arrives, preventing re-entrant loops. Each
+  creation guard holds at most 1,024 paths. When full, it skips
   additional starting-text edits until a guarded path is released.
 - **`workspace/willRenameFiles` (`REQ-9865`, `REQ-9866`)**: Runs via
   `executor::on_snapshot_to_completion` (`Reruns::TO_COMPLETION`) after
@@ -413,14 +415,20 @@ dialogs or re-entrant `CreateFile` loops on file creation:
 - **`workspace/didCreateFiles`, `didRenameFiles`, `didDeleteFiles`
   (`REQ-9868`)**: Feed the entire notification through the same
   coalesced, validated disk-event pipeline as file watchers. Individual
-  source files reach the VFS and Salsa before a watcher reports them.
-  Directory creations use background rescans, and events during
-  indexing wait for replay.
-  The LSP tracks each added file in the store for its canonical folder,
-  including the destination of a rename. If the editor opens a workspace
-  source first, `include_open_file` adds it to the workspace file list
-  so the declaration fingerprint includes it before shutdown
-  (`SPC-0175`).
+  source files reach the VFS and Salsa before a watcher reports them. A
+  directory creation or move stages the whole notification off the
+  writer; its deletions and arrivals apply together in one batch.
+  Reports received during that stage are coalesced with the pending
+  batch, and only the latest stage of the current watch generation
+  applies. Later requests wait before their handlers run, with no
+  snapshot or background permit held, and editor notifications continue
+  through the writer. File operations reported during indexing keep that
+  same request barrier until replay settles them. A reload or failed
+  stage releases waiting requests with an explicit error. The LSP tracks
+  each added file in the store for its canonical folder, including the
+  destination of a rename. If the editor opens a workspace source first,
+  `include_open_file` adds it to the workspace file list so the
+  declaration fingerprint includes it before shutdown (`SPC-0175`).
 
 ## Failure paths
 

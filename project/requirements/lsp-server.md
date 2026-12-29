@@ -697,7 +697,9 @@ level is `off`.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/window.rs]
 
@@ -716,7 +718,8 @@ report.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/poison/tests.rs]
+- tests: [crates/vlie-lsp/src/poison/tests.rs,
+  crates/vlie-lsp/src/workspace.rs]
 
 When the handler of a notification or of a server-internal event panics,
 the LSP server MUST keep running and report the panic through
@@ -762,7 +765,8 @@ symbol with no references.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
-  crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/sync.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/window.rs, crates/vlie-lsp/src/sync.rs]
 
 When a build file of a trusted workspace folder changes on disk and
 configuration doesn't set project sync to automatic, the LSP server MUST
@@ -1440,7 +1444,9 @@ declare `workspace.applyEdit`, or via `workspace/willCreateFiles`
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/disk_sync.rs,
-  crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-lsp/src/disk_sync/rescan.rs,
+  crates/vlie-lsp/src/session/actor.rs,
+  crates/vlie-lsp/src/workspace.rs, crates/vlie-vfs/src/validate.rs,
   crates/vlie-workspace/tests/changes.rs]
 
 When the client reports created, renamed or deleted files through

@@ -379,12 +379,15 @@ flowchart LR
   `events_deduplicated` and one `events_applied`. `coalesce` keeps one
   event per path, in first-arrival order, with the last kind winning,
   except that a `Created` followed by a `Modified` stays `Created`.
-  `spawn_disk_batcher` runs the same batching on a `vlie-disk-batcher`
-  thread for a consumer without a pipeline, such as the language server,
-  hands each closed batch on coalesced, and returns without emitting a
-  partial batch when every sender is gone.
-  `ChangePipeline::with_debouncer` accepts a custom `Debouncer`, and
-  `ChangePipeline::new` uses `Debouncer::with_defaults`.
+  `CoalescedEvents` maintains the path index and first-arrival order
+  across incoming reports, so buffered insertion uses an expected
+  constant-time lookup by path. `spawn_disk_batcher` runs the same
+  batching on a `vlie-disk-batcher` thread for a consumer without a
+  pipeline, such as the language server, hands each closed batch on
+  coalesced, and returns without emitting a partial batch when every
+  sender is gone. `ChangePipeline::with_debouncer` accepts a custom
+  `Debouncer`, and `ChangePipeline::new` uses
+  `Debouncer::with_defaults`.
 - **Native watcher (`crates/vlie-vfs/src/watcher.rs`)**: Uses
   `notify::RecommendedWatcher` and switches to `PollWatcher` (2 s
   interval) if the platform watcher fails to initialize or exhausts OS
@@ -765,23 +768,29 @@ excluded files do not leak into Salsa as false diagnostics:
   job that makes a `DiskStage` of every directory still waiting, with
   the VFS's `DiskReader`, and applies the latest job's stage with
   `Vfs::apply_disk_stage` when it ends, and only while the watch
-  generation it began under is current. A request the editor sends
-  meanwhile, such as `textDocument/didChange`, is handled at once; the
+  generation it began under is current. An editor notification such as
+  `textDocument/didChange` is handled while the walk is in flight; the
   stage then leaves a file an editor opened since with its editor text,
   and leaves each path a later report settled on the main loop as that
-  report read it (`DiskStage::leave`). A batch that needs reconciliation
-  places its arrivals at once with `place_arrivals`, so a file a file
-  operation reports is in every result computed afterwards (`REQ-9868`),
-  adds them to `ServerState::membership` and starts a `"membership"`
-  disk job, which makes a `Discovery` of the folders off the main loop;
-  a later batch's job supersedes it, and the main loop applies only the
-  latest job's result, and only while the watch generation it began
-  under is current, through `reconcile_membership` with every waiting
-  arrival. For a finite command, the worker verifies known disk files
-  and discovers membership or copy identity changes off the main loop.
-  The writer validates the resulting report against its current revision
-  and reconciles it before analysis. Every applied discovery replaces
-  the source layout with the merged layouts in workspace folder order,
+  report read it (`DiskStage::leave`). A directory walk records read
+  failures other than confirmed absence and does not infer deletions
+  from an incomplete walk. Settled paths are indexed by path, and a file
+  is left out if it or an ancestor is in that set. When an editor file
+  operation needs a directory walk, its whole notification waits for the
+  stage, including the deletion half of a rename. Later reports coalesce
+  into the pending batch, and requests wait for its application before
+  preparing work (`REQ-9868`). A batch that needs reconciliation places
+  its arrivals at once with `place_arrivals`, adds them to
+  `ServerState::membership` and starts a `"membership"` disk job, which
+  makes a `Discovery` of the folders off the main loop; a later batch's
+  job supersedes it, and the main loop applies only the latest job's
+  result, and only while the watch generation it began under is current,
+  through `reconcile_membership` with every waiting arrival. For a
+  finite command, the worker verifies known disk files and discovers
+  membership or copy identity changes off the main loop. The writer
+  validates the resulting report against its current revision and
+  reconciles it before analysis. Every applied discovery replaces the
+  source layout with the merged layouts in workspace folder order,
   including its unread paths. Read failures other than confirmed absence
   produce a command error naming the path. Open overlays remain
   authoritative for that refresh. The files that reconciliation leaves

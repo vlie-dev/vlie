@@ -52,7 +52,8 @@ pub struct DiskValidation {
     /// How many events changed nothing: repeats of one path, events for a
     /// file an overlay holds, and rereads of unchanged content.
     pub deduplicated: u64,
-    /// Source paths whose reads failed for a reason other than absence.
+    /// Source files or directories whose reads failed for a reason other
+    /// than absence.
     pub unread: Vec<PathBuf>,
 }
 
@@ -68,7 +69,7 @@ pub struct DiskStage {
     reads: FxHashMap<PathBuf, io::Result<DiskRead>>,
     /// The paths a later validation settled, which this stage leaves as
     /// the VFS holds them.
-    settled: Vec<PathBuf>,
+    settled: FxHashSet<PathBuf>,
 }
 
 /// One raw event as [`DiskStage::read`] prepared it.
@@ -97,7 +98,7 @@ impl DiskStage {
         let mut stage = DiskStage {
             events: Vec::with_capacity(events.len()),
             reads: FxHashMap::default(),
-            settled: Vec::new(),
+            settled: FxHashSet::default(),
         };
         for RawFileEvent { path, kind } in events {
             let path = Vfs::canonical_path(path);
@@ -143,7 +144,7 @@ impl DiskStage {
     /// while the stage waited calls this, because what the stage read
     /// there is older than what the VFS holds now.
     pub fn leave(&mut self, path: &Path) {
-        self.settled.push(Vfs::canonical_path(path));
+        self.settled.insert(Vfs::canonical_path(path));
     }
 
     fn read_once(&mut self, reader: &DiskReader, path: &Path) {
@@ -202,17 +203,26 @@ impl Vfs {
             mut reads,
             settled,
         } = stage;
+        let unread = events
+            .iter()
+            .flat_map(|event| match event {
+                Staged::Rescan { walk, .. } => walk.unread.as_slice(),
+                Staged::Path { .. } => &[],
+            })
+            .filter(|path| !path.ancestors().any(|ancestor| settled.contains(ancestor)))
+            .cloned()
+            .collect();
         let expanded = self.expand(events);
         let count = expanded.len() as u64;
         let events = coalesce(expanded);
         let mut validation = DiskValidation {
             changes: Vec::with_capacity(events.len()),
             deduplicated: count.saturating_sub(events.len() as u64),
-            unread: Vec::new(),
+            unread,
         };
         for event in events {
             if self.held(&event.path).is_some_and(|f| self.has_overlay(f))
-                || settled.iter().any(|path| event.path.starts_with(path))
+                || event.path.ancestors().any(|path| settled.contains(path))
             {
                 validation.deduplicated += 1;
                 continue;
@@ -395,6 +405,8 @@ struct Walk {
     files: Vec<PathBuf>,
     /// Whether every entry under the directory was read.
     complete: bool,
+    /// Failed walks whose paths were not confirmed absent.
+    unread: Vec<PathBuf>,
 }
 
 /// Every admitted source file under the directory `dir`, by canonical path,
@@ -404,6 +416,7 @@ fn source_files_under(dir: &Path, reader: &DiskReader) -> Walk {
     let mut walk = Walk {
         files: Vec::new(),
         complete: true,
+        unread: Vec::new(),
     };
     let entries = WalkDir::new(dir)
         .follow_links(false)
@@ -420,7 +433,16 @@ fn source_files_under(dir: &Path, reader: &DiskReader) -> Walk {
                 }
             }
             Ok(_) => {}
-            Err(_) => walk.complete = false,
+            Err(error) => {
+                walk.complete = false;
+                if !error
+                    .io_error()
+                    .is_some_and(|error| crate::is_confirmed_absent(error.kind()))
+                {
+                    walk.unread
+                        .push(Vfs::canonical_path(error.path().unwrap_or(dir)));
+                }
+            }
         }
     }
     walk
@@ -494,6 +516,61 @@ mod tests {
         assert_eq!(gone.changes[0].kind, ChangeKind::Deleted);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn validation_reports_unreadable_directory_and_recovers_without_deletion() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let root = Vfs::canonical_path(tmp.path());
+        let file = java(&root, "src/A.java", "class A {}");
+        let dir = root.join("src");
+        let mut vfs = Vfs::new();
+        let id = loaded(&mut vfs, &file);
+        std::fs::write(&file, "class A { int n; }").unwrap();
+        let permissions = dir.metadata().unwrap().permissions();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o0)).unwrap();
+        let denied = std::fs::read_dir(&dir).is_err();
+        let events = [event(&root, ChangeKind::Created)];
+        let result = vfs.validate_disk_events(&events, |_| FileDurability::Medium);
+        std::fs::set_permissions(&dir, permissions).unwrap();
+        if denied {
+            assert_eq!(result.unread, [dir]);
+            assert!(result.changes.is_empty());
+            assert!(!vfs.is_deleted(id));
+            assert_eq!(&*vfs.content(id), "class A {}");
+        }
+        let recovered = vfs.validate_disk_events(&events, |_| FileDurability::Medium);
+        assert!(recovered.unread.is_empty());
+        assert_eq!(&*vfs.content(id), "class A { int n; }");
+    }
+
+    #[test]
+    fn an_incomplete_directory_stage_reports_unread_paths_without_deleting_members() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = Vfs::canonical_path(tmp.path());
+        let file = java(&root, "unread/A.java", "class A {}");
+        let unread = root.join("unread");
+        let mut vfs = Vfs::new();
+        let id = loaded(&mut vfs, &file);
+        let stage = DiskStage {
+            events: vec![Staged::Rescan {
+                dir: root,
+                walk: Walk {
+                    files: Vec::new(),
+                    complete: false,
+                    unread: vec![unread.clone()],
+                },
+            }],
+            reads: FxHashMap::default(),
+            settled: FxHashSet::default(),
+        };
+        let result = vfs.apply_disk_stage(stage, |_| FileDurability::Medium);
+        assert_eq!(result.unread, [unread]);
+        assert!(result.changes.is_empty());
+        assert!(!vfs.is_deleted(id));
+    }
+
     /// SPC-0140: a rescan of a directory brings every file under it into
     /// line with the disk, deletions included, and an overlay keeps its
     /// file out of it.
@@ -563,7 +640,7 @@ mod tests {
     fn a_stage_leaves_what_a_later_event_settled() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path();
-        let edited = java(root, "Edited.java", "class Edited {}");
+        let edited = java(root, "src/Edited.java", "class Edited {}");
         let other = java(root, "Other.java", "class Other {}");
         let mut vfs = Vfs::new();
         let edited_id = loaded(&mut vfs, &edited);
@@ -573,7 +650,7 @@ mod tests {
         let mut stage = DiskStage::read(&vfs.disk_reader(), &[event(root, ChangeKind::Created)]);
 
         std::fs::write(&edited, "class Edited { int later; }").unwrap();
-        let created = java(root, "Created.java", "class Created {}");
+        let created = java(root, "src/Created.java", "class Created {}");
         let later = validate(
             &mut vfs,
             vec![
@@ -582,8 +659,8 @@ mod tests {
             ],
         );
         assert_eq!(later.len(), 2);
-        stage.leave(&edited);
-        stage.leave(&created);
+        stage.leave(&root.join("src"));
+        stage.leave(&root.join("src"));
         let staged = vfs
             .apply_disk_stage(stage, |_| FileDurability::Medium)
             .changes;

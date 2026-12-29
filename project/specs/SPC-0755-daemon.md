@@ -709,8 +709,10 @@ notification, latest trace level, workspace folder changes in editor
 order, latest configuration notification and configuration response, and
 open Java and Kotlin documents with their latest text, language and
 version. Incremental changes use the negotiated position encoding,
-applying each change to the result of the preceding one. Closing a
-document removes its mirror.
+applying each change to the result of the preceding one. The bridge and
+server ignore changes whose document version does not increase, so
+replay preserves the last accepted text. Closing a document removes its
+mirror; a subsequent open records the new version.
 
 When the daemon connection ends after initialization, the bridge answers
 outstanding editor requests with `ContentModified` and discards late

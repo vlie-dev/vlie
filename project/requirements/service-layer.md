@@ -207,7 +207,8 @@ broken expression with a placeholder.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/edits.rs, crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-lsp/src/edits.rs,
+  crates/vlie-service/tests/sweep.rs]
 
 Refactoring edits sent to the client MUST be LSP `WorkspaceEdit`
 document changes carrying document versions.

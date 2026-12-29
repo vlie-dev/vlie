@@ -33,8 +33,8 @@ use parking_lot::RwLock;
 use serde_json::{Value, json};
 use vlie_project::BuildInputs;
 use vlie_vfs::{
-    BackgroundScanner, Debouncer, DiskSender, NativeWatcher, RawFileEvent, ScanSnapshot,
-    ScanTrigger, ScannerHandle, Vfs,
+    BackgroundScanner, CoalescedEvents, Debouncer, DiskSender, NativeWatcher, RawFileEvent,
+    ScanSnapshot, ScanTrigger, ScannerHandle, Vfs,
 };
 
 use crate::disk_sync::is_source;
@@ -54,6 +54,18 @@ const DEFAULT_SCANNER_WALK_EVERY_N_CYCLES: u64 = 2;
 /// buffer past it becomes a walk of every folder, as the watcher reports a
 /// loss of events, so a very long scan never grows the buffer without bound.
 const MAX_BUFFERED_EVENTS: usize = 65_536;
+
+/// The acknowledged file-watcher registration of one client, separate
+/// from the coverage the workspace now needs.
+#[derive(Default)]
+pub(crate) struct ClientWatchers {
+    // Each replacement holds this lock across the client's replies.
+    registered: tokio::sync::Mutex<bool>,
+    // A failed exchange leaves desired coverage unacknowledged, so the
+    // next configuration or build-input refresh must try again even
+    // when the desired coverage has not changed since that exchange.
+    retry: AtomicBool,
+}
 
 /// The server's own change sources and the generation they report under.
 pub(crate) struct Watch {
@@ -86,7 +98,7 @@ pub(crate) struct Watch {
     input_watch: InputWatch,
     /// The changes reported while indexing reads the workspace, which are
     /// replayed once the scan is installed (REQ-8633).
-    buffered: Vec<RawFileEvent>,
+    buffered: CoalescedEvents,
     /// Polls trust for the current watch generation.
     trust_check: Option<tokio::task::JoinHandle<()>>,
     /// Installed extension decision shared with the polling task.
@@ -115,7 +127,7 @@ impl Default for Watch {
             config: Arc::default(),
             inputs: Arc::default(),
             input_watch: InputWatch::default(),
-            buffered: Vec::new(),
+            buffered: CoalescedEvents::default(),
             trust_check: None,
             extension_trust: Arc::default(),
         }
@@ -159,16 +171,19 @@ impl Watch {
     /// changed many times waits once. Past [`MAX_BUFFERED_EVENTS`] the
     /// buffer becomes a walk of every one of `roots`.
     fn buffer(&mut self, events: Vec<RawFileEvent>, roots: &[PathBuf]) {
-        self.buffered.extend(events);
-        self.buffered = vlie_vfs::coalesce(std::mem::take(&mut self.buffered));
-        if self.buffered.len() > MAX_BUFFERED_EVENTS {
-            self.buffered = roots
-                .iter()
-                .map(|root| RawFileEvent {
-                    path: root.clone(),
-                    kind: vlie_vfs::ChangeKind::Created,
-                })
-                .collect();
+        for event in events {
+            self.buffered.push(event);
+            if self.buffered.len() > MAX_BUFFERED_EVENTS {
+                self.buffered.clear();
+                for root in roots {
+                    self.buffered.push(RawFileEvent {
+                        path: root.clone(),
+                        kind: vlie_vfs::ChangeKind::Created,
+                    });
+                }
+                // The roots' rescan also sees the rest of this batch.
+                break;
+            }
         }
     }
 
@@ -272,12 +287,14 @@ pub(crate) fn refresh_config_watch(state: &mut ServerState) {
             .extend(current.project_files.iter().cloned());
         std::mem::replace(&mut *current, now.clone())
     };
-    if before == now {
-        return;
-    }
     let negotiated = state.client.filter().negotiated();
     if negotiated.watched_files_registration {
-        register_client_watchers(state, negotiated.watched_files_relative);
+        if before != now || state.client_watchers.retry.load(Ordering::Acquire) {
+            register_client_watchers(state, negotiated.watched_files_relative);
+        }
+        return;
+    }
+    if before == now {
         return;
     }
     let roots = state.roots.clone();
@@ -327,17 +344,14 @@ pub(crate) fn start_scanner(state: &mut ServerState) {
 /// Replay the changes reported while indexing read the workspace, now that
 /// its scan is installed (REQ-8633).
 pub(crate) fn replay_buffered(state: &mut ServerState) {
-    let events = std::mem::take(&mut state.workspace.watch.buffered);
-    if !events.is_empty() {
-        files_changed(state, events.into_iter().map(|e| (e.path, e.kind)));
-    }
+    let events = state.workspace.watch.buffered.take();
+    files_changed(state, events.into_iter().map(|e| (e.path, e.kind)));
 }
 
 /// Hold changes the main loop took while the workspace scan is in flight,
 /// for [`replay_buffered`] to apply once the scan lands.
 pub(crate) fn buffer_changes(state: &mut ServerState, events: Vec<RawFileEvent>) {
-    let roots = state.roots.clone();
-    state.workspace.watch.buffer(events, &roots);
+    state.workspace.watch.buffer(events, &state.roots);
 }
 
 /// Register the client's watchers for every folder's sources, build files
@@ -363,12 +377,14 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
         method: "workspace/didChangeWatchedFiles".to_owned(),
         register_options: Some(json!({"watchers": watchers})),
     };
-    let registered = state.watchers_registered.clone();
+    let watchers = state.client_watchers.clone();
+    watchers.retry.store(false, Ordering::Release);
     let client = state.client.clone();
     vlie_common::context::spawn(async move {
         // Held across both requests and the client's answers, so a later
         // registration waits for this one and replaces what it left.
-        let mut registered = registered.lock().await;
+        let mut registered = watchers.registered.lock().await;
+        watchers.retry.store(false, Ordering::Release);
         if *registered {
             if let Err(error) = client
                 .request::<UnregistrationRequest>(UnregistrationParams {
@@ -379,9 +395,13 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
                 })
                 .await
             {
+                watchers.retry.store(true, Ordering::Release);
                 window::log_error(
                     &client,
-                    format!("could not unregister file watchers: {error}; restart the editor session to refresh coverage"),
+                    format!(
+                        "could not unregister file watchers: {error}; restart the editor \
+                         session to refresh coverage"
+                    ),
                 );
                 return;
             }
@@ -394,10 +414,16 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
             .await
         {
             Ok(_) => *registered = true,
-            Err(error) => window::log_error(
-                &client,
-                format!("could not register file watchers: {error}; restart the editor session to refresh coverage"),
-            ),
+            Err(error) => {
+                watchers.retry.store(true, Ordering::Release);
+                window::log_error(
+                    &client,
+                    format!(
+                        "could not register file watchers: {error}; restart the editor \
+                         session to refresh coverage"
+                    ),
+                );
+            }
         }
     });
 }
@@ -689,7 +715,7 @@ pub(crate) fn watch_inputs(state: &mut ServerState, inputs: Vec<Arc<BuildInputs>
     let before = std::mem::replace(&mut state.workspace.watch.input_watch, now.clone());
     let negotiated = state.client.filter().negotiated();
     if negotiated.watched_files_registration {
-        if before != now {
+        if before != now || state.client_watchers.retry.load(Ordering::Acquire) {
             register_client_watchers(state, negotiated.watched_files_relative);
         }
     } else if let Some(native) = state.workspace.watch.native.as_mut() {
@@ -1235,9 +1261,49 @@ mod tests {
             })
             .collect();
         watch.buffer(events, &roots);
-        let paths: Vec<_> = watch.buffered.iter().map(|e| e.path.clone()).collect();
+        let buffered = watch.buffered.take();
+        let paths: Vec<_> = buffered.iter().map(|e| e.path.clone()).collect();
         assert_eq!(paths, roots);
-        assert!(watch.buffered.iter().all(|e| e.kind == ChangeKind::Created));
+        assert!(buffered.iter().all(|e| e.kind == ChangeKind::Created));
+    }
+
+    #[test]
+    fn buffered_changes_coalesce_across_reports_and_reset_on_discard() {
+        let mut watch = Watch::default();
+        let root = PathBuf::from("/w");
+        let java = root.join("A.java");
+        let kotlin = root.join("B.kt");
+        let roots = [root];
+        let event = |path: &Path, kind| RawFileEvent {
+            path: path.to_path_buf(),
+            kind,
+        };
+
+        watch.buffer(vec![event(&java, ChangeKind::Created)], &roots);
+        watch.buffer(vec![event(&kotlin, ChangeKind::Modified)], &roots);
+        watch.buffer(
+            vec![
+                event(&java, ChangeKind::Modified),
+                event(&kotlin, ChangeKind::Deleted),
+                event(&kotlin, ChangeKind::Created),
+            ],
+            &roots,
+        );
+        let events = watch.buffered.take();
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].path, java);
+        assert_eq!(events[0].kind, ChangeKind::Created);
+        assert_eq!(events[1].path, kotlin);
+        assert_eq!(events[1].kind, ChangeKind::Created);
+        assert!(watch.buffered.is_empty());
+
+        watch.buffer(vec![event(&java, ChangeKind::Created)], &roots);
+        watch.discard_buffered();
+        watch.buffer(vec![event(&java, ChangeKind::Modified)], &roots);
+        let events = watch.buffered.take();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].path, java);
+        assert_eq!(events[0].kind, ChangeKind::Modified);
     }
 
     /// REQ-1497: an extension an in-project directory adds names its own

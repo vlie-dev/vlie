@@ -306,11 +306,8 @@ pub struct ServerState {
     pub(crate) fixes: vlie_service::fixes::FixRegistry,
     /// Daemon endpoint publishing workspace folder attachments.
     pub(crate) session_endpoint: Option<Arc<crate::session::SessionEndpoint>>,
-    /// Whether the client accepted the file watchers' registration, so the
-    /// next registration replaces them. Each registration holds the lock
-    /// from its unregistration to the client's answer, so two never
-    /// interleave.
-    pub(crate) watchers_registered: Arc<tokio::sync::Mutex<bool>>,
+    /// File watcher registration and replacement state for this connection.
+    pub(crate) client_watchers: Arc<crate::watch::ClientWatchers>,
     /// The editor settings in force (ADR-0445).
     pub(crate) settings: EditorSettings,
     /// Workspace trust signaled by the client's `initializationOptions.trusted`
@@ -407,7 +404,7 @@ impl ServerState {
             release_notices: false,
             roots: Vec::new(),
             session_endpoint: None,
-            watchers_registered: Arc::default(),
+            client_watchers: Arc::default(),
             settings: EditorSettings::default(),
             client_trust: vlie_project::TrustPolicy::UserList,
             trust_config_dir: None,
@@ -579,7 +576,11 @@ impl ServerState {
                 .open
                 .iter()
                 .flat_map(|(path, doc)| {
-                    self.workspace.vfs.ids_of(doc.file).into_iter().map(move |id| (id, path.clone()))
+                    self.workspace
+                        .vfs
+                        .ids_of(doc.file)
+                        .into_iter()
+                        .map(move |id| (id, path.clone()))
                 })
                 .collect(),
             // This connection's own spelling of a folder comes before the

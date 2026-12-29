@@ -305,6 +305,41 @@ impl SessionRouter {
     }
 }
 
+type ResponseFuture = <Router<ServerState> as Service<AnyRequest>>::Future;
+
+/// The writer admits the whole handler only once the file-operation
+/// notification preceding it has settled. A handler can read file ids and
+/// URIs synchronously, before it asks the executor for a snapshot.
+enum Dispatch {
+    Ready(ResponseFuture),
+    Waiting(crate::disk_sync::OperationWait, AnyRequest),
+}
+
+fn dispatch(
+    router: &mut Router<ServerState>,
+    request: AnyRequest,
+    background: Option<Arc<tokio::sync::Semaphore>>,
+) -> Dispatch {
+    if let Some(wait) = router
+        .state()
+        .workspace
+        .membership
+        .wait_for_file_operations()
+    {
+        return Dispatch::Waiting(wait, request);
+    }
+    let response = if let Some(pool) = background {
+        crate::priority::background_call(pool, || router.call(request))
+    } else {
+        router.call(request)
+    };
+    Dispatch::Ready(response)
+}
+
+fn closed(error: SessionError) -> ResponseError {
+    ResponseError::new(ErrorCode::INTERNAL_ERROR, error.to_string())
+}
+
 impl Service<AnyRequest> for SessionRouter {
     type Response = serde_json::Value;
     type Error = ResponseError;
@@ -320,14 +355,50 @@ impl Service<AnyRequest> for SessionRouter {
         let Some(actor) = self.actor() else {
             return self.router.lock().call(request);
         };
-        actor
-            .turn(self.router.clone(), move |router| router.call(request))
-            .unwrap_or_else(|error| {
-                Box::pin(std::future::ready(Err(ResponseError::new(
-                    ErrorCode::INTERNAL_ERROR,
-                    error.to_string(),
-                ))))
-            })
+        match actor.turn(self.router.clone(), move |router| {
+            dispatch(router, request, None)
+        }) {
+            Ok(Dispatch::Ready(response)) => response,
+            Ok(Dispatch::Waiting(wait, request)) => {
+                // Claim the pool from the original middleware before it can
+                // acquire a permit for this waiting request. Dispatch it
+                // through the normal permit scope after the disk stage.
+                let background = crate::priority::claim_background_pool();
+                let router = self.router.clone();
+                Box::pin(async move {
+                    let mut next = Dispatch::Waiting(wait, request);
+                    loop {
+                        match next {
+                            Dispatch::Ready(response) => return response.await,
+                            Dispatch::Waiting(wait, request) => {
+                                wait.ready().await?;
+                                // A folder change may have attached this
+                                // connection to another workspace writer.
+                                if router.lock().state().session_endpoint.as_ref().is_some_and(
+                                    |endpoint| {
+                                        endpoint
+                                            .attached_actor()
+                                            .is_none_or(|current| !Arc::ptr_eq(&current, &actor))
+                                    },
+                                ) {
+                                    return Err(ResponseError::new(
+                                        ErrorCode::CONTENT_MODIFIED,
+                                        "workspace changed during file operations; retry the request",
+                                    ));
+                                }
+                                let pool = background.clone();
+                                next = actor
+                                    .turn(router.clone(), move |router| {
+                                        dispatch(router, request, pool)
+                                    })
+                                    .map_err(closed)?;
+                            }
+                        }
+                    }
+                })
+            }
+            Err(error) => Box::pin(std::future::ready(Err(closed(error)))),
+        }
     }
 }
 
@@ -366,6 +437,59 @@ impl Drop for SessionRouter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_file_operation_barrier_defers_the_whole_handler() {
+        let state = ServerState::for_test();
+        let filter = state.client().filter().clone();
+        let mut router = Router::new(state, filter);
+        let called = Arc::new(AtomicBool::new(false));
+        let ran = called.clone();
+        router.request::<gen_lsp_types::ShutdownRequest, _>(move |_, ()| {
+            ran.store(true, Ordering::Release);
+            std::future::ready(Ok(()))
+        });
+        let request = || {
+            serde_json::from_value(serde_json::json!({
+                "id": 1, "method": "shutdown", "params": null
+            }))
+            .unwrap()
+        };
+
+        router
+            .state_mut()
+            .workspace
+            .membership
+            .begin_file_operations();
+        let Dispatch::Waiting(wait, request) = dispatch(&mut router, request(), None) else {
+            panic!("the handler must wait for the file operation");
+        };
+        assert!(!called.load(Ordering::Acquire));
+        crate::disk_sync::sync_paths(router.state_mut(), std::iter::empty());
+        wait.ready().await.unwrap();
+        let Dispatch::Ready(response) = dispatch(&mut router, request, None) else {
+            panic!("the completed operation must release the request");
+        };
+        response.await.unwrap();
+        assert!(called.load(Ordering::Acquire));
+
+        router
+            .state_mut()
+            .workspace
+            .membership
+            .begin_file_operations();
+        let wait = router
+            .state()
+            .workspace
+            .membership
+            .wait_for_file_operations()
+            .unwrap();
+        router.state_mut().workspace.membership.forget();
+        assert!(
+            wait.ready().await.is_err(),
+            "reload must release waiting requests"
+        );
+    }
 
     #[test]
     fn commit_admission_serializes_and_honors_cancellation() {

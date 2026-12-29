@@ -54,7 +54,12 @@ impl EditContext {
                 .open
                 .values()
                 .flat_map(|doc| {
-                    state.workspace.vfs.ids_of(doc.file).into_iter().map(move |id| (id, doc.version))
+                    state
+                        .workspace
+                        .vfs
+                        .ids_of(doc.file)
+                        .into_iter()
+                        .map(move |id| (id, doc.version))
                 })
                 .collect(),
             uris: state.uri_mapper(),
@@ -306,7 +311,9 @@ mod tests {
             state.encoding = Encoding::Utf32;
             let file = state.workspace.vfs.intern_file(&path, file_language);
             let view = state.workspace.vfs.add_view(file);
-            state.open.insert(path.clone(), OpenDocument { file, version: 7 });
+            state
+                .open
+                .insert(path.clone(), OpenDocument { file, version: 7 });
             apply_vfs_changes(
                 &mut state.workspace.db,
                 &[VfsChange::create(
@@ -318,22 +325,27 @@ mod tests {
                 )],
             );
             let mut transaction = RefactoringTransaction::new("Change comment");
-            transaction.edit(
-                &state.workspace.db,
-                view,
-                rowan::TextRange::new(3.into(), 7.into()),
-                "x",
-            ).unwrap();
+            transaction
+                .edit(
+                    &state.workspace.db,
+                    view,
+                    rowan::TextRange::new(3.into(), 7.into()),
+                    "x",
+                )
+                .unwrap();
             let context = EditContext::of(&state);
             let edit = to_workspace_edit(&state.workspace.db, &transaction, &context).unwrap();
             let edit = serde_json::to_value(edit).unwrap();
             let change = &edit["documentChanges"][0];
             assert_eq!(change["textDocument"]["uri"], uri::from_path(&path).0);
             assert_eq!(change["textDocument"]["version"], 7);
-            assert_eq!(change["edits"][0]["range"], json!({
-                "start": {"line": 0, "character": 3},
-                "end": {"line": 0, "character": 4}
-            }));
+            assert_eq!(
+                change["edits"][0]["range"],
+                json!({
+                    "start": {"line": 0, "character": 3},
+                    "end": {"line": 0, "character": 4}
+                })
+            );
         }
     }
 }

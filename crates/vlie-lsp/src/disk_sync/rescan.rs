@@ -12,42 +12,98 @@
 
 use std::path::{Path, PathBuf};
 
-use vlie_vfs::{ChangeKind, DiskStage, FileDurability, RawFileEvent};
+use async_lsp::{ErrorCode, ResponseError};
+use rustc_hash::FxHashSet;
+use tokio::sync::watch;
+use vlie_vfs::{CoalescedEvents, DiskStage, FileDurability, RawFileEvent};
 
 use crate::router::Router;
 use crate::server::ServerState;
 
-/// The directories a rescan reads off the main loop, and the paths the main
-/// loop settled while it reads them.
+type OperationOutcome = Option<Result<(), String>>;
+
+/// A request's wait for the pending file-operation batch, with no snapshot
+/// or analysis permit held.
+pub(crate) struct OperationWait(watch::Receiver<OperationOutcome>);
+
+impl OperationWait {
+    pub(crate) async fn ready(mut self) -> Result<(), ResponseError> {
+        let result = self.0.wait_for(Option::is_some).await.map_err(|_| {
+            ResponseError::new(
+                ErrorCode::REQUEST_FAILED,
+                "workspace closed during file operations",
+            )
+        })?;
+        match result.as_ref() {
+            Some(Ok(())) => Ok(()),
+            Some(Err(message)) => Err(ResponseError::new(
+                ErrorCode::REQUEST_FAILED,
+                message.clone(),
+            )),
+            None => Err(ResponseError::new(
+                ErrorCode::REQUEST_FAILED,
+                "file operations did not settle",
+            )),
+        }
+    }
+}
+
+/// The reports a rescan reads off the main loop, and the paths the main
+/// loop settled while it reads them. A file operation that needs a walk
+/// keeps its entire notification together and holds subsequent requests
+/// until the stage lands.
 #[derive(Default)]
 pub(super) struct Rescans {
-    /// The directories the rescan job in flight reads.
-    dirs: Vec<PathBuf>,
-    /// The paths a report settled on the main loop since that job began,
-    /// which its older reads leave as they are.
-    settled: Vec<PathBuf>,
+    events: CoalescedEvents,
+    settled: FxHashSet<PathBuf>,
+    operations: Option<watch::Sender<OperationOutcome>>,
 }
 
 impl Rescans {
-    /// Forget every directory and path, as a reload does with the database
-    /// they were of.
     pub(super) fn forget(&mut self) {
-        self.dirs.clear();
+        self.events.clear();
         self.settled.clear();
+        self.finish_operations(Err(
+            "workspace reloaded during file operations; retry after indexing".into(),
+        ));
     }
 
-    /// Record that the main loop validated `paths` itself, so the rescan in
-    /// flight, which may have read them before, leaves them as they are.
-    /// With no rescan in flight there is nothing to record.
+    pub(super) fn require_operations(&mut self) {
+        self.operations
+            .get_or_insert_with(|| watch::channel(None).0);
+    }
+
+    pub(super) fn required(&self) -> bool {
+        self.operations.is_some()
+    }
+
+    pub(super) fn in_flight(&self) -> bool {
+        !self.events.is_empty()
+    }
+
+    pub(super) fn wait_for_operations(&self) -> Option<OperationWait> {
+        self.operations
+            .as_ref()
+            .map(|pending| OperationWait(pending.subscribe()))
+    }
+
+    pub(super) fn finish_operations(&mut self, result: Result<(), String>) -> bool {
+        if let Some(pending) = self.operations.take() {
+            pending.send_replace(Some(result));
+            true
+        } else {
+            false
+        }
+    }
+
+    /// The main loop validated these paths, so the ordinary watcher rescan
+    /// leaves them as they are.
     pub(super) fn settle<'a>(&mut self, paths: impl IntoIterator<Item = &'a Path>) {
-        if self.dirs.is_empty() {
+        if self.events.is_empty() {
             return;
         }
-        for path in paths {
-            if !self.settled.iter().any(|settled| settled == path) {
-                self.settled.push(path.to_path_buf());
-            }
-        }
+        self.settled
+            .extend(paths.into_iter().map(Path::to_path_buf));
     }
 }
 
@@ -55,42 +111,31 @@ impl Rescans {
 /// `generation`.
 struct Rescanned {
     generation: u64,
-    stage: DiskStage,
+    stage: Result<DiskStage, String>,
 }
 
-/// Walk and read `dirs`, with every directory a rescan still waits for,
-/// off the main loop, as [`DiskStage::read`] does with the VFS's reader and
-/// no VFS. Each call starts a job that supersedes the one in flight and
-/// reads after every report the main loop has settled, so its result is
-/// newer than they are; [`rescanned`] applies it.
-pub(super) fn later(state: &mut ServerState, dirs: impl IntoIterator<Item = PathBuf>) {
+/// Walk and read every report that still waits. A new stage supersedes
+/// the previous one and rereads the disk after the intervening reports.
+pub(super) fn later(state: &mut ServerState, reports: impl IntoIterator<Item = RawFileEvent>) {
     let rescans = &mut state.workspace.membership.rescans;
-    for dir in dirs {
-        if !rescans.dirs.contains(&dir) {
-            rescans.dirs.push(dir);
-        }
+    for report in reports {
+        rescans.events.push(report);
     }
     rescans.settled.clear();
-    let events: Vec<RawFileEvent> = rescans
-        .dirs
-        .iter()
-        .map(|path| RawFileEvent {
-            path: path.clone(),
-            kind: ChangeKind::Created,
-        })
-        .collect();
+    let events = rescans.events.events().to_vec();
     let reader = state.workspace.vfs.disk_reader();
     let generation = state.workspace.watch.generation();
     crate::executor::spawn_disk_job(
         state,
         "rescan",
-        move || {
-            Some(Rescanned {
-                generation,
-                stage: DiskStage::read(&reader, &events),
-            })
+        move || Rescanned {
+            generation,
+            stage: Ok(DiskStage::read(&reader, &events)),
         },
-        |_| None,
+        move |message| Rescanned {
+            generation,
+            stage: Err(message),
+        },
     );
 }
 
@@ -98,41 +143,63 @@ pub(super) fn later(state: &mut ServerState, dirs: impl IntoIterator<Item = Path
 /// began. The main loop reads nothing here: the stage holds what the disk
 /// held, a file an editor opened since keeps its editor text (REQ-1085),
 /// and a path a later report settled keeps what that report read.
-fn rescanned(
-    state: &mut ServerState,
-    Rescanned {
-        generation,
-        mut stage,
-    }: Rescanned,
-) {
-    if generation != state.workspace.watch.generation() {
+fn rescanned(state: &mut ServerState, Rescanned { generation, stage }: Rescanned) {
+    if generation != state.workspace.watch.generation()
+        || !state.workspace.membership.rescans.in_flight()
+    {
         return;
     }
     let rescans = &mut state.workspace.membership.rescans;
-    rescans.dirs.clear();
-    for path in std::mem::take(&mut rescans.settled) {
+    rescans.events.clear();
+    let settled = std::mem::take(&mut rescans.settled);
+    let mut stage = match stage {
+        Ok(stage) => stage,
+        Err(message) => {
+            super::finish_operations(
+                state,
+                Err(format!(
+                    "could not finish the file-operation rescan: {message}; restart the workspace \
+                     and retry"
+                )),
+            );
+            return;
+        }
+    };
+    for path in settled {
         stage.leave(&path);
     }
-    let validated = state
-        .workspace
-        .vfs
-        .apply_disk_stage(stage, |_| FileDurability::Medium);
-    super::apply(state, validated);
+    // An unexpected unwind during validation or application must release
+    // requests waiting for this batch before it reaches event isolation.
+    let applied = vlie_common::isolation::catch(std::panic::AssertUnwindSafe(|| {
+        let validated = state
+            .workspace
+            .vfs
+            .apply_disk_stage(stage, |_| FileDurability::Medium);
+        let result = super::operation_result(&validated);
+        super::apply(state, validated);
+        result
+    }));
+    match applied {
+        Ok(result) => super::finish_operations(state, result),
+        Err(payload) => {
+            if state.workspace.membership.rescans.required() {
+                state.reload();
+            }
+            std::panic::resume_unwind(payload);
+        }
+    }
 }
 
 /// Register the handler of the rescans' results.
 pub(super) fn register(router: &mut Router<ServerState>) {
-    crate::executor::on_job::<Option<Rescanned>>(router, |state, result| {
-        if let Some(result) = result {
-            rescanned(state, result);
-        }
-    });
+    crate::executor::on_job::<Rescanned>(router, rescanned);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::disk_sync::tests::{open, state_over, sync};
+    use vlie_vfs::ChangeKind;
 
     fn text_of(state: &ServerState, path: &Path) -> String {
         let file = state.workspace.vfs.lookup(path).unwrap();
@@ -165,9 +232,10 @@ mod tests {
             "the loop read the tree"
         );
         assert_eq!(text_of(&state, &b), "class B {}");
+        assert_eq!(state.workspace.membership.rescans.events.len(), 1);
         assert_eq!(
-            state.workspace.membership.rescans.dirs,
-            std::slice::from_ref(&root)
+            state.workspace.membership.rescans.events.events()[0].path,
+            root
         );
 
         // The job has read the disk, and its result is still on its way.
@@ -186,10 +254,16 @@ mod tests {
         assert_eq!(text_of(&state, &a), "class A { int editor; }");
 
         let generation = state.workspace.watch.generation();
-        rescanned(&mut state, Rescanned { generation, stage });
+        rescanned(
+            &mut state,
+            Rescanned {
+                generation,
+                stage: Ok(stage),
+            },
+        );
         assert_eq!(text_of(&state, &b), "class B { int disk; }");
         assert_eq!(text_of(&state, &a), "class A { int editor; }");
-        assert!(state.workspace.membership.rescans.dirs.is_empty());
+        assert!(state.workspace.membership.rescans.events.is_empty());
 
         std::fs::write(&b, "class B { int later; }").unwrap();
         state.workspace.watch.invalidate();
@@ -197,10 +271,123 @@ mod tests {
             &mut state,
             Rescanned {
                 generation,
-                stage: stale,
+                stage: Ok(stale),
             },
         );
         assert_eq!(text_of(&state, &b), "class B { int disk; }");
+    }
+
+    /// The deletion half of a directory move cannot reach the database
+    /// until the new directory's source reads are ready too.
+    #[tokio::test]
+    async fn a_directory_file_operation_applies_both_halves_together() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let old = root.join("old");
+        let new = root.join("new");
+        std::fs::create_dir(&old).unwrap();
+        let files = [("A.java", "class A {}"), ("B.kt", "class B")];
+        for (name, text) in files {
+            std::fs::write(old.join(name), text).unwrap();
+        }
+        let mut state = state_over(&root);
+        std::fs::rename(&old, &new).unwrap();
+        state.workspace.membership.begin_file_operations();
+        super::super::sync_paths(
+            &mut state,
+            [
+                (old.clone(), ChangeKind::Deleted),
+                (new.clone(), ChangeKind::Created),
+            ],
+        );
+        let wait = state
+            .workspace
+            .membership
+            .wait_for_file_operations()
+            .unwrap();
+        for (name, text) in files {
+            assert_eq!(text_of(&state, &old.join(name)), text);
+            assert!(state.workspace.vfs.lookup(&new.join(name)).is_none());
+        }
+
+        // A later report of the source deletion cannot split the batch.
+        sync(&mut state, &old, ChangeKind::Deleted);
+        assert!(
+            state
+                .workspace
+                .membership
+                .wait_for_file_operations()
+                .is_some()
+        );
+        let rescan = &state.workspace.membership.rescans;
+        let stage = DiskStage::read(&state.workspace.vfs.disk_reader(), rescan.events.events());
+        let generation = state.workspace.watch.generation();
+        rescanned(
+            &mut state,
+            Rescanned {
+                generation,
+                stage: Ok(stage),
+            },
+        );
+        wait.ready().await.unwrap();
+        assert!(
+            state
+                .workspace
+                .membership
+                .wait_for_file_operations()
+                .is_none()
+        );
+        for (name, text) in files {
+            let removed = state.workspace.vfs.lookup(&old.join(name)).unwrap();
+            assert!(state.workspace.db.lookup_file(removed).is_none());
+            assert_eq!(text_of(&state, &new.join(name)), text);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_rescan_releases_only_requests_of_its_generation() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let mut state = state_over(&root);
+        state.workspace.watch.invalidate();
+        state.workspace.membership.begin_file_operations();
+        sync(&mut state, &root, ChangeKind::Created);
+        let wait = state
+            .workspace
+            .membership
+            .wait_for_file_operations()
+            .unwrap();
+        let generation = state.workspace.watch.generation();
+        rescanned(
+            &mut state,
+            Rescanned {
+                generation: generation - 1,
+                stage: Err("obsolete read".into()),
+            },
+        );
+        assert!(
+            state
+                .workspace
+                .membership
+                .wait_for_file_operations()
+                .is_some()
+        );
+        rescanned(
+            &mut state,
+            Rescanned {
+                generation,
+                stage: Err("failed read".into()),
+            },
+        );
+        assert!(wait.ready().await.is_err());
+        assert!(
+            state
+                .workspace
+                .membership
+                .wait_for_file_operations()
+                .is_none()
+        );
+        assert!(!state.workspace.membership.rescans.in_flight());
     }
 
     /// A file a report settles on the main loop while a rescan is in flight
@@ -225,7 +412,13 @@ mod tests {
         assert_eq!(text_of(&state, &a), "class A { int later; }");
 
         let generation = state.workspace.watch.generation();
-        rescanned(&mut state, Rescanned { generation, stage });
+        rescanned(
+            &mut state,
+            Rescanned {
+                generation,
+                stage: Ok(stage),
+            },
+        );
         assert_eq!(text_of(&state, &a), "class A { int later; }");
     }
 }

@@ -199,7 +199,7 @@ cache corrupt rather than crash.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/watch.rs]
+  crates/vlie-lsp/src/watch.rs, crates/vlie-lsp/tests/it/lifecycle.rs]
 
 Warm start MUST start the file system watcher before walking for new
 files, and process the events accumulated during the walk.
