@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=4913ece19f57c190 UNRESOLVED_REFERENCE_WRONG_RECEIVER@12:12
+// A safe property access through a receiver that the only extension of the
+// name doesn't take.
+package p
+
+class Sheet
+class Rule
+
+val Rule.weight: Int get() = 1
+
+fun use(maybe: Sheet?) {
+    maybe?.weight //~ K06011 extension-of-another-receiver
+}
+
+## Diagnostics
+  (count: 1)
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'weight' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  12:5..12:18   "maybe?.weight"

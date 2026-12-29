@@ -546,6 +546,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/10-type-inference/OperatorCallbacksTakeOperatorTargetsIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PendingArgumentsTakeTheChosenCandidateIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/QualifiedGenericConstructorLambdaIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/SafeCallForwardsBoundedCallbackInPlatformView.kt,
   tests/diagnostics/kotlin/10-type-inference/VarargProvidersInOverloadedCallIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CompanionInvokeConstructorLambdaTargets.kt,
   tests/diagnostics/kotlin/06-resolution/EnumCompanionExtensionWhenClean.kt,
