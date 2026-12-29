@@ -574,7 +574,11 @@ The edit sequence covers:
   can be started by hand. It never runs on a pull request or in the
   merge queue. One matrix job per target runs `cargo fuzz run` on the
   pinned nightly toolchain with `-max_total_time=3600` and
-  `-timeout=60`, after building the target. Every job also reads seed
+  `-timeout=60`, after building the target. libFuzzer's resident-memory
+  limit counts the whole process, with the sanitizer and the loaded
+  corpus: it is 4,096 MB for `full_pipeline` and 2,048 MB for the other
+  targets. A single allocation is limited to 2,048 MB for every target.
+  Fuzzing and corpus minimization run under the same limits. Every job also reads seed
   inputs from the checkout: the Java or Kotlin files under
   `tests/diagnostics/` for the parsers, both with the language selector
   byte for `full_pipeline`, the classes of the `vlie-stubs` test jars

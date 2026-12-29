@@ -157,6 +157,33 @@ fn each_target_fuzzes_for_an_hour_between_restoring_and_saving_its_corpus() -> R
 }
 
 #[test]
+fn fuzzing_and_minimizing_bound_the_process_apart_from_one_allocation() -> Result<()> {
+    let workflow: Value = oneyaml::from_str(&read(".github/workflows/fuzz.yml")?)?;
+    let job = &workflow["jobs"]["fuzz"];
+    assert_eq!(
+        job["env"]["RSS_LIMIT_MB"],
+        "${{ matrix.rss_limit_mb || 2048 }}"
+    );
+    let raised: Vec<(&str, u64)> = job["strategy"]["matrix"]["include"]
+        .as_array()
+        .context("`include:`")?
+        .iter()
+        .filter_map(|entry| Some((entry["target"].as_str()?, entry["rss_limit_mb"].as_u64()?)))
+        .collect();
+    assert_eq!(raised, [("full_pipeline", 4096)]);
+
+    let steps = steps()?;
+    for name in ["Fuzz for an hour", "Minimize the corpus"] {
+        let run = script(named(&steps, name)?.1)?;
+        let (_, options) = run.split_once(" -- ").context("libFuzzer options")?;
+        for option in ["-rss_limit_mb=\"$RSS_LIMIT_MB\"", "-malloc_limit_mb=2048"] {
+            assert!(options.contains(option), "{name}: missing {option}");
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn a_finding_fails_the_job_and_uploads_its_input() -> Result<()> {
     let steps = steps()?;
     let (fuzz_at, _) = named(&steps, "Fuzz for an hour")?;
