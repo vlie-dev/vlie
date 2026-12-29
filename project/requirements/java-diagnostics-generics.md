@@ -228,6 +228,8 @@ category `unchecked`, off by default, because javac 25 reports
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_anonymous_diamond.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_anonymous_diamond_lambda_result.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_raw_in_constraint_reduction.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_nested_callback_and_target_ownership.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_b2_unchecked_suppresses_target.java,
@@ -540,13 +542,14 @@ local's initializer and a use in a nested class's body report nothing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-04
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType.java,
   tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType_constructor.java,
-  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType_constructor_negative.java]
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedCallOnRawType_constructor_negative.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/UncheckedMethodInvocation_anonymous_diamond.java]
 
 When an explicit `super(...)` in a class that extends its superclass
 raw, a creation of a raw type, or an anonymous class creation of one,
@@ -557,7 +560,9 @@ UncheckedCallOnRawType at the `(` of the `super(...)`, at the creation's
 `new`, or at the anonymous class body's `{`, in javac's lint category
 `unchecked`, because javac 25's `Attr.checkMethod` checks a constructor
 like a method and reports `compiler.warn.unchecked.call.mbr.of.raw.type`
-there; a diamond and `this(...)` report nothing.
+there; `this(...)` and a diamond report nothing, except the diamond of
+an anonymous class that applies only by an unchecked conversion, whose
+class extends the raw type (JLS 18.5.2.1).
 
 ## REQ-5794
 

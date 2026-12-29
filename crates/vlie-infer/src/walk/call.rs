@@ -7227,23 +7227,10 @@ fn retype_poly_argument_in_place<'db>(
         let (anonymous_type_id, args) = (*anonymous_type_id, args.clone());
         let created = crate::supertypes::anonymous_class_superclass(ctx.db, anonymous_type_id)
             .or_else(|| crate::supertypes::anonymous_class_interface(ctx.db, anonymous_type_id))?;
-        let TypeKind::Applied { base, outer, .. } = created.kind(ctx.db) else {
-            return None;
-        };
-        let (base, outer) = (*base, *outer);
         ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
-        let solved = infer_anonymous_diamond(ctx, arg_id, base, &args);
+        let inferred = infer_anonymous_diamond(ctx, arg_id, created, &args);
         ctx.pop_expected();
-        if let Some((inferred_args, true)) = solved {
-            let supertype = Type::new(
-                ctx.db,
-                TypeKind::Applied {
-                    base,
-                    args: inferred_args,
-                    outer,
-                },
-                Nullability::NotNull,
-            );
+        if let Some(AnonymousDiamond::Supertype(supertype)) = inferred {
             if let vlie_salsa::DeclOrigin::Anonymous { anon_index, .. } =
                 anonymous_type_id.origin(ctx.db)
             {
@@ -7272,6 +7259,11 @@ fn retype_poly_argument_in_place<'db>(
         let ty =
             super::resolve::resolve_new_expr_type(ctx, arg_id, &type_ref, &args, outer_ty, true);
         ctx.pop_expected();
+        if let TypeKind::Applied { base, .. } = ty.kind(ctx.db)
+            && let Some(erased) = erased_unchecked_diamond(ctx, arg_id, *base, &args)
+        {
+            return Some(erased);
+        }
         return Some(ty);
     }
     let Expr::Call {
@@ -7584,19 +7576,104 @@ pub(super) fn resolve_diamond_constructor_type_args<'db>(
     solve_diamond(ctx, expr_id, made, args).map(|d| d.args)
 }
 
-/// A diamond anonymous class creation's class type arguments, inferred from
-/// the arguments and the target as a plain diamond's are (JLS 15.9.3), with
-/// whether each is denotable. javac requires every one to be, because they
-/// become the anonymous class's supertype (`Attr.visitNewClass`,
-/// `Check.checkDiamondDenotable`).
+/// What the diamond of an anonymous class creation gives its class.
+pub(super) enum AnonymousDiamond<'db> {
+    /// The class or interface the creation names, with its inferred
+    /// arguments, or raw when the creation is unchecked.
+    Supertype(Type<'db>),
+    /// No supertype, because the diamond is an error (J10001).
+    Rejected,
+}
+
+/// What the diamond of the anonymous class creation `expr_id` infers for
+/// `named`, the class or interface it names, from the arguments and the
+/// target as a plain diamond does (JLS 15.9.3). javac requires each inferred
+/// argument to be denotable, because the anonymous class takes the type as
+/// its supertype (`Attr.visitNewClass`, `Check.checkDiamondDenotable`). The
+/// erased type of an unchecked creation has no argument to check.
 pub(super) fn infer_anonymous_diamond<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    named: Type<'db>,
+    args: &[ExprId<'db>],
+) -> Option<AnonymousDiamond<'db>> {
+    let TypeKind::Applied { base, outer, .. } = named.kind(ctx.db) else {
+        return None;
+    };
+    let (base, outer) = (*base, *outer);
+    let made = typing_diamond_selection(ctx, expr_id, base, args)?;
+    let solved = solve_diamond(ctx, expr_id, made, args)?;
+    if let Some(erased) = erased_unchecked_diamond(ctx, expr_id, base, args) {
+        return Some(AnonymousDiamond::Supertype(erased));
+    }
+    if !solved.denotable {
+        return Some(AnonymousDiamond::Rejected);
+    }
+    Some(AnonymousDiamond::Supertype(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base,
+            args: solved.args,
+            outer,
+        },
+        Nullability::NotNull,
+    )))
+}
+
+/// The type of the diamond creation `expr_id` of the generic class `tid`
+/// when it applies only by an unchecked conversion, or `None` when it
+/// doesn't. The creation is an invocation of a generic method returning the
+/// class (JLS 15.9.3), so such a one infers the class's arguments from its
+/// own arguments alone, whatever its target, and has the erased class as its
+/// type (JLS 15.12.2.6, 18.5.2.1). The inferred arguments, which the lints
+/// read the constructor's parameters with, are recorded.
+pub(super) fn erased_unchecked_diamond<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     tid: TypeId<'db>,
     args: &[ExprId<'db>],
-) -> Option<(Box<[TypeArg<'db>]>, bool)> {
-    let made = typing_diamond_selection(ctx, expr_id, tid, args)?;
-    solve_diamond(ctx, expr_id, made, args).map(|d| (d.args, d.denotable))
+) -> Option<Type<'db>> {
+    if !super::flow::is_java(ctx)
+        || !ctx.in_progress.invocations.contains_key(&expr_id)
+        || !invocation_is_unchecked(ctx, expr_id)
+    {
+        return None;
+    }
+    ctx.push_expected(Expected::Nothing);
+    let inferred = resolve_diamond_constructor_type_args(ctx, expr_id, tid, args);
+    ctx.pop_expected();
+    let solved = match inferred {
+        Some(inferred) => inferred.iter().filter_map(TypeArg::inner).collect(),
+        None => erased_type_params(ctx, tid),
+    };
+    if let Some(invocation) = ctx.in_progress.invocations.get_mut(&expr_id) {
+        invocation.method_type_params = Some(tid);
+    }
+    ctx.in_progress
+        .method_type_args
+        .insert(expr_id, (tid, solved));
+    Some(crate::supertypes::erased_class_type(
+        ctx.db,
+        ctx.view,
+        tid,
+        Nullability::NotNull,
+    ))
+}
+
+/// The erasure of each type parameter of the class `tid`: what JLS 18.4
+/// resolves a variable to that nothing bounds but its declaration.
+fn erased_type_params<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Vec<Type<'db>> {
+    let count = vlie_hir::class_type_params(ctx.db, ctx.view, tid).len();
+    (0..count as u16)
+        .map(|index| {
+            let param = Type::new(
+                ctx.db,
+                TypeKind::TypeParam { owner: tid, index },
+                Nullability::NotNull,
+            );
+            super::overload::erasure(ctx, param)
+        })
+        .collect()
 }
 
 /// What [`solve_diamond`] concluded for the constructor it settled on.

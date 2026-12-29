@@ -162,6 +162,7 @@ type inference MUST report K06007 FunctionExpected.
 - tests:
   [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt,
+  tests/diagnostics/kotlin/06-resolution/PropertyReferenceReceiversSelectOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt,
   tests/it/kotlin_source_sets.rs,
   tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt,
