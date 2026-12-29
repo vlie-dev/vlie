@@ -27,7 +27,8 @@ text-size = { version = "1", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "env-filter", "registry"] }
 xxhash-rust = { version = "0.8", features = ["xxh3", "std"] }
-# A jar holds only stored and deflated entries, so no other codec is built.
+# Jars and the JDK archive the oracle unpacks hold only stored and deflated
+# entries, so no other codec is built.
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 # The workload is compiler-shaped: enormous match statements, deep call graphs,
