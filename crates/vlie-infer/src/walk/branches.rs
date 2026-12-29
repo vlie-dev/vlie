@@ -60,7 +60,7 @@ pub(super) fn each_result_fits<'db>(
 /// function type: `KFunction1<Int, String>` for `::f`, `KProperty1<T, V>` or
 /// `KMutableProperty1<T, V>` for a property reference, and the plain function
 /// type when callable-reference adaptation was applied.
-pub(super) fn reference_type<'db>(
+pub(crate) fn reference_type<'db>(
     ctx: &InferenceContext<'db>,
     value: ExprId<'db>,
     ty: Type<'db>,
