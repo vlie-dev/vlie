@@ -2,7 +2,7 @@
 id: SPC-0815
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-7071,
@@ -99,12 +99,20 @@ cargo xtask oracle --project path/to/synced-project...
 cargo xtask oracle --javac-examples tests/.cache/java/test/langtools/tools/javac/diags/examples
 ```
 
-| Mode                  | Inputs                                                  | Compilers invoked                                                                                          | Staging directory               | Report path                                          |
-| --------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------- |
-| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), `kotlinc` on `PATH`                                                         | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)        |
-| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | `kotlinc` on `PATH` (per module, or single `-Xmulti-platform` run for refining fragments, passing `.java`) | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)        |
-| `--project`           | Synced Java projects with `.vlie/project.json`          | Pinned `javac` via `FullPathJavac.java` (or JDK)                                                           | Per-project scratch (cleaned)   | `target/oracle/project/<name>/<setting>/report.json` |
-| `--javac-examples`    | OpenJDK `test/langtools/tools/javac/diags/examples` dir | Pinned `javac` via `JavacVerdict.java` + `CaptureKit`                                                      | `target/oracle/examples/run`    | `target/oracle/examples/report.json`                 |
+| Mode                  | Inputs                                                  | Compilers invoked                                                                                          | Staging directory               | Report path                                            |
+| --------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------------------ |
+| Default / `--isolate` | `.java` and `.kt` files or directories                  | Pinned `javac` (`-Xlint:all`), `kotlinc` on `PATH`                                                         | `target/oracle/run`             | `--out` (default `target/oracle/report.json`)          |
+| `--kotlin-testdata`   | Upstream Kotlin `compiler/testData/diagnostics` `.kt`   | `kotlinc` on `PATH` (per module, or single `-Xmulti-platform` run for refining fragments, passing `.java`) | `target/oracle/kotlin-testdata` | `--out` (default `target/oracle/report.json`)          |
+| `--project`           | Synced Java projects with `.vlie/project.json`          | Pinned `javac` via `FullPathJavac.java` (or JDK)                                                           | Per-project scratch (cleaned)   | `<out>/<name>/<setting>/report.json`                   |
+| `--javac-examples`    | OpenJDK `test/langtools/tools/javac/diags/examples` dir | Pinned `javac` via `JavacVerdict.java` + `CaptureKit`                                                      | `target/oracle/examples/run`    | `--out` (default `target/oracle/examples/report.json`) |
+
+`--out` takes effect in every mode, and a relative path is read against
+the workspace root. With `--project` it names the output directory,
+`target/oracle/project` by default; each run clears
+`<out>/<name>/<setting>` before writing there. `--suite` and `--shard`
+are accepted only with `--kotlin-testdata`, and `--java` is rejected
+with it. Every generated `.vlie/project.json` states the current project
+model version and `module_edges_complete: true`.
 
 ```mermaid
 flowchart LR
@@ -330,9 +338,8 @@ keeps compiler diagnostics cleanly separated from build output:
   custom compilations) from `depends_on`, ordered `classpath`
   compilation entries, build `--module-path` output owners, and scoped
   `module_deps`. Compilations run in topological order so each run
-  writes class files into
-  `target/oracle/project/<project>/<setting>/classes/` for dependent
-  runs to read. Each compilation compiles the files
+  writes class files into `<out>/<project>/<setting>/classes/` for
+  dependent runs to read. Each compilation compiles the files
   `CompilationConfig::filter_for` selects under its roots: its own
   `source_filter` where it has one, else what the root's `excludes`
   leave (REQ-9903). Files outside that selection are omitted.
@@ -515,8 +522,8 @@ tree:
   `vlie_only` (`REQ-6929`), because when `javac` aborts at option
   validation it gives no verdict on source files and counting Vlie's
   file-level findings as `vlie_only` would misreport real findings as
-  false positives. Results are tallied per key and written to
-  `target/oracle/examples/report.json`.
+  false positives. Results are tallied per key and written to the report
+  path.
 
 ### Reference JDK, caching, network, and CI
 

@@ -1317,7 +1317,7 @@ fn write_project(
         ));
     }
     let config = ProjectConfig {
-        module_edges_complete: None,
+        module_edges_complete: Some(true),
         included_builds: Vec::new(),
         failed_builds: Vec::new(),
         build_files: None,
@@ -1369,6 +1369,18 @@ fn capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An example's model states that its module edges are all recorded.
+    #[test]
+    fn an_examples_model_states_edge_completeness() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+        let options = parse_options(&[], "25");
+
+        let config = write_project(dir.path(), dir.path(), &options, &Build::default()).unwrap();
+
+        assert_eq!(config.module_edges_complete, Some(true));
+    }
 
     #[test]
     fn options_keep_the_level_preview_and_lints() {
