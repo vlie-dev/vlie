@@ -200,7 +200,11 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   consumers). The value of a safe call `x?.p` is nullable, so a read of
   `p` there needs no non-null smart cast, and only one to another class
   waits for the use of the whole safe call. Any report no consumer
-  settles is emitted when the body's inference finishes. (REQ-6401)
+  settles is emitted when the body's inference finishes. Equality
+  operands, a Kotlin `when` subject, and `when` equality entries take
+  the property's declared type when the stability report is dropped, so
+  an unstable property read cannot prove another receiver non-null
+  through a comparison. (REQ-6401)
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
   property-read expression.
@@ -430,6 +434,7 @@ nothing.
 | `K17001` | `implicit-invoke`                            | a bare, `this`-qualified, or qualified `var` property invoked as a function or `operator fun invoke` value                                                 |
 | `K17001` | `non-null-parameter`                         | a guarded nullable `var` property passed to a non-null parameter, including a reordered named argument                                                     |
 | `K17001` | `member-call-receiver`                       | a guarded nullable `var` property dereferenced as a member-call receiver                                                                                   |
+| `K17001` | `mutable-receiver`                           | a mutable nullable receiver property dereferenced after a safe-call result equals a non-null operand                                                       |
 | `K17001` | `before-explicit-write`                      | a guarded `var` property read before an explicit `this.p = null` write                                                                                     |
 | `K17001` | `before-implicit-write`                      | a guarded `this.p` property read before an implicit `p = null` write                                                                                       |
 | `K17001` | `before-loop-write`                          | a guarded `var` property read before a loop body that reassigns `this.p`                                                                                   |

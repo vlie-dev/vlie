@@ -362,6 +362,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `contains`                                         | an inapplicable `contains` operator in an `in` check                                                      |
 | `K11003` | `extensions-of-other-receivers`                    | a receiver call where visible extensions all require other receiver types                                 |
 | `K11003` | `inapplicable-explicit-and-default-import`         | a receiver call whose arguments match neither an explicitly imported extension nor a default-imported one |
+| `K11003` | `interpolated-literal`                             | a nullable-bounded type parameter passed to `Any` after equality with a literal interpolation             |
 | `K11003` | `library-overloads`                                | an inapplicable operand against library `compareTo` overloads                                             |
 | `K11003` | `metadata-only-property-of-other-type`             | calling a metadata-only property extension with an incompatible argument                                  |
 | `K11003` | `mixed-java-mapped-kotlin-type-mismatch`           | a named call matching a Kotlin overload's parameter name with an incompatible argument type               |
@@ -369,6 +370,8 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `nested-partial-call-mismatch`                     | a partially completed nested generic call passed to overloads where no candidate is applicable            |
 | `K11003` | `nested-partial-call-unknown-child`                | near miss: a partially completed nested generic call whose own argument carries `Error` skips `K11003`    |
 | `K11003` | `not-contains`                                     | an inapplicable `contains` operator in a `!in` check                                                      |
+| `K11003` | `nullable-comparison`                              | a nullable argument after equality with a safe call of an unstable platform selector                      |
+| `K11003` | `nullable-entry`                                   | a nullable `when` subject matched against a safe call of an unstable platform selector                    |
 | `K11003` | `number-of-indices`                                | an indexed access whose index count matches no `get` operator                                             |
 | `K11003` | `plus`                                             | an inapplicable `plus` operator operand type                                                              |
 | `K11003` | `receiver-spread-of-non-array`                     | spreading a non-array expression into a direct-receiver `vararg` method                                   |
@@ -376,6 +379,8 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `spread-of-non-array`                              | spreading a non-array expression into a `vararg` function parameter                                       |
 | `K11003` | `spread-star-array-mismatch`                       | spreading `Array<*>` into a `vararg String` parameter                                                     |
 | `K11003` | `spread-star-array-to-any`                         | near miss: spreading `Array<*>` into a `vararg Any?` parameter                                            |
+| `K11003` | `template`                                         | a nullable-bounded type parameter passed to `Any` after equality with a string template                   |
+| `K11003` | `template-entry`                                   | a nullable-bounded `when` subject passed to `Any` after matching a string template                        |
 | `K11003` | `unrelated-types`                                  | alternative smart-cast paths whose common type is inapplicable to the parameter                           |
 | `K11003` | `when-condition`                                   | an inapplicable `contains` operator in a `when` `in` branch                                               |
 | `K11003` | `wrong-type-named-after-default`                   | a named argument after an omitted default whose type does not match the named parameter                   |
