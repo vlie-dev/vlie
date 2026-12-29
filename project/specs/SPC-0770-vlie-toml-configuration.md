@@ -40,10 +40,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                           |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration. |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload).               |
 
 ## Scope
 
@@ -156,8 +156,8 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 binary crate so `.vlie.toml` parsing remains unit-testable in isolation
 and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol
 consumers without depending on the binary crate or duplicating the
-parser. Each new `.vlie.toml` key therefore crosses two crates (a typed
-field in `vlie_project::Config` plus separate Salsa application in
+parser. Each applied `.vlie.toml` key therefore crosses two crates (a
+typed field in `vlie_project::Config` plus separate Salsa application in
 `vlie-workspace` and consumer wiring), and validation against Salsa-side
 types happens at the apply step. Each new key also lands in
 `crates/vlied/src/init_template.toml`, commented out at its default, and
@@ -204,7 +204,8 @@ workspace report without applying analysis settings.
 All keys use snake\_case (`serde` field names). The deserialization
 structs for top-level tables and fixed-schema sections in
 `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`,
-`RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`,
+`RawLintSection`, `RawAnalysisSection`, `CompilerSection`,
+`JavaCompilerConfig`, `KotlinCompilerConfig`, `RawExtensionsSection`,
 `RawStarlarkSection`, `RawFormatTable`) intentionally omit
 `#[serde(deny_unknown_fields)]`, relying on serde's default ignore
 behavior so unrecognized top-level tables and unrecognized structural
@@ -233,6 +234,54 @@ value types (`InvalidSetting::InvalidRuleParam`).
 | ---------------- | -------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
 | `java_version`   | `u8`     | `27` (`LATEST`)      | Default Java target release (`0`–`255`); per-module build-tool versions keep precedence (`REQ-3311`). |
 | `kotlin_version` | `string` | `"2.5"` (`LATEST`)   | Default Kotlin target `"major.minor"`; per-module build-tool versions keep precedence (`REQ-3311`).   |
+
+#### `[compiler.java]` and `[compiler.kotlin]`
+
+The Salsa-free configuration model validates and stores compiler
+analysis options. Each table is optional, and absent tables yield empty
+effective argument lists.
+
+| Java key  | Type            | Flag                 |
+| --------- | --------------- | -------------------- |
+| `preview` | boolean         | `--enable-preview`   |
+| `nowarn`  | boolean         | `-nowarn`            |
+| `werror`  | boolean         | `-Werror`            |
+| `lint`    | list of strings | `-Xlint:<groups>`    |
+| `doclint` | list of strings | `-Xdoclint:<groups>` |
+| `args`    | list of strings | raw flags            |
+
+| Kotlin key       | Type            | Flag           |
+| ---------------- | --------------- | -------------- |
+| `extra_warnings` | boolean         | `-Wextra`      |
+| `progressive`    | boolean         | `-progressive` |
+| `nowarn`         | boolean         | `-nowarn`      |
+| `werror`         | boolean         | `-Werror`      |
+| `args`           | list of strings | raw flags      |
+
+Each `effective_args()` emits typed fields in the table order above,
+joining nonempty group lists with commas, then appends `args` in their
+original order. Unset or false booleans and unset or empty group lists
+emit no flags. The merge contract is synced compilation arguments first,
+then this normalized list, preserving compiler argument order. The
+current schema exposes those lists for consumers. Compiler analyses
+continue to use the arguments from sync.
+
+Allowed Java raw flags are `--enable-preview`, `-nowarn`, `-Werror`,
+`-Xlint`, `-Xlint:<groups>`, `-Xdoclint`, `-Xdoclint:<groups>`,
+`-XDforcePreview`, `-XDuseBeforeDeclarationWarning`,
+`-XDwarnOnAccessToMembers`, and `-XDfind=<modes>` (all, diamond, lambda,
+method, local, with optional negative prefixes). Group and feature names
+start with an ASCII letter and contain only ASCII letters, digits,
+underscores or hyphens. Doclint groups may have a public, protected,
+package or private access suffix separated by a slash. Allowed Kotlin
+raw flags are `-Wextra`, `-progressive`, `-nowarn`, `-Werror`, and
+`-XXLanguage:+<feature>` or `-XXLanguage:-<feature>`. Each raw array
+entry is one flag. Other flags, including classpath, module path,
+processor path, release, source, output directory and compiler plugin
+settings, are rejected because sync owns those (`SPC-0160`). Invalid
+options yield `InvalidSetting::InvalidCompilerOption` naming the full
+key and value. Incorrect TOML types yield `ConfigError::Toml` naming the
+key (`REQ-3302`).
 
 #### `[sync]`
 
@@ -567,6 +616,9 @@ the command line come from no file, so sync reports them as
   changed shape still reports its version instead of a type error.
 - Malformed `[project].kotlin_version` (must parse as `"major.minor"`,
   `InvalidSetting::InvalidKotlinVersion`).
+- Unsupported or malformed compiler analysis flags in `[compiler.java]`
+  or `[compiler.kotlin]` (`InvalidSetting::InvalidCompilerOption`) or
+  wrong TOML types (`ConfigError::Toml`).
 - Invalid `[sync]` timeout, profile, property, or init script path
   (`InvalidSetting::InvalidSync`).
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,

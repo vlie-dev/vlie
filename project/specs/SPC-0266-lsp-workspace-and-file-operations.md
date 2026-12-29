@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6951,
@@ -139,7 +139,10 @@ configuration across a daemon restart (SPC-0755).
   editing or deleting a configuration updates the affected folder's
   settings in the existing database
   (`ServerState::apply_project_config`); deleting it selects the next
-  applicable ancestor, user configuration, or built-in defaults. When
+  applicable ancestor, user configuration, or built-in defaults. The
+  parsed compiler tables are cached with each folder configuration
+  (`SPC-0770`), and changes in the first folder participate in
+  workspace-wide change detection. When
   the first folder’s workspace-wide settings change, the server installs
   the extension host and its structural `ActiveExtensions` input
   together. When applicable settings change, the server schedules push

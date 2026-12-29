@@ -144,6 +144,7 @@ pub const PROJECT_CONFIG_KEYS: &[&str] = &[
     "sync",
     "lint",
     "analysis",
+    "compiler",
     "extensions",
     "starlark",
     "format",

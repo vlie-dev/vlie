@@ -64,6 +64,7 @@ pub struct Config {
     pub sync: SyncSection,
     pub lint: LintSection,
     pub analysis: AnalysisSection,
+    pub compiler: CompilerSection,
     pub extensions: ExtensionsSection,
     pub starlark: StarlarkSection,
     pub format: FormatSection,
@@ -71,6 +72,160 @@ pub struct Config {
     pub refactor: RefactorSection,
     /// Whether this workspace attempted to set user-only daemon settings.
     pub daemon_ignored: bool,
+}
+
+/// Compiler analysis options from the `[compiler]` table.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct CompilerSection {
+    pub java: JavaCompilerConfig,
+    pub kotlin: KotlinCompilerConfig,
+}
+
+/// Java analysis options from `[compiler.java]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct JavaCompilerConfig {
+    pub args: Vec<String>,
+    pub preview: Option<bool>,
+    pub nowarn: Option<bool>,
+    pub werror: Option<bool>,
+    pub lint: Option<Vec<String>>,
+    pub doclint: Option<Vec<String>>,
+}
+
+impl JavaCompilerConfig {
+    /// Typed options followed by the raw arguments.
+    pub fn effective_args(&self) -> Vec<String> {
+        let mut args = enabled_flags([
+            (self.preview, "--enable-preview"),
+            (self.nowarn, "-nowarn"),
+            (self.werror, "-Werror"),
+        ]);
+        for (groups, flag) in [(&self.lint, "-Xlint"), (&self.doclint, "-Xdoclint")] {
+            if let Some(groups) = groups.as_ref().filter(|groups| !groups.is_empty()) {
+                args.push(format!("{flag}:{}", groups.join(",")));
+            }
+        }
+        args.extend(self.args.iter().cloned());
+        args
+    }
+}
+
+/// Kotlin analysis options from `[compiler.kotlin]`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct KotlinCompilerConfig {
+    pub args: Vec<String>,
+    pub extra_warnings: Option<bool>,
+    pub progressive: Option<bool>,
+    pub nowarn: Option<bool>,
+    pub werror: Option<bool>,
+}
+
+impl KotlinCompilerConfig {
+    /// Typed options followed by the raw arguments.
+    pub fn effective_args(&self) -> Vec<String> {
+        let mut args = enabled_flags([
+            (self.extra_warnings, "-Wextra"),
+            (self.progressive, "-progressive"),
+            (self.nowarn, "-nowarn"),
+            (self.werror, "-Werror"),
+        ]);
+        args.extend(self.args.iter().cloned());
+        args
+    }
+}
+
+fn enabled_flags<const N: usize>(flags: [(Option<bool>, &str); N]) -> Vec<String> {
+    flags.into_iter()
+        .filter(|(enabled, _)| *enabled == Some(true))
+        .map(|(_, flag)| flag.to_owned())
+        .collect()
+}
+
+fn option_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+fn lint_group(group: &str) -> bool {
+    option_name(group.strip_prefix('-').unwrap_or(group))
+}
+
+fn doclint_group(group: &str) -> bool {
+    match group.split_once('/') {
+        Some((group, access)) => lint_group(group) && matches!(access, "public" | "protected" | "package" | "private"),
+        None => lint_group(group),
+    }
+}
+
+fn java_analysis_flag(arg: &str) -> bool {
+    if matches!(
+        arg,
+        "--enable-preview"
+            | "-nowarn"
+            | "-Werror"
+            | "-Xlint"
+            | "-Xdoclint"
+            | "-XDforcePreview"
+            | "-XDuseBeforeDeclarationWarning"
+            | "-XDwarnOnAccessToMembers"
+    ) {
+        return true;
+    }
+    if let Some(groups) = arg.strip_prefix("-Xlint:") {
+        return groups.split(',').all(lint_group);
+    }
+    if let Some(groups) = arg.strip_prefix("-Xdoclint:") {
+        return groups.split(',').all(doclint_group);
+    }
+    arg.strip_prefix("-XDfind=").is_some_and(|modes| {
+        modes.split(',').all(|mode| {
+            matches!(
+                mode.strip_prefix('-').unwrap_or(mode),
+                "all" | "diamond" | "lambda" | "method" | "local"
+            )
+        })
+    })
+}
+
+fn kotlin_analysis_flag(arg: &str) -> bool {
+    matches!(arg, "-Wextra" | "-progressive" | "-nowarn" | "-Werror")
+        || arg.strip_prefix("-XXLanguage:").is_some_and(|feature| {
+            feature.strip_prefix(['+', '-']).is_some_and(option_name)
+        })
+}
+
+fn validate_options(
+    key: &'static str,
+    values: &[String],
+    allowed: impl Fn(&str) -> bool,
+) -> Result<(), InvalidSetting> {
+    if let Some(value) = values.iter().find(|value| !allowed(value)) {
+        return Err(InvalidSetting::InvalidCompilerOption {
+            key,
+            value: value.clone(),
+        });
+    }
+    Ok(())
+}
+
+impl CompilerSection {
+    fn validate(&self) -> Result<(), InvalidSetting> {
+        validate_options("compiler.java.args", &self.java.args, java_analysis_flag)?;
+        validate_options(
+            "compiler.java.lint",
+            self.java.lint.as_deref().unwrap_or_default(),
+            lint_group,
+        )?;
+        validate_options(
+            "compiler.java.doclint",
+            self.java.doclint.as_deref().unwrap_or_default(),
+            doclint_group,
+        )?;
+        validate_options("compiler.kotlin.args", &self.kotlin.args, kotlin_analysis_flag)
+    }
 }
 
 /// The `[extensions]` table (ADR-0686): the extension ids to run on every
@@ -151,6 +306,8 @@ impl ConfigError {
 /// own sync settings.
 #[derive(Debug, thiserror::Error)]
 pub enum InvalidSetting {
+    #[error("invalid {key}: {value:?} is not an allowed compiler analysis option")]
+    InvalidCompilerOption { key: &'static str, value: String },
     #[error("invalid [sync].{key}: {reason}")]
     InvalidSync {
         key: &'static str,
@@ -232,6 +389,8 @@ struct RawConfig {
     lint: lint::RawLintSection,
     #[serde(default)]
     analysis: RawAnalysisSection,
+    #[serde(default)]
+    compiler: CompilerSection,
     #[serde(default)]
     extensions: RawExtensionsSection,
     #[serde(default)]
@@ -351,8 +510,10 @@ fn interpret(
     let format = parse_section(raw.format.as_ref())?;
 
     raw.sync.validate()?;
+    raw.compiler.validate()?;
     Ok(Config {
         sync: raw.sync,
+        compiler: raw.compiler,
         daemon_ignored: raw.daemon.is_some(),
         refactor: raw.refactor,
         schema_version,
@@ -509,6 +670,76 @@ mod tests {
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))
+    }
+
+    #[test]
+    fn compiler_options_normalize_in_order() {
+        let config = parse_str(r#"
+            [compiler.java]
+            preview = true
+            nowarn = true
+            werror = true
+            lint = ["all", "-serial"]
+            doclint = ["all/private", "-missing"]
+            args = ["-Xlint:serial", "-XDfind=diamond,-local", "-XDforcePreview"]
+            [compiler.kotlin]
+            extra_warnings = true
+            progressive = true
+            nowarn = true
+            werror = true
+            args = ["-XXLanguage:+ContextParameters", "-XXLanguage:-ContextParameters"]
+        "#).unwrap();
+        assert_eq!(config.compiler.java.effective_args(), [
+            "--enable-preview", "-nowarn", "-Werror", "-Xlint:all,-serial",
+            "-Xdoclint:all/private,-missing", "-Xlint:serial",
+            "-XDfind=diamond,-local", "-XDforcePreview"
+        ]);
+        assert_eq!(config.compiler.kotlin.effective_args(), [
+            "-Wextra", "-progressive", "-nowarn", "-Werror",
+            "-XXLanguage:+ContextParameters", "-XXLanguage:-ContextParameters"
+        ]);
+    }
+
+    #[test]
+    fn compiler_options_default_to_no_flags() {
+        for text in ["", "[compiler]", "[compiler.java]", "[compiler.kotlin]",
+            "[compiler.java]\npreview = false\nlint = []\ndoclint = []\n[compiler.kotlin]\nextra_warnings = false"] {
+            let config = parse_str(text).unwrap();
+            assert!(config.compiler.java.effective_args().is_empty());
+            assert!(config.compiler.kotlin.effective_args().is_empty());
+        }
+    }
+
+    #[test]
+    fn compiler_options_reject_non_analysis_flags_and_malformed_values() {
+        for (text, key) in [
+            ("[compiler.java]\nargs = ['-classpath', 'lib']", "compiler.java.args"),
+            ("[compiler.java]\nargs = ['--release=21']", "compiler.java.args"),
+            ("[compiler.java]\nargs = ['-processorpath']", "compiler.java.args"),
+            ("[compiler.java]\nargs = ['-XDanything']", "compiler.java.args"),
+            ("[compiler.java]\nlint = ['-d /tmp']", "compiler.java.lint"),
+            ("[compiler.java]\ndoclint = ['']", "compiler.java.doclint"),
+            ("[compiler.kotlin]\nargs = ['-d']", "compiler.kotlin.args"),
+            ("[compiler.kotlin]\nargs = ['-XXLanguage:ContextParameters']", "compiler.kotlin.args"),
+            ("[compiler.kotlin]\nargs = ['-XXLanguage:+-']", "compiler.kotlin.args"),
+            ("[compiler.kotlin]\nargs = ['-Xplugin=plugin.jar']", "compiler.kotlin.args"),
+        ] {
+            let error = parse_str(text).unwrap_err();
+            assert!(matches!(error, ConfigError::Invalid {
+                setting: InvalidSetting::InvalidCompilerOption { key: actual, .. }, ..
+            } if actual == key));
+            assert!(parse_str(text).unwrap_err().to_string().contains(key));
+        }
+        for (text, key) in [
+            ("[compiler.java]\npreview = 'true'", "preview"),
+            ("[compiler.java]\nlint = true", "lint"),
+            ("[compiler.kotlin]\nargs = [1]", "args"),
+            ("[compiler.kotlin]\nprogressive = 1", "progressive"),
+        ] {
+            let error = parse_str(text).unwrap_err();
+            assert!(matches!(&error, ConfigError::Toml { .. }));
+            assert!(error.to_string().contains(key), "{error}");
+        }
     }
 
     #[test]

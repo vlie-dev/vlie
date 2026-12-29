@@ -137,6 +137,7 @@ impl ServerState {
         let workspace_changed = index == 0
             && (previous.is_none_or(|old| {
                 old.project != config.project
+                    || old.compiler != config.compiler
                     || old.analysis != config.analysis
                     || old.extensions != config.extensions
                     || old.starlark != config.starlark
@@ -243,6 +244,26 @@ mod tests {
     #[salsa::tracked(returns(copy))]
     fn probe_only_check_enabled(db: &dyn Db, source: SourceFile) -> bool {
         check_enabled(db, source.file_id(db), DiagnosticKind::UnusedImport)
+    }
+
+    #[test]
+    fn compiler_config_reload_observes_changes_and_removals() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join(".vlie.toml");
+        std::fs::write(&path, "").unwrap();
+        let mut state = ServerState::for_test();
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+        std::fs::write(&path, "[compiler.java]\npreview = true\n").unwrap();
+        assert!(state.reload_project_configs(|_| true));
+        assert_eq!(
+            state.project_config().unwrap().compiler.java.effective_args(),
+            ["--enable-preview"]
+        );
+        assert!(!state.reload_project_configs(|_| true));
+        std::fs::write(&path, "").unwrap();
+        assert!(state.reload_project_configs(|_| true));
+        assert!(state.project_config().unwrap().compiler.java.effective_args().is_empty());
     }
 
     #[test]

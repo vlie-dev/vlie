@@ -135,6 +135,8 @@ mod tests {
         for key in [
             "enable = []",
             "disable = []",
+            "[compiler.java]",
+            "[compiler.kotlin]",
             "[sync.maven]",
             "[sync.gradle]",
             "[sync.bazel]",
@@ -162,6 +164,7 @@ mod tests {
             daemon_ignored,
             refactor,
             sync,
+            compiler,
             project:
                 ProjectSection {
                     java_version,
@@ -203,6 +206,7 @@ mod tests {
                 },
         } = parse_text(&text);
 
+        assert_eq!(compiler, Default::default());
         assert_eq!(
             sync.timeout_secs,
             Some(vlie_project::sync::DEFAULT_BUILD_TIMEOUT.as_secs())

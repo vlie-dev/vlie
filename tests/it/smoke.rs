@@ -3693,6 +3693,15 @@ fn configuration_discovery_check_precedence() {
     assert_eq!(failure.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&failure.stderr).contains("schema_version 999"));
     let ancestor = tmp.path().join("project/.vlie.toml");
+    for (text, key) in [
+        ("[compiler.java]\nargs = ['--release=21']", "compiler.java.args"),
+        ("[compiler.kotlin]\nprogressive = 'yes'", "progressive"),
+    ] {
+        std::fs::write(&ancestor, text).unwrap();
+        let failure = check(&[]);
+        assert_eq!(failure.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&failure.stderr).contains(key));
+    }
     std::fs::write(&ancestor, "[project]\njava_version = 21\n").unwrap();
     assert!(check(&[]).status.success());
     std::fs::write(&ancestor, "schema_version = 999\n").unwrap();
