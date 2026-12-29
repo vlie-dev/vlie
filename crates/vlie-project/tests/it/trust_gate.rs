@@ -38,8 +38,7 @@ fn untrusted_workspace_refuses_sync_without_running_wrapper() {
     assert_eq!(
         err.refusal_message().as_deref(),
         Some(
-            "vlie: this workspace isn't trusted, so its Gradle build won't run; \
-             run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model"
+            "vlie: this workspace isn't trusted, so its Gradle build won't run"
         )
     );
     assert!(!marker.exists(), "untrusted wrapper must never execute");

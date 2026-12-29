@@ -1194,11 +1194,12 @@ continue to use the sync callback.
 
 In an untrusted workspace without `--trust`, `vlie sync` refuses
 immediately on stderr without prompting and exits `2` (`REQ-0669`,
-`REQ-0756`, `REQ-0757`). A sync that fails and leaves no model, such as
-a wrapper that exits with an error before writing one, prints
-`Error: <reason>` with the build tool's own reason and also exits `2`,
-because exit `1` is reserved for a check that reported diagnostics
-(`REQ-0729`).
+`REQ-0756`, `REQ-0757`). The refusal names `vlie sync --trust` alone;
+that of a command with `--no-sync` names both. A sync that fails and
+leaves no model, such as a wrapper that exits with an error before
+writing one, prints `Error: <reason>` with the build tool's own reason
+and also exits `2`, because exit `1` is reserved for a check that
+reported diagnostics (`REQ-0729`).
 
 | Option                           | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

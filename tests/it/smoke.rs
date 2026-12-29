@@ -86,6 +86,7 @@ fn untrusted_refusals_name_only_the_options_of_the_command() {
         "vlie: this workspace isn't trusted, so its Maven build won't run; \
          run 'vlie sync --trust' to trust it"
     );
+    assert_eq!(refusal(&["sync", "--if-stale"]), refusal(&["sync"]));
 }
 
 /// A synced Java project whose source layout has a complete classpath.

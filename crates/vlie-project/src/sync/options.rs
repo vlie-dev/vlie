@@ -93,10 +93,7 @@ pub enum SyncError {
     #[error("the sync built a project model that breaks a rule, so none was written: {0}")]
     InvalidModel(#[from] super::refinement::ModelViolation),
     /// The caller and the user trust list did not authorize this build root.
-    #[error(
-        "this workspace isn't trusted, so its {build_tool} build won't run; \
-         run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model"
-    )]
+    #[error("this workspace isn't trusted, so its {build_tool} build won't run")]
     Untrusted {
         /// Name of the build tool that would have run.
         build_tool: &'static str,
@@ -207,7 +204,8 @@ impl SyncError {
         matches!(self, Self::Untrusted { .. })
     }
 
-    /// The user-facing message for a workspace trust refusal.
+    /// The user-facing statement of a workspace trust refusal. The caller
+    /// appends the remedies it offers (REQ-0757).
     pub fn refusal_message(&self) -> Option<String> {
         self.is_untrusted().then(|| format!("vlie: {self}"))
     }

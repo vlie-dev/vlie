@@ -126,14 +126,35 @@ pub(crate) struct FirstSyncAccepted(pub(crate) PathBuf);
 /// folder is refused without starting a build process (REQ-0756).
 pub(crate) fn request(state: &ServerState, root: PathBuf) {
     if !state.is_folder_trusted(&root) {
-        let refusal = vlie_project::untrusted_refusal(&root);
-        window::log_error(
-            &state.client,
-            format!("project sync of {} refused: {refusal}", root.display()),
-        );
+        log_refusal(state, &root);
         return;
     }
     let _ = state.client.emit(SyncAccepted(root));
+}
+
+/// Log that the folder at `root` isn't synced for want of trust, with the way
+/// to grant it (REQ-0757). A client that declares the folder untrusted
+/// overrides the trust list, so only the editor can grant it then.
+pub(crate) fn log_refusal(state: &ServerState, root: &Path) {
+    let refusal = vlie_project::untrusted_refusal(root);
+    let remedy = match state.client_trust {
+        vlie_project::TrustPolicy::ClientUntrusted => {
+            "trust the folder in your editor, then sync again".to_owned()
+        }
+        vlie_project::TrustPolicy::ClientTrusted | vlie_project::TrustPolicy::UserList => {
+            format!(
+                "run 'vlie trust --grant {}' to trust it, then sync again",
+                root.display()
+            )
+        }
+    };
+    window::log_error(
+        &state.client,
+        format!(
+            "project sync of {} refused: {refusal}; {remedy}",
+            root.display()
+        ),
+    );
 }
 
 /// Offer each newly joined folder that was never synced its first sync
@@ -352,11 +373,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                         message,
                     });
             } else if !state.is_folder_trusted(&root) {
-                let refusal = vlie_project::untrusted_refusal(&root);
-                window::log_error(
-                    &state.client,
-                    format!("project sync of {} refused: {refusal}", root.display()),
-                );
+                log_refusal(state, &root);
             } else if !state.syncs.running.contains_key(&root) {
                 start_sync(state, root);
             }

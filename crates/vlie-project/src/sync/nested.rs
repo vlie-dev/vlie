@@ -190,8 +190,13 @@ pub(super) fn merge_nested_builds(
             }
             Err(e) if e.ends_sync() => return Err(e),
             Err(e) => {
+                let mut error = e.to_string();
+                if e.is_untrusted() {
+                    let grant = dir.display();
+                    error = format!("{error}; run 'vlie trust --grant {grant}' to trust it");
+                }
                 options.report_warn(&format!(
-                    "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: {e}"
+                    "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: {error}"
                 ));
                 // Any outer module or compilation claiming files under the
                 // failed nested build lacks that build's real model.
@@ -201,8 +206,7 @@ pub(super) fn merge_nested_builds(
                 // compiled with nothing (REQ-7067).
                 outer.failed_builds.push(FailedBuild {
                     path: rel.clone(),
-                    error: e
-                        .to_string()
+                    error: error
                         .lines()
                         .take(super::tool::ERROR_LINES)
                         .collect::<Vec<_>>()

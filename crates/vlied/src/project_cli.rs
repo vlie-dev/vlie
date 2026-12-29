@@ -318,9 +318,25 @@ pub(crate) fn report_failure(message: impl std::fmt::Display) -> i32 {
     FAILED_RUN
 }
 
+/// How `vlie sync` says to get past a trust refusal (REQ-0757).
+const TRUST_REMEDY: &str = "run 'vlie sync --trust' to trust it";
+
+/// Report the failed sync of a command that takes `--no-sync` and return its
+/// exit status.
 pub(crate) fn report_sync_failure(error: &vlie_project::SyncError) -> i32 {
+    let remedy = format!("{TRUST_REMEDY}, or pass '--no-sync' to use the last synced model");
+    report_refusable(error, &remedy)
+}
+
+/// Report a failed `vlie sync`, which has no way on without trust, and return
+/// its exit status.
+pub(crate) fn report_explicit_sync_failure(error: &vlie_project::SyncError) -> i32 {
+    report_refusable(error, TRUST_REMEDY)
+}
+
+fn report_refusable(error: &vlie_project::SyncError, remedy: &str) -> i32 {
     if let Some(refusal) = error.refusal_message() {
-        report(format_args!("{}", plain(&refusal)));
+        report(format_args!("{}; {remedy}", plain(&refusal)));
         FAILED_RUN
     } else {
         report_failure(format_error_chain(error))

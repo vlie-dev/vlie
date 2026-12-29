@@ -201,7 +201,7 @@ progress from a lost daemon connection before replaying the editor state
   job. For an untrusted folder (either
   `initializationOptions.trusted: false` or omitted and absent from
   `trust.toml`), the server logs the refusal via `window/logMessage`
-  (`Error`) and neither prompts nor spawns a build process. For a
+  (`Error`), with its remedy (`SPC-0160`), and neither prompts nor spawns a build process. For a
   trusted folder, when a watched build file changes on disk and
   `vlie.sync` is `"ask"` (default), `window::ask_to_sync` prompts once
   per `(path, ContentHash)`; accepting `"Sync"` emits

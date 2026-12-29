@@ -195,7 +195,8 @@ impl ModelSyncOutcome {
     }
 }
 
-/// Format the exact user-facing trust refusal message for `root` (REQ-0757).
+/// The user-facing statement of the trust refusal for `root`. The caller
+/// appends the remedies it offers (REQ-0757).
 pub fn untrusted_refusal(root: &Path) -> String {
     let published = load_project_config(root).ok().flatten();
     let build_system = selected_build_system(root, None, published.as_ref());

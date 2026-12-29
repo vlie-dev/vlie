@@ -383,10 +383,23 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   `TrustPolicy::ClientUntrusted` (editor
   `initializationOptions.trusted: false`).
 - **Refusal contract (REQ-0757, REQ-0669)**: Untrusted sync attempts
-  fail immediately with `SyncError::Untrusted { build_tool }` and
-  `refusal_message`:
-  `vlie: this workspace isn't trusted, so its <Gradle|Maven|Bazel> build won't run; run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model`.
-  The CLI prints this message to stderr and exits `2`. Granting and
+  fail immediately with `SyncError::Untrusted { build_tool }`, whose
+  `refusal_message` states the refusal and names no remedy:
+  `vlie: this workspace isn't trusted, so its <Gradle|Maven|Bazel> build won't run`.
+  Each caller appends `; ` and the remedies it has:
+  - `vlie sync`, `--if-stale` included:
+    `run 'vlie sync --trust' to trust it`.
+  - CLI commands that take `--no-sync`:
+    `run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model`.
+  - MCP script calls:
+    `run 'vlie sync --trust' to trust it, or pass the argument `no_sync` to use the last synced model`.
+  - The language server: `trust the folder in your editor, then sync again`
+    for a folder the client declares untrusted, and otherwise
+    `run 'vlie trust --grant <root>' to trust it, then sync again`.
+  - A nested build that trust keeps from running, in its warning and
+    `failed_builds` entry: `run 'vlie trust --grant <dir>' to trust it`.
+
+  The CLI prints its message to stderr and exits `2`. Granting and
   revoking trust are CLI-only (`vlie sync --trust`,
   `vlie trust --grant [DIR]`, `vlie trust --revoke [DIR]`). The grant
   command records trust without starting a build. Workspace extension
