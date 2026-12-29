@@ -89,9 +89,8 @@ impl<'db> Reader<'db> {
         } else {
             ty
         };
-        (!ty.flags(db)
-            .intersects(TypeFlags::HAS_ERROR | TypeFlags::HAS_INFER_VAR))
-        .then_some(ty)
+        (!ty.has_infer_var(db) && crate::kotlin_view::type_is_known_for_comparison(db, ty))
+            .then_some(ty)
     }
 }
 

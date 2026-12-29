@@ -2,7 +2,7 @@
 id: SPC-0530
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2150,
@@ -113,9 +113,11 @@ from Java names.
 - `KotlinBuiltinDecl` models each builtin's package, `DeclKind`,
   open/abstract modality (`open` on `Any` and `Throwable`, `abstract` on
   `Number` and `Enum`), supertypes with their type arguments, and type
-  parameters with their variance. `kotlin.Any` also declares its three
-  universal methods (`equals`, `hashCode`, `toString`); other stand-ins
-  declare no members:
+  parameters with their variance and declared bounds. `Enum<E>` models
+  its recursive bound `E : Enum<E>`. Each unsigned array implements
+  `Collection` of its corresponding unsigned element type. `kotlin.Any`
+  also declares its three universal methods (`equals`, `hashCode`,
+  `toString`); other stand-ins declare no members:
   - `kotlin`: `Any`, `Unit`, `Nothing`, `Number`, the signed and
     unsigned integers, `Float`, `Double`, `Char`, `Boolean`,
     `CharSequence`, `Comparable`, `String`, `Enum`, `Throwable`,

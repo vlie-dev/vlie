@@ -671,10 +671,11 @@ the types' structure.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_provider/kotlin_builtins.rs,
   crates/vlie-infer/src/kotlin_view.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/JavaPrimitiveWithoutStdlib.kt]
 
 When no kotlin-stdlib JAR is on the classpath, Kotlin core types such as
@@ -685,7 +686,7 @@ chains.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
   crates/vlie-infer/src/infer/constraints/tests.rs,
@@ -699,6 +700,10 @@ chains.
   tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfMappedCollectionsInfersCommonSupertypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfJavaListResultsInfersCommonSupertypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/ProjectedArgumentAtDeclaredVarianceInfersItsArgument.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnsWithUnresolvedHierarchyAreClean.kt,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance_negative.java]
 

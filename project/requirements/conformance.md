@@ -482,7 +482,7 @@ compiler-internal diagnostics are out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
@@ -501,6 +501,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/MappedMembersInNestedJavaSubclass.kt,
   crates/vlie-service/tests/mapped_member_completion.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
+  crates/vlie-testsuite/tests/compilation_views.rs,
   crates/vlie-analysis/tests/inherited_mapped_members.rs,
   crates/vlie-infer/tests/companion_value_properties.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
@@ -565,6 +566,11 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/CompanionInvokeConstructorLambdaTargets.kt,
   tests/diagnostics/kotlin/06-resolution/EnumCompanionExtensionWhenClean.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/BuiltinOverrideReturnsWithoutStdlibAreClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnsWithoutStdlib.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnsWithUnresolvedHierarchyAreClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualityNonLiteralIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
   tests/diagnostics/kotlin/11-call-application/NamedAfterDefaultAndTrailingLambdaIsClean.kt,
