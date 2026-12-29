@@ -1,0 +1,519 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use rowan::{TextRange, TextSize};
+use vlie_common::{DiagnosticKind, SyntaxKind};
+
+use super::{
+    AttributeValueKind, BlockTagKind, DeclarationKind, DocNode, DocTag, MarkdownCodeKind,
+    STANDARD_TAGS, StandardTag, TagForm, attached_comment, lookup_tag, parse, parse_markdown,
+};
+use crate::parser::{ParseMode, SyntaxNode, parse_java};
+
+fn slice(source: &str, range: TextRange) -> &str {
+    &source[usize::from(range.start())..usize::from(range.end())]
+}
+
+#[test]
+fn traditional_comment_builds_tree_with_ranges() {
+    let raw = concat!(
+        "/**\n",
+        " * Summary with &amp; &#64; &#x41;\n",
+        " * <a href=\"https://example.com\" title='hi' data-id=42 hidden>link</a>\n",
+        " * <br/>\n",
+        " * <!-- note -->\n",
+        " * <![CDATA[raw]]>\n",
+        " * {@code x + 1}\n",
+        " * {@link java.base/java.util.List#add(int idx, Object... items) add items}\n",
+        " * {@snippet lang=\"java\" class='Demo' :\n",
+        " *   int a = 1;\n",
+        " * }\n",
+        " * @param <T> type param\n",
+        " * @param x value param\n",
+        " * @throws java.io.IOException on error\n",
+        " * @see \"The Book\"\n",
+        " * @serialField count int the count\n",
+        " * @spec https://example.com/spec Example Spec\n",
+        " * @deprecated use replacement\n",
+        " */\n",
+    );
+    let trimmed = raw.trim_end();
+    let doc = parse(trimmed).expect("valid block doc comment");
+    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(doc.has_main_description());
+    assert!(!doc.inherits_doc());
+
+    // Entities
+    let entities: Vec<(&str, &str)> = doc
+        .main_description
+        .iter()
+        .filter_map(|n| match n {
+            DocNode::Entity { name, range } => Some((name.as_str(), slice(trimmed, *range))),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        entities,
+        vec![("amp", "&amp;"), ("#64", "&#64;"), ("#x41", "&#x41;")]
+    );
+
+    // HTML start tags
+    let start_tags: Vec<_> = doc
+        .main_description
+        .iter()
+        .filter_map(|n| match n {
+            DocNode::HtmlStartTag(tag) => Some(tag),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(start_tags.len(), 2);
+    let a_tag = start_tags[0];
+    assert_eq!(a_tag.name, "a");
+    assert_eq!(slice(trimmed, a_tag.name_range), "a");
+    assert!(!a_tag.self_closing);
+    assert_eq!(a_tag.attributes.len(), 4);
+    assert_eq!(a_tag.attributes[0].name, "href");
+    assert_eq!(
+        a_tag.attributes[0].value_kind,
+        AttributeValueKind::DoubleQuoted
+    );
+    assert_eq!(
+        a_tag.attributes[0].value.as_deref(),
+        Some("https://example.com")
+    );
+    assert_eq!(
+        slice(trimmed, a_tag.attributes[0].value_range.unwrap()),
+        "https://example.com"
+    );
+    assert_eq!(a_tag.attributes[1].name, "title");
+    assert_eq!(
+        a_tag.attributes[1].value_kind,
+        AttributeValueKind::SingleQuoted
+    );
+    assert_eq!(a_tag.attributes[1].value.as_deref(), Some("hi"));
+    assert_eq!(a_tag.attributes[2].name, "data-id");
+    assert_eq!(a_tag.attributes[2].value_kind, AttributeValueKind::Unquoted);
+    assert_eq!(a_tag.attributes[2].value.as_deref(), Some("42"));
+    assert_eq!(a_tag.attributes[3].name, "hidden");
+    assert_eq!(a_tag.attributes[3].value_kind, AttributeValueKind::Empty);
+    assert_eq!(a_tag.attributes[3].value, None);
+    assert_eq!(a_tag.attributes[3].value_range, None);
+
+    let br_tag = start_tags[1];
+    assert_eq!(br_tag.name, "br");
+    assert!(br_tag.self_closing);
+    assert_eq!(slice(trimmed, br_tag.range), "<br/>");
+
+    // HTML end tag, comment, and CDATA
+    assert!(doc.main_description.iter().any(|n| matches!(
+        n,
+        DocNode::HtmlEndTag { name, range } if name == "a" && slice(trimmed, *range) == "</a>"
+    )));
+    assert!(doc.main_description.iter().any(|n| matches!(
+        n,
+        DocNode::HtmlComment { text, range }
+            if text == "<!-- note -->" && slice(trimmed, *range) == "<!-- note -->"
+    )));
+    assert!(doc.main_description.iter().any(|n| matches!(
+        n,
+        DocNode::HtmlRaw { text, range }
+            if text == "<![CDATA[raw]]>" && slice(trimmed, *range) == "<![CDATA[raw]]>"
+    )));
+
+    // Inline tags: {@code}, {@link}, {@snippet}
+    let inlines: Vec<_> = doc
+        .main_description
+        .iter()
+        .filter_map(|n| match n {
+            DocNode::InlineTag(tag) => Some(tag.as_ref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(inlines.len(), 3);
+
+    // {@code x + 1}
+    assert_eq!(inlines[0].name, "code");
+    assert_eq!(slice(trimmed, inlines[0].name_range), "code");
+    assert_eq!(slice(trimmed, inlines[0].range), "{@code x + 1}");
+    assert!(matches!(
+        inlines[0].content.as_slice(),
+        [DocNode::Text { text, .. }] if text == "x + 1"
+    ));
+
+    // {@link java.base/java.util.List#add(int idx, Object... items) add items}
+    assert_eq!(inlines[1].name, "link");
+    let link_ref = inlines[1].reference.as_ref().expect("link reference");
+    assert_eq!(link_ref.module.as_deref(), Some("java.base"));
+    assert_eq!(slice(trimmed, link_ref.module_range.unwrap()), "java.base");
+    assert_eq!(link_ref.type_text.as_deref(), Some("java.util.List"));
+    assert_eq!(
+        slice(trimmed, link_ref.type_range.unwrap()),
+        "java.util.List"
+    );
+    assert_eq!(link_ref.member.as_deref(), Some("add"));
+    assert_eq!(slice(trimmed, link_ref.member_range.unwrap()), "add");
+    let params = link_ref.params.as_ref().expect("param list");
+    assert_eq!(params.len(), 2);
+    assert_eq!(params[0].type_text, "int");
+    assert_eq!(params[0].name.as_deref(), Some("idx"));
+    assert_eq!(slice(trimmed, params[0].range), "int idx");
+    assert_eq!(params[1].type_text, "Object...");
+    assert_eq!(params[1].name.as_deref(), Some("items"));
+    assert_eq!(slice(trimmed, params[1].range), "Object... items");
+    assert!(matches!(
+        inlines[1].content.as_slice(),
+        [DocNode::Text { text, .. }] if text == "add items"
+    ));
+
+    // {@snippet ...}
+    assert_eq!(inlines[2].name, "snippet");
+    let snippet = inlines[2].snippet.as_ref().expect("snippet payload");
+    assert_eq!(snippet.attributes.len(), 2);
+    assert_eq!(snippet.attributes[0].name, "lang");
+    assert_eq!(snippet.attributes[0].value.as_deref(), Some("java"));
+    assert_eq!(snippet.attributes[1].name, "class");
+    assert_eq!(snippet.attributes[1].value.as_deref(), Some("Demo"));
+    assert!(snippet.body.as_deref().unwrap().contains("int a = 1;"));
+    assert!(snippet.body_range.is_some());
+
+    // Block tags
+    assert_eq!(doc.block_tags.len(), 7);
+    assert_eq!(doc.block_tags[0].name, "param");
+    assert_eq!(slice(trimmed, doc.block_tags[0].name_range), "@param");
+    assert_eq!(
+        slice(trimmed, doc.block_tags[0].content_range),
+        "<T> type param"
+    );
+    assert!(matches!(
+        &doc.block_tags[0].kind,
+        BlockTagKind::Param { type_parameter: true, param_name, param_range }
+            if param_name == "T" && slice(trimmed, *param_range) == "<T>"
+    ));
+
+    assert!(matches!(
+        &doc.block_tags[1].kind,
+        BlockTagKind::Param { type_parameter: false, param_name, param_range }
+            if param_name == "x" && slice(trimmed, *param_range) == "x"
+    ));
+
+    assert_eq!(doc.block_tags[2].name, "throws");
+    assert!(matches!(
+        &doc.block_tags[2].kind,
+        BlockTagKind::Reference(r) if r.type_text.as_deref() == Some("java.io.IOException")
+    ));
+
+    assert_eq!(doc.block_tags[3].name, "see");
+    assert!(matches!(
+        doc.block_tags[3].content.as_slice(),
+        [DocNode::Text { text, .. }] if text == "\"The Book\""
+    ));
+
+    assert_eq!(doc.block_tags[4].name, "serialField");
+    assert!(matches!(
+        &doc.block_tags[4].kind,
+        BlockTagKind::SerialField { field_name, field_type, .. }
+            if field_name == "count" && field_type.type_text.as_deref() == Some("int")
+    ));
+
+    assert_eq!(doc.block_tags[5].name, "spec");
+    assert!(matches!(
+        &doc.block_tags[5].kind,
+        BlockTagKind::Spec { url, url_range }
+            if url == "https://example.com/spec"
+                && slice(trimmed, *url_range) == "https://example.com/spec"
+    ));
+
+    assert_eq!(doc.block_tags[6].name, "deprecated");
+    assert_eq!(
+        slice(trimmed, doc.block_tags[6].content_range),
+        "use replacement"
+    );
+
+    // DocTag accessor
+    let doc_tags = doc.doc_tags();
+    assert_eq!(doc_tags.len(), 7);
+    assert_eq!(
+        doc_tags[0].0,
+        DocTag::Param {
+            type_parameter: true,
+            name: "T".into(),
+        }
+    );
+    assert_eq!(
+        doc_tags[1].0,
+        DocTag::Param {
+            type_parameter: false,
+            name: "x".into(),
+        }
+    );
+    assert_eq!(doc_tags[6].0, DocTag::Deprecated);
+    assert_eq!(doc_tags[0].1, doc.block_tags[0].range.start());
+}
+
+#[test]
+fn markdown_comment_builds_tree_with_code_spans_blocks_and_ranges() {
+    let source = concat!(
+        "/// Intro with `{@code literal}` and {@link Object}.\n",
+        "///\n",
+        "/// ```java\n",
+        "/// {@link NotParsed}\n",
+        "/// ```\n",
+        "///\n",
+        "///     {@code indented}\n",
+        "///\n",
+        "/// @param x the input\n",
+        "/// @return the output\n",
+        "class Demo {}\n",
+    );
+    let root = SyntaxNode::new_root(parse_java(source, ParseMode::Full).green().clone());
+    let class_decl = root
+        .descendants()
+        .find(|n| n.kind() == SyntaxKind::CLASS_DECL)
+        .expect("class decl");
+    let attached = attached_comment(&class_decl).expect("attached markdown comment");
+    let base = attached.first_token().text_range().start();
+    let doc = match &attached {
+        super::AttachedComment::Markdown(lines) => parse_markdown(lines).expect("markdown parse"),
+        super::AttachedComment::Block(_) => panic!("expected markdown comment"),
+    };
+    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(doc.has_main_description());
+
+    let slice_abs = |range: TextRange| slice(source, range + base);
+
+    let code_nodes: Vec<(MarkdownCodeKind, &str, &str)> = doc
+        .main_description
+        .iter()
+        .filter_map(|n| match n {
+            DocNode::MarkdownCode { kind, text, range } => {
+                Some((*kind, text.as_str(), slice_abs(*range)))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(code_nodes.len(), 3);
+    assert_eq!(code_nodes[0].0, MarkdownCodeKind::Span);
+    assert_eq!(code_nodes[0].1, "`{@code literal}`");
+    assert_eq!(code_nodes[0].2, "`{@code literal}`");
+
+    assert_eq!(code_nodes[1].0, MarkdownCodeKind::FencedBlock);
+    assert!(code_nodes[1].1.contains("{@link NotParsed}"));
+
+    assert_eq!(code_nodes[2].0, MarkdownCodeKind::IndentedBlock);
+    assert_eq!(code_nodes[2].1, "{@code indented}");
+    assert_eq!(code_nodes[2].2, "{@code indented}");
+
+    let inlines: Vec<_> = doc
+        .main_description
+        .iter()
+        .filter_map(|n| match n {
+            DocNode::InlineTag(tag) => Some(tag.as_ref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(inlines.len(), 1);
+    assert_eq!(inlines[0].name, "link");
+    assert_eq!(slice_abs(inlines[0].range), "{@link Object}");
+    assert_eq!(
+        inlines[0].reference.as_ref().unwrap().type_text.as_deref(),
+        Some("Object")
+    );
+
+    assert_eq!(doc.block_tags.len(), 2);
+    assert_eq!(doc.block_tags[0].name, "param");
+    assert_eq!(slice_abs(doc.block_tags[0].name_range), "@param");
+    assert_eq!(slice_abs(doc.block_tags[0].content_range), "x the input");
+    assert_eq!(doc.block_tags[1].name, "return");
+    assert_eq!(slice_abs(doc.block_tags[1].name_range), "@return");
+    assert_eq!(slice_abs(doc.block_tags[1].content_range), "the output");
+}
+
+#[test]
+fn discarded_constructs_yield_erroneous_nodes_with_no_inner_problems() {
+    // Rejected block tag: inner `&bad;` and `<unclosed` must be discarded.
+    let block_err = parse("/** @param <T with &bad; and <unclosed */").expect("parse");
+    assert_eq!(block_err.problems.len(), 1);
+    assert_eq!(block_err.problems[0].kind, DiagnosticKind::DocGtExpected);
+    assert_eq!(block_err.block_tags.len(), 1);
+    assert_eq!(block_err.block_tags[0].kind, BlockTagKind::Erroneous);
+    assert!(block_err.block_tags[0].content.is_empty());
+
+    // Rejected inline tag: `{@docRoot &bad;}` yields one erroneous node and
+    // only DocUnexpectedContent (no DocBadEntity).
+    let inline_err = parse("/** See {@docRoot &bad;} here. */").expect("parse");
+    assert_eq!(inline_err.problems.len(), 1);
+    assert_eq!(
+        inline_err.problems[0].kind,
+        DiagnosticKind::DocUnexpectedContent
+    );
+    assert!(
+        inline_err
+            .main_description
+            .iter()
+            .any(|n| matches!(n, DocNode::Erroneous { .. }))
+    );
+    assert!(
+        !inline_err
+            .main_description
+            .iter()
+            .any(|n| matches!(n, DocNode::InlineTag(_)))
+    );
+
+    // Unterminated inline tag: inner `&bad;` is discarded and replaced by
+    // one erroneous node with DocUnterminatedInlineTag.
+    let unclosed = parse("/** {@return text &bad; */").expect("parse");
+    assert_eq!(unclosed.problems.len(), 1);
+    assert_eq!(
+        unclosed.problems[0].kind,
+        DiagnosticKind::DocUnterminatedInlineTag
+    );
+    let ret_tag = match &unclosed.main_description[0] {
+        DocNode::InlineTag(tag) => tag,
+        other => panic!("expected InlineTag, got {other:?}"),
+    };
+    assert_eq!(ret_tag.content.len(), 1);
+    assert!(matches!(ret_tag.content[0], DocNode::Erroneous { .. }));
+
+    // Discarded `{@inheritDoc extra}` must NOT set `inherits_doc()`.
+    let bad_inherit = parse("/** {@inheritDoc Object extra} */").expect("parse");
+    assert_eq!(bad_inherit.problems.len(), 1);
+    assert_eq!(
+        bad_inherit.problems[0].kind,
+        DiagnosticKind::DocUnexpectedContent
+    );
+    assert!(!bad_inherit.inherits_doc());
+
+    // HTML attribute value containing `&bad;` produces no problem.
+    let attr_raw = "/** <a href=\"&bad;\">x</a> */";
+    let attr_doc = parse(attr_raw).expect("parse");
+    assert!(attr_doc.problems.is_empty());
+    assert!(matches!(
+        &attr_doc.main_description[0],
+        DocNode::HtmlStartTag(tag) if tag.attributes[0].value.as_deref() == Some("&bad;")
+    ));
+}
+
+#[test]
+fn sibling_constructs_and_accessors() {
+    let raw = concat!(
+        "/**\n",
+        " * {@inheritDoc Object}\n",
+        " * {@value \"%x\" #MAX}\n",
+        " * {@index \"search term\" description}\n",
+        " * {@link Foo##section}\n",
+        " * {@link java.base/}\n",
+        " * <!DOCTYPE html>\n",
+        " */\n",
+    );
+    let trimmed = raw.trim_end();
+    let doc = parse(trimmed).expect("parse");
+    assert!(doc.problems.is_empty(), "unexpected problems: {:?}", doc.problems);
+    assert!(doc.inherits_doc());
+
+    let inlines: Vec<_> = doc
+        .main_description
+        .iter()
+        .filter_map(|n| match n {
+            DocNode::InlineTag(tag) => Some(tag.as_ref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(inlines.len(), 5);
+
+    assert_eq!(inlines[0].name, "inheritDoc");
+    assert_eq!(
+        inlines[0].reference.as_ref().unwrap().type_text.as_deref(),
+        Some("Object")
+    );
+
+    assert_eq!(inlines[1].name, "value");
+    assert_eq!(
+        inlines[1].reference.as_ref().unwrap().member.as_deref(),
+        Some("MAX")
+    );
+    assert!(matches!(
+        inlines[1].content.as_slice(),
+        [DocNode::Text { text, .. }] if text == "\"%x\""
+    ));
+
+    assert_eq!(inlines[2].name, "index");
+    assert_eq!(inlines[2].content.len(), 2);
+
+    assert_eq!(inlines[3].name, "link");
+    let frag_ref = inlines[3].reference.as_ref().unwrap();
+    assert_eq!(frag_ref.type_text.as_deref(), Some("Foo"));
+    assert_eq!(frag_ref.fragment.as_deref(), Some("section"));
+    assert_eq!(slice(trimmed, frag_ref.fragment_range.unwrap()), "section");
+
+    assert_eq!(inlines[4].name, "link");
+    let mod_ref = inlines[4].reference.as_ref().unwrap();
+    assert_eq!(mod_ref.module.as_deref(), Some("java.base"));
+    assert_eq!(mod_ref.type_text, None);
+    assert_eq!(mod_ref.member, None);
+
+    assert!(doc.main_description.iter().any(|n| matches!(
+        n,
+        DocNode::HtmlRaw { text, .. } if text == "<!DOCTYPE html>"
+    )));
+
+    // Empty comment has no main description and no tags.
+    let empty = parse("/** */").expect("empty");
+    assert!(!empty.has_main_description());
+    assert!(empty.doc_tags().is_empty());
+    assert!(!empty.inherits_doc());
+    assert_eq!(
+        TextSize::from(0),
+        empty.problems.first().map_or(TextSize::from(0), |p| p.range.start())
+    );
+}
+
+#[test]
+fn standard_tag_table_covers_all_javac_25_tags() {
+    assert_eq!(STANDARD_TAGS.len(), 27);
+    // Must stay sorted so binary search in `lookup_tag` finds every entry.
+    for pair in STANDARD_TAGS.windows(2) {
+        assert!(
+            pair[0].name < pair[1].name,
+            "STANDARD_TAGS not sorted: {} >= {}",
+            pair[0].name,
+            pair[1].name
+        );
+    }
+    for spec in STANDARD_TAGS {
+        assert_eq!(lookup_tag(spec.name), Some(spec));
+        assert!(!spec.applies_to.is_empty());
+    }
+    assert_eq!(lookup_tag("nonexistent"), None);
+
+    let ret = lookup_tag("return").unwrap();
+    assert_eq!(ret.tag, StandardTag::Return);
+    assert_eq!(ret.form, TagForm::Both);
+    assert!(ret.takes_content);
+    assert!(!ret.repeats);
+    assert!(ret.applies_to(DeclarationKind::Method));
+    assert!(!ret.applies_to(DeclarationKind::Constructor));
+
+    let param = lookup_tag("param").unwrap();
+    assert_eq!(param.form, TagForm::Block);
+    assert!(param.takes_content);
+    assert!(param.repeats);
+    assert!(param.applies_to(DeclarationKind::Class));
+    assert!(param.applies_to(DeclarationKind::Record));
+    assert!(param.applies_to(DeclarationKind::Method));
+    assert!(param.applies_to(DeclarationKind::Constructor));
+    assert!(!param.applies_to(DeclarationKind::Field));
+
+    let doc_root = lookup_tag("docRoot").unwrap();
+    assert_eq!(doc_root.form, TagForm::Inline);
+    assert!(!doc_root.takes_content);
+    assert!(doc_root.repeats);
+
+    let provides = lookup_tag("provides").unwrap();
+    assert!(provides.applies_to(DeclarationKind::Module));
+    assert!(!provides.applies_to(DeclarationKind::Class));
+
+    let throws = lookup_tag("throws").unwrap();
+    assert!(throws.applies_to(DeclarationKind::Method));
+    assert!(throws.applies_to(DeclarationKind::Constructor));
+    assert!(!throws.applies_to(DeclarationKind::Field));
+}

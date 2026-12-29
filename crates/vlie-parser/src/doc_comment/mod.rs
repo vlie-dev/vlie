@@ -12,7 +12,17 @@
 mod markdown;
 mod reference;
 mod scan;
+mod tags;
+#[cfg(test)]
+mod tests;
 mod text;
+mod tree;
+
+pub use tags::{DeclarationKind, DeclarationKinds, STANDARD_TAGS, StandardTag, TagForm, TagSpec, lookup_tag};
+pub use tree::{
+    AttributeValueKind, BlockTag, BlockTagKind, DocNode, DocParamType, DocReference,
+    HtmlAttribute, HtmlStartTag, InlineTag, MarkdownCodeKind, Snippet,
+};
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
@@ -45,18 +55,64 @@ pub enum DocTag {
     Other,
 }
 
-/// What a `/** */` comment holds.
+/// What a `/** */` or `///` documentation comment holds: its syntax
+/// problems and its owned syntax tree.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocComment {
     /// Its syntax problems.
     pub problems: Vec<DocProblem>,
-    /// Whether text, HTML or an inline tag precedes its first block tag.
-    pub has_main_description: bool,
-    /// Its block tags, each with the offset of its `@` relative to the
-    /// comment token's start.
-    pub tags: Vec<(DocTag, TextSize)>,
-    /// Whether it holds an `{@inheritDoc}` tag.
-    pub inherits_doc: bool,
+    /// The main description nodes preceding the first block tag.
+    pub main_description: Vec<DocNode>,
+    /// The block tags following the main description.
+    pub block_tags: Vec<BlockTag>,
+}
+
+impl DocComment {
+    /// Whether text, HTML, an inline tag, or code precedes the first block
+    /// tag.
+    pub fn has_main_description(&self) -> bool {
+        !self.main_description.is_empty()
+    }
+
+    /// Whether the comment holds a valid `{@inheritDoc}` inline tag.
+    pub fn inherits_doc(&self) -> bool {
+        let mut work: Vec<&DocNode> = self.main_description.iter().collect();
+        for tag in &self.block_tags {
+            work.extend(tag.content.iter());
+        }
+        while let Some(node) = work.pop() {
+            if let DocNode::InlineTag(inline) = node {
+                if inline.name == "inheritDoc" {
+                    return true;
+                }
+                work.extend(inline.content.iter());
+            }
+        }
+        false
+    }
+
+    /// The comment's block tags as [`DocTag`] entries, each with the offset
+    /// of its `@` relative to the comment's first token start.
+    pub fn doc_tags(&self) -> Vec<(DocTag, TextSize)> {
+        self.block_tags
+            .iter()
+            .map(|tag| {
+                let doc_tag = match &tag.kind {
+                    BlockTagKind::Param {
+                        type_parameter,
+                        param_name,
+                        ..
+                    } => DocTag::Param {
+                        type_parameter: *type_parameter,
+                        name: param_name.clone(),
+                    },
+                    BlockTagKind::Standard if tag.name == "deprecated" => DocTag::Deprecated,
+                    _ => DocTag::Other,
+                };
+                (doc_tag, tag.range.start())
+            })
+            .collect()
+    }
 }
 
 /// Whether a doc comment before the declaration's first token carries the
@@ -141,52 +197,11 @@ pub fn parse_markdown(lines: &[SyntaxToken]) -> Option<DocComment> {
 }
 
 fn read(text: &text::CommentText, style: scan::Style) -> DocComment {
-    let scanned = scan::scan(&text.chars, style);
-    let offset = |i: usize| TextSize::from(text.offsets[i.min(text.chars.len())]);
-    let range = |i: usize| {
-        let start = text.offsets[i.min(text.chars.len())];
-        let end = text
-            .offsets
-            .get(i + 1)
-            .copied()
-            .filter(|end| *end > start)
-            .unwrap_or(start + 1);
-        TextRange::new(start.into(), end.into())
-    };
-    let mut problems = Vec::new();
-    let mut inherits_doc = false;
-    for fact in scanned.facts {
-        match fact {
-            scan::Fact::Problem(kind, at) => problems.push(DocProblem {
-                kind,
-                range: range(at),
-            }),
-            scan::Fact::InheritDoc => inherits_doc = true,
-        }
-    }
-    let tags = scanned
-        .tags
-        .into_iter()
-        .map(|(kind, at)| {
-            let tag = match kind {
-                scan::TagKind::Param {
-                    type_parameter,
-                    name,
-                } => DocTag::Param {
-                    type_parameter,
-                    name: SmolStr::new(name),
-                },
-                scan::TagKind::Deprecated => DocTag::Deprecated,
-                scan::TagKind::Other => DocTag::Other,
-            };
-            (tag, offset(at))
-        })
-        .collect();
+    let scanned = scan::scan(text, style);
     DocComment {
-        problems,
-        has_main_description: scanned.has_main_description,
-        tags,
-        inherits_doc,
+        problems: scanned.problems,
+        main_description: scanned.main_description,
+        block_tags: scanned.block_tags,
     }
 }
 

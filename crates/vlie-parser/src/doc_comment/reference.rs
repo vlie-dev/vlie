@@ -24,7 +24,28 @@ pub(super) enum Mode {
 
 /// A problem in a reference, at a character index relative to the
 /// reference's start, which javac can put one before it.
-type Problem = (DiagnosticKind, isize);
+pub(super) type Problem = (DiagnosticKind, isize);
+
+/// One parsed parameter in a reference's parameter list, with character
+/// indices relative to the reference's start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ParsedParam {
+    pub(super) type_text: String,
+    pub(super) name: Option<String>,
+    pub(super) start: usize,
+    pub(super) end: usize,
+}
+
+/// The parts split out of a valid documentation reference, with character
+/// indices relative to the reference's start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ParsedReference {
+    pub(super) module: Option<(usize, usize)>,
+    pub(super) type_span: Option<(usize, usize)>,
+    pub(super) member: Option<(usize, usize)>,
+    pub(super) fragment: Option<(usize, usize)>,
+    pub(super) params: Option<Vec<ParsedParam>>,
+}
 
 fn find(sig: &[char], c: char, from: isize) -> Option<usize> {
     let from = from.max(0) as usize;
@@ -38,32 +59,60 @@ fn index(found: Option<usize>) -> isize {
     found.map_or(-1, |i| i as isize)
 }
 
-/// Checks the reference `sig` as javac's reference parser does, splitting
-/// it at its first `/`, the `#` after that and the `(` after both.
-pub(super) fn check_reference(sig: &[char], mode: Mode) -> Result<(), Problem> {
+fn trimmed_span(sig: &[char], mut start: usize, mut end: usize) -> (usize, usize) {
+    while start < end && sig[start].is_whitespace() {
+        start += 1;
+    }
+    while end > start && sig[end - 1].is_whitespace() {
+        end -= 1;
+    }
+    (start, end)
+}
+
+/// Checks and parses the reference `sig` as javac's reference parser does,
+/// splitting it at its first `/`, the `#` after that, and the `(` after both.
+pub(super) fn parse_reference(sig: &[char], mode: Mode) -> Result<ParsedReference, Problem> {
     let n = sig.len();
     let slash = find(sig, '/', 0);
     let after_slash = slash.map_or(0, |s| s + 1);
     let hash = find(sig, '#', after_slash as isize);
     let lparen = find(sig, '(', index(slash).max(index(hash)) + 1);
 
+    let mut module = None;
+    let mut type_span = None;
+    let mut member = None;
+    let mut fragment = None;
+    let mut params = None;
+
     match slash {
         Some(0) => return Err((DiagnosticKind::DocRefSyntaxError, 0)),
-        Some(s) => check_module(sig, 0, s)?,
+        Some(s) => {
+            check_module(sig, 0, s)?;
+            module = Some(trimmed_span(sig, 0, s));
+        }
         None => {}
     }
     if slash.is_some() && n == after_slash {
-        return Ok(());
+        return Ok(ParsedReference {
+            module,
+            type_span,
+            member,
+            fragment,
+            params,
+        });
     }
     match hash {
         None => {
             if lparen.is_none() && mode != Mode::Member {
                 check_type(sig, after_slash, n)?;
+                type_span = Some(trimmed_span(sig, after_slash, n));
             } else {
                 if mode == Mode::TypeOnly {
                     return Err((DiagnosticKind::DocRefUnexpectedInput, -1));
                 }
-                check_member(sig, after_slash, lparen.unwrap_or(n))?;
+                let member_end = lparen.unwrap_or(n);
+                check_member(sig, after_slash, member_end)?;
+                member = Some(trimmed_span(sig, after_slash, member_end));
             }
         }
         Some(h) => {
@@ -72,6 +121,7 @@ pub(super) fn check_reference(sig: &[char], mode: Mode) -> Result<(), Problem> {
             }
             if h != after_slash {
                 check_type(sig, after_slash, h)?;
+                type_span = Some(trimmed_span(sig, after_slash, h));
             }
             if sig.get(h + 1) == Some(&'#') {
                 // `##fragment` names a part of a page, which only `@see` and
@@ -79,8 +129,11 @@ pub(super) fn check_reference(sig: &[char], mode: Mode) -> Result<(), Problem> {
                 if mode != Mode::TypeOrMember {
                     return Err((DiagnosticKind::DocRefUnexpectedInput, h as isize + 1));
                 }
+                fragment = Some(trimmed_span(sig, h + 2, lparen.unwrap_or(n)));
             } else {
-                check_member(sig, h + 1, lparen.unwrap_or(n))?;
+                let member_end = lparen.unwrap_or(n);
+                check_member(sig, h + 1, member_end)?;
+                member = Some(trimmed_span(sig, h + 1, member_end));
             }
         }
     }
@@ -89,9 +142,15 @@ pub(super) fn check_reference(sig: &[char], mode: Mode) -> Result<(), Problem> {
         if rparen != Some(n - 1) {
             return Err((DiagnosticKind::DocRefBadParens, index(rparen)));
         }
-        check_params(sig, lp + 1, n - 1)?;
+        params = Some(parse_params(sig, lp + 1, n - 1)?);
     }
-    Ok(())
+    Ok(ParsedReference {
+        module,
+        type_span,
+        member,
+        fragment,
+        params,
+    })
 }
 
 /// The significant tokens of `text`, each with the character index it
@@ -230,15 +289,8 @@ fn check_type(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
     Ok(())
 }
 
-/// A parameter list: types separated by commas, each with an optional name.
-/// javac reads `...` as `[]`, and reports text it can't read at its place
-/// in the list, not in the reference.
-fn check_params(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
-    let list = text(sig, start, end).replace("...", "[]");
-    if list.trim().is_empty() {
-        return Ok(());
-    }
-    let chars: Vec<char> = list.chars().collect();
+/// Splits `chars` by top-level `,` outside `<>`, `()`, and `[]`.
+fn split_param_pieces(chars: &[char]) -> Vec<(usize, usize)> {
     let mut pieces = Vec::new();
     let mut depth = 0i32;
     let mut from = 0;
@@ -254,6 +306,19 @@ fn check_params(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
         }
     }
     pieces.push((from, chars.len()));
+    pieces
+}
+
+/// A parameter list: types separated by commas, each with an optional name.
+/// javac reads `...` as `[]`, and reports text it can't read at its place
+/// in the list, not in the reference.
+fn parse_params(sig: &[char], start: usize, end: usize) -> Result<Vec<ParsedParam>, Problem> {
+    let list = text(sig, start, end).replace("...", "[]");
+    if list.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let chars: Vec<char> = list.chars().collect();
+    let pieces = split_param_pieces(&chars);
     let reads: Vec<(usize, ReadType)> = pieces
         .iter()
         .map(|&(a, b)| (a, read_type(&chars[a..b].iter().collect::<String>())))
@@ -285,5 +350,39 @@ fn check_params(sig: &[char], start: usize, end: usize) -> Result<(), Problem> {
             ));
         }
     }
-    Ok(())
+    let raw_pieces = split_param_pieces(&sig[start..end]);
+    let mut out = Vec::with_capacity(raw_pieces.len());
+    for ((raw_a, raw_b), ((_, read), &(rep_a, rep_b))) in
+        raw_pieces.into_iter().zip(reads.iter().zip(&pieces))
+    {
+        let (p_start, p_end) = trimmed_span(sig, start + raw_a, start + raw_b);
+        let raw_text = text(sig, p_start, p_end);
+        let name = if let Some(&(SyntaxKind::IDENT, name_at)) = read.rest.first() {
+            let rep_slice: String = chars[rep_a..rep_b].iter().collect();
+            let name_str: String = rep_slice
+                .chars()
+                .skip(name_at)
+                .collect::<String>()
+                .trim()
+                .to_string();
+            Some(name_str)
+        } else {
+            None
+        };
+        let type_text = match &name {
+            Some(n) => raw_text
+                .strip_suffix(n.as_str())
+                .unwrap_or(&raw_text)
+                .trim_end()
+                .to_string(),
+            None => raw_text,
+        };
+        out.push(ParsedParam {
+            type_text,
+            name,
+            start: p_start,
+            end: p_end,
+        });
+    }
+    Ok(out)
 }
