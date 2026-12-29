@@ -151,9 +151,7 @@ fn adopt_shared_item_tree(
     if tree.file == file_id && !compact_unit::declares_implicit_class(&tree) {
         return tree;
     }
-    let adopted = Arc::make_mut(&mut tree);
-    adopted.file = file_id;
-    compact_unit::name_implicit_class(adopted, path);
+    compact_unit::adopt_item_tree(Arc::make_mut(&mut tree), file_id, path);
     tree
 }
 
@@ -169,7 +167,11 @@ pub(crate) fn shared_path_free_item_tree(db: &dyn Db, file: SourceFile) -> Optio
 /// Salsa memo for an untouched sibling file.
 pub(crate) fn shared_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<ItemTree>> {
     let tree = shared_path_free_item_tree(db, file)?;
-    Some(adopt_shared_item_tree(tree, file.file_id(db), file.path(db)))
+    Some(adopt_shared_item_tree(
+        tree,
+        file.file_id(db),
+        file.path(db),
+    ))
 }
 
 /// Where each import of `file` is written, index for index with its

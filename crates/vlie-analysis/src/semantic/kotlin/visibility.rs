@@ -417,7 +417,7 @@ fn check_named_head<'db>(
     out: &mut Vec<Diagnostic>,
 ) {
     let type_ref = vlie_def::kotlin_type_ref(user_type);
-    let TypeRef::Named { name, .. } = &type_ref else {
+    let TypeRef::Named { name, .. } = type_ref.unannotated() else {
         return;
     };
     if name.as_str().is_empty() {
@@ -556,7 +556,7 @@ impl SemanticVisitor for KotlinInaccessibleTypeVisitor {
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let type_ref = vlie_def::kotlin_type_ref(node);
-        let TypeRef::Named { name, .. } = &type_ref else {
+        let TypeRef::Named { name, .. } = type_ref.unannotated() else {
             return;
         };
         let Some(class) = cx.resolve_type_ref_at(node, &type_ref) else {

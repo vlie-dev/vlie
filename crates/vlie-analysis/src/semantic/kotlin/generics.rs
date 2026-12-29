@@ -170,7 +170,7 @@ fn check_arity(
 
     let TypeRef::Named {
         qualifier, name, ..
-    } = type_ref
+    } = type_ref.unannotated()
     else {
         return;
     };
@@ -304,9 +304,9 @@ impl KotlinTypeArgBoundsVisitor {
             // Flatten `T : A & B` (an intersection bound) into individual bounds.
             let mut bound_refs: Vec<&TypeRef> = Vec::new();
             for b in tp.bounds.iter() {
-                match b {
+                match b.unannotated() {
                     TypeRef::Intersection(inner) => bound_refs.extend(inner.iter()),
-                    other => bound_refs.push(other),
+                    _ => bound_refs.push(b),
                 }
             }
             if bound_refs.is_empty() {
@@ -316,7 +316,7 @@ impl KotlinTypeArgBoundsVisitor {
                 continue;
             };
             let arg_ref = vlie_def::kotlin_type_ref(&arg_node);
-            let TypeRef::Named { name: arg_name, .. } = &arg_ref else {
+            let TypeRef::Named { name: arg_name, .. } = arg_ref.unannotated() else {
                 continue;
             };
             let Some(arg_tid) = cx.resolve_type_ref_at(&arg_node, &arg_ref) else {
@@ -623,7 +623,7 @@ fn type_param_bound_target(bound: &TypeRef, declared_names: &[SmolStr]) -> Optio
         name,
         type_args,
         ..
-    } = bound
+    } = bound.unannotated()
     else {
         return None;
     };
@@ -636,19 +636,11 @@ fn type_param_bound_target(bound: &TypeRef, declared_names: &[SmolStr]) -> Optio
         .then(|| SmolStr::new(name.as_str()))
 }
 
-/// K09008 / K09009 / K09010 — a type parameter's declared bounds are
-/// malformed: more than one bound resolves to a class type
-/// (`CONFLICTING_UPPER_BOUNDS`, K09008), the bound chain cycles back to the
-/// parameter through sibling type parameters (`CYCLIC_GENERIC_UPPER_BOUND`,
-/// K09009), or a `where`-clause constraint names an identifier that is not one
-/// of the declaration's own type parameters
-/// (`NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER`, K09010). This is the
-/// declaration-model subset of the reserved `TypeParameterBoundErrors` card —
-/// the extension/context-function-type bound, the
-/// bounded-by-a-type-parameter-cannot-have-additional-bounds restriction, the
-/// substitution-time inconsistency variant, and `dynamic` bounds (Vlie's Kotlin
-/// front end targets the JVM only and has no `dynamic`-type grammar production)
-/// stay reserved.
+/// K09008 through K09012 check a declaration's inline and `where`-clause
+/// bounds: conflicting class bounds, cyclic sibling type-parameter bounds,
+/// undeclared constraint names, additional bounds on a type-parameter bound,
+/// and extension function bounds. Bound shape checks inspect the type beneath
+/// any type-use annotations.
 pub struct KotlinTypeParamBoundErrorsCheck;
 
 impl SemanticCheck for KotlinTypeParamBoundErrorsCheck {
@@ -743,7 +735,7 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
                 if type_param_bound_target(bound, &names).is_some() {
                     continue;
                 }
-                let TypeRef::Named { name, .. } = bound else {
+                let TypeRef::Named { name, .. } = bound.unannotated() else {
                     continue;
                 };
                 let Some(tid) = cx.resolve_type_ref_at(node, bound) else {
@@ -783,7 +775,7 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
         for p in &params {
             if p.bounds.iter().any(|b| {
                 matches!(
-                    b,
+                    b.unannotated(),
                     TypeRef::Function {
                         receiver: Some(_),
                         ..
@@ -859,7 +851,7 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
         }
 
         let type_ref = vlie_def::kotlin_type_ref(node);
-        if !matches!(type_ref, TypeRef::Named { .. }) {
+        if !matches!(type_ref.unannotated(), TypeRef::Named { .. }) {
             return;
         }
         let Some(tid) = cx.resolve_type_ref_at(node, &type_ref) else {
@@ -873,7 +865,8 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
             .children()
             .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
             .and_then(|inner| {
-                if let TypeRef::Named { name, .. } = vlie_def::kotlin_type_ref(&inner) {
+                if let TypeRef::Named { name, .. } = vlie_def::kotlin_type_ref(&inner).unannotated()
+                {
                     Some(SmolStr::new(name.as_str()))
                 } else {
                     None

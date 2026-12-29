@@ -9,7 +9,9 @@ use std::sync::{Arc, OnceLock};
 use parking_lot::Mutex;
 use salsa::Setter as _;
 use vlie_common::ContentHash;
-use vlie_def::persist::{CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist};
+use vlie_def::persist::{
+    CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist, stored,
+};
 use vlie_def::queries::item_tree;
 use vlie_def::workspace_type_index;
 use vlie_salsa::{Language, SharedArtifacts, SharedContent, TestDb};
@@ -171,7 +173,10 @@ fn shared_compact_trees_adopt_the_reader_stem() {
         item_tree(cold.db(), second).clone(),
     ];
     assert_ne!(expected[0], expected[1]);
-    assert_eq!(persist(cold.db(), &store, &[first, second], &indexes).unwrap(), 1);
+    assert_eq!(
+        persist(cold.db(), &store, &[first, second], &indexes).unwrap(),
+        1
+    );
 
     for warm in [false, true] {
         let shared = SharedContent {
@@ -188,6 +193,9 @@ fn shared_compact_trees_adopt_the_reader_stem() {
         db.seal_workspace();
         if warm {
             assert_eq!(load(db.db_mut(), &store, &[first, second], &indexes), 2);
+            for (file, tree) in [(first, &expected[0]), (second, &expected[1])] {
+                assert_eq!(stored::<ItemTreeIndex>(db.db(), file).as_ref(), Some(tree));
+            }
         }
         assert_eq!(item_tree(db.db(), first), &expected[0]);
         assert_eq!(item_tree(db.db(), second), &expected[1], "warm: {warm}");

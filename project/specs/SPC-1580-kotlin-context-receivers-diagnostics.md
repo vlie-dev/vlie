@@ -11,8 +11,8 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ## Status
 
 - **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all
-  emitted, all with `Counterpart::Kotlinc`, with 60 gold fixtures under
-  `tests/diagnostics/kotlin/07-context-and-receivers/`, 23 of which fire
+  emitted, all with `Counterpart::Kotlinc`, with 61 gold fixtures under
+  `tests/diagnostics/kotlin/07-context-and-receivers/`, 24 of which fire
   a `K07*` code.
 - **Reserved cards:** 0.
 - **Emitting crates:**
@@ -104,9 +104,9 @@ Every descriptor in this theme has severity `Error` and carries
 - Trigger: `KotlinAmbiguousSuperCheck` flags an unqualified `super.m`
   (no `<Type>` qualifier child on `KT_SUPER_EXPR`) inside a
   `KT_CLASS_DECL` or `KT_OBJECT_DECL` when two or more resolved direct
-  supertypes in the explicit supertype list are candidates for it.
-  Qualified `super<Type>.m` and unresolved supertypes are skipped.
-  (REQ-5903)
+  supertypes in the explicit supertype list are candidates for it. Type
+  annotations on direct supertypes preserve their candidacy. Qualified
+  `super<Type>.m` and unresolved supertypes are skipped. (REQ-5903)
 - Candidates: `vlie_infer::kotlin_super_candidates`, which follows FIR's
   `findTypesForSuperCandidates` and selects by name, not by argument
   types:

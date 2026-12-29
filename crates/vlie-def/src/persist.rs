@@ -345,7 +345,8 @@ impl PerFileIndex for ItemTreeIndex {
     /// 24: Java type annotations are classified after ItemTree extraction.
     /// 25: constructor-property setters, type annotations, and shared
     /// trees use the current declaration and parser-entry invariants.
-    const FORMAT_VERSION: u32 = 25;
+    /// 26: distinguish declaration annotations from type annotations.
+    const FORMAT_VERSION: u32 = 26;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
@@ -358,8 +359,7 @@ impl PerFileIndex for ItemTreeIndex {
     }
 
     fn adopt(tree: &mut ItemTree, db: &dyn Db, file: SourceFile) {
-        tree.file = file.file_id(db);
-        crate::compact_unit::name_implicit_class(tree, file.path(db));
+        crate::compact_unit::adopt_item_tree(tree, file.file_id(db), file.path(db));
     }
 }
 

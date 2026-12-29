@@ -31,7 +31,7 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively
-  emitted with `Counterpart::Kotlinc`, with 86 gold fixtures total:
+  emitted with `Counterpart::Kotlinc`, with 91 gold fixtures total:
 - **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold
   fixture: `ReifiedWithoutInlineIsFlagged.kt`).
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and
@@ -68,7 +68,10 @@ production.
   `K09012` inspect a declaration's own type-parameter list and `where`
   clause, resolving only each bound's head. `K09017`
   (`semantic/kotlin/expansive_inheritance.rs`) inspects a class's
-  written supertype clauses structurally.
+  written supertype clauses structurally. Shape checks read the type
+  beneath type-use annotation wrappers. An annotation on a generic
+  reference preserves its arity, its bound classification and the
+  nesting of its type arguments.
 - Declaration-site checks live in `vlie-analysis` rather than
   `vlie-infer` because a written type is not a call: checking it on the
   declaration reports once per written type regardless of how many calls
@@ -110,26 +113,26 @@ severity `Warning` with `DiagnosticTag::Unnecessary`. All 18 descriptors
 carry `Counterpart::Kotlinc` in
 `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Descriptor                                    | Level   | Counterpart                                                                      | Stage             | Status  |
-| -------- | --------------------------------------------- | ------- | -------------------------------------------------------------------------------- | ----------------- | ------- |
-| `K09001` | `KReifiedWithoutInline`                       | Error   | `kotlinc["REIFIED_TYPE_PARAMETER_NO_INLINE"]`                                    | Syntax analysis   | Emitted |
-| `K09002` | `KWrongNumberOfTypeArguments`                 | Error   | `kotlinc["WRONG_NUMBER_OF_TYPE_ARGUMENTS"]`                                      | Semantic analysis | Emitted |
-| `K09003` | `KTypeArgumentsNotAllowed`                    | Error   | `kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED"]`                                          | Semantic analysis | Emitted |
-| `K09004` | `KVarianceOnTypeParameterNotAllowed`          | Error   | `kotlinc["VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED"]`                              | Syntax analysis   | Emitted |
-| `K09005` | `KLocalVariableWithTypeParameters`            | Error   | `kotlinc["LOCAL_VARIABLE_WITH_TYPE_PARAMETERS"]`                                 | Syntax analysis   | Emitted |
-| `K09006` | `KUpperBoundViolated`                         | Error   | `kotlinc["UPPER_BOUND_VIOLATED"]`                                                | Semantic analysis | Emitted |
-| `K09007` | `KProjectionConflict`                         | Error   | `kotlinc["CONFLICTING_PROJECTION"]`                                              | Semantic analysis | Emitted |
-| `K09008` | `KConflictingUpperBounds`                     | Error   | `kotlinc["CONFLICTING_UPPER_BOUNDS"]`                                            | Semantic analysis | Emitted |
-| `K09009` | `KCyclicUpperBound`                           | Error   | `kotlinc["CYCLIC_GENERIC_UPPER_BOUND"]`                                          | Semantic analysis | Emitted |
-| `K09010` | `KNameInConstraintIsNotATypeParameter`        | Error   | `kotlinc["NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER"]`                          | Semantic analysis | Emitted |
-| `K09011` | `KBoundedByTypeParameterWithAdditionalBounds` | Error   | `kotlinc["BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER"]`                     | Semantic analysis | Emitted |
-| `K09012` | `KUpperBoundIsExtensionFunctionType`          | Error   | `kotlinc["UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE"]`                   | Semantic analysis | Emitted |
-| `K09013` | `KNullableTypeParameterInKClassSignature`     | Error   | `kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE"]`                    | Semantic analysis | Emitted |
-| `K09014` | `KTypeParameterInCatchClause`                 | Error   | `kotlinc["TYPE_PARAMETER_IN_CATCH_CLAUSE"]`                                      | Semantic analysis | Emitted |
-| `K09015` | `KCompanionExtensionReceiverIsTypeParameter`  | Error   | `kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER"]`                      | Semantic analysis | Emitted |
-| `K09016` | `KTypeParameterNotAValue`                     | Error   | `kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT"]` | Inference         | Emitted |
-| `K09017` | `KExpansiveInheritance`                       | Error   | `kotlinc["EXPANSIVE_INHERITANCE"]`                                               | Semantic analysis | Emitted |
-| `K09018` | `KRedundantProjection`                        | Warning | `kotlinc["REDUNDANT_PROJECTION"]`                                                | Semantic analysis | Emitted |
+| Code     | Descriptor                                    | Level   | Counterpart                                                                           | Stage             | Status  |
+| -------- | --------------------------------------------- | ------- | ------------------------------------------------------------------------------------- | ----------------- | ------- |
+| `K09001` | `KReifiedWithoutInline`                       | Error   | `kotlinc["REIFIED_TYPE_PARAMETER_NO_INLINE"]`                                         | Syntax analysis   | Emitted |
+| `K09002` | `KWrongNumberOfTypeArguments`                 | Error   | `kotlinc["WRONG_NUMBER_OF_TYPE_ARGUMENTS"]`                                           | Semantic analysis | Emitted |
+| `K09003` | `KTypeArgumentsNotAllowed`                    | Error   | `kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED"]`                                               | Semantic analysis | Emitted |
+| `K09004` | `KVarianceOnTypeParameterNotAllowed`          | Error   | `kotlinc["VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED"]`                                   | Syntax analysis   | Emitted |
+| `K09005` | `KLocalVariableWithTypeParameters`            | Error   | `kotlinc["LOCAL_VARIABLE_WITH_TYPE_PARAMETERS"]`                                      | Syntax analysis   | Emitted |
+| `K09006` | `KUpperBoundViolated`                         | Error   | `kotlinc["UPPER_BOUND_VIOLATED"]`                                                     | Semantic analysis | Emitted |
+| `K09007` | `KProjectionConflict`                         | Error   | `kotlinc["CONFLICTING_PROJECTION"]`                                                   | Semantic analysis | Emitted |
+| `K09008` | `KConflictingUpperBounds`                     | Error   | `kotlinc["CONFLICTING_UPPER_BOUNDS", "ONLY_ONE_CLASS_BOUND_ALLOWED"]`                 | Semantic analysis | Emitted |
+| `K09009` | `KCyclicUpperBound`                           | Error   | `kotlinc["CYCLIC_GENERIC_UPPER_BOUND"]`                                               | Semantic analysis | Emitted |
+| `K09010` | `KNameInConstraintIsNotATypeParameter`        | Error   | `kotlinc["NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER"]`                               | Semantic analysis | Emitted |
+| `K09011` | `KBoundedByTypeParameterWithAdditionalBounds` | Error   | `kotlinc["BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER"]`                          | Semantic analysis | Emitted |
+| `K09012` | `KUpperBoundIsExtensionFunctionType`          | Error   | `kotlinc["UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE"]`                        | Semantic analysis | Emitted |
+| `K09013` | `KNullableTypeParameterInKClassSignature`     | Error   | `kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE", "UPPER_BOUND_VIOLATED"]` | Semantic analysis | Emitted |
+| `K09014` | `KTypeParameterInCatchClause`                 | Error   | `kotlinc["TYPE_PARAMETER_IN_CATCH_CLAUSE"]`                                           | Semantic analysis | Emitted |
+| `K09015` | `KCompanionExtensionReceiverIsTypeParameter`  | Error   | `kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER"]`                           | Semantic analysis | Emitted |
+| `K09016` | `KTypeParameterNotAValue`                     | Error   | `kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT"]`      | Inference         | Emitted |
+| `K09017` | `KExpansiveInheritance`                       | Error   | `kotlinc["EXPANSIVE_INHERITANCE"]`                                                    | Semantic analysis | Emitted |
+| `K09018` | `KRedundantProjection`                        | Warning | `kotlinc["REDUNDANT_PROJECTION"]`                                                     | Semantic analysis | Emitted |
 
 ### K09001 ReifiedWithoutInline
 
@@ -236,7 +239,7 @@ carry `Counterpart::Kotlinc` in
   `"Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds."`
 - Emission: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `CONFLICTING_UPPER_BOUNDS`.
+  `CONFLICTING_UPPER_BOUNDS`, `ONLY_ONE_CLASS_BOUND_ALLOWED`.
 
 ### K09009 CyclicUpperBound
 
@@ -297,7 +300,8 @@ carry `Counterpart::Kotlinc` in
   `"Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type."`
 - Emission: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE`.
+  `KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE`,
+  `UPPER_BOUND_VIOLATED`.
 
 ### K09014 TypeParameterInCatchClause
 

@@ -81,7 +81,8 @@ fn own_supertypes(decl: &SyntaxNode) -> Vec<TypeRef> {
 /// a trivial, non-growing occurrence); `Some(true)` if `name` occurs but `ty`
 /// is not exactly that bare reference (so the occurrence is wrapped in
 /// another type application — a growing one); `None` if `name` does not
-/// occur at all.
+/// occur at all. Type-use annotations preserve the growth classification of
+/// the type they annotate.
 fn contains_param(ty: &TypeRef, name: &str) -> Option<bool> {
     match ty {
         TypeRef::Named {
@@ -101,9 +102,10 @@ fn contains_param(ty: &TypeRef, name: &str) -> Option<bool> {
             }
             None
         }
-        TypeRef::Annotated { inner: element, .. }
-        | TypeRef::DefinitelyNonNull(element)
-        | TypeRef::Array { element, .. } => contains_param(element, name).map(|_| true),
+        TypeRef::Annotated { inner, .. } => contains_param(inner, name),
+        TypeRef::DefinitelyNonNull(element) | TypeRef::Array { element, .. } => {
+            contains_param(element, name).map(|_| true)
+        }
         TypeRef::Function {
             context,
             receiver,
@@ -230,7 +232,7 @@ impl SemanticVisitor for KotlinExpansiveInheritanceVisitor {
 
         let mut expansive = vec![false; names.len()];
         for supertype in own_supertypes(node) {
-            let TypeRef::Named { type_args, .. } = &supertype else {
+            let TypeRef::Named { type_args, .. } = supertype.unannotated() else {
                 continue;
             };
             let mut occurrences = Vec::new();

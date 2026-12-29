@@ -16,7 +16,7 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 | Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                                        |
 | Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                                               |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                  |
-| Gold fixtures     | `34` (`K20001`: 8, `K20002`: 3, `K20003`: 4, both `K20001` and `K20003`: 1, clean: 17, resolution errors only: 1) |
+| Gold fixtures     | `35` (`K20001`: 8, `K20002`: 3, `K20003`: 4, both `K20001` and `K20003`: 1, clean: 18, resolution errors only: 1) |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`)                              |
 
 ## Scope

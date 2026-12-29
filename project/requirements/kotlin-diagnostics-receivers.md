@@ -43,6 +43,7 @@ semantic analysis MUST report K07002 SuperNotAvailable.
 - tests:
   [tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperBetweenInterfacesIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/AmbiguousSuperClassAndInterfaceIsFlagged.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/AnnotatedTypeRef_ambiguous_super.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallBesideInterfacesIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallConcreteOverBinaryInterfaceIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallDiamondReabstractedPicksOtherConcreteIsClean.kt,

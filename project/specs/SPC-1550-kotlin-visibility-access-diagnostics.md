@@ -77,15 +77,17 @@ Every code in this theme has `Error` severity and is non-configurable.
   `KT_PROPERTY_DECL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`,
   `KT_TYPEALIAS_DECL` and secondary constructor: return, parameter,
   property, receiver, supertype, type-parameter bound and `typealias`
-  expansion, with the type arguments inside each. It resolves each named
-  head with `cx.resolve_type_ref_at` and reports when some code that can
-  use the declaration can't use the type. Both sides combine the
-  visibility of the declaration with those of the declarations around
-  it, so `Container.Nested` of a private `Container` is private. A
-  private type is exposed by any declaration that isn't private, an
-  internal type by one that isn't internal, and a type `protected` in
-  class `C` by one that is not `protected` in `C` or in a subclass of
-  `C`. A private declaration exposes nothing. (`REQ-5751`)
+  expansion, with the type arguments inside each. It reads the named
+  shape of a type under type-use annotations, including those in a
+  function type, resolves each head with `cx.resolve_type_ref_at` and
+  reports when some code that can use the declaration can't use the
+  type. Both sides combine the visibility of the declaration with those
+  of the declarations around it, so `Container.Nested` of a private
+  `Container` is private. A private type is exposed by any declaration
+  that isn't private, an internal type by one that isn't internal, and a
+  type `protected` in class `C` by one that is not `protected` in `C` or
+  in a subclass of `C`. A private declaration exposes nothing.
+  (`REQ-5751`)
 - **Overrides**: an override that writes no visibility has the
   visibility of the member it overrides, found by name and signature as
   `SPC-1100` describes (`vlie_def::overridden_visibility`), with
@@ -107,15 +109,16 @@ Every code in this theme has `Error` severity and is non-configurable.
 - **Conditions and fixtures**, under
   `tests/diagnostics/kotlin/04-visibility-and-access/`:
 
-  | Condition                                   | Fixtures                                                                         |
-  | ------------------------------------------- | -------------------------------------------------------------------------------- |
-  | Return, parameter, property, type argument  | `ExposedReturnType.kt`, `ExposedPropertyAndParam.kt`, `ExposedInTypeArgument.kt` |
-  | Supertype of the same kind                  | `ExposedSupertypeKind.kt`                                                        |
-  | Protected types and containers              | `ExposedProtectedType.kt`, `ProtectedExposureIsClean.kt`                         |
-  | Namesake of an outer class among containers | `ExposureInNamesakeNestIsClean.kt`                                               |
-  | Visibility inherited by overloads           | `ProtectedOverloadExposureIsClean.kt`                                            |
-  | Constructor parameters                      | `ExposedByConstructor.kt`                                                        |
-  | Local declarations                          | `LocalDeclarationsExposeNothingIsClean.kt`                                       |
+  | Condition                                   | Fixtures                                                                              |
+  | ------------------------------------------- | ------------------------------------------------------------------------------------- |
+  | Return, parameter, property, type argument  | `ExposedReturnType.kt`, `ExposedPropertyAndParam.kt`, `ExposedInTypeArgument.kt`      |
+  | Annotated function-type parameter           | `AnnotatedTypeRef_exposed_parameter.kt`, `AnnotatedTypeRef_inaccessible_parameter.kt` |
+  | Supertype of the same kind                  | `ExposedSupertypeKind.kt`                                                             |
+  | Protected types and containers              | `ExposedProtectedType.kt`, `ProtectedExposureIsClean.kt`                              |
+  | Namesake of an outer class among containers | `ExposureInNamesakeNestIsClean.kt`                                                    |
+  | Visibility inherited by overloads           | `ProtectedOverloadExposureIsClean.kt`                                                 |
+  | Constructor parameters                      | `ExposedByConstructor.kt`                                                             |
+  | Local declarations                          | `LocalDeclarationsExposeNothingIsClean.kt`                                            |
 
 - **Message**:
   `"'{0}' exposes the {1} type '{2}', which is less visible than '{0}' itself. Widen '{2}', or reduce the visibility of '{0}'."`
@@ -210,10 +213,11 @@ Every code in this theme has `Error` severity and is non-configurable.
   for a bare single-segment name, and `kotlin_classify_qualifier` for
   each non-leading segment of a dotted qualifier, reporting at most once
   per reference. Semantic analysis (`KotlinInaccessibleTypeCheck`)
-  checks the types a declaration writes, and an `internal` typealias of
-  a module this one can't read is hidden as a class is. A private
-  top-level type is visible in its own file, in every compilation that
-  reads the file.
+  checks the types a declaration writes using their named shapes under
+  type-use annotations, including a qualified type within a function
+  type. An `internal` typealias of a module this one can't read is
+  hidden as a class is. A private top-level type is visible in its own
+  file, in every compilation that reads the file.
 - **Message**:
   `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring file."`
 - **Emission**: Type inference (`vlie-infer`, surfaced via

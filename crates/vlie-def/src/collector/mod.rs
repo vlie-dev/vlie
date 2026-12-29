@@ -291,8 +291,7 @@ mod tests {
 
     use crate::{
         Annotation, AnnotationArgument, ClassItem, ClassKind, FileAstId, Item, MemberItem,
-        Modifiers, Name, PropertyItem, TypeRef, Visibility,
-        extract_item_tree,
+        Modifiers, Name, PropertyItem, TypeRef, Visibility, extract_item_tree,
     };
 
     #[test]
@@ -415,12 +414,30 @@ mod tests {
     #[test]
     fn kotlin_initialized_or_exempt_property_does_not_require_init() {
         for property in [
-            PropertyItem { has_initializer: true, ..uninitialized_property() },
-            PropertyItem { has_delegate: true, ..uninitialized_property() },
-            PropertyItem { modifiers: Modifiers::LATEINIT, ..uninitialized_property() },
-            PropertyItem { modifiers: Modifiers::ABSTRACT, ..uninitialized_property() },
-            PropertyItem { has_getter: true, ..uninitialized_property() },
-            PropertyItem { receiver_type: Some(TypeRef::named([], Name::new("Int"))), ..uninitialized_property() },
+            PropertyItem {
+                has_initializer: true,
+                ..uninitialized_property()
+            },
+            PropertyItem {
+                has_delegate: true,
+                ..uninitialized_property()
+            },
+            PropertyItem {
+                modifiers: Modifiers::LATEINIT,
+                ..uninitialized_property()
+            },
+            PropertyItem {
+                modifiers: Modifiers::ABSTRACT,
+                ..uninitialized_property()
+            },
+            PropertyItem {
+                has_getter: true,
+                ..uninitialized_property()
+            },
+            PropertyItem {
+                receiver_type: Some(TypeRef::named([], Name::new("Int"))),
+                ..uninitialized_property()
+            },
             PropertyItem {
                 explicit_field: Some(crate::item_tree::ExplicitBackingField {
                     type_ref: None,

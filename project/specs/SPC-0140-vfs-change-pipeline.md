@@ -863,12 +863,12 @@ keyed by `(ContentHash, Language)` to one `InternedFile` holding
 `Arc<str>` decoded text and lock-free lazy slots for `Arc<ItemTree>` and
 `Arc<WordFilter>` (`REQ-6223`). The Java module descriptor entry point
 has its own item-tree slot since a file named `module-info.java` and an
-ordinary compilation unit can parse identical text differently.
-The table holds `Weak<InternedFile>`
-values; each loaded session retains one strong reference per distinct
-key in a `SessionRetention` and tracks distinct-session refcounts so
-dropping a session releases entries referenced only by it and
-`ContentInterner::prune` removes dead table slots.
+ordinary compilation unit can parse identical text differently. The
+table holds `Weak<InternedFile>` values; each loaded session retains one
+strong reference per distinct key in a `SessionRetention` and tracks
+distinct-session refcounts so dropping a session releases entries
+referenced only by it and `ContentInterner::prune` removes dead table
+slots.
 
 Each `SourceFile` carries an optional `SharedContent` handle checked
 against `(content_hash, language)` on every read.
@@ -876,14 +876,13 @@ against `(content_hash, language)` on every read.
 `file_word_filter`, and `may_spell` read and populate matching in-memory
 shared slots before consulting the workspace store or parsing. The
 item-tree slot and its presence checks use the same Java module path
-predicate as the parser. An ordinary interned `ItemTree` with the
-target `FileId` is returned without cloning. For Java compact source
-files both stores retain the unnamed implicit class. The reader
-supplies its file stem and computes the resulting qualified implicit
-permits without reparsing. `apply_vfs_changes` clears
-`SourceFile::shared` on deletions and content or language edits so an
-edit in one worktree never reads or mutates another worktree's
-artifacts.
+predicate as the parser. An ordinary interned `ItemTree` with the target
+`FileId` is returned without cloning. For Java compact source files both
+stores retain the unnamed implicit class. The reader supplies its file
+stem and computes the resulting qualified implicit permits without
+reparsing. `apply_vfs_changes` clears `SourceFile::shared` on deletions
+and content or language edits so an edit in one worktree never reads or
+mutates another worktree's artifacts.
 
 `vlie_workspace::attach_sibling_workspace` and its split off-main-loop
 pair `prepare_sibling_attach` / `apply_prepared_attach`

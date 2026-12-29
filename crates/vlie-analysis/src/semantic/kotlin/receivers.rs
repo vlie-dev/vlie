@@ -242,7 +242,7 @@ pub(super) fn super_candidates<'db>(
         .iter()
         .filter_map(|super_type| {
             let type_ref = vlie_def::kotlin_type_ref(super_type);
-            let TypeRef::Named { name, .. } = &type_ref else {
+            let TypeRef::Named { name, .. } = type_ref.unannotated() else {
                 return None;
             };
             if name.as_str().is_empty() {

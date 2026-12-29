@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (351 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 156 firing `K06*` across 14
-  codes, 173 clean negatives and 22 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (357 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 159 firing `K06*` across 14
+  codes, 173 clean negatives and 25 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -154,20 +154,22 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 ### K06001 UnresolvedTypeRef
 
 - Trigger: `KotlinUnresolvedTypeRefCheck` inspects every type position
-  (value, catch, and constructor parameter, return and receiver type,
-  property type, `typealias` expansion, supertype including anonymous
-  `object : T`, type-parameter bound, and the operand of `as`, `as?`,
-  `is`, and `when` `is` conditions) with
+  (value, context, catch, and constructor parameter, return and receiver
+  type, property type, `typealias` expansion, supertype including
+  anonymous `object : T`, type-parameter bound, and the operand of `as`,
+  `as?`, `is`, and `when` `is` conditions) with
   `SemanticContext::resolve_type_ref_at`, recursing into type arguments.
   It fires only for a named `KT_USER_TYPE` head (with nullable,
-  function, parenthesized, and definitely-non-null wrappers unwrapped)
-  with a non-empty name that is not an in-scope type parameter, not a
-  same-file type or `typealias`, not a class that a body around it
-  declares or that a class declared in one inherits, not the bare name
-  of a `typealias` a block around it declares before it, and for which
-  resolution returns `None`. A `typealias` gives no access to the
-  classes nested in the type it names, so `Alias.Nested` is reported at
-  its last name. (REQ-5851)
+  function, parenthesized, and definitely-non-null wrappers unwrapped).
+  The annotated type's named shape determines resolution, including
+  types of function-type parameters and annotated type arguments. The
+  name must be non-empty and resolution must return `None`. An in-scope
+  type parameter, a same-file type or `typealias`, a class that a body
+  around it declares or that a class declared in one inherits, and the
+  bare name of a `typealias` declared earlier in an enclosing block are
+  excluded. A `typealias` gives no access to the classes nested in the
+  type it names, so `Alias.Nested` is reported at its last name.
+  (REQ-5851)
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis

@@ -13,7 +13,9 @@ revised: 2026-12-19
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/04-visibility-and-access/ExposedInTypeArgument.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeRef_exposed_parameter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeRef_inaccessible_parameter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedInTypeArgument.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedPropertyAndParam.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedReturnType.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedByConstructor.kt,
@@ -101,7 +103,8 @@ there, the type inference MUST report K04003 InvisibleSetter.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeBareReference.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeRef_inaccessible_parameter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeBareReference.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeRecoveryContinues.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.kt,
   tests/it/multiplatform.rs]

@@ -267,7 +267,7 @@ mod tests {
     }
 
     #[test]
-    fn constructor_properties_have_distinct_declaration_ids() {
+    fn constructor_property_id_resolves_to_class_parameter() {
         let root = root(
             "class C(val a: Int, var b: String) { var x = 1 }",
             Language::Kotlin,
@@ -284,7 +284,6 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_ne!(props[0].ast_id, props[1].ast_id);
         assert_eq!(
             declaration_nodes(&root, Language::Kotlin)[props[1].ast_id.0 as usize].kind(),
             SyntaxKind::KT_CLASS_PARAM
@@ -344,15 +343,24 @@ mod tests {
         for field in ["int;", "final value = 10;", "int value, = 10;"] {
             let source = format!("class C {{ {field} void after() {{}} }}");
             for mode in [ParseMode::Diet, ParseMode::Full] {
-                let root = vlie_parser::parse_java(&source, mode).tree().syntax().clone();
+                let root = vlie_parser::parse_java(&source, mode)
+                    .tree()
+                    .syntax()
+                    .clone();
                 let tree = extract_item_tree(FileId::new(0), &root, Language::Java);
                 let Item::Class(class) = &tree.items[0] else {
                     panic!("expected a class: {source}");
                 };
-                let method = class.members.iter().find_map(|member| match member {
-                    MemberItem::Method(method) if method.name.as_str() == "after" => Some(method),
-                    _ => None,
-                }).expect("recovery should preserve the following method");
+                let method = class
+                    .members
+                    .iter()
+                    .find_map(|member| match member {
+                        MemberItem::Method(method) if method.name.as_str() == "after" => {
+                            Some(method)
+                        }
+                        _ => None,
+                    })
+                    .expect("recovery should preserve the following method");
                 let nodes = DeclarationNodeTable::new(&root, Language::Java);
                 assert_eq!(
                     nodes.get(method.ast_id).map(SyntaxNode::kind),

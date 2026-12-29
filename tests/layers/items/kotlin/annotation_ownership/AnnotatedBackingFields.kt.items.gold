@@ -1,0 +1,278 @@
+## Source
+@Target(AnnotationTarget.FIELD)
+annotation class Decl
+@Target(AnnotationTarget.TYPE)
+annotation class Use
+
+val plain: List<Int>
+    @Decl /* before field */ field: MutableList<Int> = mutableListOf()
+
+val typed: List<Int>
+    @Decl field: @Use MutableList<Int> = mutableListOf()
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Decl",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "FIELD",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "Use",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8388608,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: Some(
+                                    Name(
+                                        "TYPE",
+                                    ),
+                                ),
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Name(
+                    "plain",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "List",
+                        ),
+                        type_args: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Int",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: false,
+                has_getter: false,
+                has_setter: false,
+                accessors: [],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: Some(
+                    ExplicitBackingField {
+                        type_ref: Some(
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "MutableList",
+                                ),
+                                type_args: [
+                                    Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Int",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                ],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ),
+                        has_initializer: true,
+                    },
+                ),
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+        Property(
+            PropertyItem {
+                ast_id: FileAstId(
+                    3,
+                ),
+                name: Name(
+                    "typed",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_ref: Some(
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "List",
+                        ),
+                        type_args: [
+                            Named {
+                                qualifier: [],
+                                name: Name(
+                                    "Int",
+                                ),
+                                type_args: [],
+                                qualifier_args: [],
+                                nullable: NotNull,
+                            },
+                        ],
+                        qualifier_args: [],
+                        nullable: NotNull,
+                    },
+                ),
+                is_var: false,
+                has_getter: false,
+                has_setter: false,
+                accessors: [],
+                type_params: [],
+                setter_visibility: None,
+                has_delegate: false,
+                has_initializer: false,
+                explicit_field: Some(
+                    ExplicitBackingField {
+                        type_ref: Some(
+                            Annotated {
+                                annotations: [
+                                    Annotation {
+                                        name: Name(
+                                            "Use",
+                                        ),
+                                        qualifier: None,
+                                        arguments: [],
+                                        use_site: None,
+                                    },
+                                ],
+                                outward: 0,
+                                inner: Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "MutableList",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Int",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            },
+                        ),
+                        has_initializer: true,
+                    },
+                ),
+                annotations: [],
+                receiver_type: None,
+                context_params: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -34,8 +34,11 @@ protocol-agnostic diagnostic orchestration belongs to `SPC-0220`.
 
 ### Synchronous entry points
 
-Defined in `crates/vlie-parser/src/parser/mod.rs` and re-exported from
-`crates/vlie-parser/src/lib.rs`:
+The parser entry points are defined in
+`crates/vlie-parser/src/parser/mod.rs` and re-exported from
+`crates/vlie-parser/src/lib.rs`. The shared file-name predicate
+`is_java_module_info_path` is defined in
+`crates/vlie-common/src/language.rs` and re-exported by the parser:
 
 ```rust
 pub fn parse_java(source: &str, mode: ParseMode) -> Parse<ast::java::SourceFile>

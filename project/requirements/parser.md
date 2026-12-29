@@ -1390,8 +1390,12 @@ diet-parsed Java or Kotlin file.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/items/java/collector_headers/RecordMembers.java,
   tests/layers/items/java/query_headers/GenericHeaders.java,
   tests/layers/items/kotlin/AnnotatedNullableType.kt,
+  tests/layers/items/kotlin/annotation_ownership/AnnotatedBackingFields.kt,
+  tests/layers/items/kotlin/annotation_ownership/AnnotatedContextParameters.kt,
+  tests/layers/items/kotlin/annotation_ownership/AnnotatedFunctionTypes.kt,
   tests/layers/items/kotlin/declaration_views/DeclarationModifiers.kt,
   tests/layers/items/kotlin/query_headers/ContextDeclarations.kt]
 
@@ -1465,7 +1469,7 @@ node and from each lowered CST node back to its HIR node.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/main.rs,
-  tests/layers/items/kotlin/declaration_views/ScriptDeclarations.kts]
+  tests/layers/cst/kotlin/ScriptStatements.kts]
 
 When a Kotlin file has the `.kts` extension, the parser MUST accept
 statements, declarations, and expressions at file scope under a

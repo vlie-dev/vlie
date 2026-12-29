@@ -428,12 +428,18 @@ pub fn kotlin_type_ref(node: &SyntaxNode) -> TypeRef {
     // A projection owns its preceding annotations outside the variance
     // wrapper. A parenthesized type owns its modifier lists directly.
     if parent != Some(SyntaxKind::KT_TYPE_PROJECTION) {
+        // The type's own annotations are adjacent to it, apart from
+        // trivia. A declaration's name and colon can be bare tokens,
+        // as in a context parameter or explicit backing field.
         let mut preceding: Vec<_> =
-            std::iter::successors(node.prev_sibling(), SyntaxNode::prev_sibling)
-                .take_while(|n| {
-                    n.kind() == SyntaxKind::KT_ANNOTATION
+            std::iter::successors(node.prev_sibling_or_token(), |e| e.prev_sibling_or_token())
+                .filter(|e| !e.kind().is_trivia())
+                .map_while(|e| {
+                    let n = e.into_node()?;
+                    (n.kind() == SyntaxKind::KT_ANNOTATION
                         || (n.kind() == SyntaxKind::KT_MODIFIER_LIST
-                            && parent != Some(SyntaxKind::KT_PAREN_TYPE))
+                            && parent != Some(SyntaxKind::KT_PAREN_TYPE)))
+                    .then_some(n)
                 })
                 .collect();
         preceding.reverse();
@@ -448,13 +454,16 @@ pub fn kotlin_type_ref(node: &SyntaxNode) -> TypeRef {
     // The parser groups annotations inside and immediately before a plain
     // parenthesized type into its modifier-list children. Read every list,
     // including the inner one's annotations when both positions are written.
-    for list in node.children().filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST) {
+    for list in node
+        .children()
+        .filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
+    {
         annotations.extend(kotlin_type_modifier_annotations(&list));
     }
     annotated(inner, annotations, 0)
 }
 
-fn kotlin_type_modifier_annotations(list: &SyntaxNode) -> impl Iterator<Item = Annotation> {
+fn kotlin_type_modifier_annotations(list: &SyntaxNode) -> impl Iterator<Item = Annotation> + use<> {
     list.children()
         .filter(|n| n.kind() == SyntaxKind::KT_ANNOTATION)
         .flat_map(|n| super::kotlin::annot::kt_annotation_entries(&n))
@@ -620,7 +629,11 @@ pub fn kotlin_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
                 .children()
                 .filter(|node| node.kind() == SyntaxKind::KT_ANNOTATION)
                 .flat_map(|node| super::kotlin::annot::kt_annotation_entries(&node))
-                .chain(super::kotlin::annot::kt_annotations(c))
+                .chain(
+                    c.children()
+                        .filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
+                        .flat_map(|list| kotlin_type_modifier_annotations(&list)),
+                )
                 .collect();
             if annotations.is_empty() {
                 projected
@@ -676,6 +689,9 @@ fn kotlin_function_type(node: &SyntaxNode, force_suspend: bool) -> TypeRef {
         .filter_map(|p| {
             if is_kt_type_kind(p.kind()) {
                 return Some(kotlin_type_ref(&p));
+            }
+            if p.kind() != SyntaxKind::KT_PARAM {
+                return None;
             }
             p.children()
                 .find(|n| is_kt_type_kind(n.kind()))
@@ -737,8 +753,7 @@ fn kotlin_function_type(node: &SyntaxNode, force_suspend: bool) -> TypeRef {
 }
 
 fn has_suspend_in_modifier_list(node: &SyntaxNode) -> bool {
-    node
-        .children()
+    node.children()
         .any(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST && has_ident_token(&n, "suspend"))
 }
 

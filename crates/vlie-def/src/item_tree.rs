@@ -936,8 +936,10 @@ pub enum TypeRef {
         qualifier_args: Box<[Box<[TypeRef]>]>,
         /// Three-state nullability: `NotNull` for a non-null type,
         /// `Nullable` for a nullable type, and `Unknown` for a Java
-        /// platform type. Java source extraction records `Unknown`, and its
-        /// declaration view classifies annotations by resolved name.
+        /// platform type. Java source extraction records `Unknown`
+        /// except for the non-null service and implementation types named
+        /// by module `uses` and `provides` directives. The declaration
+        /// view classifies Java annotations by resolved name.
         #[rkyv(with = WireNullability)]
         nullable: Nullability,
     },
@@ -1290,8 +1292,7 @@ mod tests {
 
         for item in [named, star, static_named, static_star, module] {
             let encoded = rkyv::to_bytes::<rkyv::rancor::Error>(&item).unwrap();
-            let decoded: ImportItem =
-                rkyv::from_bytes::<_, rkyv::rancor::Error>(&encoded).unwrap();
+            let decoded: ImportItem = rkyv::from_bytes::<_, rkyv::rancor::Error>(&encoded).unwrap();
             assert_eq!(decoded, item);
         }
     }

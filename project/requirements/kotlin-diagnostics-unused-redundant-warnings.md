@@ -128,6 +128,7 @@ kotlinc reports only under `-Wextra`, so it is off by default.
 - verification: behavioural
 - tests: [crates/vlie-def/src/expanded_type.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_alias_imports_negative.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnTypealiasToUnit.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/RedundantReturnUnitType_alias_scope.kt,

@@ -183,9 +183,8 @@ content and parser entry point. Both retain path-independent compact
 class declarations, which are adopted into the reading file without
 invoking `expanded_cst` or parsing the file (`REQ-9895`).
 `file_import_map` and the module-import checks read import spans through
-`LazyImportSpans`,
-only when they report, so building a valid stored file's import map
-parses nothing.
+`LazyImportSpans`, only when they report, so building a valid stored
+file's import map parses nothing.
 
 ### Eviction and memo capacity policy
 

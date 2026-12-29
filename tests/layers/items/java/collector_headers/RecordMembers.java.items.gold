@@ -700,14 +700,6 @@ ItemTree {
                                 arguments: [],
                                 use_site: None,
                             },
-                            Annotation {
-                                name: Name(
-                                    "A",
-                                ),
-                                qualifier: None,
-                                arguments: [],
-                                use_site: None,
-                            },
                         ],
                         modifiers: Modifiers(
                             131072,
@@ -864,14 +856,6 @@ ItemTree {
                                                     ),
                                                 ],
                                             ),
-                                            arguments: [],
-                                            use_site: None,
-                                        },
-                                        Annotation {
-                                            name: Name(
-                                                "A",
-                                            ),
-                                            qualifier: None,
                                             arguments: [],
                                             use_site: None,
                                         },

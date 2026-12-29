@@ -62,11 +62,11 @@ pub struct ItemTree {
   daemon interner slots in `SourceFile::shared` (SPC-0140), selecting a
   slot by content, language and Java parser entry point. It then checks
   the workspace LMDB store via
-  `vlie_def::persist::stored_unadopted::<ItemTreeIndex>(db, file)`.
-  Both stores retain the same path-independent declaration tree:
-  a compact compilation unit's class remains unnamed until adoption
-  into the reading file, when its inferred permits use the reader's
-  stem. Adoption also rebinds the file ID, and an ordinary tree with a
+  `vlie_def::persist::stored_unadopted::<ItemTreeIndex>(db, file)`. Both
+  stores retain the same path-independent declaration tree: a compact
+  compilation unit's class remains unnamed until adoption into the
+  reading file, when its inferred permits use the reader's stem.
+  Adoption also rebinds the file ID, and an ordinary tree with a
   matching ID is reused without copying. On a cache miss, it extracts
   from `vlie_parser::queries::expanded_cst(db, file)` (which delegates
   to `diet_cst(db, file)`) and populates the matching shared slot.
@@ -150,18 +150,28 @@ Additional Java and Kotlin rules applied during extraction:
 - **Type-use annotations:** `collector/types.rs` preserves JSR-308
   annotations on `TypeRef::Annotated` with their written names and
   positions. Written Java reference types have `Unknown` nullability in
-  the ItemTree; their source declaration view classifies annotations by
-  resolved qualified name (SPC-0500, SPC-0720). Kotlin parenthesized
-  type modifiers retain their type annotations, and a nullable suffix
-  applies to the wrapped type while preserving those annotations.
+  the ItemTree, except the non-null service and implementation types of
+  module `uses` and `provides` directives. The source declaration view
+  classifies annotations by resolved qualified name (SPC-0500,
+  SPC-0720). Kotlin parenthesized type modifiers retain their type
+  annotations, and a nullable suffix applies to the wrapped type while
+  preserving those annotations. A preceding Kotlin annotation or type
+  modifier list belongs to the type only when adjacent through trivia;
+  declaration names and colon tokens separate declaration annotations
+  from type annotations. This applies to function types, context
+  parameters and explicit backing fields. Declaration modifier lists
+  come from the declaration prefix, including modifiers on either side
+  of a context clause. A modifier list after the signature starts is
+  owned by the written type. Context function type entries are read from
+  their type or named parameter nodes.
 - **Kotlin `where` constraints and unnamed companions:**
   `where T : Bound` clauses on classes and functions merge into the
   inline `TypeParam` bounds in source order using a name index. A
-  recovery constraint with a duplicate parameter name binds to its
-  first declaration. An unnamed `companion object` is recorded
-  with the implicit name `Companion` (`REQ-3010`). Legacy unnamed
-  `context(Type)` receivers (without `name:`) are skipped to avoid
-  fabricating bogus named parameters.
+  recovery constraint with a duplicate parameter name binds to its first
+  declaration. An unnamed `companion object` is recorded with the
+  implicit name `Companion` (`REQ-3010`). Legacy unnamed `context(Type)`
+  receivers (without `name:`) are skipped to avoid fabricating bogus
+  named parameters.
 - **Detached texts:** `item_tree_of_text(path, root, language)` extracts
   the tree of a text parsed outside the database and names a compact
   compilation unit's implicit class after the path, as the `item_tree`
@@ -203,9 +213,9 @@ with parse errors (`REQ-3002`).
 `ItemTreeCollector::alloc_id` assigns a sequential `FileAstId(u32)` in
 pre-order to each declaration node (skipping bodies). A Java
 multi-declarator field (`int a, b;`) allocates one ID per declared
-variable. Both the collector and the declaration-node walk enumerate
-the same named field declarators, including when a type or name is
-missing during parser recovery.
+variable. Both the collector and the declaration-node walk enumerate the
+same named field declarators, including when a type or name is missing
+during parser recovery.
 
 `vlie_def::declaration_nodes` replays the collector's order over the
 current CST (`REQ-3004`). `declaration_node` runs this walk for a single
@@ -251,12 +261,15 @@ declaration writes finds it outside `ItemTree` (`REQ-3001`):
   parameter defaults with `default_value_node`. The collector and
   `source_class_notes` share these accessors. The latter indexes the
   full CST once per file and reads each Java field declaration once,
-  even when it declares several variables. Kotlin implicit-return
-  diagnostics (`K10001`, `K10002`) use `kt_expression_body_range` on the
-  full CST only when a diagnostic needs a location. Its expression-body
-  range begins at the preceding trivia owned by the diet stub, or at
-  the equals token when no trivia intervenes. Both parse modes identify
-  the same byte range, including UTF-8 declaration text.
+  even when it declares several variables. Record components expose only
+  leading declaration annotations through `annotation_nodes`;
+  annotations following the written type on a varargs dimension belong
+  to the type reference. Kotlin implicit-return diagnostics (`K10001`,
+  `K10002`) use `kt_expression_body_range` on the full CST only when a
+  diagnostic needs a location. Its expression-body range begins at the
+  preceding trivia owned by the diet stub, or at the equals token when
+  no trivia intervenes. Both parse modes identify the same byte range,
+  including UTF-8 declaration text.
 
 ### Compact compilation units (Java 25+)
 
@@ -317,8 +330,8 @@ later declarations keep their IDs (`REQ-9103`).
   primary-constructor parameter is represented as a
   `MemberItem::Property` with its own `FileAstId` pointing to the
   parameter node. Its default getter leaves `has_getter` false, which
-  describes written getter syntax. Its `has_setter` flag is true for
-  a `var` and false for a `val`. The written accessor list is empty.
+  describes written getter syntax. Its `has_setter` flag is true for a
+  `var` and false for a `val`. The written accessor list is empty.
 - Type-use annotations wrap the type they annotate in
   `TypeRef::Annotated`, in Java and Kotlin signatures alike: a type
   argument, bound, supertype, wildcard bound, thrown type, receiver, and

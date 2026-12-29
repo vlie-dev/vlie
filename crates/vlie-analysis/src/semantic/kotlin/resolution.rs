@@ -293,7 +293,7 @@ impl KotlinUnresolvedTypeRefVisitor {
         let type_ref = vlie_def::kotlin_type_ref(user_type);
         let TypeRef::Named {
             qualifier, name, ..
-        } = &type_ref
+        } = type_ref.unannotated()
         else {
             return;
         };

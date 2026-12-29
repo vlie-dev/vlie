@@ -13,7 +13,10 @@ revised: 2026-12-19
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
+  [tests/diagnostics/kotlin/06-resolution/AnnotatedTypeRef_context_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/AnnotatedTypeRef_function_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/AnnotatedTypeRef_plain_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt,
   tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,

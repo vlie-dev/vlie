@@ -1196,7 +1196,7 @@ diagnostics! {
         level = Warning, tag = Unnecessary;
     /// A type parameter's declared upper bounds include more than one class type
     /// (at most one class bound is allowed; the rest must be interfaces).
-    KConflictingUpperBounds = "K09008" => kotlinc["CONFLICTING_UPPER_BOUNDS"], "Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.";
+    KConflictingUpperBounds = "K09008" => kotlinc["CONFLICTING_UPPER_BOUNDS", "ONLY_ONE_CLASS_BOUND_ALLOWED"], "Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.";
     /// A type parameter's upper bound chain cycles back to the parameter itself
     /// through one or more sibling type parameters.
     KCyclicUpperBound = "K09009" => kotlinc["CYCLIC_GENERIC_UPPER_BOUND"], "Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain.";
@@ -1212,7 +1212,7 @@ diagnostics! {
     KUpperBoundIsExtensionFunctionType = "K09012" => kotlinc["UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE"], "Upper bound of type parameter '{0}' cannot be an extension function type. Use a plain function type or class bound.";
     /// A `KClass<T>` signature position's type argument `T` is nullable, which
     /// `KClass` never permits.
-    KNullableTypeParameterInKClassSignature = "K09013" => kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE"], "Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type.";
+    KNullableTypeParameterInKClassSignature = "K09013" => kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE", "UPPER_BOUND_VIOLATED"], "Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type.";
     /// A type parameter is used as a `catch` clause's exception type, which is
     /// never allowed — only a concrete `Throwable` subtype can be caught.
     KTypeParameterInCatchClause = "K09014" => kotlinc["TYPE_PARAMETER_IN_CATCH_CLAUSE"], "Type parameter '{0}' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype.";

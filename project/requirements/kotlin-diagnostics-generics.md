@@ -27,7 +27,8 @@ ReifiedWithoutInline.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnMapIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnMapIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnUserTypeIsFlagged.kt]
 
 When a written Kotlin type whose base resolves supplies a number of type
@@ -41,7 +42,8 @@ semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
 
@@ -85,7 +87,8 @@ LocalVariableWithTypeParameters.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedInWhereClauseIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedInWhereClauseIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedOnSecondArgIsFlagged.kt]
 
@@ -114,7 +117,8 @@ analysis MUST report K09007 ProjectionConflict.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsAmongMultipleTypeParamsIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsAmongMultipleTypeParamsIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsOnClassTypeParamIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsOnFunctionTypeParamIsFlagged.kt]
 
@@ -129,7 +133,8 @@ ConflictingUpperBounds.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/DirectCyclicTypeParameterBoundIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/DirectCyclicTypeParameterBoundIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/IndirectCyclicTypeParameterBoundIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/SelfCyclicTypeParameterBoundIsFlagged.kt]
 
@@ -159,7 +164,8 @@ report K09010 NameInConstraintIsNotATypeParameter.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBoundIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericParameterBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBoundIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalInterfaceBoundIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ClassBoundedByTypeParameterWithAdditionalBoundIsFlagged.kt]
 
@@ -174,7 +180,8 @@ BoundedByTypeParameterWithAdditionalBounds.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeAmongMultipleBoundsIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericExtensionBounds.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeAmongMultipleBoundsIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeOnClassIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeOnFunctionIsFlagged.kt]
 
@@ -189,7 +196,8 @@ UpperBoundIsExtensionFunctionType.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericTypeArguments.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassOnPropertyIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassViaImportIsFlagged.kt]
 
@@ -251,7 +259,8 @@ a `reified` type parameter MUST NOT be reported.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaInterfaceIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedGenericInheritance.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaInterfaceIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaSuperclassIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TripleNestedSelfReferenceIsFlagged.kt]
 
