@@ -4906,6 +4906,7 @@ dependencies = [
  "vlie-stubs",
  "vlie-test-support",
  "walkdir",
+ "zip",
 ]
 
 [[package]]

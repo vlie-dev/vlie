@@ -539,9 +539,10 @@ tree:
   the pin (and `--java` was not passed), `jdk::download` queries the
   Adoptium v3 API (`https://api.adoptium.net/v3/assets/version/...`),
   downloads the Temurin archive, verifies its SHA-256 checksum against
-  the API response, unpacks it into a staging directory, and atomically
-  renames the JDK home into `~/.cache/vlie/jdk/<version>`. The oracle
-  performs no other network requests.
+  the API response, unpacks it (`.zip` on Windows, `.tar.gz` elsewhere)
+  into a staging directory, and atomically renames the JDK home into
+  `~/.cache/vlie/jdk/<version>`. The oracle performs no other network
+  requests.
 - **Developer tasks and CI.** `mise.toml` defines `corpus-oracle`,
   `oracle-javac-examples`, and `oracle-kotlin-testdata` (invoking
   `vlie-oracle` directly to avoid nested `cargo run` overhead, while
