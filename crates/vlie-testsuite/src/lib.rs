@@ -23,6 +23,9 @@
 //! | A dump without a log says so | pure data structure or algorithm | — | `daemon_log::tests::a_dump_says_that_there_is_no_log` |
 //! | A count takes each log being written by itself | pure data structure or algorithm | — | `daemon_log::tests::a_count_takes_each_current_file_by_itself` |
 //! | A failed scenario prints its daemon's logs | error path that no source file can reach | — | `end_to_end::tests::a_failed_scenario_prints_its_daemons_log` |
+//! | Typed condition tables report missing owed kinds, unknown kinds and missing exemption reasons | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::typed_conditions_require_owed_kinds_and_reasons` |
+//! | Header-required conditions need header targets while legacy tables keep condition coverage | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::header_conditions_require_header_targets_and_legacy_tables_remain_valid` |
+//! | A complete typed condition table accepts explicit exemptions and fixture targets | pure data structure or algorithm | REQ-3435 | `tests/it/coverage.rs::complete_typed_list_accepts_named_and_exempt_conditions` |
 
 mod daemon_log;
 mod end_to_end;

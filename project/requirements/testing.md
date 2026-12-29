@@ -807,6 +807,7 @@ can't be traced to the move or cleared of it.
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
 
 Each condition an implemented diagnostic's specification lists for its
 rule, such as a trigger shape, a boundary, a gate side, a declaration
@@ -915,6 +916,7 @@ kotlinc and rust-analyzer all state expectations where they occur.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
 
 CI MUST fail, naming both the diagnostic code and the uncovered
 condition, whenever an implemented diagnostic has a listed rule
@@ -1167,6 +1169,7 @@ module-path compilation and dependency-ordered JAR builds.
 - status: approved
 - revised: 2026-12-25
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/coverage.rs]
 
 The condition list of each implemented diagnostic code MUST have a row
 of each kind that `TESTING_GUIDELINES.md` names as owed for its kind of

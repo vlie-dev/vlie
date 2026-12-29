@@ -211,7 +211,11 @@ not what they prove. A theme specification lists each condition of each
 code's rule in a `### Conditions` table, and the coverage test
 (`crates/vlie-testsuite/tests/it/coverage.rs`) fails on a listed
 condition no fixture targets and on a fixture naming a condition its
-code's list lacks. The counterpart test
+code's list lacks. Tables with a `Kind` column also require every kind
+owed by the diagnostic under `TESTING_GUIDELINES.md`. A dash in the
+`Condition` column needs a reason why the kind cannot apply. A
+`near-miss`, `unknown`, or `configured` condition must be named by
+a `//! tests: CODE condition` header. The counterpart test
 (`crates/vlie-testsuite/tests/it/counterparts.rs`) fails when a Java
 code's descriptor or theme specification names a javac key other than
 the one the fixtures' verdicts show javac reporting for it.
