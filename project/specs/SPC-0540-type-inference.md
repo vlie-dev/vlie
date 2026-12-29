@@ -337,23 +337,32 @@ fail silently).
   or an extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
   members come first, followed by applicable local extension functions
-  and extension-function values, including captured bindings. Member
-  extension properties compete at their implicit dispatch-receiver
-  levels when the value has its own applicable `invoke` or function
-  type. A top-level extension property precedes a same-level top-level
-  extension-function value on its receiver. A value that needs an
-  extension `invoke` follows applicable functions. Both explicit and
-  implicit extension receivers can supply the property value. Class
-  arguments from the dispatch receiver, including inherited arguments,
-  substitute the property's extension receiver and result types. A local
-  whose value can't be called hides no function of its name.
+  and extension-function values, including captured bindings and the
+  implicit `it` of a lambda, in `x.it()` and `x?.it()`. That `it`
+  applies when it isn't null and takes the receiver and the arguments,
+  after the receiver's members, those of its type-parameter bounds
+  included, and before other extensions. One that doesn't apply leaves
+  the call to them, and otherwise reports why: `K12006` for a null `it`
+  or receiver, or the argument's own mismatch. Member extension
+  properties compete at their implicit dispatch-receiver levels when the
+  value has its own applicable `invoke` or function type. A top-level
+  extension property precedes a same-level top-level extension-function
+  value on its receiver. A value that needs an extension `invoke`
+  follows applicable functions. Both explicit and implicit extension
+  receivers can supply the property value. Class arguments from the
+  dispatch receiver, including inherited arguments, substitute the
+  property's extension receiver and result types. A local whose value
+  can't be called hides no function of its name.
 - **Kotlin extension properties** (`walk/extension_property.rs`): The
   nearest level of the implicit-receiver tower and then of the lexical
   scopes with a property that takes the receiver supplies it. Among the
   properties of one name at that level, the most specific extension
   receiver wins by the rule that selects among overloaded functions, and
   an ambiguous level takes the first one. A receiver of a Java platform
-  type `T!` takes a property of `T` or of `T?`. A nullable receiver is
+  type `T!` takes a property of `T` or of `T?`, and it takes an
+  extension function, operator or callable reference declared on `T` the
+  same way, whether the value comes from a Java method, a field, a
+  synthetic property or a collection element. A nullable receiver is
   matched as written, so `T?` and a nullable type parameter take it, and
   then `K12004` isn't reported. When no property takes it, the access
   resolves as if it were non-null and reports `K12004`.
@@ -408,11 +417,13 @@ fail silently).
   get no Kotlin access check). An assignment to the bare `name` writes
   the same property (`REQ-9971`). Kotlin instance receivers (explicit,
   implicit extension, implicit lambda, smart-cast, and
-  callable-property) exclude Java `static` fields
-  (`FieldScope::InstanceOnly`), so a static field never shadows a
-  synthetic or extension property; static type qualifiers still select
-  the static field, and a bare name inside a Kotlin subclass of a Java
-  class falls back to an inherited static field only after synthetic and
+  callable-property) exclude Java `static` fields and the entries of
+  Java and Kotlin enums (`FieldScope::InstanceOnly`), so neither shadows
+  a synthetic or extension property or a declaration of an outer scope,
+  and an entry read through a value is unresolved. Static type
+  qualifiers still select them, a bare entry name resolves in its enum's
+  own scopes, and a bare name inside a Kotlin subclass of a Java class
+  falls back to an inherited static field only after synthetic and
   extension properties. On compiled Kotlin classes with decoded
   `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
   for Kotlin readers, so both class-name lookups

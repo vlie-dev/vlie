@@ -2,7 +2,7 @@
 id: SPC-1946
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states: [REQ-6192]
 ---
 
@@ -10,11 +10,11 @@ states: [REQ-6192]
 
 ## Status
 
-| Field             | Value                                                                                                                                                                                                                                                                                                                                                |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                      |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the 14 theme fixtures, twelve report it and two are clean. It is also reported by one fixture each of themes 06, 10 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by three each of themes 03 and 12, including calls of Java synthetic properties through implicit receivers. |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                   |
+| Field             | Value                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                                                                                                                                |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the 14 theme fixtures, twelve report it and two are clean. It is also reported by multiple fixtures of theme 06, one of theme 10 and one of theme 11 (`JavaInterfaceConstructor.kt`, two reports), and by three each of themes 03 and 12, including calls of Java synthetic properties through implicit receivers. |
+| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                                                                                                                                             |
 
 ## Scope
 

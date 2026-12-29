@@ -911,7 +911,12 @@ pub(super) fn called_through_receiver<'db>(
     if let Some(property) = property_of_receiver(ctx, receiver, receiver_ty, name) {
         return Some(InferTy::Resolved(property.ty));
     }
-    value_in_scope(ctx, expr_id, name).filter(|value| {
+    // The implicit `it` is the innermost value of its name.
+    let value = match super::implicit_it::implicit_it(ctx, expr_id) {
+        Some(it) => super::implicit_it::callee_type(ctx, expr_id, it).map(InferTy::Resolved),
+        None => value_in_scope(ctx, expr_id, name),
+    };
+    value.filter(|value| {
         matches!(value, InferTy::Resolved(ty)
             if matches!(ty.kind(ctx.db), TypeKind::Function { .. }))
             && super::invoke::takes_receiver(ctx, value, site)
@@ -2858,6 +2863,22 @@ fn infer_call<'db>(
         }
     }
 
+    // `x.it(..)` calls the extension function that a lambda's implicit
+    // parameter holds, a local value: after every member of `x`, and before
+    // any other extension.
+    if kotlin_caller
+        && receiver.is_some()
+        && let Some(recv) = &receiver_ty
+        && let InferTy::Resolved(recv_type) = recv
+        && let Some((result, formal)) =
+            super::invoke::implicit_it_receiver_call(ctx, &call, *recv_type)
+    {
+        if formal.nullability(ctx.db) != Nullability::Nullable {
+            maybe_emit_platform_coercion(ctx, expr_id, recv);
+        }
+        return result;
+    }
+
     // Every array, type variable, captured variable and intersection has
     // `Object`'s members (JLS 4.3.2, 4.4, 10.7): a receiver none of the arms
     // above answered for asks them last, so a Java call with a receiver
@@ -3040,6 +3061,17 @@ fn infer_call<'db>(
         } else {
             super::flow::report_unsafe_call(ctx, expr_id, r, rt);
         }
+    }
+    // An `it` that doesn't take `x.it(..)` answers it, reporting why, when no
+    // extension does either.
+    if kotlin_caller
+        && receiver.is_some()
+        && (!takes_call || candidates.is_empty())
+        && let Some(InferTy::Resolved(recv_type)) = receiver_ty
+        && let Some(result) =
+            super::invoke::recover_implicit_it_receiver_call(ctx, &call, recv_type)
+    {
+        return result;
     }
     // The function literals around the class this body belongs to give their
     // receivers' members where no nearer declaration has the name.

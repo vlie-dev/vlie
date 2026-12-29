@@ -1492,12 +1492,12 @@ pub(crate) enum ParamKeys {
 /// Which fields a member closure includes.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum ClosureFieldScope {
-    /// Both instance and static fields (Java, static/class scopes, and
+    /// Instance members and static values (Java, static/class scopes, and
     /// Kotlin enclosing-class scopes).
     Any,
-    /// Instance members only: excludes Java `static` fields before shadowing
-    /// so a subclass's static field never hides an inherited instance field on
-    /// a Kotlin instance receiver.
+    /// Instance members only: excludes `static` fields and enum entries before
+    /// shadowing, so a Kotlin instance receiver never sees one and none hides
+    /// an inherited instance field or a declaration of an outer scope.
     InstanceOnly,
 }
 
@@ -1521,9 +1521,9 @@ pub(crate) fn members_over_type_closure_impl<'db>(
     )
 }
 
-/// Like [`members_over_type_closure_impl`], but excludes Java `static` fields
-/// before shadowing so an instance receiver sees inherited instance fields
-/// even when a subclass declares a same-named static field.
+/// Like [`members_over_type_closure_impl`], but excludes `static` fields and
+/// enum entries before shadowing, so an instance receiver sees inherited
+/// instance fields even when a subclass declares a same-named static field.
 fn members_over_type_closure_instance<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
@@ -2357,13 +2357,7 @@ fn visible_members_of<'db>(
                 if member_name(m) != Some(name) {
                     continue;
                 }
-                if field_scope == ClosureFieldScope::InstanceOnly
-                    && matches!(
-                        m,
-                        vlie_def::MemberItem::Field(f)
-                            if f.modifiers.contains(vlie_def::Modifiers::STATIC)
-                    )
-                {
+                if field_scope == ClosureFieldScope::InstanceOnly && m.is_static_value() {
                     continue;
                 }
                 let ns = match m {
@@ -2402,10 +2396,7 @@ fn visible_members_of<'db>(
             decl.members_named_in(db, language, &Name::new(name))
                 .iter()
                 .filter(|m| {
-                    if field_scope == ClosureFieldScope::InstanceOnly
-                        && matches!(m.kind, vlie_def::MemberDeclKind::Field { .. })
-                        && m.modifiers.contains(vlie_def::Modifiers::STATIC)
-                    {
+                    if field_scope == ClosureFieldScope::InstanceOnly && m.is_static_value() {
                         return false;
                     }
                     // A class file's member follows the access its class

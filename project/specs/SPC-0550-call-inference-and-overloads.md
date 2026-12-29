@@ -590,16 +590,17 @@ source function of another file is no candidate.
   expected type, so the type expected of the access binds no type
   argument of the receiver. Kotlin ordinary member lookup excludes
   extension properties, which require a separate extension receiver, and
-  excludes Java `static` fields on instance receivers
-  (`FieldScope::InstanceOnly` in `vlie-infer` and
-  `ClosureFieldScope::InstanceOnly` in `vlie-resolve`), so a Java static
-  field neither hides an inherited instance field nor shadows a
-  synthetic property or extension property while static type qualifiers
-  and Java lookups retain full field access. A decoded Kotlin property
-  takes precedence over its same-named JVM backing field for Kotlin
-  receiver access, including the visibility check and recorded member
-  identity. Across a Kotlin receiver's supertypes and across all member
-  classes of a multi-bound type parameter or smart-cast intersection, an
+  excludes Java `static` fields and Java and Kotlin enum entries on
+  instance receivers (`is_static_value`, under
+  `FieldScope::InstanceOnly` in `vlie-infer` and
+  `ClosureFieldScope::InstanceOnly` in `vlie-resolve`), so such a member
+  neither hides an inherited instance field nor shadows a synthetic
+  property or extension property while static type qualifiers and Java
+  lookups retain full field access. A decoded Kotlin property takes
+  precedence over its same-named JVM backing field for Kotlin receiver
+  access, including the visibility check and recorded member identity.
+  Across a Kotlin receiver's supertypes and across all member classes of
+  a multi-bound type parameter or smart-cast intersection, an
   inaccessible Java field (source or bytecode) never hides an accessible
   inherited Kotlin property of the same name, while a declared Java
   instance field still hides an inherited Java field of its name. When

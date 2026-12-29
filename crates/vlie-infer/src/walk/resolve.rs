@@ -464,7 +464,6 @@ pub(super) fn infer_path<'db>(
             KtQualifier::NotQualifier => {
                 if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
                     && !file_declares_type_named(ctx, name.as_str())
-                    && !file_declares_enum_constant_named(ctx, name.as_str())
                     && !file_declares_top_level_value_named(ctx, name.as_str())
                     && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
                     && enclosing_supertypes_fully_resolved(ctx)
@@ -1426,6 +1425,27 @@ pub(super) fn is_java_static_field<'db>(
         })
 }
 
+/// Whether member `member_index` of `owner` is a `static` field or an enum
+/// entry.
+pub(super) fn is_static_value<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
+        return vlie_hir::local_or_anon_members(ctx.db, owner)
+            .and_then(|items| {
+                items
+                    .get(member_index as usize)
+                    .map(|m| m.is_static_value())
+            })
+            .unwrap_or(false);
+    }
+    ctx.type_decl(owner)
+        .member(ctx.db, member_index)
+        .is_some_and(|m| m.is_static_value())
+}
+
 /// Select the declared value member, preferring the Kotlin property over its
 /// JVM backing field when both have the same name. The property carries the
 /// source visibility, type and annotations; Java reads the JVM field.
@@ -1440,7 +1460,7 @@ fn declared_value_member<'a>(
     name: &str,
     scope: FieldScope,
 ) -> Option<&'a vlie_def::MemberDecl> {
-    use vlie_def::{MemberDeclKind as Kind, Modifiers};
+    use vlie_def::MemberDeclKind as Kind;
     let kotlin = ctx.fim().language.is_kotlin();
     decl.members_named_in(ctx.db, ctx.fim().language, &vlie_def::Name::new(name))
         .iter()
@@ -1453,10 +1473,7 @@ fn declared_value_member<'a>(
                         receiver_type_index: Some(_),
                         ..
                     }
-            ) && (scope == FieldScope::Any
-                || !(matches!(m.kind, Kind::EnumConstant { .. })
-                    || matches!(m.kind, Kind::Field { .. })
-                        && m.modifiers.contains(Modifiers::STATIC)))
+            ) && (scope == FieldScope::Any || !m.is_static_value())
         })
         .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
 }
@@ -1467,10 +1484,10 @@ fn body_value_member<'a>(
     name: &str,
     scope: FieldScope,
 ) -> Option<(u32, &'a vlie_def::MemberItem)> {
-    use vlie_def::{MemberItem, Modifiers};
+    use vlie_def::MemberItem;
     let fields = members.iter().enumerate().find(|(_, member)| {
         matches!(member, MemberItem::Field(f) if f.name.as_str() == name
-            && (scope == FieldScope::Any || !f.modifiers.contains(Modifiers::STATIC)))
+            && (scope == FieldScope::Any || !member.is_static_value()))
     });
     fields.or_else(|| members.iter().enumerate().find(|(_, member)| {
         matches!(member, MemberItem::Property(p) if p.receiver_type.is_none() && p.name.as_str() == name)
@@ -4193,7 +4210,7 @@ pub(super) fn lookup_field_in_type<'db>(
     field_name: &str,
     scope: FieldScope,
 ) -> Option<(Type<'db>, u32)> {
-    use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
+    use vlie_def::{MemberItem, class_item_for_fqn};
 
     let file_id = match tid.origin(ctx.db) {
         DeclOrigin::Source(f) => f,
@@ -4272,12 +4289,11 @@ pub(super) fn lookup_field_in_type<'db>(
     let cls = class_item_for_fqn(tree, &owner_fqn)?;
 
     for (idx, member) in cls.members.iter().enumerate() {
+        if scope == FieldScope::InstanceOnly && member.is_static_value() {
+            continue;
+        }
         let (name, ty) = match member {
-            MemberItem::Field(f)
-                if scope == FieldScope::Any || !f.modifiers.contains(Modifiers::STATIC) =>
-            {
-                (&f.name, Some(&f.type_ref))
-            }
+            MemberItem::Field(f) => (&f.name, Some(&f.type_ref)),
             MemberItem::Property(p) if p.receiver_type.is_none() => (
                 &p.name,
                 super::property::read_type_ref(ctx, Some(tid), file_id, p),
@@ -5107,8 +5123,10 @@ pub(super) fn infer_field_access<'db>(
     // A `.Name` selection where `Name` is an **enum constant** of the owner enum
     // (`E.A`) resolves to that constant, typed as the enum. Enum entries are static
     // members that `lookup_field_in_type` does not surface, so this must precede the
-    // unresolved report.
-    if let Some(index) = enum_constant_member(ctx, *owner_tid, field_name) {
+    // unresolved report. Kotlin reads an entry through its enum's name only.
+    if (!ctx.fim().language.is_kotlin() || ctx.in_progress.is_type_name(receiver_expr))
+        && let Some(index) = enum_constant_member(ctx, *owner_tid, field_name)
+    {
         // The constant is a member like a field, so the checks that read a
         // field access's resolution, a static one reached through a value
         // (J07007) among them, see it.

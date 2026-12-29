@@ -327,19 +327,19 @@ return the property's type with receiver arguments substituted.
   for each lambda without a parameter list, the implicit parameter that
   `it` names directly inside it: its own, or for an `Absent` one that of
   the lambda around it, which the walk types first. A name `it` and a
-  bare call `it(..)` read the entry of the innermost such lambda around
-  them (`KotlinSites::implicit_it`, `SPC-0610`), past every lambda with
-  a parameter list. So `it` in `{ y -> it }`, `{ -> it }`,
-  `{ val task = { it } }` or a lambda passed for `() -> Unit` is the
-  parameter of the lambda around it, at one lookup for each use however
-  deep the lambdas nest (`REQ-8530`). The lambda's parameter hides an
-  `it` declared around the lambda, and a local or parameter `it`
-  declared inside the lambda hides the lambda's. An `it` with a known
-  type has it, narrowed by the smart casts keyed by its lambda, and
-  `it(..)` calls the value. An `Unknown` one has an unknown type and
-  reports nothing. An `it` that no lambda takes resolves as any other
-  name, so it reports `K06004` when nothing else declares it
-  (`SPC-1570`).
+  call `it(..)`, `x.it(..)` or `x?.it(..)` read the entry of the
+  innermost such lambda around them (`KotlinSites::implicit_it`,
+  `SPC-0610`), past every lambda with a parameter list. So `it` in
+  `{ y -> it }`, `{ -> it }`, `{ val task = { it } }` or a lambda passed
+  for `() -> Unit` is the parameter of the lambda around it, at one
+  lookup for each use however deep the lambdas nest (`REQ-8530`). The
+  lambda's parameter hides an `it` declared around the lambda, and a
+  local or parameter `it` declared inside the lambda hides the lambda's.
+  An `it` with a known type has it, narrowed by the smart casts keyed by
+  its lambda, and `it(..)` calls the value. An `Unknown` one has an
+  unknown type and reports nothing. An `it` that no lambda takes
+  resolves as any other name, so it reports `K06004` when nothing else
+  declares it (`SPC-1570`).
 - **`it` in the members of a nested class**: Where a body declares a
   local or anonymous class, `implicit_it::record_at_class` records what
   `it` names there, with the smart casts in force, as
