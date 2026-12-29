@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11003 uninferred-variable-is-a-fresh-type-variable
-//! verdict: javac 25.0.5 reject h=915b582987f924ca compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:35 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@18:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:35
+//! verdict: javac 27.0.1.1 reject h=915b582987f924ca compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:35 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@18:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:35
 import java.util.List;
 
 class Probe {

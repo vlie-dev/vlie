@@ -1,6 +1,6 @@
 //! tests: J30001 lambda-rules-out-non-functional-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1218b56ff5ba9015
+//! verdict: javac 27.0.1.1 accept h=1218b56ff5ba9015
 // ===== file: lib/Body.java =====
 package lib;
 

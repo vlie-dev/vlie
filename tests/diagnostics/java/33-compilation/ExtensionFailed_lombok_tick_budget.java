@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 accept h=ed06561dc1047095
+//! verdict: javac 27.0.1.1 accept h=ed06561dc1047095
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

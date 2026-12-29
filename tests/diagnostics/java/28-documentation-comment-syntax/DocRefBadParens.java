@@ -1,6 +1,6 @@
 //! tests: J28013 text-after-parameter-list
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 reject h=f0c0d1e2e14c6237 compiler.err.dc.ref.bad.parens@7:22 compiler.err.dc.ref.bad.parens@12:21
+//! verdict: javac 27.0.1.1 reject h=f0c0d1e2e14c6237 compiler.err.dc.ref.bad.parens@7:22 compiler.err.dc.ref.bad.parens@12:21
 /** Checks. */
 interface Checks {
     /** Doc.

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=9cd33968a67c7117 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@4:12 compiler.err.no.annotation.member@7:12
+//! verdict: javac 27.0.1.1 reject h=9cd33968a67c7117 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@4:12 compiler.err.no.annotation.member@7:12
 @interface Range { int min() default 0; int max() default 9; }
 class Holder {
     @Range(low = 1)

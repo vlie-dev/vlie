@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1f7692cd80f8c448 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@10:11 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@12:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@14:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@16:13 compiler.err.enum.annotation.must.be.enum.constant@16:24 compiler.err.cant.resolve(-,kindname.variable)@20:7
+//! verdict: javac 27.0.1.1 reject h=1f7692cd80f8c448 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@10:11 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@12:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@14:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@16:13 compiler.err.enum.annotation.must.be.enum.constant@16:24 compiler.err.cant.resolve(-,kindname.variable)@20:7
 import java.lang.annotation.Target;
 
 @interface Mark {

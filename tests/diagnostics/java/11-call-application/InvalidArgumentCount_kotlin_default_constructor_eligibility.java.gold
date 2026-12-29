@@ -1,6 +1,6 @@
 ## Source
 //! kotlin-module-name: models
-//! verdict: javac 25.0.5 reject h=a7a1048dc9a69f0c compiler.err.cant.apply.symbol(compiler.misc.report.access,kindname.constructor)@33:9 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.constructor)@35:9 compiler.err.abstract.cant.be.instantiated@36:9 compiler.err.report.access@37:9
+//! verdict: javac 27.0.1.1 reject h=a7a1048dc9a69f0c compiler.err.cant.apply.symbol(compiler.misc.report.access,kindname.constructor)@33:9 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.constructor)@35:9 compiler.err.abstract.cant.be.instantiated@36:9 compiler.err.report.access@37:9
 // ===== file: Models.kt =====
 package models
 

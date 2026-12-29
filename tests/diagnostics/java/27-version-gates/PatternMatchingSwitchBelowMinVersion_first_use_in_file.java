@@ -1,6 +1,6 @@
 //! release: 17
 //! tests: J27006 first-use-in-file
-//! verdict: javac 25.0.5 reject h=9407478aa990e5e4 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.pattern.switch,-)@7:18
+//! verdict: javac 27.0.1.1 reject h=9407478aa990e5e4 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.pattern.switch,-)@7:18
 class Selectors {
     int pattern(Object value) {
         return switch (value) {

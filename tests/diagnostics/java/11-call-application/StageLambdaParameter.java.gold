@@ -2,7 +2,7 @@
 //! from: dnsjava/DohResolver.java
 //! tests: J11003 stage-lambda-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=34ec68f29033ffc2
+//! verdict: javac 27.0.1.1 accept h=34ec68f29033ffc2
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.function.Function;

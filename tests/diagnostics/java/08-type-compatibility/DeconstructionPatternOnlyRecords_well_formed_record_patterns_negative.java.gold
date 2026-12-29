@@ -3,7 +3,7 @@
 //! tests: J08017 explicit-record-pattern-type
 //! tests: J08016 well-formed-record-patterns
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f7cd928146aa4c26
+//! verdict: javac 27.0.1.1 accept h=f7cd928146aa4c26
 class Shapes {
     record Point(int x, int y) {}
     record Line(Point from, Point to) {}

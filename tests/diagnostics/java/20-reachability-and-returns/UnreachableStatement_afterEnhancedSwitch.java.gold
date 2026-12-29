@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=db1a133e788b5917 compiler.err.unreachable.stmt@12:9
+//! verdict: javac 27.0.1.1 reject h=db1a133e788b5917 compiler.err.unreachable.stmt@12:9
 class S {
     sealed interface Shape permits Circle, Square {}
     record Circle() implements Shape {}

@@ -1,5 +1,5 @@
 //! tests: J25019 own-service-neither-exported-nor-used
-//! verdict: javac 25.0.5 accept h=67b6aef3b35a97e8 compiler.warn.service.provided.but.not.exported.or.used@13:5
+//! verdict: javac 27.0.1.1 accept h=67b6aef3b35a97e8 compiler.warn.service.provided.but.not.exported.or.used@13:5
 // ===== file: app/com/app/spi/Codec.java =====
 package com.app.spi;
 

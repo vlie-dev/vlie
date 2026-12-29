@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=5193b6fe443cbcd6 compiler.err.package.in.other.module@9:1
+//! verdict: javac 27.0.1.1 reject h=5193b6fe443cbcd6 compiler.err.package.in.other.module@9:1
 // ===== file: a/module-info.java =====
 module a { exports x; }
 // ===== file: a/x/A.java =====

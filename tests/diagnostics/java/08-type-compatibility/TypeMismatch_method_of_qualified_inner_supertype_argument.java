@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=3d5e16cde166f96f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:21
+//! verdict: javac 27.0.1.1 reject h=3d5e16cde166f96f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:21
 class Pair<T> {
     class Node<U> {
         T first() {

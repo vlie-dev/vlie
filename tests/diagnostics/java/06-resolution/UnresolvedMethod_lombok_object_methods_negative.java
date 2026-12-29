@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-tostring-equals-resolve
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6afc1d068d8c1f71
+//! verdict: javac 27.0.1.1 accept h=6afc1d068d8c1f71
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

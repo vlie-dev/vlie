@@ -1,6 +1,6 @@
 //! tests: J08010 method-reference-arity-selects-the-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3de4428d0018bf6c
+//! verdict: javac 27.0.1.1 accept h=3de4428d0018bf6c
 import java.util.function.BiFunction;
 import java.util.function.Function;
 

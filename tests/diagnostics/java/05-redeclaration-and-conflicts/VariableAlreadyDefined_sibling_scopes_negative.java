@@ -1,6 +1,6 @@
 //! tests: J05005 same-name-in-sibling-scopes
 //! expect: none
-//! verdict: javac 25.0.5 accept h=225df33d7f5dd7f6
+//! verdict: javac 27.0.1.1 accept h=225df33d7f5dd7f6
 class Scopes {
     int count;
 

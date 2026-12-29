@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=ebc61648286fae46 compiler.err.extraneous.semicolon@4:1
+//! verdict: javac 27.0.1.1 reject h=ebc61648286fae46 compiler.err.extraneous.semicolon@4:1
 // ===== file: shapes/Square.java =====
 package shapes;
 ;

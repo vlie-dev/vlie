@@ -1,6 +1,6 @@
 //! tests: J29002 nullness-annotated-type-argument
 //! xlint: cast
-//! verdict: javac 25.0.5 accept h=c5779bb5729393f1 compiler.warn.redundant.cast@22:30
+//! verdict: javac 27.0.1.1 accept h=c5779bb5729393f1 compiler.warn.redundant.cast@22:30
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.function.Supplier;

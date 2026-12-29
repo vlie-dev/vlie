@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 nested-call-with-unknown-argument-stays-apart
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bde908ca4de5f16a
+//! verdict: javac 27.0.1.1 accept h=bde908ca4de5f16a
 // A nested generic call one of whose own arguments Vlie can't type keeps out
 // of the enclosing call's joint solve: what that argument would have told
 // its variables is missing there too, so they would resolve as if nothing

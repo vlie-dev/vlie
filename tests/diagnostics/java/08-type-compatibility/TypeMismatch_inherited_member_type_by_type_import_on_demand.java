@@ -1,5 +1,5 @@
 //! tests: J08001 inherited-member-type-by-type-import-on-demand
-//! verdict: javac 25.0.5 reject h=d2cdce38063333d5 compiler.err.cant.resolve(-,kindname.class)@18:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:16
+//! verdict: javac 27.0.1.1 reject h=d2cdce38063333d5 compiler.err.cant.resolve(-,kindname.class)@18:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:16
 // ===== file: p/S.java =====
 package p;
 

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J28022 markdown-undocumented-parameter
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=5c729b29b50bceb9 compiler.warn.dc.missing.param@8:10
+//! verdict: javac 27.0.1.1 accept h=5c729b29b50bceb9 compiler.warn.dc.missing.param@8:10
 /// Checks.
 interface Checks {
     /// Doc.

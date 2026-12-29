@@ -1,5 +1,5 @@
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=baf8b42f1a69bb45 compiler.warn.ineffectual.serial.field.interface@5:45 compiler.warn.non.private.method.weaker.access@7:17 compiler.warn.non.private.method.weaker.access@9:17 compiler.warn.default.ineffective@11:27
+//! verdict: javac 27.0.1.1 accept h=baf8b42f1a69bb45 compiler.warn.ineffectual.serial.field.interface@5:45 compiler.warn.non.private.method.weaker.access@7:17 compiler.warn.non.private.method.weaker.access@9:17 compiler.warn.default.ineffective@11:27
 import java.io.*;
 interface S extends Serializable {
     public static final ObjectStreamField[] serialPersistentFields = {};

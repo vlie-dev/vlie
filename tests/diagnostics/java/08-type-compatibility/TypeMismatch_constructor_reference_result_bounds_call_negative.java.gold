@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 constructor-reference-result-bounds-call-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e405be3860e54bb4
+//! verdict: javac 27.0.1.1 accept h=e405be3860e54bb4
 // The created class is what the enclosing call infers, so the results fit
 // their targets, and a raw generic class whose type arguments the function
 // type's parameters don't give stays for the target to decide.

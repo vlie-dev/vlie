@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 enclosing-anonymous-class-override
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8afa0fef2d9933a6
+//! verdict: javac 27.0.1.1 accept h=8afa0fef2d9933a6
 // An unqualified call in an anonymous class nested in another anonymous
 // class is invoked on that enclosing anonymous class when it has the method
 // (JLS 15.12.1), whose type arguments its supertypes then take, so its own

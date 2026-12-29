@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06004 pattern-after-exhaustive-switch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6feb56d95ff949fe
+//! verdict: javac 27.0.1.1 accept h=6feb56d95ff949fe
 // JLS 6.3.2, 14.11.2, 14.22: an enhanced switch statement over a sealed
 // interface completes normally only through its arms, so an `if` whose abrupt
 // branch ends in such a switch introduces its pattern binding into the rest

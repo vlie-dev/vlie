@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=158ba9f61b6097b9 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@10:32 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@16:53
+//! verdict: javac 27.0.1.1 reject h=158ba9f61b6097b9 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@10:32 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@16:53
 class T {
     boolean c() { return true; }
     void use(int i) {}

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=52eb961edece8d21 compiler.err.illegal.enum.static.ref@10:17 compiler.err.illegal.enum.static.ref@12:23
+//! verdict: javac 27.0.1.1 reject h=52eb961edece8d21 compiler.err.illegal.enum.static.ref@10:17 compiler.err.illegal.enum.static.ref@12:23
 enum E {
     X;
     static final int N = compute();

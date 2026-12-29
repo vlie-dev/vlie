@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=ac95c70b460de3fd compiler.err.instanceof.reifiable.not.safe@7:16
+//! verdict: javac 27.0.1.1 reject h=ac95c70b460de3fd compiler.err.instanceof.reifiable.not.safe@7:16
 import java.util.ArrayList;
 import java.util.List;
 

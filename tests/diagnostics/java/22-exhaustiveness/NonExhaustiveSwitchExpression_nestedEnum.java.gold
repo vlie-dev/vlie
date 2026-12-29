@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=a930b1d2d422b3a2 compiler.err.not.exhaustive@6:16
+//! verdict: javac 27.0.1.1 reject h=a930b1d2d422b3a2 compiler.err.not.exhaustive.details@6:16
 class S {
     enum Color { RED, GREEN, BLUE }
 

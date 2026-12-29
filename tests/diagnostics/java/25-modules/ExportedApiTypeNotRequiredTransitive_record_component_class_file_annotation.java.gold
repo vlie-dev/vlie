@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25023 record-header-through-the-generated-canonical-constructor
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=051009c5417e607e compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@43:18
+//! verdict: javac 27.0.1.1 accept h=051009c5417e607e compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@43:18
 // A component annotation read from a class file applies to the generated
 // canonical constructor's parameter as its class file's `@Target` says.
 // ===== file: modulepath/auto/pa/Param.java =====

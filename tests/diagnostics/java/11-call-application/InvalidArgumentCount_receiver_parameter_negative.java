@@ -1,6 +1,6 @@
 //! tests: J11001 receiver-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e7697028933e3e40
+//! verdict: javac 27.0.1.1 accept h=e7697028933e3e40
 // A receiver parameter is no formal parameter (JLS 8.4), so a call passes no
 // argument for it.
 class Box {

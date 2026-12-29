@@ -1,7 +1,7 @@
 //! tests: J13016 superclass-hash-code-or-comparator
 //! expect: none
 //! xlint: overrides
-//! verdict: javac 25.0.5 accept h=2281333712a596ae
+//! verdict: javac 27.0.1.1 accept h=2281333712a596ae
 import java.util.AbstractList;
 import java.util.Comparator;
 

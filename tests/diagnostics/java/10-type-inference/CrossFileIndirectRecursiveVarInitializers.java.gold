@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=ea67e691c616c20b compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:20
+//! verdict: javac 27.0.1.1 reject h=ea67e691c616c20b compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:20
 // ===== file: A.java =====
 class A {
     int a(int n) {

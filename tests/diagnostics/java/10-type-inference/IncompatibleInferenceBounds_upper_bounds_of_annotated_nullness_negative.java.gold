@@ -1,7 +1,7 @@
 ## Source
 //! tests: J10002 upper-bounds-with-a-glb
 //! expect: none
-//! verdict: javac 25.0.5 accept h=13009f737ab4a650
+//! verdict: javac 27.0.1.1 accept h=13009f737ab4a650
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.List;

@@ -1,6 +1,6 @@
 //! tests: J20006 yield-inside-try
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0c66360ef1eca6f7
+//! verdict: javac 27.0.1.1 accept h=0c66360ef1eca6f7
 // A `try` completes normally only when its block (or a catch block) does and
 // its `finally`, if any, does too (JLS 14.22), so a rule block that yields
 // on every path of a `try` with resources or a `finally` never falls off its

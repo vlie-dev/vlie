@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11003 null-for-a-type-argument-inferred-from-a-boxed-literal
 //! expect: none
-//! verdict: javac 25.0.5 accept h=96424c34430a062e
+//! verdict: javac 27.0.1.1 accept h=96424c34430a062e
 class Seq<T> {
     static <T> Seq<T> of(T first) { return new Seq<>(); }
 

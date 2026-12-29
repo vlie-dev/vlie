@@ -4,7 +4,7 @@
 //! tests: J15005 unnamed-pattern-annotation
 //! tests: J15006 unnamed-pattern-annotations
 //! expect: none
-//! verdict: javac 25.0.5 accept h=aebdc4e9ad5e3335
+//! verdict: javac 27.0.1.1 accept h=aebdc4e9ad5e3335
 @interface Tag {
     String name();
 }

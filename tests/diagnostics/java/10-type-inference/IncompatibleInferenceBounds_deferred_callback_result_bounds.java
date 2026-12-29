@@ -1,5 +1,5 @@
 //! tests: J10002 deferred-callback-result-bounds
-//! verdict: javac 25.0.5 reject h=e4f6a8a71151764a compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@13:15 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@14:15
+//! verdict: javac 27.0.1.1 reject h=e4f6a8a71151764a compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@13:15 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@14:15
 import java.util.List;
 
 class Probe {

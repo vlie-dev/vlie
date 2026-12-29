@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=5c94e17faaad189a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:30
+//! verdict: javac 27.0.1.1 reject h=5c94e17faaad189a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:30
 // ===== file: api/p/I.java =====
 // MODULE: :api ->
 package p;

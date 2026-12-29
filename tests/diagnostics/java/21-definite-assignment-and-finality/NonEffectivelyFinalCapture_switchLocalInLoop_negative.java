@@ -1,6 +1,6 @@
 //! tests: J21007 switch-local-in-loop-effectively-final
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0bb71b9750330060
+//! verdict: javac 27.0.1.1 accept h=0bb71b9750330060
 class SwitchLoopEffectivelyFinal {
     void run(char[] chars) {
         int i = 0;

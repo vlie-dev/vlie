@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=c71eb273273b9ebf compiler.err.cant.apply.symbol(compiler.misc.report.access,kindname.method)@39:16 compiler.err.cant.apply.symbols(-,kindname.method)@41:16 compiler.err.cant.apply.symbols(-,kindname.method)@43:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@45:22
+//! verdict: javac 27.0.1.1 reject h=c71eb273273b9ebf compiler.err.cant.apply.symbol(compiler.misc.report.access,kindname.method)@39:16 compiler.err.cant.apply.symbols(-,kindname.method)@41:16 compiler.err.cant.apply.symbols(-,kindname.method)@43:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@45:22
 // javac folds an inaccessible applicable method into the inapplicable
 // candidates it reports when another candidate is inapplicable or also
 // inaccessible (JDK-8255968), and checks access only of an applicable one.

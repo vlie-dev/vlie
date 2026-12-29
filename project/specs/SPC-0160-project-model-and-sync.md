@@ -956,18 +956,22 @@ orchestrates Tier 2 extraction (REQ-8721):
    with a plugin and wrapper built with its own JDK; when they can't be
    built, it compiles uncaptured and `off` says why. Compiles the
    bundled `tools/vlie-capture/VlieCapture.java` plugin once per JDK
-   into Vlie's cache (`CaptureKit::prepare`). During sync compiles,
-   Gradle attaches it via the init script and Maven invokes it via a
-   forked compiler wrapper script bound to the sync's capture directory
-   through Maven's compiler executable argument. The launcher carries
-   the capture directory independently of the Maven process environment,
-   so a persistent Maven Daemon captures the current sync as well.
-   Captured diagnostics and processor-generated class files are
-   validated and written to `.vlie/captured.json`: each
-   `CapturedCompilation` holds a `generated` array of
-   `{ "name", "file" }` entries validated at the trust boundary to have
-   a valid binary class name and an existing `.class` file inside the
-   project root, excluding final-round files
+   into Vlie's cache (`CaptureKit::prepare`), with the
+   `VlieCaptureHandler` source of that javac's diagnostic handler API:
+   `report` up to javac 25, `reportReady` from javac 26. A plugin that a
+   javac of the other API runs, as under a Gradle toolchain across that
+   boundary from the JDK the plugin was built with, turns itself off,
+   and the capture records why. During sync compiles, Gradle attaches it
+   via the init script and Maven invokes it via a forked compiler
+   wrapper script bound to the sync's capture directory through Maven's
+   compiler executable argument. The launcher carries the capture
+   directory independently of the Maven process environment, so a
+   persistent Maven Daemon captures the current sync as well. Captured
+   diagnostics and processor-generated class files are validated and
+   written to `.vlie/captured.json`: each `CapturedCompilation` holds a
+   `generated` array of `{ "name", "file" }` entries validated at the
+   trust boundary to have a valid binary class name and an existing
+   `.class` file inside the project root, excluding final-round files
    (`proc.file.create.last.round`). A compiling sync replaces
    `.vlie/captured.json`, while a non-compiling sync preserves the
    existing capture until `vlie sync --build`, except that a

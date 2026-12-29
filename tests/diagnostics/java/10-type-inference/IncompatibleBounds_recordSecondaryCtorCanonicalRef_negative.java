@@ -1,6 +1,6 @@
 //! tests: J10002 record-secondary-ctor-canonical-ref
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2281f8f1a6b67ae7
+//! verdict: javac 27.0.1.1 accept h=2281f8f1a6b67ae7
 import java.util.List;
 import java.util.stream.Collectors;
 class RecordSecondaryCtor {

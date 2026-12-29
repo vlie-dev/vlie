@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 raw-member-return-erasure
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4c74748f40ef7aa2
+//! verdict: javac 27.0.1.1 accept h=4c74748f40ef7aa2
 // Near miss: a method reached through a raw type returns the erasure of its
 // declared return type (JLS 4.8), so `T` reads as `CharSequence`, a raw
 // `List`'s element as `Object`, and a raw `List` converts to a

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09016 bound-receiver-or-lambda-argument
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=da6d7feaa621e770 compiler.warn.unchecked.generic.array.creation@29:26 compiler.warn.unchecked.generic.array.creation@34:26 compiler.warn.unchecked.generic.array.creation@41:33
+//! verdict: javac 27.0.1.1 accept h=da6d7feaa621e770 compiler.warn.unchecked.generic.array.creation@29:26 compiler.warn.unchecked.generic.array.creation@34:26 compiler.warn.unchecked.generic.array.creation@41:33
 import java.util.Optional;
 import java.util.function.Predicate;
 

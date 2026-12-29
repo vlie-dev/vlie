@@ -3,7 +3,7 @@
 //! tests: J04002 main-package-from-a-test-source-of-the-module
 //! expect: none
 //! test-modules: :a-test
-//! verdict: javac 25.0.5 accept h=3536107894fd5507
+//! verdict: javac 27.0.1.1 accept h=3536107894fd5507
 // ===== file: a/module-info.java =====
 // MODULE: :a ->
 module a {

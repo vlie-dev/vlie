@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=a58838c004e931a9 compiler.err.does.not.override.abstract@10:55
+//! verdict: javac 27.0.1.1 reject h=a58838c004e931a9 compiler.err.does.not.override.abstract@10:55
 class Outer<T> {
     abstract class Task {
         abstract T run();

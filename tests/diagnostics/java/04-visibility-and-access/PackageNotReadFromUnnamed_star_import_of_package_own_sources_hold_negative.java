@@ -1,6 +1,6 @@
 //! tests: J04009 star-import-of-package-the-unnamed-module-declares
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9bbb6cfc6038064b
+//! verdict: javac 27.0.1.1 accept h=9bbb6cfc6038064b
 // ===== file: modulepath/lib/module-info.java =====
 // Module `lib` holds package `p` and the unnamed module doesn't resolve it,
 // but the compilation's own sources declare `p` too, so `import p.*` names

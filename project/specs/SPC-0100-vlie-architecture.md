@@ -677,8 +677,8 @@ verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
 Rust workspace, `grammars/`, and `editors/*` (`SPC-0880`). The stable
 Rust release and components are pinned in `rust-toolchain.toml`, which
 `rustup toolchain install` and mise read. Root `mise.toml` pins JDK
-(`temurin-25.0.5+8.0.LTS`), Kotlin (`2.4.20`), Node.js (`26.14.0`),
-Gradle, Maven, `cargo-nextest`, `cargo-deny`, `cargo-about` (`0.8.4`),
+(`temurin-27.0.1.1+4`), Kotlin (`2.4.20`), Node.js (`26.14.0`), Gradle,
+Maven, `cargo-nextest`, `cargo-deny`, `cargo-about` (`0.8.4`),
 `cargo-fuzz` (`0.13.1`), `markdownlint-cli2`, and `prettier`. CI sets up
 a pinned mise release with `jdx/mise-action` and `install: false`, then
 installs each job's tools from the shared configuration so local and CI
@@ -686,8 +686,8 @@ runs use the same versions. A `url_replacements` setting in `mise.toml`
 sends the Maven binary and checksum downloads to the Google-hosted
 mirror of Maven Central in place of `archive.apache.org`.
 
-The JDK pin (`temurin-25.0.5+8.0.LTS`) matches the `javac` version
-recorded in `tests/oracle/reference.toml` (25.0.5 by default, with
+The JDK pin (`temurin-27.0.1.1+4`) matches the `javac` version recorded
+in `tests/oracle/reference.toml` (27.0.1.1 by default, with
 release-specific pins) so `cargo xtask verdict` accepts
 `$(mise where java)/bin/java` directly, and both pins move together.
 Development helpers that no gate check depends on (`gh`, `cargo-watch`,

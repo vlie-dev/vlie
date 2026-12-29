@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=b2c7785392bb59bd compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@9:10
+//! verdict: javac 27.0.1.1 reject h=b2c7785392bb59bd compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@9:10
 class UnresolvedMethodHelper {
     void realMethod(int x) {}
 }

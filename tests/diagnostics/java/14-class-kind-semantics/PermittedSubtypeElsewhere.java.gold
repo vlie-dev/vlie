@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=57af3c83a01a348e compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package@9:42
+//! verdict: javac 27.0.1.1 reject h=57af3c83a01a348e compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package@9:42
 // ===== file: circles/Circle.java =====
 package circles;
 

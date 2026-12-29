@@ -1,5 +1,5 @@
 //! tests: J06007 supertype-through-own-type-import-on-demand
-//! verdict: javac 25.0.5 reject h=078f0d88471ba908 compiler.err.cant.resolve(-,kindname.class)@10:17
+//! verdict: javac 27.0.1.1 reject h=078f0d88471ba908 compiler.err.cant.resolve(-,kindname.class)@10:17
 package p;
 
 import p.A.*;

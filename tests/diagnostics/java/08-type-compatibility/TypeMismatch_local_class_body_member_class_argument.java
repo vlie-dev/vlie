@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=12bb7fe2d8072cd2 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:29
+//! verdict: javac 27.0.1.1 reject h=12bb7fe2d8072cd2 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:29 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:29
 class Out<T> {
     class In {
         T t;

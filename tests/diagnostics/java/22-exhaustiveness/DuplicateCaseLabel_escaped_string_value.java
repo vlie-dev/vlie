@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=29c173578c42b790 compiler.err.duplicate.case.label@9:13 compiler.err.duplicate.case.label@14:13
+//! verdict: javac 27.0.1.1 reject h=29c173578c42b790 compiler.err.duplicate.case.label@9:13 compiler.err.duplicate.case.label@14:13
 // A string label's value is the characters its escapes stand for, so
 // "\101" repeats "A", and "\t" repeats "\011" (JLS 3.10.7).
 class Labels {

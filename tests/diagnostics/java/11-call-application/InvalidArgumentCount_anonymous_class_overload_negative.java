@@ -1,6 +1,6 @@
 //! tests: J11001 anonymous-class-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1c7f16889f0c418c
+//! verdict: javac 27.0.1.1 accept h=1c7f16889f0c418c
 interface Named {
     String name();
 }

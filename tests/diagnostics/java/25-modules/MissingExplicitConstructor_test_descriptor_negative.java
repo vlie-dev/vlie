@@ -1,7 +1,7 @@
 //! tests: J24010 test-descriptor-opens-package
 //! expect: none
 //! xlint: missing-explicit-ctor
-//! verdict: javac 25.0.5 accept h=319bfe2e7bb6ad0f
+//! verdict: javac 27.0.1.1 accept h=319bfe2e7bb6ad0f
 // ===== file: m/module-info.java =====
 // MODULE: :main ->
 module m {

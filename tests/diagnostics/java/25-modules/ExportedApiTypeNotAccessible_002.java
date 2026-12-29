@@ -1,6 +1,6 @@
 //! tests: J25020 member-of-type-not-public
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=73d870d78bdfe857 compiler.warn.leaks.not.accessible(-,kindname.class)@20:12 compiler.warn.leaks.not.accessible(-,kindname.class)@22:12
+//! verdict: javac 27.0.1.1 accept h=73d870d78bdfe857 compiler.warn.leaks.not.accessible(-,kindname.class)@20:12 compiler.warn.leaks.not.accessible(-,kindname.class)@22:12
 // ===== file: m/module-info.java =====
 module m {
     exports m.api;

@@ -2,7 +2,7 @@
 //! from: dnsjava/DohResolver.java
 //! tests: J11003 inherited-overlay-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0ce72903bf4804d1
+//! verdict: javac 27.0.1.1 accept h=0ce72903bf4804d1
 // ===== file: base/p/Gate.java =====
 // MODULE: :base ->
 package p;

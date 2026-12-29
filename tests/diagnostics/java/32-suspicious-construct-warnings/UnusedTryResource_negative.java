@@ -1,7 +1,7 @@
 //! tests: J32004 resource-referenced-or-unnamed
 //! expect: none
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=4391477b1f263921
+//! verdict: javac 27.0.1.1 accept h=4391477b1f263921
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;

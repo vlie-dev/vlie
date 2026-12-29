@@ -1,6 +1,6 @@
 //! tests: J10003 capture-inside-its-own-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=073c4fe3283c58db
+//! verdict: javac 27.0.1.1 accept h=073c4fe3283c58db
 // Inside `Counts<K>` itself, the capture of `Counts<? extends K>` is bounded
 // by the class's own type variable `K`, which is no self-reference of the
 // capture: `put(map.getKey(i), ..)` takes the capture as a `K`, and its

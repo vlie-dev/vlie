@@ -1,6 +1,6 @@
 ## Source
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=dfe13fdde6e18f62 compiler.warn.possible.this.escape@14:13 compiler.warn.possible.this.escape@19:17 compiler.warn.possible.this.escape.location@34:22 compiler.warn.possible.this.escape@41:17 compiler.warn.possible.this.escape@50:17
+//! verdict: javac 27.0.1.1 accept h=dfe13fdde6e18f62 compiler.warn.possible.this.escape@14:13 compiler.warn.possible.this.escape@19:17 compiler.warn.possible.this.escape.location@34:22 compiler.warn.possible.this.escape@41:17 compiler.warn.possible.this.escape@50:17
 // ===== file: p/Registry.java =====
 package p;
 

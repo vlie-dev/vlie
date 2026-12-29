@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=20ecdd9549bd15d1 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.inner.cls,-)@14:17
+//! verdict: javac 27.0.1.1 reject h=20ecdd9549bd15d1 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.inner.cls,-)@14:17
 class Generic<T> {
     class Nested {
         int anotherVar = 2;

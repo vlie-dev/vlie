@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=1055be275e5fa374 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@19:16 compiler.err.prob.found.req(compiler.misc.incompatible.descs.in.functional.intf,-)@19:24
+//! verdict: javac 27.0.1.1 reject h=1055be275e5fa374 compiler.err.types.incompatible(compiler.misc.incompatible.diff.ret,-)@19:16 compiler.err.prob.found.req(compiler.misc.incompatible.descs.in.functional.intf,-)@19:24
 // ===== file: classpath/api/p/A.java =====
 package p;
 

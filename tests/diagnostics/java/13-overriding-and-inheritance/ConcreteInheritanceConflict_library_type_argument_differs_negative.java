@@ -1,6 +1,6 @@
 //! tests: J13010 library-type-argument-differs
 //! expect: none
-//! verdict: javac 25.0.5 accept h=255413c321ea98ae
+//! verdict: javac 27.0.1.1 accept h=255413c321ea98ae
 import java.util.function.Consumer;
 
 interface Counter {

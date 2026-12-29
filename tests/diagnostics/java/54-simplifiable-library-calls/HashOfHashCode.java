@@ -1,5 +1,5 @@
 //! enable: J54004
-//! verdict: javac 25.0.5 accept h=67d2703b2d337940
+//! verdict: javac 27.0.1.1 accept h=67d2703b2d337940
 import java.util.Objects;
 
 class HashOfHashCode {

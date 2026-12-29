@@ -10,12 +10,12 @@ revised: 2026-12-29
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/counts.rs]
 
-In a Java file, Vlie MUST report every Error and warning that javac 25
+In a Java file, Vlie MUST report every Error and warning that javac 27
 reports when it runs with `--should-stop=ifError=FLOW` and that has a
 Vlie code, whatever another stage reported first in the file, its body
 or its compilation, subject to the per-file availability cap in
@@ -25,6 +25,9 @@ javac's default stop hides errors that stay real once the first one is
 fixed, and which ones it hides depends on the order of files and on the
 first mistake, so `int f() { int x = undefinedName; }` gets both its
 unresolved name and its missing return.
+
+Every Java version from 8 on stays supported: a project is judged by the
+rules of its own release, as javac 27 applies them for that release.
 
 ## REQ-5352
 
@@ -48,13 +51,13 @@ the reader to code that is fine.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/verdict.rs,
   crates/vlie-testsuite/tests/it/counterparts.rs]
 
 For a Java diagnostic whose code names a javac counterpart, the position
-javac 25 reports that error at MUST lie inside the diagnostic's range,
+javac 27 reports that error at MUST lie inside the diagnostic's range,
 at its start when the range is empty, or be the position the diagnostic
 records as javac's.
 
@@ -175,7 +178,7 @@ reports those rows.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [SPC-0815]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
@@ -184,7 +187,7 @@ When a file's compilation passes a hidden javac option — `-XDfind=mode`,
 `-XDuseBeforeDeclarationWarning`, or `-XDwarnOnAccessToMembers` — the
 analysis MUST report the diagnostics whose javac lint category
 corresponds to that option on the file unless configuration turns the
-code off, because javac 25 reads these options from its command line
+code off, because javac 27 reads these options from its command line
 through `Analyzer.AnalyzerMode.getAnalyzerModes`, `Attr.checkInit`, and
 `Check.checkAccessFromSerializableElement`.
 
@@ -455,7 +458,7 @@ defect sources requires measured pilot data before standing adoption.
   tests/diagnostics/java/11-call-application/NoApplicableOverload_lambda_wildcard_result_negative.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
-javac 25 compiles without an error at the project's language level.
+javac 27 compiles without an error at the project's language level.
 
 The false-positive tolerance is zero: an error on code the compiler
 accepts is a defect in Vlie, whatever the file.
@@ -464,10 +467,10 @@ accepts is a defect in Vlie, whatever the file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 
-When javac 25 reports an in-scope error on a line of a Java source file
+When javac 27 reports an in-scope error on a line of a Java source file
 at the project's language level, Vlie MUST report an error-level
 diagnostic on that line.
 
@@ -480,6 +483,9 @@ Error keys concerning javac command-line options, javac input/output
 path handling, annotation processor execution, bytecode-generation
 limits (code size, locals, stack, and constant pool), and
 compiler-internal diagnostics are out of scope.
+
+Every Java version from 8 on stays supported: a project is judged by the
+rules of its own release, as javac 27 applies them for that release.
 
 ## REQ-9716
 
@@ -769,24 +775,27 @@ out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 
-When javac 25 reports an in-scope warning on a line of a Java source
+When javac 27 reports an in-scope warning on a line of a Java source
 file, Vlie MUST be able to report a warning-level diagnostic on that
-line, enabled by default exactly when javac 25 reports that warning with
+line, enabled by default exactly when javac 27 reports that warning with
 no `-Xlint` option.
 
-A javac 25 warning key is in scope when its condition can be decided
+A javac 27 warning key is in scope when its condition can be decided
 from the source files, class files on the classpath, and the project
 model; warnings concerning javac command-line options, javac
 input/output path handling, annotation processor execution, and
 compiler-internal keys are out of scope. Under default settings matching
-javac 25 with no `-Xlint` option, uncategorized always-on warnings and
+javac 27 with no `-Xlint` option, uncategorized always-on warnings and
 the categories `dep-ann`, `strictfp`, `requires-transitive-automatic`,
 `opens`, `module`, `removal`, `preview`, `identity`, and `incubating`
 are enabled by default, while all other `-Xlint` categories and hidden
 `-XD` warnings default to off.
+
+Every Java version from 8 on stays supported: a project is judged by the
+rules of its own release, as javac 27 applies them for that release.
 
 ## REQ-9721
 
@@ -1548,12 +1557,12 @@ calls keeping today's results while Java inference changes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   crates/vlie-testsuite/tests/counts.rs]
 
-On a Java file that javac 25 rejects, Vlie MUST NOT report an
+On a Java file that javac 27 rejects, Vlie MUST NOT report an
 Error-severity diagnostic on a line where javac reports no error when
 invoked with `--should-stop=ifError=FLOW`.
 
@@ -1585,13 +1594,13 @@ Errors javac reports and reports Errors on code javac accepts.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs]
 
 Java name resolution MUST NOT reach a classpath member that is synthetic
 or a bridge, or one whose access, read from the member's flags and, for
-a member type, from its `InnerClasses` entry, javac 25 would refuse from
+a member type, from its `InnerClasses` entry, javac 27 would refuse from
 the referencing code.
 
 A Java file that reads `this$0`, calls a private constructor, names a
@@ -1621,7 +1630,7 @@ library is source and nothing when the same library is a jar.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-common/src/version.rs,
@@ -1632,7 +1641,7 @@ each multi-release jar's entries as `javac --release N` selects them:
 the JDK's API at release N, and a jar's highest versioned entry at or
 below N.
 
-Read from the running JDK 25, `List.of(1).reversed()` resolves in a
+Read from the running JDK 27, `List.of(1).reversed()` resolves in a
 release-17 module that javac rejects, and a multi-release jar's base
 entry hides a method its version 17 entry adds.
 
@@ -1796,12 +1805,12 @@ congruence, so `Supplier<Integer> s = () -> { return; };` and
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/counterparts.rs]
 
 The javac counterpart a Java code's descriptor and theme specification
-name MUST be the diagnostic key javac 25 reports for the input that
+name MUST be the diagnostic key javac 27 reports for the input that
 code's rule describes.
 
 The oracle pairs Vlie codes with javac keys through this mapping, so a
@@ -1831,7 +1840,7 @@ path lacks a known module membership.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/module_graph.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
@@ -1850,18 +1859,18 @@ the module exports the package to all modules or to the unnamed module
 through `--add-exports`, as JLS 7.7.5 and javac's strong encapsulation
 require.
 
-Classpath code using `sun.nio.ch.DirectBuffer` is rejected by javac 25,
+Classpath code using `sun.nio.ch.DirectBuffer` is rejected by javac 27,
 because `java.base` doesn't export `sun.nio.ch`.
 
 ## REQ-9787
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/lib.rs]
 
-Vlie MUST NOT report a Java syntax error that javac 25's parser reports
+Vlie MUST NOT report a Java syntax error that javac 27's parser reports
 after another syntax error whose position is the same or later.
 
 javac's parser checks a few constructs only once it has read them whole,
@@ -2056,7 +2065,7 @@ diagnostic answers, which needs a Vlie diagnostic of its own.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
@@ -2064,9 +2073,9 @@ When a compilation's model names a Java level the pinned javac doesn't
 accept, above its own feature version or below 8,
 `cargo xtask oracle --project` MUST compile it at the nearest level that
 javac accepts and record in the report the level the model named and the
-one it compiled at. javac 25 exits with `CMDERR` on `-source 26` before
-it reads a file, so rxjava, which builds at Java 26, was compared with
-nothing.
+one it compiled at. javac exits with `CMDERR` on a `-source` newer than
+its own release before it reads a file, which compares such a project
+with nothing.
 
 ## REQ-9809
 
@@ -2162,7 +2171,7 @@ lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-def/src/decl_queries.rs,
   crates/vlie-oracle/src/oracle/project.rs,
@@ -2186,8 +2195,8 @@ exist only on the platform of JDK 8.
 
 error-prone compiles `check_api` with JDK 21's javac, in which
 `Types.SignatureGenerator` is a static class, and the comparison, which
-compiled it with javac 25 against JDK 25's classes, where the class is
-inner, reported 2,750 setup lines.
+compiles it with javac 27 against JDK 27's classes, where the class is
+inner, reports setup lines.
 
 ## REQ-9991
 

@@ -1,6 +1,6 @@
 ## Source
 //! tests: J15006 repeat-on-lambda-parameter
-//! verdict: javac 25.0.5 reject h=640ef5ec2a258988 compiler.err.duplicate.annotation.missing.container@8:46 compiler.err.duplicate.annotation.missing.container@11:49
+//! verdict: javac 27.0.1.1 reject h=640ef5ec2a258988 compiler.err.duplicate.annotation.missing.container@8:46 compiler.err.duplicate.annotation.missing.container@11:49
 import java.util.function.Function;
 
 class Holder {

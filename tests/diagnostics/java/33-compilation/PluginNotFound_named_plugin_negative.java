@@ -1,7 +1,7 @@
 //! tests: J33024 plugin-of-the-name-on-the-class-path
 //! options: -Xplugin:Present
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9828fc21ef1058e7
+//! verdict: javac 27.0.1.1 accept h=9828fc21ef1058e7
 // ===== file: classpath/plugins/p/Present.java =====
 package p;
 

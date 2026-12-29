@@ -1,6 +1,6 @@
 //! tests: J11014 accessible-or-fixed-arity
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4670d7eac0614264
+//! verdict: javac 27.0.1.1 accept h=4670d7eac0614264
 // ===== file: p1/A.java =====
 package p1;
 

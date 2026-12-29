@@ -1,6 +1,6 @@
 //! tests: J08001 anonymous-class-own-field-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0026c39a292ad370
+//! verdict: javac 27.0.1.1 accept h=0026c39a292ad370
 import java.util.List;
 
 abstract class Task {

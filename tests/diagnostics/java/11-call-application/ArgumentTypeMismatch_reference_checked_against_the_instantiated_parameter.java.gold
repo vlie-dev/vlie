@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11003 reference-checked-against-the-instantiated-parameter
-//! verdict: javac 25.0.5 reject h=125c521ff1d792e2 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@13:13
+//! verdict: javac 27.0.1.1 reject h=125c521ff1d792e2 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@13:13
 import java.util.function.Consumer;
 
 class Probe {

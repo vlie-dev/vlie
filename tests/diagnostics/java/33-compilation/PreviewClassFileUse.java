@@ -2,7 +2,7 @@
 //! preview: true
 //! xlint: preview
 //! compilation: J33052
-//! verdict: javac 25.0.5 accept h=addb6a32bd649973 compiler.warn.preview.feature.use.classfile@0:0
+//! verdict: javac 27.0.1.1 accept h=addb6a32bd649973 compiler.warn.preview.feature.use.classfile@0:0
 // The same preview class file, read by a compilation that enables preview
 // features, under `-Xlint:preview`.
 // ===== file: classfiles/Lib.class =====

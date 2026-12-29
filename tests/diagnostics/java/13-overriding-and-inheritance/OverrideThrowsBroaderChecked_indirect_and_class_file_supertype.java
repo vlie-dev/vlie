@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=5ad12da781bad817 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.override,-)@12:10 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.implement,-)@18:17
+//! verdict: javac 27.0.1.1 reject h=5ad12da781bad817 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.override,-)@12:10 compiler.err.override.meth.doesnt.throw(compiler.misc.cant.implement,-)@18:17
 import java.io.IOException;
 
 class Base {

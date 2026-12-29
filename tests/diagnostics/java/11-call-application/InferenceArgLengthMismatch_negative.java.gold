@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11005 inferred-type-arguments-matching-arity
 //! expect: none
-//! verdict: javac 25.0.5 accept h=db2abbbcfa1a1a1e
+//! verdict: javac 27.0.1.1 accept h=db2abbbcfa1a1a1e
 // A generic method and a generic constructor called with the count they
 // declare infer their type arguments.
 class Matching {

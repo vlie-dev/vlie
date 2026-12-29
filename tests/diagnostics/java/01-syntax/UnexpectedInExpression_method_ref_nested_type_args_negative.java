@@ -1,6 +1,6 @@
 //! tests: J01029 nested-type-arguments-before-method-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=54dc3d85ab418d6f
+//! verdict: javac 27.0.1.1 accept h=54dc3d85ab418d6f
 import java.util.function.Function;
 
 class Box<T> {

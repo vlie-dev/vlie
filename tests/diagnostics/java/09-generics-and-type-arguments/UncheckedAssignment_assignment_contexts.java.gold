@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09011 assignment-context
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=face0c9665a480b7 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@13:26 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@15:34 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@19:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@25:16 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:41 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@32:16
+//! verdict: javac 27.0.1.1 accept h=face0c9665a480b7 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@13:26 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@15:34 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@19:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@25:16 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@29:41 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@32:16
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;

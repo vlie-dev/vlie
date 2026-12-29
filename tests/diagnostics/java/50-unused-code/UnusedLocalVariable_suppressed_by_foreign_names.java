@@ -1,7 +1,7 @@
 //! tests: J50002 suppressed-by-foreign-names
 //! enable: J50002, J50003
 //! xlint: divzero
-//! verdict: javac 25.0.5 accept h=0a072e87a4ec117d compiler.warn.div.zero@13:20 compiler.warn.div.zero@20:20 compiler.warn.div.zero@37:20 compiler.warn.div.zero@64:20
+//! verdict: javac 27.0.1.1 accept h=0a072e87a4ec117d compiler.warn.div.zero@13:20 compiler.warn.div.zero@20:20 compiler.warn.div.zero@37:20 compiler.warn.div.zero@64:20
 @interface SuppressLint {
     String[] value();
 }

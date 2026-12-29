@@ -1,6 +1,6 @@
 //! tests: J10001 inferred-bounds-hold
 //! expect: none
-//! verdict: javac 25.0.5 accept h=38a48c781c413db4
+//! verdict: javac 27.0.1.1 accept h=38a48c781c413db4
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=a0041817baf20579 compiler.err.intf.expected.here@7:23
+//! verdict: javac 27.0.1.1 reject h=a0041817baf20579 compiler.err.intf.expected.here@7:23
 class Bounds {
     interface Named { }
     static class Base { }

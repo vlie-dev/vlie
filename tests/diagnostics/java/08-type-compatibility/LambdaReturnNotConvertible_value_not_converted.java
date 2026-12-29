@@ -1,6 +1,6 @@
 //! tests: J08009 value-not-converted
 //! tests: J08044 block-without-return-for-value-target
-//! verdict: javac 25.0.5 reject h=ab83471cc28c1a88 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@12:36 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@15:20 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@18:34 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@20:39
+//! verdict: javac 27.0.1.1 reject h=ab83471cc28c1a88 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@12:36 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@15:20 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@18:34 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@20:39
 import java.util.function.Supplier;
 
 class Lambdas {

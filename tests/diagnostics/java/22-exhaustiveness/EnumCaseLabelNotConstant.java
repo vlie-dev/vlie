@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2ba9110ddd5d8248 compiler.err.enum.label.must.be.enum.constant@7:18
+//! verdict: javac 27.0.1.1 reject h=2ba9110ddd5d8248 compiler.err.enum.label.must.be.enum.constant@7:18
 class T {
     enum E { A }
     static final E EA = E.A;

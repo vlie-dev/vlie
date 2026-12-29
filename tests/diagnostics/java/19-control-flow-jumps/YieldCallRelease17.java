@@ -1,5 +1,5 @@
 //! release: 17
-//! verdict: javac 25.0.5 reject h=ca81ad2611dc9e0e compiler.err.no.switch.expression.qualify@8:17
+//! verdict: javac 27.0.1.1 reject h=ca81ad2611dc9e0e compiler.err.no.switch.expression.qualify@8:17
 class A {
     static int yield(int x) { return x; }
     int f(int x) {

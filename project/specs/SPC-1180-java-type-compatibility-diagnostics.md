@@ -768,7 +768,8 @@ non-interface component other than `Object` (REQ-5469, JLS 9.9, 15.16).
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.prob.found.req` (fragment
-  `compiler.misc.incompatible.arg.types.in.lambda`)
+  `compiler.misc.incompatible.arg.types.in.lambda` for a declared type,
+  `compiler.misc.wrong.number.args.in.lambda` for the parameter count)
 - **Message**:
   `"The parameters of this lambda don't match those of '{0}''s function type. Declare one parameter per parameter of the method, of its type."`,
   where `{0}` is the target functional interface.

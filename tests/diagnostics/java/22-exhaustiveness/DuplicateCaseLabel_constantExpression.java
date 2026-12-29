@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=0c9d5b45c63150d6 compiler.err.duplicate.case.label@6:60
+//! verdict: javac 27.0.1.1 reject h=0c9d5b45c63150d6 compiler.err.duplicate.case.label@6:60
 class D {
     static final int K = 2;
 

@@ -1,6 +1,6 @@
 ## Source
 //! enable: J50002
-//! verdict: javac 25.0.5 accept h=3526a38863a3b15c
+//! verdict: javac 27.0.1.1 accept h=3526a38863a3b15c
 // A local nothing reads, whether it has an initializer, assignments or
 // neither, and a lambda's own local.
 class UnusedLocalVariable_never_read {

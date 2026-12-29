@@ -1,7 +1,7 @@
 ## Source
 //! tests: J22017 captured-constant-local
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c0a3716e20b914f1
+//! verdict: javac 27.0.1.1 accept h=c0a3716e20b914f1
 // A `final` local with a constant initializer is a constant variable
 // (JLS 4.12.4), and stays one inside the anonymous and local classes declared
 // in its scope, so it is a constant case label there too.

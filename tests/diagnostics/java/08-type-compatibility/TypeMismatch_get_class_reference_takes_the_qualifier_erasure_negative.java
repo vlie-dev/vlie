@@ -1,6 +1,6 @@
 //! tests: J08001 get-class-reference-takes-the-qualifier-erasure
 //! expect: none
-//! verdict: javac 25.0.5 accept h=87de49c8079ab2f8
+//! verdict: javac 27.0.1.1 accept h=87de49c8079ab2f8
 // A method reference to `getClass` returns `Class<? extends` the erasure of
 // its qualifier's type `>`, as a `getClass()` call does (JLS 4.3.2, 15.13.2),
 // so javaparser's `nodes.stream().map(Node::getClass)` collects into a

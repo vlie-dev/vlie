@@ -96,8 +96,8 @@ combinations and constant/enum compatibility (`J22011`–`J22015`,
 
 | Code     | Name                                       | Level   | Stage           | javac ref                                                      |
 | -------- | ------------------------------------------ | ------- | --------------- | -------------------------------------------------------------- |
-| `J22001` | `NonExhaustiveSwitchExpression`            | `Error` | flow analysis   | `compiler.err.not.exhaustive`                                  |
-| `J22002` | `NonExhaustiveSwitchStatement`             | `Error` | flow analysis   | `compiler.err.not.exhaustive.statement`                        |
+| `J22001` | `NonExhaustiveSwitchExpression`            | `Error` | flow analysis   | `compiler.err.not.exhaustive.details`                          |
+| `J22002` | `NonExhaustiveSwitchStatement`             | `Error` | flow analysis   | `compiler.err.not.exhaustive.statement.details`                |
 | `J22003` | `PatternDominated`                         | `Error` | type inference  | `compiler.err.pattern.dominated`                               |
 | `J22004` | `DuplicateCaseLabel`                       | `Error` | type inference  | `compiler.err.duplicate.case.label`                            |
 | `J22005` | `DuplicateDefaultLabel`                    | `Error` | syntax analysis | `compiler.err.duplicate.default.label`                         |
@@ -166,7 +166,7 @@ Reads the selector's inferred type and checks domain coverage
   proved leave the diagnostic suppressed.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
-- javac ref: `compiler.err.not.exhaustive`
+- javac ref: `compiler.err.not.exhaustive.details`
 - Message:
   `"This switch expression does not cover all possible values. Add the missing cases, or a 'default'."`
 
@@ -184,7 +184,7 @@ constants are read from the enum's declaration in source or bytecode,
 nested or top-level.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
-- javac ref: `compiler.err.not.exhaustive.statement`
+- javac ref: `compiler.err.not.exhaustive.statement.details`
 - Message:
   `"This switch statement does not cover all possible values. Add the missing cases, or a 'default'."`
 

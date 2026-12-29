@@ -1,6 +1,6 @@
 ## Source
 //! preview: true
-//! verdict: javac 25.0.5 reject h=1950f70c54b4a3b6 compiler.err.not.exhaustive@5:16 compiler.err.not.exhaustive@12:16 compiler.err.not.exhaustive@19:16 compiler.err.not.exhaustive@27:16 compiler.err.not.exhaustive@34:16 compiler.err.not.exhaustive@41:16
+//! verdict: javac 27.0.1.1 reject h=1950f70c54b4a3b6 compiler.err.not.exhaustive.details@5:16 compiler.err.not.exhaustive.details@12:16 compiler.err.not.exhaustive.details@19:16 compiler.err.not.exhaustive.details@27:16 compiler.err.not.exhaustive.details@34:16 compiler.err.not.exhaustive.details@41:16
 class PrimitiveSwitchExhaustiveness {
     int missingFalse(boolean b) {
         return switch (b) {

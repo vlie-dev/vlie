@@ -2,7 +2,7 @@
 //! tests: J09010 raw-array-spelling-javac-accepts
 //! expect: none
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=eb1cac740f6c9228
+//! verdict: javac 27.0.1.1 accept h=eb1cac740f6c9228
 import java.io.Serializable;
 import java.util.List;
 import java.util.function.IntFunction;

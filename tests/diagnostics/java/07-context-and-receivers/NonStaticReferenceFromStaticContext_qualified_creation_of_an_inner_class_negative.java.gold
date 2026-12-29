@@ -1,7 +1,7 @@
 ## Source
 //! tests: J07001 qualified-creation-of-an-inner-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b1fdc9ffcf4ea214
+//! verdict: javac 27.0.1.1 accept h=b1fdc9ffcf4ea214
 // A qualified creation names its class as a member of the qualifier's type,
 // whose value is the enclosing instance (JLS 15.9.1), so `UpdateTask`, an
 // inner class of the generic `Cache`, is no simple name looked up across the

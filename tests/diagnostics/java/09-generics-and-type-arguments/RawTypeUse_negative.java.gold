@@ -2,7 +2,7 @@
 //! tests: J09010 raw-spelling-javac-accepts
 //! expect: none
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=bd646d95071bf000
+//! verdict: javac 27.0.1.1 accept h=bd646d95071bf000
 import java.util.ArrayList;
 import java.util.List;
 

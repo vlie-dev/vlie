@@ -1,5 +1,5 @@
 //! options: --add-modules api
-//! verdict: javac 25.0.5 reject h=f17718d7f81885f9 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported.from.unnamed,-)@13:5
+//! verdict: javac 27.0.1.1 reject h=f17718d7f81885f9 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported.from.unnamed,-)@13:5
 // ===== file: modulepath/api/module-info.java =====
 module api {
 }

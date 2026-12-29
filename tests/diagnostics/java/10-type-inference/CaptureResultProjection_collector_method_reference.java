@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=05000cda78e0dd14
+//! verdict: javac 27.0.1.1 accept h=05000cda78e0dd14
 import java.util.*;
 import java.util.stream.*;
 

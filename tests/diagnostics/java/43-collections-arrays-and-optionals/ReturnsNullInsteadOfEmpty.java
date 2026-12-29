@@ -1,5 +1,5 @@
 //! enable: J43002
-//! verdict: javac 25.0.5 accept h=44d45e18275d4189
+//! verdict: javac 27.0.1.1 accept h=44d45e18275d4189
 import java.util.List;
 import java.util.Map;
 

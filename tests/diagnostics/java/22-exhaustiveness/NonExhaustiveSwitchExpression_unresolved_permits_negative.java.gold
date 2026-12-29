@@ -1,7 +1,7 @@
 ## Source
 //! tests: J22001 unresolved-permitted-subtype
 //! tests: J22002 unresolved-permitted-subtype
-//! verdict: javac 25.0.5 reject h=5c78425ec3c53825 compiler.err.cant.resolve(-,kindname.class)@4:34 compiler.err.cant.resolve(-,kindname.class)@8:52 compiler.err.not.exhaustive@12:29 compiler.err.not.exhaustive.statement@13:23
+//! verdict: javac 27.0.1.1 reject h=5c78425ec3c53825 compiler.err.cant.resolve(-,kindname.class)@4:34 compiler.err.cant.resolve(-,kindname.class)@8:52 compiler.err.not.exhaustive.details@12:29 compiler.err.not.exhaustive.statement.details@13:23
 sealed interface S permits A, B, Missing {} //~ J06007
 final class A implements S {}
 final class B implements S {}

@@ -1,6 +1,6 @@
 //! tests: J08001 object-bound-is-the-implicit-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9c723ba94deb05b7
+//! verdict: javac 27.0.1.1 accept h=9c723ba94deb05b7
 import java.util.function.Function;
 import java.util.function.Supplier;
 

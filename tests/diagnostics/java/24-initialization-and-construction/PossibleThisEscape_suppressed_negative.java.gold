@@ -2,7 +2,7 @@
 //! tests: J24011 suppressed
 //! expect: none
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=9600060d4c3f9815
+//! verdict: javac 27.0.1.1 accept h=9600060d4c3f9815
 // ===== file: p/Muted.java =====
 package p;
 

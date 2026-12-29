@@ -2,7 +2,7 @@
 //! tests: J10002 unconstrained-variable-resolves-to-object
 //! tests: J10002 upper-bounds-resolve-to-their-glb
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c51adf65497f033d
+//! verdict: javac 27.0.1.1 accept h=c51adf65497f033d
 import java.io.Serializable;
 import java.util.List;
 

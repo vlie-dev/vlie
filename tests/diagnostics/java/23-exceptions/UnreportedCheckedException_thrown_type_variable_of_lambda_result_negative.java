@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f79eb41222938585
+//! verdict: javac 27.0.1.1 accept h=f79eb41222938585
 // ===== file: Try.java =====
 import java.util.function.Function;
 

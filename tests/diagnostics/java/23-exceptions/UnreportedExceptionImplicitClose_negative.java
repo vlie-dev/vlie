@@ -1,7 +1,7 @@
 //! tests: J23005 close-exception-caught
 //! tests: J23005 close-exception-declared
 //! expect: none
-//! verdict: javac 25.0.5 accept h=eef3587d8594122c
+//! verdict: javac 27.0.1.1 accept h=eef3587d8594122c
 class Ex extends java.lang.Exception {}
 class Res implements java.lang.AutoCloseable { public void close() throws Ex {} }
 class A {

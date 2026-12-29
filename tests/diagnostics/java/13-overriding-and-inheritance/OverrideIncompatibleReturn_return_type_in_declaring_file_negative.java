@@ -1,6 +1,6 @@
 //! tests: J13004 return-type-in-declaring-file
 //! expect: none
-//! verdict: javac 25.0.5 accept h=de57252542d5dc4b
+//! verdict: javac 27.0.1.1 accept h=de57252542d5dc4b
 // ===== file: m/Verdict.java =====
 package m;
 

@@ -1,6 +1,6 @@
 //! tests: J01010 guard-holds-typed-lambda
 //! expect: none
-//! verdict: javac 25.0.5 accept h=81ec6a7ad1c6fa76
+//! verdict: javac 27.0.1.1 accept h=81ec6a7ad1c6fa76
 // A `when` guard reads `() -> …` and a lambda that declares its parameter
 // types as a lambda at any level, a cast operand included, because neither
 // can be a parenthesized expression before the switch arrow, including a

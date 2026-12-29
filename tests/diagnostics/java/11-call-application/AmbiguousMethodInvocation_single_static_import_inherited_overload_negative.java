@@ -1,6 +1,6 @@
 //! tests: J11006 single-static-import-inherited-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9440f2f7c8c04b81
+//! verdict: javac 27.0.1.1 accept h=9440f2f7c8c04b81
 // ===== file: a/Checks.java =====
 package a;
 

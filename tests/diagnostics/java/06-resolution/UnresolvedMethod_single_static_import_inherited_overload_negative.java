@@ -1,6 +1,6 @@
 //! tests: J06005 method-on-inherited-static-import-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=371f5990b05bb27f
+//! verdict: javac 27.0.1.1 accept h=371f5990b05bb27f
 // ===== file: a/Checks.java =====
 package a;
 

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J30002 use-of-deprecated-member-or-type
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=d358b07872d28e7c compiler.warn.has.been.deprecated@26:5 compiler.warn.has.been.deprecated@30:9 compiler.warn.has.been.deprecated@32:15 compiler.warn.has.been.deprecated@34:27
+//! verdict: javac 27.0.1.1 accept h=d358b07872d28e7c compiler.warn.has.been.deprecated@26:5 compiler.warn.has.been.deprecated@30:9 compiler.warn.has.been.deprecated@32:15 compiler.warn.has.been.deprecated@34:27
 // ===== file: p/Legacy.java =====
 package p;
 

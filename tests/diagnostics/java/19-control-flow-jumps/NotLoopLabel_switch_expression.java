@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=1e166ce3a9ef5e86 compiler.err.not.loop.label@6:25
+//! verdict: javac 27.0.1.1 reject h=1e166ce3a9ef5e86 compiler.err.not.loop.label@6:25
 class Foo {
     int f(int x) {
         L: {

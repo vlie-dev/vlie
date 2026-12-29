@@ -184,8 +184,8 @@ struct Tool<'a> {
     java: &'a Path,
     helper: &'a Path,
     version: &'a str,
-    /// The processor coordinates `reference.toml` pins, by extension id.
-    processors: &'a std::collections::BTreeMap<String, String>,
+    /// The processors `reference.toml` pins.
+    processors: &'a crate::jdk::Processors,
     pins: &'a crate::jdk::Pin,
 }
 
@@ -348,8 +348,8 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
     if !carries_javac_verdict(&files, kotlin_module_name.is_some()) {
         return Ok(Outcome::Skipped);
     }
-    let pinned = release
-        .or(source)
+    let target = release.or(source);
+    let pinned = target
         .and_then(|level| tool.pins.releases.get(&level.to_string()))
         .unwrap_or(&tool.pins.version);
     if tool.version != pinned {
@@ -369,7 +369,7 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         let archives = processor_ids
             .iter()
             .map(|id| {
-                let coordinate = tool.processors.get(id).with_context(|| {
+                let coordinate = tool.processors.coordinate(id, target).with_context(|| {
                     format!("tests/oracle/reference.toml pins no processor for {id:?}")
                 })?;
                 crate::jdk::local_archive(coordinate)

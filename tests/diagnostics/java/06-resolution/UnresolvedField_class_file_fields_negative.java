@@ -1,6 +1,6 @@
 //! tests: J06006 class-file-fields-and-constants
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f1569a978c224164
+//! verdict: javac 27.0.1.1 accept h=f1569a978c224164
 import java.awt.Point;
 import java.util.Comparator;
 

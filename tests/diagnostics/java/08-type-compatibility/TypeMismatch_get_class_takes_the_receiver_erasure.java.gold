@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=3590256d584ca8e9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:61
+//! verdict: javac 27.0.1.1 reject h=3590256d584ca8e9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:61
 import java.util.List;
 
 class Probe<T> {

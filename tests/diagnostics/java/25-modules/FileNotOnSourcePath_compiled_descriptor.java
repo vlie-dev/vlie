@@ -1,6 +1,6 @@
 //! module-source-path: none
 //! tests: J25047 compiled-descriptor
-//! verdict: javac 25.0.5 reject h=6830bd84cdbac3df compiler.err.file.sb.on.source.or.patch.path.for.module@9:1 compiler.err.file.sb.on.source.or.patch.path.for.module@11:1
+//! verdict: javac 27.0.1.1 reject h=6830bd84cdbac3df compiler.err.file.sb.on.source.or.patch.path.for.module@9:1 compiler.err.file.sb.on.source.or.patch.path.for.module@11:1
 // ===== file: sourcepath/r/Unused.java =====
 package r;
 

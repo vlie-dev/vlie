@@ -15,7 +15,7 @@
 //! tests: J00024 unicode-escape
 //! tests: J00027 four-hex-digits
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9b5a372c57e34d5c
+//! verdict: javac 27.0.1.1 accept h=9b5a372c57e34d5c
 class LexicalNearMisses {
     /* closed */ int x = 123 + 1;
     int binary = 0b01;

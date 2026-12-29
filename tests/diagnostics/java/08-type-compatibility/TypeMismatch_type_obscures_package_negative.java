@@ -1,6 +1,6 @@
 //! tests: J08001 type-obscures-package
 //! expect: none
-//! verdict: javac 25.0.5 accept h=42322f0d11981484
+//! verdict: javac 27.0.1.1 accept h=42322f0d11981484
 // ===== file: lib/Outer.java =====
 package lib;
 

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=6c7ebdb047e6ed9a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:34
+//! verdict: javac 27.0.1.1 reject h=6c7ebdb047e6ed9a compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:34
 // ===== file: classpath/api/p/I.java =====
 package p;
 

@@ -1,6 +1,6 @@
 //! tests: J08001 bound-through-an-uninformed-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1f8541b3a36173f0
+//! verdict: javac 27.0.1.1 accept h=1f8541b3a36173f0
 // For a `Set<?>` target, `R <: Set<?>` and `R extends Collection<V>` say
 // nothing about `V`, so `R`'s instantiation from them alone is a guess: the
 // nested `newSet()` joins the inference instead of taking it as a target

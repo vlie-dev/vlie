@@ -1,5 +1,5 @@
-//! verdict: javac 25.0.5 reject h=3ddfa9653be31990 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:20
 //! varies: the recursion runs through a third method
+//! verdict: javac 27.0.1.1 reject h=3ddfa9653be31990 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:20
 class R {
     int a(int n) {
         var x = n <= 0 ? 0 : b(n - 1);

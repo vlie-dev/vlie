@@ -1,6 +1,6 @@
 ## Source
 //! tests: J01048 annotation-after-constructor-type-parameters
-//! verdict: javac 25.0.5 reject h=5d5356bedb31cee6 compiler.err.illegal.start.of.expr@12:9
+//! verdict: javac 27.0.1.1 reject h=5d5356bedb31cee6 compiler.err.illegal.start.of.expr@12:9
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

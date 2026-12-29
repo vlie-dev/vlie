@@ -2,7 +2,7 @@
 //! from: functionaljava/fj/control/parallel/ParModule.java
 //! tests: J11006 recursive-iterable-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=751e6255ca62e091
+//! verdict: javac 27.0.1.1 accept h=751e6255ca62e091
 import java.util.function.Function;
 
 abstract class RecursiveIterableOverload {

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=ef999d950169cd53 compiler.err.not.within.bounds@6:35
+//! verdict: javac 27.0.1.1 reject h=ef999d950169cd53 compiler.err.not.within.bounds@6:35
 interface Face {}
 class Impl implements Face {}
 class NotFace {}

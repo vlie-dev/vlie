@@ -1,6 +1,6 @@
 //! tests: J08002 case-label-fits-selector
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c5172d72fee9cd00
+//! verdict: javac 27.0.1.1 accept h=c5172d72fee9cd00
 class L {
     static final int SMALL = 100;
 

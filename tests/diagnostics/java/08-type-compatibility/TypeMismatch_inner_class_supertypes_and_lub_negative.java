@@ -1,6 +1,6 @@
 //! tests: J08001 inner-class-supertypes-and-lub
 //! expect: none
-//! verdict: javac 25.0.5 accept h=08fbfea8d2dcc5ab
+//! verdict: javac 27.0.1.1 accept h=08fbfea8d2dcc5ab
 import java.util.List;
 
 class Outer<T> {

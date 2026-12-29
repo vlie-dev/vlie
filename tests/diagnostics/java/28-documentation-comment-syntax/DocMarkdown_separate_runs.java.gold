@@ -1,7 +1,7 @@
 ## Source
 //! tests: J28017 markdown-last-run-attaches
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 reject h=119ece1992d8c0e8 compiler.err.dc.unterminated.inline.tag@8:56 compiler.err.dc.unterminated.inline.tag@13:29
+//! verdict: javac 27.0.1.1 reject h=119ece1992d8c0e8 compiler.err.dc.unterminated.inline.tag@8:56 compiler.err.dc.unterminated.inline.tag@13:29
 /// Checks.
 interface Checks {
     /// A run javac drops, {@code never closed

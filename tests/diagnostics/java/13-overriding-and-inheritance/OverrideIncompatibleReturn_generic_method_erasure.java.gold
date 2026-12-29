@@ -1,6 +1,6 @@
 ## Source
 //! tests: J13004 outside-erasure-of-method-type-variable
-//! verdict: javac 25.0.5 reject h=4fcdd7335fc9664e compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@11:11
+//! verdict: javac 27.0.1.1 reject h=4fcdd7335fc9664e compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@11:11
 interface Named {}
 class Other {}
 

@@ -226,12 +226,13 @@ members are omitted because no Vlie stage reads them.
   builder setters, `@Singular` adders/clearers, `$default$` methods, and
   `@FieldNameConstants` fields/constants set `cause = field.name`; all
   other members set `cause = None` (class declaration).
-- **Verification**: covered by `javac 25.0.5` + Lombok `1.18.46`
-  recorded-verdict gold fixtures (`//! processors: lombok`, across
-  `J04001`, `J06005`, `J07001`, `J08001`, `J11001`, `J13007`, `J13008`,
-  `J13011`, `J14008`, `J15028`, `J21001`, `J21002`, `J21004`, `J21006`,
-  `J23001`, `J30002`, `J33059`, `J33060`) and the `vlie-lsp` session
-  test `a_changed_lombok_config_applies_without_a_restart`.
+- **Verification**: covered by `javac 27.0.1.1` + Lombok `1.18.48`, and
+  `javac 25.0.5` + Lombok `1.18.46` at release 25, recorded-verdict gold
+  fixtures (`//! processors: lombok`, across `J04001`, `J06005`,
+  `J07001`, `J08001`, `J11001`, `J13007`, `J13008`, `J13011`, `J14008`,
+  `J15028`, `J21001`, `J21002`, `J21004`, `J21006`, `J23001`, `J30002`,
+  `J33059`, `J33060`) and the `vlie-lsp` session test
+  `a_changed_lombok_config_applies_without_a_restart`.
 
 ### Static-field accessors, record-component `@Delegate`, and body-class `@SneakyThrows`
 

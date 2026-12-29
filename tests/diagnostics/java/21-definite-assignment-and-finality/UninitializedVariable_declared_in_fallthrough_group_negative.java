@@ -1,6 +1,6 @@
 //! tests: J21001 declared-in-fallthrough-group
 //! expect: none
-//! verdict: javac 25.0.5 accept h=66e2b6fd5b207d80
+//! verdict: javac 27.0.1.1 accept h=66e2b6fd5b207d80
 // A local declared inside a `case` group that an earlier group falls into
 // after running code of its own. Fall-through is modelled by copying the later
 // group's statements onto the earlier arm, so the declaration is lowered once

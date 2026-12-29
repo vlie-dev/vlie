@@ -1,6 +1,6 @@
 //! tests: J10003 lambda-on-captured-receiver
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b1ad6f559254bf7e
+//! verdict: javac 27.0.1.1 accept h=b1ad6f559254bf7e
 // A method called on a capture variable, a type variable or an intersection
 // is a member of the capture of its bound (javac's `Attr.visitSelect`), so an
 // implicitly typed lambda's parameter keeps that capture, as in JDA's

@@ -1,6 +1,6 @@
 //! tests: J10005 functional-expressions-with-a-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6460ff6aeefe45d7
+//! verdict: javac 27.0.1.1 accept h=6460ff6aeefe45d7
 import java.util.function.IntSupplier;
 
 class Pipeline {

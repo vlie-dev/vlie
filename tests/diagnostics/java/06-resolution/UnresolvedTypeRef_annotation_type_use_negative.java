@@ -1,6 +1,6 @@
 //! tests: J06007 resolved-type-use-annotation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fa133b757bd73f14
+//! verdict: javac 27.0.1.1 accept h=fa133b757bd73f14
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.List;

@@ -198,16 +198,17 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
   isn't observable — and `--add-modules` adds roots. The
   `DO_NOT_RESOLVE_BY_DEFAULT` flag comes from the descriptor of the
   release the compilation reads, as javac takes it: `ct.sym` keeps
-  `jdk.incubator.vector`'s `ModuleResolution` attribute at releases 16
-  through 24, so the unnamed module doesn't read it at `--release 21`,
-  and drops it at release 25, so the unnamed module reads it at
-  `--release 25`. Which module a file compiles into — named, unnamed, or
-  unknown — follows theme `04`'s module membership rule (`SPC-1100`): a
-  source compiled beside one `--patch-module` places is of the patched
-  module, and a file of an unknown module, such as one outside every
-  module directory in a workspace with a named module, no recorded
-  compilation, and no module path, which the build may patch, is skipped
-  by `J25012`, `J25016`, and `J25045`.
+  `jdk.incubator.vector`'s `ModuleResolution` attribute at releases
+  older than its JDK's own, from 16 on, so the unnamed module doesn't
+  read it at `--release 21`, and drops it at the JDK's own release, so
+  on JDK 27 the unnamed module reads it at `--release 27`. Which module
+  a file compiles into — named, unnamed, or unknown — follows theme
+  `04`'s module membership rule (`SPC-1100`): a source compiled beside
+  one `--patch-module` places is of the patched module, and a file of an
+  unknown module, such as one outside every module directory in a
+  workspace with a named module, no recorded compilation, and no module
+  path, which the build may patch, is skipped by `J25012`, `J25016`, and
+  `J25045`.
 - **Automatic and deprecated modules**: An automatic module is a
   classpath/module-path JAR lacking `module-info.class`
   (`classpath_automatic_module_names`). Deprecation comes from
@@ -504,7 +505,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J25045` | `module-path-module-not-added`                                  | `import module api;` in the unnamed module, with `api` on the module path and no `--add-modules`                                                                                                                                                                                                                                                                                                                                    |
 | `J25045` | `module-path-module-added`                                      | near miss: `--add-modules api`, and a default root `java.sql`                                                                                                                                                                                                                                                                                                                                                                       |
 | `J25045` | `module-within-limit-modules`                                   | near miss: `--limit-modules java.sql` and imports of `java.sql` and of `java.logging`, which it requires                                                                                                                                                                                                                                                                                                                            |
-| `J25045` | `incubator-module-at-release`                                   | near miss: `import module jdk.incubator.vector;` at release 25, whose `ct.sym` descriptor sets no `DO_NOT_RESOLVE_BY_DEFAULT`                                                                                                                                                                                                                                                                                                       |
+| `J25045` | `incubator-module-at-release`                                   | near miss: `import module jdk.incubator.vector;` at release 25                                                                                                                                                                                                                                                                                                                                                                      |
 | `J25046` | `file-outside-every-module-directory`                           | a file at the fixture root beside module `m`'s directory on the module source path, and a test root's file outside the module's directory                                                                                                                                                                                                                                                                                           |
 | `J25046` | `single-module-compilation`                                     | near miss: the same layout with `module-source-path: none`                                                                                                                                                                                                                                                                                                                                                                          |
 | `J25047` | `descriptor-on-source-path`                                     | a compiled file outside a source path whose root holds `module-info.java`                                                                                                                                                                                                                                                                                                                                                           |

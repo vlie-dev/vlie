@@ -1,7 +1,7 @@
 //! tests: J50002 suppressed-by-all
 //! enable: J50002
 //! xlint: divzero
-//! verdict: javac 25.0.5 reject h=59f193c5632c6e4a compiler.warn.div.zero@9:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:19
+//! verdict: javac 27.0.1.1 reject h=59f193c5632c6e4a compiler.warn.div.zero@9:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:19 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:19
 class SuppressWarningsAll_java {
     @SuppressWarnings("all")
     int suppressesAdvisoryButKeepsJavacMirror(int x) {

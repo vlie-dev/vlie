@@ -1,7 +1,7 @@
 //! tests: J09011 diamond-creation
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=3d9b091b73811c51
+//! verdict: javac 27.0.1.1 accept h=3d9b091b73811c51
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;

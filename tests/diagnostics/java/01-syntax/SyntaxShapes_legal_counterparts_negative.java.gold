@@ -19,7 +19,7 @@
 //! tests: J01094 unnamed-local-with-initializer
 //! tests: J01097 receiver-of-the-declaring-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=34d8915ab33b762d
+//! verdict: javac 27.0.1.1 accept h=34d8915ab33b762d
 import java.util.List;
 
 sealed interface Shape permits Square {}

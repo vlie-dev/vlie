@@ -1,6 +1,6 @@
 //! tests: J20001 qualified-constant-case-labels-before-an-empty-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2b5240a8e8896609
+//! verdict: javac 27.0.1.1 accept h=2b5240a8e8896609
 interface Ids {
     int START = 1;
     int END = 2;

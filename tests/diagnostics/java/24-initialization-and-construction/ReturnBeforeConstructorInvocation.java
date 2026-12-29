@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=23777ea162d8cf9b compiler.err.return.before.superclass.initialized@6:20 compiler.err.cant.ref.before.ctor.called@8:9 compiler.err.cant.ref.before.ctor.called@13:20
+//! verdict: javac 27.0.1.1 reject h=23777ea162d8cf9b compiler.err.return.before.superclass.initialized@6:20 compiler.err.cant.ref.before.ctor.called@8:9 compiler.err.cant.ref.before.ctor.called@13:20
 class A {
     int x;
     void m() {}

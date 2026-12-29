@@ -1,6 +1,6 @@
 ## Source
 //! tests: J08009 poly-argument-completed-against-overload
-//! verdict: javac 25.0.5 reject h=036de565fc86a6d8 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@16:32
+//! verdict: javac 27.0.1.1 reject h=036de565fc86a6d8 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@16:32
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;

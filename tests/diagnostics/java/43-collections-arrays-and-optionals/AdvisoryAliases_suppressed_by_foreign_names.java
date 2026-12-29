@@ -3,7 +3,7 @@
 //! tests: J54001 suppressed-by-foreign-names
 //! enable: J43001, J43002, J54001
 //! xlint: divzero
-//! verdict: javac 25.0.5 accept h=461f257585c492bb compiler.warn.div.zero@16:23 compiler.warn.div.zero@23:23 compiler.warn.div.zero@30:23 compiler.warn.div.zero@38:25 compiler.warn.div.zero@45:25 compiler.warn.div.zero@52:25
+//! verdict: javac 27.0.1.1 accept h=461f257585c492bb compiler.warn.div.zero@16:23 compiler.warn.div.zero@23:23 compiler.warn.div.zero@30:23 compiler.warn.div.zero@38:25 compiler.warn.div.zero@45:25 compiler.warn.div.zero@52:25
 import java.util.List;
 import java.util.Optional;
 

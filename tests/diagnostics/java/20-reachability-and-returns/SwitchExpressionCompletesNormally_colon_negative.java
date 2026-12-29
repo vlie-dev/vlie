@@ -1,6 +1,6 @@
 //! tests: J20006 colon-group-falls-into-yield
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6685c96f62bddaed
+//! verdict: javac 27.0.1.1 accept h=6685c96f62bddaed
 class T {
     String c(int i) {
         return switch (i) {

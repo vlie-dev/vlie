@@ -1,6 +1,6 @@
 ## Source
 //! release: 11
-//! verdict: javac 25.0.5 accept h=b97236d8350128ff compiler.warn.invalid.yield@8:17
+//! verdict: javac 27.0.1.1 accept h=b97236d8350128ff compiler.warn.invalid.yield@8:17
 class A {
     static int yield(int x) { return x; }
     int f(int x) {

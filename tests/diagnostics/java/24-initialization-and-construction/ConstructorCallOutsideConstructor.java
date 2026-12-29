@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=c224fbf1d16e6906 compiler.err.call.must.only.appear.in.ctor@12:14 compiler.err.call.must.only.appear.in.ctor@17:13
+//! verdict: javac 27.0.1.1 reject h=c224fbf1d16e6906 compiler.err.call.must.only.appear.in.ctor@12:14 compiler.err.call.must.only.appear.in.ctor@17:13
 class Base {
     Base() {}
 }

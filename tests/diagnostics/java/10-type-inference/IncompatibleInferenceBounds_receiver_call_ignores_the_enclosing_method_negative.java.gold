@@ -1,7 +1,7 @@
 ## Source
 //! tests: J10002 receiver-call-ignores-the-enclosing-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6b1f721b47e9fe8f
+//! verdict: javac 27.0.1.1 accept h=6b1f721b47e9fe8f
 import java.util.function.BiFunction;
 
 interface Client {

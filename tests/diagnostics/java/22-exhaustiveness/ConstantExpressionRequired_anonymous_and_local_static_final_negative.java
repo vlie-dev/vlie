@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: J22017 captured-constant-local
-//! verdict: javac 25.0.5 accept h=1195253b23c79882
+//! verdict: javac 27.0.1.1 accept h=1195253b23c79882
 // Near miss: under JLS 4.12.4 and 15.29, `static final` primitive and String
 // fields declared inside an anonymous or local class are constant variables
 // and valid `switch` case labels, including chained constant initializers.

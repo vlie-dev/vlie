@@ -1,6 +1,6 @@
 //! tests: J04001 record-accessor-is-public
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c066a4def33c74fc
+//! verdict: javac 27.0.1.1 accept h=c066a4def33c74fc
 // ===== file: Def.java =====
 package a;
 

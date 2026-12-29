@@ -1,5 +1,5 @@
 //! test-modules: :a-test
-//! verdict: javac 25.0.5 reject h=f80c4eee3f38764f compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@49:34
+//! verdict: javac 27.0.1.1 reject h=f80c4eee3f38764f compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@49:34
 // ===== file: a/module-info.java =====
 // MODULE: :a ->
 module a {

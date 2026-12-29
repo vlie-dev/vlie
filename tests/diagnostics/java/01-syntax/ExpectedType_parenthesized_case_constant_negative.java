@@ -1,6 +1,6 @@
 //! tests: J01007 parenthesized-case-constant
 //! expect: none
-//! verdict: javac 25.0.5 accept h=912f9fe70f88f430
+//! verdict: javac 27.0.1.1 accept h=912f9fe70f88f430
 class Cases {
     static final int K = 2;
 

@@ -1,6 +1,6 @@
 //! tests: J06005 var-local-takes-a-callback-output
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b5a2eacad61a7fce
+//! verdict: javac 27.0.1.1 accept h=b5a2eacad61a7fce
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 

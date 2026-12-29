@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=ecc03cd78fc0cb61 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:21
+//! verdict: javac 27.0.1.1 reject h=ecc03cd78fc0cb61 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:21
 import java.util.Optional;
 
 class X<A> {

@@ -1,6 +1,6 @@
 //! tests: J06004 member-class-reaches-enclosing-members
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0dd3e107e57ed102
+//! verdict: javac 27.0.1.1 accept h=0dd3e107e57ed102
 class Base {
     protected int inherited;
     void inheritedMethod() {}

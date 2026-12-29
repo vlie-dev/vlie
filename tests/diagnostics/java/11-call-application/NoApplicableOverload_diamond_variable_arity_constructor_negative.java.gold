@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11002 diamond-variable-arity-constructor
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4c070f5823d3331a
+//! verdict: javac 27.0.1.1 accept h=4c070f5823d3331a
 import java.util.Collection;
 
 class Node {}

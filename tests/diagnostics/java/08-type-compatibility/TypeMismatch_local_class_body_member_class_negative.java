@@ -1,6 +1,6 @@
 //! tests: J08001 local-class-body-member-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9b70e0993097e8d1
+//! verdict: javac 27.0.1.1 accept h=9b70e0993097e8d1
 import java.util.List;
 
 class Out<T> {

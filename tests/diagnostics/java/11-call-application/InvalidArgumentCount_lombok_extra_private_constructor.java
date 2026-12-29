@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=8f851c7e3024e33f compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@50:16
+//! verdict: javac 27.0.1.1 reject h=8f851c7e3024e33f compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@50:16
 // ===== file: lombok.config =====
 lombok.noArgsConstructor.extraPrivate = true
 lombok.equalsAndHashCode.callSuper = SKIP

@@ -1,6 +1,6 @@
 //! tests: J30002 local-class-own-method-receiver
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=c1f5a3782aa22df4 compiler.warn.has.been.deprecated@38:33 compiler.warn.has.been.deprecated@49:27
+//! verdict: javac 27.0.1.1 accept h=c1f5a3782aa22df4 compiler.warn.has.been.deprecated@38:33 compiler.warn.has.been.deprecated@49:27
 // ===== file: lib/Registry.java =====
 package lib;
 

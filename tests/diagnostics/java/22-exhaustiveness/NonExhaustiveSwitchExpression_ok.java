@@ -3,7 +3,7 @@
 //! tests: J22001 all-sealed-subtypes
 //! tests: J22002 legacy-enum-statement
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1a51e2f16e062e0f
+//! verdict: javac 27.0.1.1 accept h=1a51e2f16e062e0f
 enum E { A, B }
 sealed interface S permits A2, B2 {} final class A2 implements S {} final class B2 implements S {}
 class T {

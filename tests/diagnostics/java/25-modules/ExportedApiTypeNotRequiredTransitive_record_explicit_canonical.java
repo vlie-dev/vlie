@@ -1,6 +1,6 @@
 //! tests: J25023 record-header-through-the-generated-canonical-constructor
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=de1624c5c3a14b08 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@38:40 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:29
+//! verdict: javac 27.0.1.1 accept h=de1624c5c3a14b08 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@38:40 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:29
 // A record that declares its canonical constructor in the non-compact form
 // gets none generated, so javac checks that constructor's parameters and
 // nothing in the header, however the parameter types are written.

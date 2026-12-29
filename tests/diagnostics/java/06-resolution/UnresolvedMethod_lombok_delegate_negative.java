@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-delegate-method-resolves
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fb05db4a454ba20e
+//! verdict: javac 27.0.1.1 accept h=fb05db4a454ba20e
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

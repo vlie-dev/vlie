@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25020 documented-annotation-not-public
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=1a6f3c432fbe9431 compiler.warn.leaks.not.accessible(-,kindname.class)@19:6
+//! verdict: javac 27.0.1.1 accept h=1a6f3c432fbe9431 compiler.warn.leaks.not.accessible(-,kindname.class)@19:6
 // ===== file: m/module-info.java =====
 module m {
     exports m.api;

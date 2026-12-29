@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 array-override-of-varargs-is-one-signature
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d5e1dc0f24d2bbea
+//! verdict: javac 27.0.1.1 accept h=d5e1dc0f24d2bbea
 interface Routes {
     String status(int code, Class<?> type, String method, Class<?>... parameterTypes);
 }

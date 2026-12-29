@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=7ccb580a8bb6b75e compiler.err.cant.apply.symbols(-,kindname.method)@14:9 compiler.err.cant.apply.symbols(-,kindname.method)@23:9 compiler.err.cant.apply.symbols(-,kindname.method)@40:9 compiler.err.cant.apply.symbols(-,kindname.method)@53:9 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@55:15
+//! verdict: javac 27.0.1.1 reject h=7ccb580a8bb6b75e compiler.err.cant.apply.symbols(-,kindname.method)@14:9 compiler.err.cant.apply.symbols(-,kindname.method)@23:9 compiler.err.cant.apply.symbols(-,kindname.method)@40:9 compiler.err.cant.apply.symbols(-,kindname.method)@53:9 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@55:15
 import java.util.List;
 import java.util.function.Function;
 import java.util.function.Supplier;

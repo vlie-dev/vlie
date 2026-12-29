@@ -3,7 +3,7 @@
 //! tests: J22002 default-arm
 //! tests: J22003 subtype-pattern-first
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fe78f6f5e41027c8
+//! verdict: javac 27.0.1.1 accept h=fe78f6f5e41027c8
 sealed interface S permits A, B {} final class A implements S {} final class B implements S {}
 interface Animal {} interface Dog extends Animal {}
 class T {

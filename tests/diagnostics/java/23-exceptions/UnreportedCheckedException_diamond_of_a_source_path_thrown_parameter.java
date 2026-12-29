@@ -1,6 +1,6 @@
 //! tests: J23001 diamond-of-a-source-path-thrown-parameter
 //! module-options: :app -sourcepath sourcepath/app
-//! verdict: javac 25.0.5 reject h=7562f3e332dee352 compiler.err.unreported.exception.need.to.catch.or.throw@25:19
+//! verdict: javac 27.0.1.1 reject h=7562f3e332dee352 compiler.err.unreported.exception.need.to.catch.or.throw@25:19
 // ===== file: sourcepath/app/p/Op.java =====
 package p;
 

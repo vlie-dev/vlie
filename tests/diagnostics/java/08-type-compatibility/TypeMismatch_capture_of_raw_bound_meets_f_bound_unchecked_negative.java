@@ -1,6 +1,6 @@
 //! tests: J08001 capture-of-raw-bound-meets-f-bound-unchecked
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ee18b7f72d29b259
+//! verdict: javac 27.0.1.1 accept h=ee18b7f72d29b259
 import java.util.Collection;
 import java.util.EnumSet;
 

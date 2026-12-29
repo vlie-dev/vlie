@@ -1,6 +1,6 @@
 //! tests: J01002 parenthesized-primitive-class-literal
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4355b2bc07b6f33b
+//! verdict: javac 27.0.1.1 accept h=4355b2bc07b6f33b
 // A `(` before a primitive type opens a cast only when `)` closes the type:
 // a primitive or primitive array class literal in parentheses is an operand.
 class Literals {

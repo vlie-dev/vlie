@@ -1,7 +1,7 @@
 //! kotlin-module-name: core-lib
 //! expect: none
 //! tests: J06005 kotlin-internal-module-name
-//! verdict: javac 25.0.5 accept h=2efa80dc9d40b7a8
+//! verdict: javac 27.0.1.1 accept h=2efa80dc9d40b7a8
 // ===== file: Sample.kt =====
 class Sample(internal var count: Int) {
     internal fun echo(): Int = count

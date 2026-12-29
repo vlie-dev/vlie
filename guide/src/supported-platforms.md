@@ -36,7 +36,7 @@ it tests sync with.
 
 | Tool                      | Tested versions            |
 | ------------------------- | -------------------------- |
-| JDK for sync and analysis | 11 (with Gradle 5.5.1), 25 |
+| JDK for sync and analysis | 11 (with Gradle 5.5.1), 27 |
 | Gradle                    | 5.5.1, 9.9.3               |
 | Maven                     | 3.10.2                     |
 

@@ -1,6 +1,6 @@
 //! tests: J10002 nested-call-resolved-eagerly-in-a-lambda-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4c9a1218420951b4
+//! verdict: javac 27.0.1.1 accept h=4c9a1218420951b4
 // A generic call whose return type is a bare inference variable is resolved
 // before it meets its target when JLS 18.5.2.1's bullets say so: the target
 // is primitive, or the variable has two lower bounds that are different

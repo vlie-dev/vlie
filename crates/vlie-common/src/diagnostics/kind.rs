@@ -1587,7 +1587,7 @@ diagnostics! {
     IntersectionTargetComponentNotInterface = "J08025" => javac["prob.found.req(bad.intersection.target.for.functional.expr)"], "A lambda or method reference cast to an intersection needs every component to be an interface, and '{0}' isn't one. Remove it from the cast.";
     /// A lambda whose number of parameters or declared parameter types
     /// differ from its target's function type (JLS 15.27.3).
-    LambdaParameterTypesMismatch = "J08026" => javac["prob.found.req(incompatible.arg.types.in.lambda)"], "The parameters of this lambda don't match those of '{0}''s function type. Declare one parameter per parameter of the method, of its type.";
+    LambdaParameterTypesMismatch = "J08026" => javac["prob.found.req(incompatible.arg.types.in.lambda)", "prob.found.req(wrong.number.args.in.lambda)"], "The parameters of this lambda don't match those of '{0}''s function type. Declare one parameter per parameter of the method, of its type.";
     /// A method reference whose method returns a value its target's function
     /// type can't take, or none where it takes one (JLS 15.13.2).
     /// An explicitly typed lambda whose wildcard-parameterized target infers
@@ -2011,9 +2011,9 @@ diagnostics! {
     // Exhaustiveness
     // ════════════════════════════════════════════════════════════
     /// A switch expression over an enum/sealed type lacks total coverage.
-    NonExhaustiveSwitchExpression = "J22001" => javac["not.exhaustive"], "This switch expression does not cover all possible values. Add the missing cases, or a 'default'.";
+    NonExhaustiveSwitchExpression = "J22001" => javac["not.exhaustive", "not.exhaustive.details"], "This switch expression does not cover all possible values. Add the missing cases, or a 'default'.";
     /// A pattern- or `null`-using switch statement is not exhaustive.
-    NonExhaustiveSwitchStatement = "J22002" => javac["not.exhaustive.statement"], "This switch statement does not cover all possible values. Add the missing cases, or a 'default'.";
+    NonExhaustiveSwitchStatement = "J22002" => javac["not.exhaustive.statement", "not.exhaustive.statement.details"], "This switch statement does not cover all possible values. Add the missing cases, or a 'default'.";
     /// A case label is dominated by an earlier, more general case.
     PatternDominated = "J22003" => javac["pattern.dominated"], "This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.";
     /// A case label names a value an earlier label of the same switch names.
@@ -2292,7 +2292,7 @@ diagnostics! {
     /// A try-with-resources resource that is an expression but no variable.
     InvalidTryResourceExpression = "J23009" => javac["try.with.resources.expr.needs.var"], "A try-with-resources resource must declare a variable or name one. Declare it, as in 'try (var r = ...)'.", stage = Parser;
     /// An `AutoCloseable` whose `close()` may throw `InterruptedException`.
-    TryResourceCloseMayBeInterrupted = "J23010" => javac["try.resource.throws.interrupted.exc"], "The 'close()' of resource type '{0}' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.", level = Warning, lint = "try", default = off;
+    TryResourceCloseMayBeInterrupted = "J23010" => javac["try.resource.throws.interrupted.exc", "try.resource.can.throw.interrupted.exc"], "The 'close()' of resource type '{0}' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.", level = Warning, lint = "try", default = off;
     UnreachableCatch = "J23006" => javac["unreachable.catch", "unreachable.catch.1"], "This catch clause is unreachable: every exception it could catch here ('{0}') is caught by an earlier clause. Remove it.", level = Warning, lint = "always";
     UnreportedExceptionImplicitClose = "J23005" => javac["unreported.exception.implicit.close"], "The implicit 'close()' on this resource throws an unreported checked exception '{0}'. Catch it, or declare it in 'throws'.", stage = Flow;
 

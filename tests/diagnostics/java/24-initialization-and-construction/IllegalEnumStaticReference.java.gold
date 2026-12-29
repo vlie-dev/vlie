@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=5bef3520bb7e8bed compiler.err.illegal.enum.static.ref@3:27 compiler.err.illegal.enum.static.ref@11:9 compiler.err.illegal.enum.static.ref@13:28 compiler.err.illegal.enum.static.ref@17:16 compiler.err.illegal.enum.static.ref@19:44
+//! verdict: javac 27.0.1.1 reject h=5bef3520bb7e8bed compiler.err.illegal.enum.static.ref@3:27 compiler.err.illegal.enum.static.ref@11:9 compiler.err.illegal.enum.static.ref@13:28 compiler.err.illegal.enum.static.ref@17:16 compiler.err.illegal.enum.static.ref@19:44
 enum Level {
     LOW() { Object next = HIGH; },
 //~^ J24013 constant-body-reads-a-constant

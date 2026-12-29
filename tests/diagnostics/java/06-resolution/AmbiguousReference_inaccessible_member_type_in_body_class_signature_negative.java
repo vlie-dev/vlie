@@ -1,6 +1,6 @@
 //! tests: J06003 inherited-member-types-in-body-class-signature
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b026a766a5dabfed
+//! verdict: javac 27.0.1.1 accept h=b026a766a5dabfed
 // A local class inherits only the member types its package can access, so the
 // package-private `Both` of a superclass in another package is not a second
 // candidate for `Both` beside the public one of an interface.

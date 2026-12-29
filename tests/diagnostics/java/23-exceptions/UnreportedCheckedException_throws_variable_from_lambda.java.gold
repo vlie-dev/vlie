@@ -1,6 +1,6 @@
 ## Source
 //! tests: J23001 throws-variable-from-a-lambda-body
-//! verdict: javac 25.0.5 reject h=d7e8e58e462d9dd0 compiler.err.unreported.exception.need.to.catch.or.throw@13:13 compiler.err.unreported.exception.need.to.catch.or.throw@17:13 compiler.err.unreported.exception.need.to.catch.or.throw@21:13
+//! verdict: javac 27.0.1.1 reject h=d7e8e58e462d9dd0 compiler.err.unreported.exception.need.to.catch.or.throw@13:13 compiler.err.unreported.exception.need.to.catch.or.throw@17:13 compiler.err.unreported.exception.need.to.catch.or.throw@21:13
 import java.io.IOException;
 
 class T {

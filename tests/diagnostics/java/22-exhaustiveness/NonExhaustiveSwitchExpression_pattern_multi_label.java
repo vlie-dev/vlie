@@ -1,5 +1,5 @@
 //! tests: J22001 exhaustive-multi-label-patterns
-//! verdict: javac 25.0.5 reject h=2c8ae656f0907f71 compiler.err.not.exhaustive@9:16
+//! verdict: javac 27.0.1.1 reject h=2c8ae656f0907f71 compiler.err.not.exhaustive.details@9:16
 sealed interface S permits A, B, C {}
 final class A implements S {}
 final class B implements S {}

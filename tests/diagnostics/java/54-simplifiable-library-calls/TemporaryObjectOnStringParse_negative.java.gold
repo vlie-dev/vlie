@@ -3,7 +3,7 @@
 //! expect: none
 //! enable: J54001
 //! release: 11
-//! verdict: javac 25.0.5 accept h=6ad9ca20f1b03318
+//! verdict: javac 27.0.1.1 accept h=6ad9ca20f1b03318
 class TemporaryObjectOnStringParse_negative {
     long other(String s) {
         // Another primitive than the wrapper's own is a conversion.

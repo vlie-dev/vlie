@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=165448847bfde64b compiler.err.not.exhaustive.statement@6:9
+//! verdict: javac 27.0.1.1 reject h=165448847bfde64b compiler.err.not.exhaustive.statement.details@6:9
 class S {
     enum Color { RED, GREEN }
 

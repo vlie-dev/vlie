@@ -1,7 +1,7 @@
 ## Source
 //! tests: J01066 typed-with-vararg
 //! expect: none
-//! verdict: javac 25.0.5 accept h=564f6659ca716c69
+//! verdict: javac 27.0.1.1 accept h=564f6659ca716c69
 // JLS 15.27.1: a lambda's last formal parameter may be variable arity, and
 // that parameter has an array type in the body.
 import java.util.function.BiFunction;

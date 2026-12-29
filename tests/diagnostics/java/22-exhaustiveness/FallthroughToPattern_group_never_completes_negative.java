@@ -1,6 +1,6 @@
 //! tests: J22009 group-that-cannot-complete
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ed80090abca74a53
+//! verdict: javac 27.0.1.1 accept h=ed80090abca74a53
 class T {
     static final boolean FOREVER = true;
 

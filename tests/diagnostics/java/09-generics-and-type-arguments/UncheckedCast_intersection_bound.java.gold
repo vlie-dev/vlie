@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09012 intersection-bounded-variable
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=55b449fb5f55bea0 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@18:20 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@23:28 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@28:20 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@35:20
+//! verdict: javac 27.0.1.1 accept h=55b449fb5f55bea0 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@18:20 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@23:28 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@28:20 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@35:20
 // A cast to a type variable whose bound is an intersection, one of whose
 // types names the variable itself, from `Object`, from one of the bound's
 // types, and from another variable.

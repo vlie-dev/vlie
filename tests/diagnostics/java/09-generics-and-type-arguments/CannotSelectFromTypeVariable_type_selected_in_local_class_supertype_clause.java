@@ -1,5 +1,5 @@
 //! tests: J09001 type-selected-in-local-class-supertype-clause
-//! verdict: javac 25.0.5 reject h=2a3b57013513623f compiler.err.type.var.cant.be.deref@14:50
+//! verdict: javac 27.0.1.1 reject h=2a3b57013513623f compiler.err.type.var.cant.be.deref@14:50
 // A local class's supertypes are attributed before its type variables have
 // bounds, as a named class's are, so `T.Q` there selects from nothing; its
 // field and a member class's header read `T` with its bound.

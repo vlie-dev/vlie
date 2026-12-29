@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=fb8a476f06d8c201 compiler.err.not.encl.class@5:10 compiler.err.not.encl.class@16:10 compiler.err.not.encl.class@18:14 compiler.err.not.encl.class@26:22
+//! verdict: javac 27.0.1.1 reject h=fb8a476f06d8c201 compiler.err.not.encl.class@5:10 compiler.err.not.encl.class@16:10 compiler.err.not.encl.class@18:14 compiler.err.not.encl.class@26:22
 interface I {
     default void run() {}
     static void test() {

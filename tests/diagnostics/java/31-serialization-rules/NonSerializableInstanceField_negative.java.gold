@@ -2,7 +2,7 @@
 //! tests: J31009 serializable-skipped-or-exempt-field
 //! expect: none
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=5e9bc2fc24edfe95
+//! verdict: javac 27.0.1.1 accept h=5e9bc2fc24edfe95
 import java.io.ObjectStreamField;
 import java.io.Serializable;
 import java.util.ArrayList;

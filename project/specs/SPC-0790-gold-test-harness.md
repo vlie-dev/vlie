@@ -396,8 +396,11 @@ javac verdicts locally:
 
 - Verifies the `--java` launcher (or `$JAVA_HOME/bin/java` / `java` on
   `PATH`) matches the version pinned in `tests/oracle/reference.toml`
-  (javac 25.0.5 by default, with explicit release pins for Java 26 and
-  27).
+  (javac 27.0.1.1 by default, with explicit release pins for Java 25,
+  whose diagnostics javac 27 changes, and Java 26, whose preview
+  features only javac 26 compiles). A processor is the one
+  `[processors]` pins, or the one `[processors.releases.<release>]` pins
+  for the fixture's release (Lombok 1.18.48, and 1.18.46 at release 25).
 - Uses `vlie_common::carries_javac_verdict` as the shared predicate
   deciding verdict eligibility. All-Java fixtures require a verdict, as
   do mixed fixtures ending in Java with a `kotlin-module-name:` header.
@@ -474,15 +477,15 @@ and the last compiled source file designated as primary (`REQ-3607`,
 `GoldWriter::try_new` and `cargo xtask verdict` interpret embedded paths
 consistently:
 
-| Path prefix / pattern        | Handling in `GoldWriter` and `cargo xtask verdict`                                                                                                                                                                                                                               |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `<dir>/.../module-info.java` | Enables multi-module mode (`--module-source-path` / `ModulePlacement::SourcePath`) unless `//! module-source-path: none` is set (`REQ-6783`).                                                                                                                                    |
-| `modulepath/<jar>/...`       | Compiled in `requires` dependency order (`vlie_common::module_path_jars`) into `<jar>.jar` files under the temp dir, cached by their content and the JDK that builds them, and placed on module path (`REQ-6784`, `REQ-9990`).                                                   |
-| `classpath/<jar>/...`        | Compiled into cached `<jar>.jar` files and placed on the unnamed-module classpath only. A `.class` or `.kotlin_module` entry holds its hex-encoded bytes, and `META-INF/MANIFEST.MF` is the JAR manifest. A multi-release JAR is read at `--release`, or at javac 25 without it. |
-| `classfiles/<path>.class`    | Hex-encoded raw `.class` bytes materialized into a content-hashed directory on the classpath. A directory an earlier run left is checked file by file and each missing or differing class file is written again.                                                                 |
-| `patchmodule/<module>/...`   | Passed via `--patch-module <module>=patchmodule/<module>` and recorded as `ModulePlacement::Patch`.                                                                                                                                                                              |
-| `sourcepath/...`             | Passed via `-sourcepath` in `verdict` and recorded in `SourcePaths` after compiled files in `GoldWriter`; never analyzed as primary (`REQ-9989`). A module whose `module-options:` name `-sourcepath sourcepath/<dir>` reads that directory in its place.                        |
-| Other non-source files       | Loaded as `ExtensionConfigFiles` (with config-import links) in `GoldWriter` and written beside sources in `verdict` (for example `lombok.config`).                                                                                                                               |
+| Path prefix / pattern        | Handling in `GoldWriter` and `cargo xtask verdict`                                                                                                                                                                                                                                                                                  |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `<dir>/.../module-info.java` | Enables multi-module mode (`--module-source-path` / `ModulePlacement::SourcePath`) unless `//! module-source-path: none` is set (`REQ-6783`).                                                                                                                                                                                       |
+| `modulepath/<jar>/...`       | Compiled in `requires` dependency order (`vlie_common::module_path_jars`) into `<jar>.jar` files under the temp dir, cached by their content and the JDK that builds them, and placed on module path (`REQ-6784`, `REQ-9990`).                                                                                                      |
+| `classpath/<jar>/...`        | Compiled into cached `<jar>.jar` files and placed on the unnamed-module classpath only. A `.class` or `.kotlin_module` entry holds its hex-encoded bytes, and `META-INF/MANIFEST.MF` is the JAR manifest. A multi-release JAR is read at `release:`, or without it at the release of the javac its verdict records (27 by default). |
+| `classfiles/<path>.class`    | Hex-encoded raw `.class` bytes materialized into a content-hashed directory on the classpath. A directory an earlier run left is checked file by file and each missing or differing class file is written again.                                                                                                                    |
+| `patchmodule/<module>/...`   | Passed via `--patch-module <module>=patchmodule/<module>` and recorded as `ModulePlacement::Patch`.                                                                                                                                                                                                                                 |
+| `sourcepath/...`             | Passed via `-sourcepath` in `verdict` and recorded in `SourcePaths` after compiled files in `GoldWriter`; never analyzed as primary (`REQ-9989`). A module whose `module-options:` name `-sourcepath sourcepath/<dir>` reads that directory in its place.                                                                           |
+| Other non-source files       | Loaded as `ExtensionConfigFiles` (with config-import links) in `GoldWriter` and written beside sources in `verdict` (for example `lombok.config`).                                                                                                                                                                                  |
 
 - **JDK and Kotlin stdlib:** `GoldWriter` automatically wires the
   detected JDK (`lib/ct.sym` release view for pure-Java `--release`

@@ -1,5 +1,5 @@
 //! tests: J30001 use-of-source-declaration-for-removal
-//! verdict: javac 25.0.5 accept h=0f2974bce1f5b667 compiler.warn.has.been.deprecated.for.removal@28:5 compiler.warn.has.been.deprecated.for.removal@30:10 compiler.warn.has.been.deprecated.for.removal@35:9 compiler.warn.has.been.deprecated.for.removal@37:9 compiler.warn.has.been.deprecated.for.removal@39:26
+//! verdict: javac 27.0.1.1 accept h=0f2974bce1f5b667 compiler.warn.has.been.deprecated.for.removal@28:5 compiler.warn.has.been.deprecated.for.removal@30:10 compiler.warn.has.been.deprecated.for.removal@35:9 compiler.warn.has.been.deprecated.for.removal@37:9 compiler.warn.has.been.deprecated.for.removal@39:26
 // ===== file: p/Old.java =====
 package p;
 

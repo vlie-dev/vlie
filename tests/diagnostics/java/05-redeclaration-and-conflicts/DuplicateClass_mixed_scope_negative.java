@@ -1,6 +1,6 @@
 //! tests: J05001 mixed-compilation-scope
 //! expect: none
-//! verdict: javac 25.0.5 reject h=29eda9086e5cdcdb compiler.err.duplicate.class@10:8
+//! verdict: javac 27.0.1.1 reject h=29eda9086e5cdcdb compiler.err.duplicate.class@10:8
 // ===== file: a/p/A.java =====
 // MODULE: :app
 package p;

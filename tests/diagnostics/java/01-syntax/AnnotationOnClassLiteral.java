@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=f21df028459c3eea compiler.err.no.annotations.on.dot.class@9:39
+//! verdict: javac 27.0.1.1 reject h=f21df028459c3eea compiler.err.no.annotations.on.dot.class@9:39
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

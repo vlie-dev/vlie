@@ -1,6 +1,6 @@
 //! tests: J20001 case-label-after-nested-switch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8e13adb5f752a604
+//! verdict: javac 27.0.1.1 accept h=8e13adb5f752a604
 // JLS §14.21: a case group with no `break` that falls into a fully
 // exhaustive nested switch (every arm returns or throws, no escaping
 // `break`) never completes normally either — so the *next* case group is

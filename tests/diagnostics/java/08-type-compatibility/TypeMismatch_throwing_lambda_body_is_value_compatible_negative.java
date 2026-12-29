@@ -1,6 +1,6 @@
 //! tests: J08001 throwing-lambda-body-is-value-compatible
 //! expect: none
-//! verdict: javac 25.0.5 accept h=88d82729afac894e
+//! verdict: javac 27.0.1.1 accept h=88d82729afac894e
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;

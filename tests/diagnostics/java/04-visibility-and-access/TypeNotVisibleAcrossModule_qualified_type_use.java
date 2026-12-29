@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=edec275dc8dc8a28 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@11:5
+//! verdict: javac 27.0.1.1 reject h=edec275dc8dc8a28 compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@11:5
 // ===== file: a/module-info.java =====
 module a { }
 // ===== file: a/pkga/A.java =====

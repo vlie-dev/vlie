@@ -1,6 +1,6 @@
 //! expect: none
 //! tests: J11006 inexact-method-reference-compared-by-subtyping
-//! verdict: javac 25.0.5 accept h=c10fe797496b6b03
+//! verdict: javac 27.0.1.1 accept h=c10fe797496b6b03
 // Exact constructor references (`Foo::new`, implicit default `Def::new`,
 // parameterized `Box<String>::new`) and array constructor references
 // (`String[]::new`, `int[][]::new`) are exact per JLS 15.13.1, so they are

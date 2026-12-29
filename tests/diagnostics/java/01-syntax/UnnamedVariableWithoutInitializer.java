@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=130f57eb8fcc2ef0 compiler.err.expected@4:14
+//! verdict: javac 27.0.1.1 reject h=130f57eb8fcc2ef0 compiler.err.expected@4:14
 class Unnamed {
     void f() {
         int _;

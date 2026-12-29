@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11002 lambda-wildcard-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4187c7f43b7c0491
+//! verdict: javac 27.0.1.1 accept h=4187c7f43b7c0491
 import java.util.function.Function;
 import java.util.function.Supplier;
 

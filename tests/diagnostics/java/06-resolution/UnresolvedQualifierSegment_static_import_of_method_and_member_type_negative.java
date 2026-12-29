@@ -1,6 +1,6 @@
 //! tests: J06001 declaration-names-type-of-missing-package
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5c460f9870488dc0
+//! verdict: javac 27.0.1.1 accept h=5c460f9870488dc0
 // ===== file: a/API.java =====
 package a;
 public class API {

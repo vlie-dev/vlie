@@ -1,7 +1,7 @@
 ## Source
 //! tests: J14026 canonical-constructor-written-with-other-names
 //! expect: none
-//! verdict: javac 25.0.5 accept h=214735f919379376
+//! verdict: javac 27.0.1.1 accept h=214735f919379376
 // A record's canonical constructor is told from its other constructors by
 // its parameters' erased types (JLS 8.10.4), however they are written: a
 // qualified name, an imported one and a varargs parameter for a varargs

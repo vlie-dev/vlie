@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=0e4a449e4b816f23 compiler.err.invalid.repeatable.annotation.elem.nondefault@3:1 compiler.err.duplicate.annotation.invalid.repeated@7:1
+//! verdict: javac 27.0.1.1 reject h=0e4a449e4b816f23 compiler.err.invalid.repeatable.annotation.elem.nondefault@3:1 compiler.err.duplicate.annotation.invalid.repeated@7:1
 import java.lang.annotation.Repeatable;
 @Repeatable(Tags.class)
 //~^ J15021 element-without-default

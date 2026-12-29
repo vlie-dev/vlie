@@ -2,7 +2,7 @@
 //! tests: J24011 use-that-cannot-reach-a-subclass
 //! expect: none
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=173fc59cc6b7550b
+//! verdict: javac 27.0.1.1 accept h=173fc59cc6b7550b
 // ===== file: p/Registry.java =====
 package p;
 

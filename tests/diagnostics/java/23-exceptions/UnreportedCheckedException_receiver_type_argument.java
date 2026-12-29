@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2882595e13fa185b compiler.err.unreported.exception.need.to.catch.or.throw@11:18 compiler.err.unreported.exception.need.to.catch.or.throw@17:16 compiler.err.unreported.exception.need.to.catch.or.throw@19:17
+//! verdict: javac 27.0.1.1 reject h=2882595e13fa185b compiler.err.unreported.exception.need.to.catch.or.throw@11:18 compiler.err.unreported.exception.need.to.catch.or.throw@17:16 compiler.err.unreported.exception.need.to.catch.or.throw@19:17
 import java.io.IOException;
 
 class Closers {

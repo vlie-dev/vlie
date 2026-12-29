@@ -1,6 +1,6 @@
 //! tests: J15004 int-constant-narrowed-to-char
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1515ce25cfc6b455
+//! verdict: javac 27.0.1.1 accept h=1515ce25cfc6b455
 @interface Narrow {
     char c();
     char[] cs();

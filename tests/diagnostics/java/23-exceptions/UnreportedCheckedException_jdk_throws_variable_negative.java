@@ -1,6 +1,6 @@
 //! tests: J23001 jdk-throws-variable-unchecked-or-handled
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a3bcafe295d6ee86
+//! verdict: javac 27.0.1.1 accept h=a3bcafe295d6ee86
 import java.io.IOException;
 import java.util.Optional;
 

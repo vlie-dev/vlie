@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=882f2fffaae65fae compiler.err.cant.apply.symbols(-,kindname.method)@19:21
+//! verdict: javac 27.0.1.1 reject h=882f2fffaae65fae compiler.err.cant.apply.symbols(-,kindname.method)@19:21
 // `this.<String>get(1)` fits neither `get`: the first by its bound, the
 // second by its argument. The call is typed through the second, the one
 // its type argument fits that takes the argument count, so it is a

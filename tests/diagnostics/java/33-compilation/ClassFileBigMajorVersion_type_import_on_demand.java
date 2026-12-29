@@ -1,10 +1,10 @@
 //! tests: J33048 class-completed-by-type-import-on-demand
 //! compilation: J33048
-//! verdict: javac 25.0.5 accept h=4f89e68cb456ed8a compiler.warn.big.major.version@0:0
-// A class built for Java 26, named only by a type-import-on-demand, which
+//! verdict: javac 27.0.1.1 accept h=38ad0543abc0ed11 compiler.warn.big.major.version@0:0
+// A class built for Java 28, named only by a type-import-on-demand, which
 // javac completes when it attributes the import's qualifier.
 // ===== file: classfiles/p/Lib.class =====
-cafebabe00000046000f0a000200030700040c000500060100106a6176612f6c
+cafebabe00000048000f0a000200030700040c000500060100106a6176612f6c
 616e672f4f626a6563740100063c696e69743e01000328295607000801000570
 2f4c6962010004436f646501000f4c696e654e756d6265725461626c65010001
 6601000328294901000a536f7572636546696c650100084c69622e6a61766100

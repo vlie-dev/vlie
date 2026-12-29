@@ -1,7 +1,7 @@
-//! source: 25
+//! source: 27
 //! module-options: :lib --add-exports java.base/sun.nio.ch=ALL-UNNAMED
 //! tests: J04012 class-path-field-signature-class-not-visible
-//! verdict: javac 25.0.5 reject h=f4d6f5902950c7ae compiler.err.cant.access(compiler.misc.class.file.not.found,-)@20:30
+//! verdict: javac 27.0.1.1 reject h=dabc678d3a699760 compiler.err.cant.access(compiler.misc.class.file.not.found,-)@20:30
 // ===== file: lib/api/Api.java =====
 // MODULE: :lib ->
 // Build module :lib exports sun.nio.ch to its unnamed module, so its field's

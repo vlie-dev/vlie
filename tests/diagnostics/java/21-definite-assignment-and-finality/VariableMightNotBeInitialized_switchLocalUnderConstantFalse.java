@@ -1,5 +1,5 @@
 //! tests: J21001 switch-local-read-under-constant-false
-//! verdict: javac 25.0.5 reject h=3ede56dd9b20b7d9 compiler.err.var.might.not.have.been.initialized@11:40
+//! verdict: javac 27.0.1.1 reject h=3ede56dd9b20b7d9 compiler.err.var.might.not.have.been.initialized@11:40
 class SwitchLocalUnderConstantFalse {
     void run(int k) {
         if (false) {

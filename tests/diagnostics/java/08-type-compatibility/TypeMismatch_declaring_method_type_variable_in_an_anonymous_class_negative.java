@@ -1,6 +1,6 @@
 //! tests: J08001 declaring-method-type-variable-in-an-anonymous-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9503df5be0521a26
+//! verdict: javac 27.0.1.1 accept h=9503df5be0521a26
 import static java.util.Objects.requireNonNull;
 
 import java.util.Iterator;

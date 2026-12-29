@@ -1,6 +1,6 @@
 ## Source
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=cd9fe7c641218738 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@10:13 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@10:35
+//! verdict: javac 27.0.1.1 accept h=cd9fe7c641218738 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@10:13 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@10:35
 @SuppressWarnings("rawtypes")
 class Calls {
     class X<T> {}

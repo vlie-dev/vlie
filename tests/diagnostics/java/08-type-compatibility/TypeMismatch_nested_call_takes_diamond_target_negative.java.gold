@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 nested-call-takes-diamond-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=150def107bda931f
+//! verdict: javac 27.0.1.1 accept h=150def107bda931f
 // A generic call passed to a diamond whose type arguments only the target
 // gives solves with the diamond (JLS 18.5.2): `instance()`'s `K` and `V`
 // meet the diamond's, which the return statement's target fixes, so the

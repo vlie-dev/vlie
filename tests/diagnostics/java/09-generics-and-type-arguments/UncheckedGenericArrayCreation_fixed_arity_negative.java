@@ -1,7 +1,7 @@
 //! tests: J09016 fixed-arity-invocation
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=f6189b8bc9156951
+//! verdict: javac 27.0.1.1 accept h=f6189b8bc9156951
 import java.util.List;
 
 class Calls {

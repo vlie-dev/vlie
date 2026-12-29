@@ -1,6 +1,6 @@
 //! tests: J11001 implicit-super-call-finds-a-constructor
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3e095033cd6f4d23
+//! verdict: javac 27.0.1.1 accept h=3e095033cd6f4d23
 // The implicit `super()` selects a superclass constructor that takes no
 // argument, one that takes only a variable-arity parameter, and the
 // default constructor of a superclass that declares none; `this(...)` and

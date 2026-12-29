@@ -1,6 +1,6 @@
 //! tests: J11003 sole-variable-arity-argument
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5eba1b0307671208
+//! verdict: javac 27.0.1.1 accept h=5eba1b0307671208
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;

@@ -2,7 +2,7 @@
 //! tests: J31017 member-ignored-by-enum-record-or-externalizable
 //! tests: J31018 member-ignored-by-enum-record-or-externalizable
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=a6316fdb168db3d9 compiler.warn.ineffectual.serial.field.enum@10:31 compiler.warn.ineffectual.serial.method.enum@12:18 compiler.warn.ineffectual.serial.method.enum@14:20 compiler.warn.ineffectual.serial.field.enum@16:46 compiler.warn.ineffectual.serial.method.record@20:18 compiler.warn.ineffectual.serial.field.record@22:46 compiler.warn.ineffectual.serial.method.externalizable@30:18 compiler.warn.ineffectual.serial.field.externalizable@32:46
+//! verdict: javac 27.0.1.1 accept h=a6316fdb168db3d9 compiler.warn.ineffectual.serial.field.enum@10:31 compiler.warn.ineffectual.serial.method.enum@12:18 compiler.warn.ineffectual.serial.method.enum@14:20 compiler.warn.ineffectual.serial.field.enum@16:46 compiler.warn.ineffectual.serial.method.record@20:18 compiler.warn.ineffectual.serial.field.record@22:46 compiler.warn.ineffectual.serial.method.externalizable@30:18 compiler.warn.ineffectual.serial.field.externalizable@32:46
 import java.io.*;
 
 enum Kind {

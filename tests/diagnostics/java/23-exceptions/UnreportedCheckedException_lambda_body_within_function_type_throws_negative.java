@@ -1,6 +1,6 @@
 //! tests: J23001 lambda-body-within-function-type-throws
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6a06f179830a12e9
+//! verdict: javac 27.0.1.1 accept h=6a06f179830a12e9
 import java.io.IOException;
 import java.util.concurrent.Callable;
 

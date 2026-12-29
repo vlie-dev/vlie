@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=0e8c9957b7384909 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:31 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:32
+//! verdict: javac 27.0.1.1 reject h=0e8c9957b7384909 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:31 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:32
 abstract class Iter<T> {
     abstract T next();
 

@@ -2,7 +2,7 @@
 //! tests: J22001 primitive-preview-exhaustive
 //! preview: true
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d24b1f366c95246e
+//! verdict: javac 27.0.1.1 accept h=d24b1f366c95246e
 class PrimitiveSwitchExhaustiveValid {
     int bothBool(boolean b) {
         return switch (b) {

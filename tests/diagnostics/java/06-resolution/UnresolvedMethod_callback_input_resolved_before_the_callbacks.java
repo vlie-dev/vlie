@@ -1,5 +1,5 @@
 //! tests: J06005 callback-input-resolved-before-the-callbacks
-//! verdict: javac 25.0.5 reject h=84c422e5e6a25765 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@16:35 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@17:21
+//! verdict: javac 27.0.1.1 reject h=84c422e5e6a25765 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@16:35 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@17:21
 import java.util.function.Function;
 import java.util.function.Supplier;
 

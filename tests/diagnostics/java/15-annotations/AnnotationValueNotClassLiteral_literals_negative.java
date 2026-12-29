@@ -1,6 +1,6 @@
 //! tests: J15030 class-literals
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5b712c711f224222
+//! verdict: javac 27.0.1.1 accept h=5b712c711f224222
 @interface Kind { Class<?> value(); }
 @interface Kinds { Class<?>[] value(); }
 class Holder {

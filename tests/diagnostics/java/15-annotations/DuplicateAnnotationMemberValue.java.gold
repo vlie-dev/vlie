@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=712a0ba9dc1e7488 compiler.err.duplicate.annotation.member.value@8:26
+//! verdict: javac 27.0.1.1 reject h=712a0ba9dc1e7488 compiler.err.duplicate.annotation.member.value@8:26
 @interface Range {
     int min();
 

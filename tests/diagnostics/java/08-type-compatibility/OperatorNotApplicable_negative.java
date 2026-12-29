@@ -1,6 +1,6 @@
 //! tests: J08008 operators-that-apply
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7f050c2da242520a
+//! verdict: javac 27.0.1.1 accept h=7f050c2da242520a
 class P {
     void f(byte b, String str, boolean z, char c, Integer n, long l) {
         b += 1;

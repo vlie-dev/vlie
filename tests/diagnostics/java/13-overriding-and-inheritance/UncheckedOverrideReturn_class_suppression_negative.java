@@ -1,7 +1,7 @@
 //! tests: J13018 class-suppression-or-concrete-override
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=42b734a2547bb5c0
+//! verdict: javac 27.0.1.1 accept h=42b734a2547bb5c0
 import java.util.List;
 
 interface Source {

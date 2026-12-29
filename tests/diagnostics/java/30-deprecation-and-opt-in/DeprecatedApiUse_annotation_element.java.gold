@@ -1,7 +1,7 @@
 ## Source
 //! tests: J30002 use-of-a-deprecated-annotation-element
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=c3cf88227ae0289f compiler.warn.has.been.deprecated@27:10 compiler.warn.has.been.deprecated@31:10 compiler.warn.has.been.deprecated@35:10
+//! verdict: javac 27.0.1.1 accept h=c3cf88227ae0289f compiler.warn.has.been.deprecated@27:10 compiler.warn.has.been.deprecated@31:10 compiler.warn.has.been.deprecated@35:10
 // javac resolves each element name of an annotation and checks its
 // deprecation (`Annotate.attributeAnnotationNameValuePair`): at the name,
 // or at the value where `value =` is left out. An element that isn't

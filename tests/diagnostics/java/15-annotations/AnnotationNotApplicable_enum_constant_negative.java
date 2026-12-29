@@ -1,6 +1,6 @@
 //! tests: J15002 enum-constant-field-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ed1b168de17c4620
+//! verdict: javac 27.0.1.1 accept h=ed1b168de17c4620
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

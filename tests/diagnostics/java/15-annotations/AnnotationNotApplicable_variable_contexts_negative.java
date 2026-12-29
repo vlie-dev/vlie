@@ -3,7 +3,7 @@
 //! tests: J15002 lambda-parameter-target
 //! tests: J15002 element-value-annotation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5abb9c43b1bb3334
+//! verdict: javac 27.0.1.1 accept h=5abb9c43b1bb3334
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.function.IntUnaryOperator;

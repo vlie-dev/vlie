@@ -1,6 +1,6 @@
 //! tests: J11002 method-type-variable-argument
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9b4cff576119cdbc
+//! verdict: javac 27.0.1.1 accept h=9b4cff576119cdbc
 import java.util.Iterator;
 
 final class Frozen<E> {

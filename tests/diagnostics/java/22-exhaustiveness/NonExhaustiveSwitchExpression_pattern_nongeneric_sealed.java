@@ -1,7 +1,7 @@
 //! tests: J22001 exhaustive-generic-record-over-nongeneric-supertype
 //! tests: J22002 exhaustive-bounded-record-over-nongeneric-supertype
 //! tests: J22001 exhaustive-mixed-enum-labels
-//! verdict: javac 25.0.5 reject h=c4472a0c9edcc582 compiler.err.not.exhaustive@16:16 compiler.err.not.exhaustive.statement@31:9 compiler.err.not.exhaustive@45:16
+//! verdict: javac 27.0.1.1 reject h=c4472a0c9edcc582 compiler.err.not.exhaustive.details@16:16 compiler.err.not.exhaustive.statement.details@31:9 compiler.err.not.exhaustive.details@45:16
 sealed interface G permits Wrapper, Plain {}
 record Wrapper<T>(T value) implements G {}
 record Plain() implements G {}

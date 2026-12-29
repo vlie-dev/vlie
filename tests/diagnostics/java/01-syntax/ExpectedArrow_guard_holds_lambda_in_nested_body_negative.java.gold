@@ -1,7 +1,7 @@
 ## Source
 //! tests: J01010 guard-holds-lambda-in-nested-body
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f92c4b98e6cf0811
+//! verdict: javac 27.0.1.1 accept h=f92c4b98e6cf0811
 // A `when` guard reads `x -> …` and `(x) -> …` as a lambda inside an array
 // initializer, an anonymous class body, a lambda body or a nested switch
 // body, because the switch arrow can't come before that construct closes.

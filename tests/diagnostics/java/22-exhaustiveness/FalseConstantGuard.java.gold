@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=13ca9af0dd1a39b8 compiler.err.guard.has.constant.expression.false@6:32 compiler.err.guard.has.constant.expression.false@8:35 compiler.err.guard.has.constant.expression.false@10:30
+//! verdict: javac 27.0.1.1 reject h=13ca9af0dd1a39b8 compiler.err.guard.has.constant.expression.false@6:32 compiler.err.guard.has.constant.expression.false@8:35 compiler.err.guard.has.constant.expression.false@10:30
 class T {
     static final boolean OFF = false;
     void a(Object o) {

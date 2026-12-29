@@ -1,5 +1,6 @@
+//! release: 25
 //! tests: J30001 call-of-member-for-removal
-//! verdict: javac 25.0.5 accept h=c382cf324c40e58d compiler.warn.has.been.deprecated.for.removal@5:15 compiler.warn.has.been.deprecated.for.removal@7:29 compiler.warn.has.been.deprecated.for.removal@13:15
+//! verdict: javac 25.0.5 accept h=df8ceb233399d9ff compiler.warn.has.been.deprecated.for.removal@6:15 compiler.warn.has.been.deprecated.for.removal@8:29 compiler.warn.has.been.deprecated.for.removal@14:15
 class Workers {
     void stop(Thread thread) {
         thread.stop();

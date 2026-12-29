@@ -3,7 +3,7 @@
 //! tests: J08001 qualified-member-class-of-parameterized-outer
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=b2970560e305ef4b
+//! verdict: javac 27.0.1.1 accept h=b2970560e305ef4b
 import java.util.ArrayList;
 import java.util.List;
 

@@ -25,8 +25,9 @@ revised: 2026-12-29
 When the unguarded labels of a switch expression over a resolved
 selector leave a value uncovered by the type coverage and pattern-set
 reduction rules of JLS 14.11.1.1, the flow analysis MUST report J22001
-NonExhaustiveSwitchExpression at the `switch`, because javac 25 reports
-`compiler.err.not.exhaustive` there (JLS 15.28.1). Coverage includes
+NonExhaustiveSwitchExpression at the `switch`, because javac 27 reports
+`compiler.err.not.exhaustive.details` there, javac 25's
+`compiler.err.not.exhaustive` (JLS 15.28.1). Coverage includes
 individual labels of a multi-label case, applicable sealed subtypes,
 complete enum constant sets, and record patterns reduced componentwise
 using substituted component types. A constant-`true` guard contributes
@@ -49,8 +50,9 @@ When an enhanced switch statement, one with a pattern or `null` label or
 a selector type no constant switch takes, leaves a value of its resolved
 selector uncovered under the same coverage rules as REQ-5050, the flow
 analysis MUST report J22002 NonExhaustiveSwitchStatement at the
-`switch`, because javac 25 reports
-`compiler.err.not.exhaustive.statement` there (JLS 14.11.1.1).
+`switch`, because javac 27 reports
+`compiler.err.not.exhaustive.statement.details` there, javac 25's
+`compiler.err.not.exhaustive.statement` (JLS 14.11.1.1).
 
 ## REQ-5052
 

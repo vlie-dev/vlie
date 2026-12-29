@@ -1,6 +1,6 @@
 //! tests: J09012 super-call-in-generic-class
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=5e50ff528c7906ae compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@23:45
+//! verdict: javac 27.0.1.1 accept h=5e50ff528c7906ae compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@23:45
 interface Expr<T> {
     Expr<T> copy();
 }

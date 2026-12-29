@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 primitive-array-constructor-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=215edbce531dc381
+//! verdict: javac 27.0.1.1 accept h=215edbce531dc381
 // An array constructor reference to an array of primitive arrays is the
 // function `int -> double[][]` (JLS 15.13), which a generic method's
 // `IntFunction<A[]>` parameter meets with `A` the primitive array type.

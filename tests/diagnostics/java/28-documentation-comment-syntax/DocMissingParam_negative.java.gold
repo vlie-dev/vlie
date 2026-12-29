@@ -2,7 +2,7 @@
 //! tests: J28022 documented-or-inherited-parameters
 //! expect: none
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=822ef202353fad50
+//! verdict: javac 27.0.1.1 accept h=822ef202353fad50
 /**
  * Checks.
  * @param <T> the type

@@ -1,7 +1,7 @@
 //! tests: J30002 inherited-primitive-overload
 //! xlint: deprecation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ac4ed7c04c113718
+//! verdict: javac 27.0.1.1 accept h=ac4ed7c04c113718
 // ===== file: lib/LongFunction.java =====
 package lib;
 public interface LongFunction {

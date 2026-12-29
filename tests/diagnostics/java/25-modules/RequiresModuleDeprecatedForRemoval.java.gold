@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 accept h=f459383ba751c20f compiler.warn.has.been.deprecated.for.removal.module@7:25
+//! verdict: javac 27.0.1.1 accept h=f459383ba751c20f compiler.warn.has.been.deprecated.for.removal.module@7:25
 // ===== file: old/module-info.java =====
 @Deprecated(forRemoval = true)
 module old {}

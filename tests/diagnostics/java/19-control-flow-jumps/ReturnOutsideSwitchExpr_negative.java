@@ -1,6 +1,6 @@
 //! tests: J19008 return-in-nested-body
 //! expect: none
-//! verdict: javac 25.0.5 accept h=651bf4dc78b341be
+//! verdict: javac 27.0.1.1 accept h=651bf4dc78b341be
 class Foo {
     int f(int x) {
         return switch (x) {

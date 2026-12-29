@@ -1,6 +1,6 @@
 //! tests: J06005 lambda-skips-a-primitive-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cf68e9213c155cd7
+//! verdict: javac 27.0.1.1 accept h=cf68e9213c155cd7
 // A lambda can't be passed for an `int`, so `oldest(int limit)` isn't
 // potentially applicable to `oldest(stream -> ...)` (JLS 15.12.2.1), the
 // lambda takes `oldest(Function<Stream<CacheEntry<K, V>>, T>)`'s parameter

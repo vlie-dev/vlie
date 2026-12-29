@@ -1,6 +1,6 @@
 //! tests: J54006 off-by-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d19efa6be2288dde
+//! verdict: javac 27.0.1.1 accept h=d19efa6be2288dde
 import java.util.Objects;
 
 class ManualHashCombination {

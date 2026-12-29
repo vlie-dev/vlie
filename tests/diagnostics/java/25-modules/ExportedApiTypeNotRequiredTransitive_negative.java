@@ -1,7 +1,7 @@
 //! tests: J25023 read-through-requires-transitive
 //! expect: none
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=57b235e14cb276c2
+//! verdict: javac 27.0.1.1 accept h=57b235e14cb276c2
 // ===== file: lib/module-info.java =====
 module lib {
     exports lib.a;

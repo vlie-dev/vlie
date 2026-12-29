@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c1822f841fe36570
+//! verdict: javac 27.0.1.1 accept h=c1822f841fe36570
 import java.util.*;
 import java.util.function.*;
 

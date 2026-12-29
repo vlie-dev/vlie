@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=de7266bb707f1a85 compiler.err.repeated.provides.for.service@9:56
+//! verdict: javac 27.0.1.1 reject h=de7266bb707f1a85 compiler.err.repeated.provides.for.service@9:56
 // ===== file: m/p/S.java =====
 package p; public interface S {}
 // ===== file: m/p/A.java =====

@@ -1,6 +1,6 @@
 //! tests: J25023 non-transitive-chain
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=08b6753656712454 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@33:12 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@35:12
+//! verdict: javac 27.0.1.1 accept h=08b6753656712454 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@33:12 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@35:12
 // ===== file: lib/module-info.java =====
 module lib {
     exports lib.a;

@@ -1,6 +1,6 @@
 //! tests: J11002 diamond-argument
 //! expect: none
-//! verdict: javac 25.0.5 accept h=550aa0563dd82cff
+//! verdict: javac 27.0.1.1 accept h=550aa0563dd82cff
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;

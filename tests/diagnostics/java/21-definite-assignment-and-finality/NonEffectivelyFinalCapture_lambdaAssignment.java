@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=1407d4bea46a4844 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@5:30
+//! verdict: javac 27.0.1.1 reject h=1407d4bea46a4844 compiler.err.cant.ref.non.effectively.final.var(compiler.misc.lambda,-)@5:30
 class N {
     void writeOuter() {
         int x = 0;

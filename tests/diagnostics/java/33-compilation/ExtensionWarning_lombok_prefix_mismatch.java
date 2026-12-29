@@ -1,6 +1,6 @@
 //! tests: J33060 lombok-accessors-prefix-mismatch
 //! processors: lombok
-//! verdict: javac 25.0.5 accept h=68bd0b2de68b27a3 compiler.warn.proc.messager@26:9
+//! verdict: javac 27.0.1.1 accept h=68bd0b2de68b27a3 compiler.warn.proc.messager@26:9
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

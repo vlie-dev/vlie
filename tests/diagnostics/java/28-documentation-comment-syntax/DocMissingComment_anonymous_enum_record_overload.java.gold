@@ -1,7 +1,7 @@
 ## Source
 //! tests: J28019 anonymous-nested-enum-record-overload
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=42e8541063ddb41b compiler.warn.dc.default.constructor@19:34 compiler.warn.dc.missing.comment@32:25 compiler.warn.dc.missing.comment@35:28 compiler.warn.dc.missing.comment@47:25 compiler.warn.dc.missing.comment@50:28
+//! verdict: javac 27.0.1.1 accept h=42e8541063ddb41b compiler.warn.dc.default.constructor@19:34 compiler.warn.dc.missing.comment@32:25 compiler.warn.dc.missing.comment@35:28 compiler.warn.dc.missing.comment@47:25 compiler.warn.dc.missing.comment@50:28
 /** Base interface. */
 interface Base {
     /**

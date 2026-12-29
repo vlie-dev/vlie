@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=3b5afbce991e8121 compiler.err.duplicate.class@9:1
+//! verdict: javac 27.0.1.1 reject h=3b5afbce991e8121 compiler.err.duplicate.class@9:1
 // ===== file: First.java =====
 package p;
 class First {}

@@ -4,7 +4,7 @@
 //! tests: J24004 delegation-without-cycle
 //! tests: J24005 enum-constructor-without-super
 //! expect: none
-//! verdict: javac 25.0.5 accept h=714d780904911772
+//! verdict: javac 27.0.1.1 accept h=714d780904911772
 class A {
   int x = 1; int y = x;
   int n = 1;

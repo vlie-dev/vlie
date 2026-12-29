@@ -1,6 +1,6 @@
 //! tests: J11003 null-for-a-captured-wildcard
 //! expect: none
-//! verdict: javac 25.0.5 accept h=380d3772e654ac71
+//! verdict: javac 27.0.1.1 accept h=380d3772e654ac71
 interface Sink<T> {
     void accept(T value);
 

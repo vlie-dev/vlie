@@ -1,5 +1,5 @@
 //! tests: J30001 class-literal-in-annotation-value
-//! verdict: javac 25.0.5 accept h=feb0d00b96739444 compiler.warn.has.been.deprecated.for.removal@21:22
+//! verdict: javac 27.0.1.1 accept h=feb0d00b96739444 compiler.warn.has.been.deprecated.for.removal@21:22
 // A class literal in an annotation's value names its class as a type use,
 // on a declaration deprecated for removal too; the declaring class's own
 // literal is a use inside its outermost class.

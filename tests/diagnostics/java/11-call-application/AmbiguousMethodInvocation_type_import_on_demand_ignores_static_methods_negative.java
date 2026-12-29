@@ -1,6 +1,6 @@
 //! tests: J11006 type-import-on-demand-ignores-static-methods
 //! expect: none
-//! verdict: javac 25.0.5 accept h=37059865f5ba5e8f
+//! verdict: javac 27.0.1.1 accept h=37059865f5ba5e8f
 // ===== file: p/Base.java =====
 package p;
 

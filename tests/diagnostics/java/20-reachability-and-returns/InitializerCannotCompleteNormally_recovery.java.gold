@@ -3,7 +3,7 @@
 //! tests: J20002 revived-break-leaves-loop
 //! tests: J20008 revived-finally
 //! xlint: finally
-//! verdict: javac 25.0.5 reject h=603ea81a5724083b compiler.err.unreachable.stmt@7:26 compiler.err.unreachable.stmt@13:42 compiler.err.unreachable.stmt@18:32 compiler.err.initializer.must.be.able.to.complete.normally@23:5 compiler.err.unreachable.stmt@23:26 compiler.err.initializer.must.be.able.to.complete.normally@29:5 compiler.err.unreachable.stmt@29:26 compiler.err.unreachable.stmt@36:35 compiler.err.unreachable.stmt@43:19
+//! verdict: javac 27.0.1.1 reject h=603ea81a5724083b compiler.err.unreachable.stmt@7:26 compiler.err.unreachable.stmt@13:42 compiler.err.unreachable.stmt@18:32 compiler.err.initializer.must.be.able.to.complete.normally@23:5 compiler.err.unreachable.stmt@23:26 compiler.err.initializer.must.be.able.to.complete.normally@29:5 compiler.err.unreachable.stmt@29:26 compiler.err.unreachable.stmt@36:35 compiler.err.unreachable.stmt@43:19
 class StatementAfterThrowRevives {
     { throw new Error(); new Object(); }
     //~^ J20001 after-jump

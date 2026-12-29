@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09016 constructor-invocation
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=c0c898c556e2b86c compiler.warn.unchecked.generic.array.creation@12:13 compiler.warn.unchecked.generic.array.creation@24:14 compiler.warn.unchecked.generic.array.creation@31:9 compiler.warn.unchecked.generic.array.creation@33:11
+//! verdict: javac 27.0.1.1 accept h=c0c898c556e2b86c compiler.warn.unchecked.generic.array.creation@12:13 compiler.warn.unchecked.generic.array.creation@24:14 compiler.warn.unchecked.generic.array.creation@31:9 compiler.warn.unchecked.generic.array.creation@33:11
 import java.util.ArrayList;
 import java.util.List;
 

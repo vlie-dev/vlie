@@ -1,6 +1,6 @@
 //! tests: J24013 constants-and-later-code
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ee28e527d254b4b6
+//! verdict: javac 27.0.1.1 accept h=ee28e527d254b4b6
 enum Level {
     LOW, HIGH { void show() { Object low = LOW; } };
 

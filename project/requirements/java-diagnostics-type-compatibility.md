@@ -391,11 +391,12 @@ parameters than its target's function type, or declares a parameter
 type, other than `var`, that isn't the function type's parameter type
 there, the inference MUST report J08026 LambdaParameterTypesMismatch at
 the lambda, because Java Language Specification 15.27.3 requires the
-lambda's parameters to be the function type's and javac 25 reports
+lambda's parameters to be the function type's and javac 27 reports
 `compiler.err.prob.found.req` with
-`compiler.misc.incompatible.arg.types.in.lambda` there. A target with a
-wildcard argument whose function type an explicitly typed lambda infers
-is weighed by J08028 instead.
+`compiler.misc.incompatible.arg.types.in.lambda` there for a declared
+type and `compiler.misc.wrong.number.args.in.lambda` for the parameter
+count. A target with a wildcard argument whose function type an
+explicitly typed lambda infers is weighed by J08028 instead.
 
 ## REQ-5471
 

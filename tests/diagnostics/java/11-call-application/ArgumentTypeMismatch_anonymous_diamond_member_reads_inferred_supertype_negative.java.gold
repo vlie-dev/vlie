@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11003 anonymous-diamond-target-infers-supertype
 //! expect: none
-//! verdict: javac 25.0.5 accept h=47875e505c3339ad
+//! verdict: javac 27.0.1.1 accept h=47875e505c3339ad
 // The diamond infers its supertype's arguments from the creation's argument
 // and from its target, and the anonymous class's members, the creating
 // body's later reads of the instance and a variable typed by it see them.

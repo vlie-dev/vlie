@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=ac005ab5ea970657 compiler.err.name.clash.same.erasure.no.override@9:14 compiler.err.name.clash.same.erasure.no.hide@11:21
+//! verdict: javac 27.0.1.1 reject h=ac005ab5ea970657 compiler.err.name.clash.same.erasure.no.override@9:14 compiler.err.name.clash.same.erasure.no.hide@11:21
 class Box<X> {
     static class Base {
         void put(Box<String> box) { }

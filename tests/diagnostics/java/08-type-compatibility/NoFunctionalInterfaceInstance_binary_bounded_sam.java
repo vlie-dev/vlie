@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=abf0203afd312841 compiler.err.prob.found.req(compiler.misc.no.suitable.functional.intf.inst,-)@12:17
+//! verdict: javac 27.0.1.1 reject h=abf0203afd312841 compiler.err.prob.found.req(compiler.misc.no.suitable.functional.intf.inst,-)@12:17
 // ===== file: classpath/api/p/Sink.java =====
 package p;
 

@@ -1,6 +1,6 @@
 //! tests: J06004 locals-of-sibling-and-nested-scopes
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c4b398379af58ef8
+//! verdict: javac 27.0.1.1 accept h=c4b398379af58ef8
 class C {
     int f(boolean c) {
         int total = 0;

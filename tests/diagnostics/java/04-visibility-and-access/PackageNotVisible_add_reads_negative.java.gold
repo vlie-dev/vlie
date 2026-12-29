@@ -2,7 +2,7 @@
 //! options: --add-reads b=a
 //! tests: J04003 owner-read-by-add-reads
 //! expect: none
-//! verdict: javac 25.0.5 accept h=28decb631f47506b
+//! verdict: javac 27.0.1.1 accept h=28decb631f47506b
 // ===== file: a/module-info.java =====
 module a {
     exports pkga;

@@ -1,5 +1,5 @@
 //! tests: J23001 static-initializer
-//! verdict: javac 25.0.5 reject h=94eaa1e1aad80893 compiler.err.unreported.exception.need.to.catch.or.throw@7:20
+//! verdict: javac 27.0.1.1 reject h=94eaa1e1aad80893 compiler.err.unreported.exception.need.to.catch.or.throw@7:20
 class Config {
     static int port;
 

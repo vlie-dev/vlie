@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=5b5d249d2717d16e compiler.err.cant.apply.symbol(compiler.misc.inaccessible.varargs.type,kindname.method)@23:20 compiler.err.cant.apply.symbol(compiler.misc.inaccessible.varargs.type,kindname.method)@25:20
+//! verdict: javac 27.0.1.1 reject h=5b5d249d2717d16e compiler.err.cant.apply.symbol(compiler.misc.inaccessible.varargs.type,kindname.method)@23:20 compiler.err.cant.apply.symbol(compiler.misc.inaccessible.varargs.type,kindname.method)@25:20
 // ===== file: p1/A.java =====
 package p1;
 

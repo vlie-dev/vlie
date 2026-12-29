@@ -1,6 +1,6 @@
 //! tests: J01010 guard-begins-with-parenthesized-expression
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6cc7ff15097c2a53
+//! verdict: javac 27.0.1.1 accept h=6cc7ff15097c2a53
 // JLS 14.11.1: a `when` guard is an expression, and an expression in
 // parentheses before `->` is a parenthesized operand followed by the switch
 // arrow, never a lambda, whether negated, wrapped once more, cast, or the

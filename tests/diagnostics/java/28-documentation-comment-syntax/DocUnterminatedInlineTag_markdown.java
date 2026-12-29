@@ -1,6 +1,6 @@
 //! tests: J28017 markdown-inline-tag-never-closed
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 reject h=7181d155b262e26c compiler.err.dc.unterminated.inline.tag@6:24 compiler.err.dc.unterminated.inline.tag@11:26
+//! verdict: javac 27.0.1.1 reject h=7181d155b262e26c compiler.err.dc.unterminated.inline.tag@6:24 compiler.err.dc.unterminated.inline.tag@11:26
 /// Checks.
 interface Checks {
     /// Doc {@code value

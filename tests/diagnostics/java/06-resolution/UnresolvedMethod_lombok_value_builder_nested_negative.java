@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-nested-value-builder-resolves
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1bd80467164fc35b
+//! verdict: javac 27.0.1.1 accept h=1bd80467164fc35b
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

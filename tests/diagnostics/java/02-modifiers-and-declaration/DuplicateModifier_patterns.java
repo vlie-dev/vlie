@@ -1,5 +1,5 @@
 //! tests: J02008 repeated-on-pattern
-//! verdict: javac 25.0.5 reject h=6af64744109c37b6 compiler.err.repeated.modifier@7:35 compiler.err.repeated.modifier@9:43 compiler.err.repeated.modifier@11:43
+//! verdict: javac 27.0.1.1 reject h=6af64744109c37b6 compiler.err.repeated.modifier@7:35 compiler.err.repeated.modifier@9:43 compiler.err.repeated.modifier@11:43
 record Box(Object value) {}
 
 class Patterns {

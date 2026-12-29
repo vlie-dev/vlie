@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=329f7a01ea3e34ba compiler.err.not.loop.label@7:21 compiler.err.not.loop.label@13:28 compiler.err.not.loop.label@18:28
+//! verdict: javac 27.0.1.1 reject h=329f7a01ea3e34ba compiler.err.not.loop.label@7:21 compiler.err.not.loop.label@13:28 compiler.err.not.loop.label@18:28
 class Foo {
     void f(int[] values, int x) {
         label: {

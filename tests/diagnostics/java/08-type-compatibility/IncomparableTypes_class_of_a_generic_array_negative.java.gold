@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08005 class-of-a-generic-array
 //! expect: none
-//! verdict: javac 25.0.5 accept h=38aa02b4ef6220a0
+//! verdict: javac 27.0.1.1 accept h=38aa02b4ef6220a0
 // `getClass()` is typed `Class<? extends |T|>` for a receiver of type `T`
 // (JLS 4.3.2), and the erasure of an array is the array of its element's
 // erasure (JLS 4.6), so an `E[]` gives `Class<? extends Object[]>`.

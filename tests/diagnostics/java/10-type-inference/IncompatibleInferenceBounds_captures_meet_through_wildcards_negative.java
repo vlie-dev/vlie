@@ -1,6 +1,6 @@
 //! tests: J10002 captures-meet-through-wildcards
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d858c65ed1aad99a
+//! verdict: javac 27.0.1.1 accept h=d858c65ed1aad99a
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

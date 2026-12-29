@@ -166,7 +166,7 @@ javac 25 reports `compiler.err.not.def.public` there (JLS 7.7.4).
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator_release_21.java,
-  tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator_release_25_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_incubator_release_27_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_release_10.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_release_10_added_negative.java,
   tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_star_import_of_module_path_package.java,

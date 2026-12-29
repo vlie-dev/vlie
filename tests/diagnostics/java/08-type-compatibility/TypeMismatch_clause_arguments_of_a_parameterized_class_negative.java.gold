@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 clause-arguments-of-a-parameterized-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5bccceac197cb4d9
+//! verdict: javac 27.0.1.1 accept h=5bccceac197cb4d9
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;

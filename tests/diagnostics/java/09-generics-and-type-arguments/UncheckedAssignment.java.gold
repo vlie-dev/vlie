@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09011 raw-value-to-parameterized-type
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=aba0124d6db1fff6 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@10:30 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@13:16
+//! verdict: javac 27.0.1.1 accept h=aba0124d6db1fff6 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@10:30 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@13:16
 import java.util.ArrayList;
 import java.util.List;
 

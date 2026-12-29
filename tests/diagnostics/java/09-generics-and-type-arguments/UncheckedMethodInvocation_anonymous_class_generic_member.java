@@ -1,6 +1,6 @@
 //! tests: J09017 anonymous-class-generic-member
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=df73a41071944a66 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@23:29 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@23:36
+//! verdict: javac 27.0.1.1 accept h=df73a41071944a66 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@23:29 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@23:36
 class Ref<T> {}
 
 class Inv<T> {}

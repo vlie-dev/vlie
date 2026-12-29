@@ -1,6 +1,6 @@
 ## Source
 //! tests: J05011 operand-redeclares-pattern-variable
-//! verdict: javac 25.0.5 reject h=d0bdc2ebf6912c18 compiler.err.match.binding.exists@9:61 compiler.err.match.binding.exists@14:66 compiler.err.match.binding.exists@19:60 compiler.err.match.binding.exists@24:60 compiler.err.match.binding.exists@30:63
+//! verdict: javac 27.0.1.1 reject h=d0bdc2ebf6912c18 compiler.err.match.binding.exists@9:61 compiler.err.match.binding.exists@14:66 compiler.err.match.binding.exists@19:60 compiler.err.match.binding.exists@24:60 compiler.err.match.binding.exists@30:63
 // JLS 6.3.1: an operand may not declare a pattern variable of the name of
 // one an earlier operand puts in its scope, whether the right operand of
 // `&&` or `||`, a branch of `?:`, or a branch or loop body that isn't a

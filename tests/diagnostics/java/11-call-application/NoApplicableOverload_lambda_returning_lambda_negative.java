@@ -1,6 +1,6 @@
 //! tests: J11002 lambda-returning-lambda
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e82127e01772d2b4
+//! verdict: javac 27.0.1.1 accept h=e82127e01772d2b4
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Stream;

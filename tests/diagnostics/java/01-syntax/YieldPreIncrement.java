@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=00c84555f0b8b0f6
+//! verdict: javac 27.0.1.1 accept h=00c84555f0b8b0f6
 class YieldPreIncrement {
     int f(int a) {
         return switch (a) {

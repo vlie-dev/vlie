@@ -1,6 +1,6 @@
 //! tests: J01001 annotated-type-in-statement
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7f3e7ffb7fb6d580
+//! verdict: javac 27.0.1.1 accept h=7f3e7ffb7fb6d580
 import java.io.Serializable;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;

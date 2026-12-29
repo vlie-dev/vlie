@@ -1,6 +1,6 @@
 //! tests: J23006 thrown-subtype-still-uncaught
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d946c92647909ff0
+//! verdict: javac 27.0.1.1 accept h=d946c92647909ff0
 import java.io.EOFException;
 import java.io.FileNotFoundException;
 import java.io.IOException;

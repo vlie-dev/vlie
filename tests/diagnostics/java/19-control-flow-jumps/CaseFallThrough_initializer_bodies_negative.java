@@ -1,7 +1,7 @@
 //! tests: J19007 initializer-bodies-break
 //! xlint: fallthrough
 //! expect: none
-//! verdict: javac 25.0.5 accept h=255a836649d56f37
+//! verdict: javac 27.0.1.1 accept h=255a836649d56f37
 class BreakInInitializers {
     static int s;
 

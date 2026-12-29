@@ -1,7 +1,7 @@
 //! tests: J13012 supertype-named-through-another-file
 //! expect: none
 //! from: jetty OpenIdAuthenticator
-//! verdict: javac 25.0.5 accept h=fdea3e0f89002778
+//! verdict: javac 27.0.1.1 accept h=fdea3e0f89002778
 // ===== file: core/Authenticator.java =====
 package core;
 

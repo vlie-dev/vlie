@@ -1,6 +1,6 @@
 //! tests: J08007 castable-through-bounds-and-wildcards
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0a5d18e183cc9896
+//! verdict: javac 27.0.1.1 accept h=0a5d18e183cc9896
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;

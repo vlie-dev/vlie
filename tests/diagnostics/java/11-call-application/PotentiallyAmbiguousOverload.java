@@ -1,6 +1,6 @@
 //! tests: J11009 declared-pair
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=77eddf52e41767f6 compiler.warn.potentially.ambiguous.overload@19:10 compiler.warn.potentially.ambiguous.overload@23:10 compiler.warn.potentially.ambiguous.overload@27:10 compiler.warn.potentially.ambiguous.overload@31:10 compiler.warn.potentially.ambiguous.overload@37:10
+//! verdict: javac 27.0.1.1 accept h=77eddf52e41767f6 compiler.warn.potentially.ambiguous.overload@19:10 compiler.warn.potentially.ambiguous.overload@23:10 compiler.warn.potentially.ambiguous.overload@27:10 compiler.warn.potentially.ambiguous.overload@31:10 compiler.warn.potentially.ambiguous.overload@37:10
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.IntConsumer;

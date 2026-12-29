@@ -1,5 +1,5 @@
 //! tests: J05005 pattern-redeclares-pattern-variable-through-block
-//! verdict: javac 25.0.5 reject h=c982313e8794d08e compiler.err.already.defined(-,kindname.variable)@11:37 compiler.err.already.defined(-,kindname.variable)@19:56 compiler.err.already.defined(-,kindname.variable)@27:60 compiler.err.already.defined(-,kindname.variable)@36:69
+//! verdict: javac 27.0.1.1 reject h=c982313e8794d08e compiler.err.already.defined(-,kindname.variable)@11:37 compiler.err.already.defined(-,kindname.variable)@19:56 compiler.err.already.defined(-,kindname.variable)@27:60 compiler.err.already.defined(-,kindname.variable)@36:69
 // JLS 6.4: a pattern variable declared inside a block, a lambda body or a
 // `for` statement where a pattern variable of its name is in scope is
 // javac's `already.defined`, not `match.binding.exists`.

@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11007 wrong-type-argument-count-beside-other-arity
-//! verdict: javac 25.0.5 reject h=8054b538d1df9471 compiler.err.cant.apply.symbol.noargs(compiler.misc.wrong.number.type.args,kindname.method)@18:13 compiler.err.cant.apply.symbol.noargs(compiler.misc.wrong.number.type.args,kindname.method)@20:13
+//! verdict: javac 27.0.1.1 reject h=8054b538d1df9471 compiler.err.cant.apply.symbol.noargs(compiler.misc.wrong.number.type.args,kindname.method)@18:13 compiler.err.cant.apply.symbol.noargs(compiler.misc.wrong.number.type.args,kindname.method)@20:13
 // javac checks the number of explicit type arguments before the number of
 // arguments, so a generic method given another number of type arguments
 // fails by that alone, and its compact form sets aside the candidates that

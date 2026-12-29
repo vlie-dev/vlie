@@ -2,7 +2,7 @@
 //! tests: J06006 array-switch-length
 //! tests: J08004 array-switch-index
 //! expect: none
-//! verdict: javac 25.0.5 accept h=65d7416c6ac3bb03
+//! verdict: javac 27.0.1.1 accept h=65d7416c6ac3bb03
 class ArraySwitchJoin {
     enum First { A }
     enum Second { B }

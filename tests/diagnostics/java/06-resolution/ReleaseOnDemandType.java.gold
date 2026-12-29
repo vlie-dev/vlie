@@ -3,7 +3,7 @@
 //! tests: J06003 release-on-demand-type
 //! release: 17
 //! expect: none
-//! verdict: javac 25.0.5 accept h=63613dd3904abcbf
+//! verdict: javac 27.0.1.1 accept h=63613dd3904abcbf
 // ===== file: effects/IO.java =====
 package effects;
 public interface IO<T> { T run(); }

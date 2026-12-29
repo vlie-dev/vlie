@@ -1,5 +1,5 @@
 //! tests: J10003 nested-call-bound-meets-enclosing-bound
-//! verdict: javac 25.0.5 reject h=7a2614a1998d59b8 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@20:9
+//! verdict: javac 27.0.1.1 reject h=7a2614a1998d59b8 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@20:9
 // A generic call in argument position solves with the enclosing call (JLS
 // 18.5.2): `num`'s `T extends Number` takes `Integer` from its argument and
 // `String` from `assertThat`'s `List<String>`, which no type below `Number`

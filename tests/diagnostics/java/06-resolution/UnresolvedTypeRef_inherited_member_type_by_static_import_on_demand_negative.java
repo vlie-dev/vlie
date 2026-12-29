@@ -1,6 +1,6 @@
 //! tests: J06007 inherited-member-type-by-static-import-on-demand
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b1d0b1408f196c99
+//! verdict: javac 27.0.1.1 accept h=b1d0b1408f196c99
 // ===== file: lib/Base.java =====
 package lib;
 

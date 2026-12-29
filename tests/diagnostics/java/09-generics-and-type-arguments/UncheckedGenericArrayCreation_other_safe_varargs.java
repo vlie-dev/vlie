@@ -1,6 +1,6 @@
 //! tests: J09016 other-safe-varargs-annotation
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=164f32f16a9b8359 compiler.warn.unchecked.generic.array.creation@17:13 compiler.warn.unchecked.generic.array.creation@29:21
+//! verdict: javac 27.0.1.1 accept h=164f32f16a9b8359 compiler.warn.unchecked.generic.array.creation@17:13 compiler.warn.unchecked.generic.array.creation@29:21
 import java.util.List;
 
 @interface SafeVarargs {}

@@ -1,6 +1,6 @@
 //! tests: J24011 long-loop-propagation
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=a07bc22e0e31ed57 compiler.warn.possible.this.escape@30:26
+//! verdict: javac 27.0.1.1 accept h=a07bc22e0e31ed57 compiler.warn.possible.this.escape@30:26
 // ===== file: p/Registry.java =====
 package p;
 

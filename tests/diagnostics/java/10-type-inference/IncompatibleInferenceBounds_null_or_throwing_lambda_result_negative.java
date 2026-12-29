@@ -1,6 +1,6 @@
 //! tests: J10002 lambda-returning-null-or-only-throwing-bounds-nothing
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2b473bf35f868474
+//! verdict: javac 27.0.1.1 accept h=2b473bf35f868474
 import java.util.function.Supplier;
 
 class Box<T> {

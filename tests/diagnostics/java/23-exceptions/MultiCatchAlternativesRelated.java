@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=3b72ff5184fc62dc compiler.err.multicatch.types.must.be.disjoint@6:30 compiler.err.multicatch.types.must.be.disjoint@9:40 compiler.warn.unreachable.catch@9:40
+//! verdict: javac 27.0.1.1 reject h=3b72ff5184fc62dc compiler.err.multicatch.types.must.be.disjoint@6:30 compiler.err.multicatch.types.must.be.disjoint@9:40 compiler.warn.unreachable.catch@9:40
 import java.io.*;
 class T {
     void m() {

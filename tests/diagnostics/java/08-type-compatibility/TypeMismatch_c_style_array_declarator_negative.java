@@ -1,6 +1,6 @@
 //! tests: J08001 c-style-array-declarator
 //! expect: none
-//! verdict: javac 25.0.5 accept h=adec93ac4792a97b
+//! verdict: javac 27.0.1.1 accept h=adec93ac4792a97b
 class Declarators {
     private int cstyle[] = new int[0];
     int[] mixed[] = new int[2][2];

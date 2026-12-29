@@ -1,6 +1,6 @@
 //! tests: J09011 field-of-raw-supertype
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=0f61d53241188672 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@15:38
+//! verdict: javac 27.0.1.1 accept h=0f61d53241188672 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@15:38
 import java.util.List;
 
 class Settings<T> {

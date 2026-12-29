@@ -1,5 +1,5 @@
 //! tests: J05016 enclosing-instance-read
-//! verdict: javac 25.0.5 reject h=6f9efc663ca40218 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:5
+//! verdict: javac 27.0.1.1 reject h=6f9efc663ca40218 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:5
 class Outer {
     static class Holder {
         Outer this$0;

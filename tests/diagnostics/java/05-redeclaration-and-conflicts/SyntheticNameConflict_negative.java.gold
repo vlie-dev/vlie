@@ -1,7 +1,7 @@
 ## Source
 //! tests: J05016 field-dropped-or-distinct
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2973d75a89623e15
+//! verdict: javac 27.0.1.1 accept h=2973d75a89623e15
 class Outer {
     int field;
     void method() {}

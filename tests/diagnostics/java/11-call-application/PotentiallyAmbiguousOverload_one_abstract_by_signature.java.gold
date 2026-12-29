@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11009 one-abstract-by-signature
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=71cf79aaeba034c7 compiler.warn.potentially.ambiguous.overload@36:10 compiler.warn.potentially.ambiguous.overload@40:10 compiler.warn.potentially.ambiguous.overload@44:10 compiler.warn.potentially.ambiguous.overload@48:10 compiler.warn.potentially.ambiguous.overload@52:10
+//! verdict: javac 27.0.1.1 accept h=71cf79aaeba034c7 compiler.warn.potentially.ambiguous.overload@36:10 compiler.warn.potentially.ambiguous.overload@40:10 compiler.warn.potentially.ambiguous.overload@44:10 compiler.warn.potentially.ambiguous.overload@48:10 compiler.warn.potentially.ambiguous.overload@52:10
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;

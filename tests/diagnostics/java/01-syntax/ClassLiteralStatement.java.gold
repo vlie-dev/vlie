@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a3fdc74aa7f0b01c
+//! verdict: javac 27.0.1.1 accept h=a3fdc74aa7f0b01c
 class ClassLiteralStatement {
     void f() {
         Integer[].class.toString();

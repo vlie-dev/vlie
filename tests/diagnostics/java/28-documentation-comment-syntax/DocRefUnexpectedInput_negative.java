@@ -3,7 +3,7 @@
 //! tests: J28013 parameter-list-ends-reference
 //! expect: none
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 reject h=115df6a71847b9d5 compiler.err.dc.ref.not.found@12:13 compiler.err.dc.ref.not.found@13:13
+//! verdict: javac 27.0.1.1 reject h=115df6a71847b9d5 compiler.err.dc.ref.not.found@12:13 compiler.err.dc.ref.not.found@13:13
 import java.util.List;
 
 /** Checks. */

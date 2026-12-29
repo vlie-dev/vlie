@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2d9a6724c89f478e compiler.err.ref.ambiguous@12:17
+//! verdict: javac 27.0.1.1 reject h=2d9a6724c89f478e compiler.err.ref.ambiguous@12:17
 // ===== file: a/Consts.java =====
 package a;
 public class Consts { public static int MAX = 1; }

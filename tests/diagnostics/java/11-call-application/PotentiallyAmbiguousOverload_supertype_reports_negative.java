@@ -1,7 +1,7 @@
 //! tests: J11009 supertype-reports-the-pair
 //! expect: none
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=7456739eee7f5bb0
+//! verdict: javac 27.0.1.1 accept h=7456739eee7f5bb0
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;

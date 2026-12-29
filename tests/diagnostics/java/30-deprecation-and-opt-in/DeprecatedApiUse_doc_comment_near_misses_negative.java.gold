@@ -3,7 +3,7 @@
 //! expect: none
 //! xlint: deprecation
 //! options: -Xlint:-dep-ann
-//! verdict: javac 25.0.5 accept h=a50e363af3178b43
+//! verdict: javac 27.0.1.1 accept h=a50e363af3178b43
 // javac's parser reads `@deprecated` only from a doc comment before a
 // declaration's first token, and only as a block tag: a doc comment after
 // an annotation, a block or line comment, an inline `{@deprecated}`, a

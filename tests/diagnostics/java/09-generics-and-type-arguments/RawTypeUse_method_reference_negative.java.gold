@@ -2,7 +2,7 @@
 //! tests: J09010 method-reference-searches-parameterized-type
 //! expect: none
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=437340f40b3c774c
+//! verdict: javac 27.0.1.1 accept h=437340f40b3c774c
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

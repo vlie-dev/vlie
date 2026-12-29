@@ -1,6 +1,6 @@
 //! tests: J11006 generic-override-is-one-signature
 //! expect: none
-//! verdict: javac 25.0.5 accept h=09121bb89a7393b7
+//! verdict: javac 27.0.1.1 accept h=09121bb89a7393b7
 // ===== file: org/jspecify/annotations/Nullable.java =====
 package org.jspecify.annotations;
 

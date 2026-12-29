@@ -1,7 +1,7 @@
 ## Source
 //! tests: J24011 overridable-method-call
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=b91e4cd307132d60 compiler.warn.possible.this.escape@9:13 compiler.warn.possible.this.escape@14:20 compiler.warn.possible.this.escape@28:17 compiler.warn.possible.this.escape@43:17
+//! verdict: javac 27.0.1.1 accept h=b91e4cd307132d60 compiler.warn.possible.this.escape@9:13 compiler.warn.possible.this.escape@14:20 compiler.warn.possible.this.escape@28:17 compiler.warn.possible.this.escape@43:17
 // ===== file: p/Widget.java =====
 package p;
 

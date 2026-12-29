@@ -1,6 +1,6 @@
 //! tests: J32005 comment-queue-across-declarations
 //! xlint: dangling-doc-comments
-//! verdict: javac 25.0.5 accept h=dbf7f9b2eb8a7a3d compiler.warn.dangling.doc.comment@15:17 compiler.warn.dangling.doc.comment@23:17 compiler.warn.dangling.doc.comment@41:20 compiler.warn.dangling.doc.comment@43:14 compiler.warn.dangling.doc.comment@45:23 compiler.warn.dangling.doc.comment@47:30 compiler.warn.dangling.doc.comment@50:15 compiler.warn.dangling.doc.comment@50:36 compiler.warn.dangling.doc.comment@56:16 compiler.warn.dangling.doc.comment@61:17 compiler.warn.dangling.doc.comment@66:16 compiler.warn.dangling.doc.comment@73:25
+//! verdict: javac 27.0.1.1 accept h=dbf7f9b2eb8a7a3d compiler.warn.dangling.doc.comment@15:17 compiler.warn.dangling.doc.comment@23:17 compiler.warn.dangling.doc.comment@41:20 compiler.warn.dangling.doc.comment@43:14 compiler.warn.dangling.doc.comment@45:23 compiler.warn.dangling.doc.comment@47:30 compiler.warn.dangling.doc.comment@50:15 compiler.warn.dangling.doc.comment@50:36 compiler.warn.dangling.doc.comment@56:16 compiler.warn.dangling.doc.comment@61:17 compiler.warn.dangling.doc.comment@66:16 compiler.warn.dangling.doc.comment@73:25
 // javac keeps the comments it has read until a statement or a brace drops
 // them or a declaration saves them, wherever the two stand.
 class Queue {

@@ -1,5 +1,5 @@
 //! tests: J08001 exact-capture-reaches-later-parameters
-//! verdict: javac 25.0.5 reject h=00bbd9c9c2b6da14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:38
+//! verdict: javac 27.0.1.1 reject h=00bbd9c9c2b6da14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:38
 // The capture of `? super Object` has one type for both bounds and is that
 // type. javac's `Types.capture` decides it for one parameter after another, so
 // `B extends A` declared after `A` reads `Object` for its bound and is `Object`

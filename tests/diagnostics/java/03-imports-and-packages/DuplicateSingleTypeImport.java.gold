@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=14c160b839b1b788 compiler.err.class.public.should.be.in.file(-,kindname.class)@4:8 compiler.err.class.public.should.be.in.file(-,kindname.class)@7:8 compiler.err.already.defined.single.import@10:1
+//! verdict: javac 27.0.1.1 reject h=14c160b839b1b788 compiler.err.class.public.should.be.in.file(-,kindname.class)@4:8 compiler.err.class.public.should.be.in.file(-,kindname.class)@7:8 compiler.err.already.defined.single.import@10:1
 // ===== file: a.java =====
 package a;
 public class Widget {}

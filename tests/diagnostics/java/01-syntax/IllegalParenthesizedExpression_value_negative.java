@@ -1,6 +1,6 @@
 //! tests: J01107 value-in-parentheses
 //! expect: none
-//! verdict: javac 25.0.5 accept h=63fb24c9a07f0024
+//! verdict: javac 27.0.1.1 accept h=63fb24c9a07f0024
 class Parens {
     static final Integer BOXED = 1;
     Integer field = 2;

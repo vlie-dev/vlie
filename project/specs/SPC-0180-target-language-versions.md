@@ -84,7 +84,7 @@ Kotlin language-feature overrides):
   compiler minimum for source and target checks (SPC-1833), as well as
   the release in which preview language features may be enabled. An
   unpinned legacy build's compatibility level leaves the class-file
-  ceiling intact. Java typing rules follow javac 25.
+  ceiling intact. Java typing rules follow javac 27.
 - `kotlin_features: KotlinFeatures` — a `Copy` bit set of Kotlin
   language features turned on or off by name (parsed from `kotlinc`'s
   `-XXLanguage:+Feature` / `-XXLanguage:-Feature` compiler arguments via

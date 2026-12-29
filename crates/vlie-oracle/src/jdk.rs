@@ -24,16 +24,36 @@ use sha2::{Digest, Sha256};
 #[derive(Deserialize)]
 struct Reference {
     javac: Pin,
-    /// Each bundled processor plugin's processor, by extension id, as the
-    /// Maven coordinate `group:artifact:version` of the archive a fixture's
-    /// `processors:` puts on the verdict's processor path (ADR-0686).
     #[serde(default)]
-    processors: std::collections::BTreeMap<String, String>,
+    processors: Processors,
 }
 
-/// The processor archives `tests/oracle/reference.toml` under `root` pins,
-/// by extension id, each as a Maven coordinate.
-pub(crate) fn pinned_processors(root: &Path) -> Result<std::collections::BTreeMap<String, String>> {
+/// Each bundled processor plugin's processor, by extension id, as the Maven
+/// coordinate `group:artifact:version` of the archive a fixture's
+/// `processors:` puts on the verdict's processor path (ADR-0686).
+#[derive(Default, Deserialize)]
+pub(crate) struct Processors {
+    #[serde(flatten)]
+    default: std::collections::BTreeMap<String, String>,
+    /// The processors an explicit target release replaces, as an older
+    /// javac runs the processor its verdicts were recorded with.
+    #[serde(default)]
+    releases: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
+}
+
+impl Processors {
+    /// The coordinate that extension `id` pins for a fixture at the explicit
+    /// target `release`, if the fixture states one.
+    pub(crate) fn coordinate(&self, id: &str, release: Option<u8>) -> Option<&str> {
+        release
+            .and_then(|level| self.releases.get(&level.to_string())?.get(id))
+            .or_else(|| self.default.get(id))
+            .map(String::as_str)
+    }
+}
+
+/// The processors `tests/oracle/reference.toml` under `root` pins.
+pub(crate) fn pinned_processors(root: &Path) -> Result<Processors> {
     let path = root.join("tests/oracle/reference.toml");
     let text = fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
     let reference: Reference =
@@ -438,6 +458,24 @@ mod tests {
         let home = find_home(staging.path()).unwrap();
         assert_eq!(home, staging.path().join("jdk-x"));
         assert_eq!(fs::read(javac(&home)).unwrap(), b"javac");
+    }
+
+    #[test]
+    fn a_release_replaces_the_processor_it_pins() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("tests/oracle")).unwrap();
+        fs::write(
+            dir.path().join("tests/oracle/reference.toml"),
+            "[javac]\nversion = \"27\"\n[processors]\na = \"g:a:2\"\nb = \"g:b:2\"\n\
+             [processors.releases.25]\na = \"g:a:1\"\n",
+        )
+        .unwrap();
+        let processors = pinned_processors(dir.path()).unwrap();
+        assert_eq!(processors.coordinate("a", Some(25)), Some("g:a:1"));
+        assert_eq!(processors.coordinate("b", Some(25)), Some("g:b:2"));
+        assert_eq!(processors.coordinate("a", Some(26)), Some("g:a:2"));
+        assert_eq!(processors.coordinate("a", None), Some("g:a:2"));
+        assert_eq!(processors.coordinate("c", None), None);
     }
 
     #[test]

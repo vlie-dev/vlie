@@ -1,7 +1,7 @@
 ## Source
 //! tests: J27016 created-or-literal-type-below-release-16
 //! release: 13
-//! verdict: javac 25.0.5 accept h=df21c2a2ac02167d compiler.warn.restricted.type.not.allowed.preview@6:7
+//! verdict: javac 27.0.1.1 accept h=df21c2a2ac02167d compiler.warn.restricted.type.not.allowed.preview@6:7
 import java.util.function.IntFunction;
 
 class record extends RuntimeException {}

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1cfc7d4193502bf4 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:46 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:34
+//! verdict: javac 27.0.1.1 reject h=1cfc7d4193502bf4 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:46 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@17:34
 class Outer<T> {
     class Inner {
         T value;

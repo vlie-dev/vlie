@@ -1,6 +1,6 @@
 //! tests: J04003 owner-module-required
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0f5417bf4598a756
+//! verdict: javac 27.0.1.1 accept h=0f5417bf4598a756
 // ===== file: a/module-info.java =====
 module a { exports pkga; }
 // ===== file: a/pkga/A.java =====

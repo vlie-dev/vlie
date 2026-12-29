@@ -2,7 +2,7 @@
 //! tests: J28005 comment-doctype-and-cdata
 //! expect: none
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=5651cdc2bc90ffb2
+//! verdict: javac 27.0.1.1 accept h=5651cdc2bc90ffb2
 /** Checks. */
 interface Checks {
     /** Doc <b>bold</b> and <i>italic</i> <!-- note --> <![CDATA[ x ]]>. */

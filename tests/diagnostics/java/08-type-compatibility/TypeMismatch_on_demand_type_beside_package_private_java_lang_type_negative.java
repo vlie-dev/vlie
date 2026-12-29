@@ -1,6 +1,6 @@
 //! tests: J08001 on-demand-type-beside-package-private-java-lang-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0732a5e609c80289
+//! verdict: javac 27.0.1.1 accept h=0732a5e609c80289
 // ===== file: lib/Terminator.java =====
 package lib;
 

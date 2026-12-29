@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=81330d426321dd5c compiler.err.expression.not.allowable.as.annotation.value@8:25 compiler.err.expression.not.allowable.as.annotation.value@11:24
+//! verdict: javac 27.0.1.1 reject h=81330d426321dd5c compiler.err.expression.not.allowable.as.annotation.value@8:25 compiler.err.expression.not.allowable.as.annotation.value@11:24
 import java.util.function.Function;
 enum Mode { ON, OFF }
 @interface Switch { Mode value(); }

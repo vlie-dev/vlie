@@ -1,6 +1,6 @@
 //! tests: J06004 name-in-scope
 //! expect: none
-//! verdict: javac 25.0.5 accept h=178eaa3896a19a08
+//! verdict: javac 27.0.1.1 accept h=178eaa3896a19a08
 class B { int inherited; }
 class C extends B {
     int field;

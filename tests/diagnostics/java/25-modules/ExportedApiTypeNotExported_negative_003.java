@@ -1,7 +1,7 @@
 //! tests: J25021 unnamed-module
 //! expect: none
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=292cd5ddbd3a2f99
+//! verdict: javac 27.0.1.1 accept h=292cd5ddbd3a2f99
 // ===== file: m/internal/I.java =====
 package m.internal;
 

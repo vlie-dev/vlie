@@ -1,7 +1,7 @@
 ## Source
 //! tests: J09017 diamond-raw-argument
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=de9b7e6343990017 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@17:13 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@19:20 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@21:9 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@23:27
+//! verdict: javac 27.0.1.1 accept h=de9b7e6343990017 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@17:13 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@19:20 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@21:9 compiler.warn.unchecked.meth.invocation.applied(-,kindname.constructor)@23:27
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;

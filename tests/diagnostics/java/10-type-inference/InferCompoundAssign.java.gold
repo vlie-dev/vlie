@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=52da1ea7962a0574
+//! verdict: javac 27.0.1.1 accept h=52da1ea7962a0574
 class CompoundAssign {
     void m() {
         int x = 0;

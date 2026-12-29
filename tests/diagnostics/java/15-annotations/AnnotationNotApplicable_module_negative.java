@@ -1,6 +1,6 @@
 //! tests: J15002 module-targeted
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b556f8de365d487c
+//! verdict: javac 27.0.1.1 accept h=b556f8de365d487c
 // ===== file: m/q/OnModule.java =====
 package q;
 

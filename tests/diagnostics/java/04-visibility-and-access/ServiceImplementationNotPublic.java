@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=042c50d3486c444a compiler.err.not.def.public@9:28
+//! verdict: javac 27.0.1.1 reject h=042c50d3486c444a compiler.err.not.def.public@9:28
 // ===== file: m/p/Codec.java =====
 package p; public interface Codec {}
 // ===== file: m/q/Local.java =====

@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=e5ac547f10cf1dee compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@10:19 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@20:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@26:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@32:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@43:26
+//! verdict: javac 27.0.1.1 reject h=e5ac547f10cf1dee compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@10:19 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@20:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@26:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@32:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@43:26
 // JLS 6.3.2: a statement introduces a binding into the statements after it
 // in its own block, and nowhere else: not before it, not after the block, not
 // after an enclosing statement, not in the body of a `do` before the

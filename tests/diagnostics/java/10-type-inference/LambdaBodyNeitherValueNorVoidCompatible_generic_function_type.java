@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=855a9cc7e2fc681a compiler.err.cant.apply.symbol(compiler.misc.infer.no.conforming.assignment.exists,kindname.method)@9:9 compiler.err.lambda.body.neither.value.nor.void.compatible@9:18
+//! verdict: javac 27.0.1.1 reject h=855a9cc7e2fc681a compiler.err.cant.apply.symbol(compiler.misc.infer.no.conforming.assignment.exists,kindname.method)@9:9 compiler.err.lambda.body.neither.value.nor.void.compatible@9:18
 import java.util.function.Function;
 
 class Mapper {

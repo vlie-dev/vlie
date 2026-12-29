@@ -1,6 +1,6 @@
 ## Source
 //! tests: J10002 exact-reference-bounds-its-input
-//! verdict: javac 25.0.5 reject h=dd7291c2aed845bc compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@11:9
+//! verdict: javac 27.0.1.1 reject h=dd7291c2aed845bc compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@11:9
 import java.util.function.Consumer;
 
 class Probe {

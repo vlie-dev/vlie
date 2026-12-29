@@ -1,6 +1,6 @@
 //! tests: J05006 field-and-method-share-a-name
 //! expect: none
-//! verdict: javac 25.0.5 accept h=05854d982cae3bf7
+//! verdict: javac 27.0.1.1 accept h=05854d982cae3bf7
 class Fields {
     int size;
 

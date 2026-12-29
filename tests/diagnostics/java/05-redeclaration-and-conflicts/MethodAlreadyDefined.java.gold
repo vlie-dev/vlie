@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=8273862538cd09ab compiler.err.already.defined(-,kindname.method)@7:9 compiler.err.name.clash.same.erasure@11:10
+//! verdict: javac 27.0.1.1 reject h=8273862538cd09ab compiler.err.already.defined(-,kindname.method)@7:9 compiler.err.name.clash.same.erasure@11:10
 import java.util.List;
 
 class Methods {

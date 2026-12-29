@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=b9373beb9dbaf274 compiler.err.not.exhaustive@4:16 compiler.err.not.exhaustive@10:16 compiler.err.not.exhaustive@16:16
+//! verdict: javac 27.0.1.1 reject h=b9373beb9dbaf274 compiler.err.not.exhaustive.details@4:16 compiler.err.not.exhaustive.details@10:16 compiler.err.not.exhaustive.details@16:16
 class T {
     int a(int i) {
         return switch (i) {

@@ -1,6 +1,6 @@
 //! tests: J11006 unboxed-loop-variable-sum
 //! expect: none
-//! verdict: javac 25.0.5 accept h=311b0964f2406a69
+//! verdict: javac 27.0.1.1 accept h=311b0964f2406a69
 import java.util.Arrays;
 
 class Asserts {

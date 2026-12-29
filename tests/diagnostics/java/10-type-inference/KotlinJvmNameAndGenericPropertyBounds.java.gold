@@ -1,6 +1,6 @@
 ## Source
 //! kotlin-module-name: api
-//! verdict: javac 25.0.5 reject h=52af93a27893fb87 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@44:14 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@49:14 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@54:13 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@59:13
+//! verdict: javac 27.0.1.1 reject h=52af93a27893fb87 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@44:14 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@49:14 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@54:13 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@59:13
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: Api.kt =====

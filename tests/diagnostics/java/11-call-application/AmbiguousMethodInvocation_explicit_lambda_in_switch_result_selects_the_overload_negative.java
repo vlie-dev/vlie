@@ -1,6 +1,6 @@
 //! tests: J11006 explicit-lambda-in-switch-result-selects-the-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3ad606756b0f51d2
+//! verdict: javac 27.0.1.1 accept h=3ad606756b0f51d2
 // The switch expression's result is an explicitly typed lambda, checked
 // against each candidate's parameter: `(String s) -> 1` fits
 // `Function<String, Integer>` and not `ToIntFunction<Integer>`, so only the

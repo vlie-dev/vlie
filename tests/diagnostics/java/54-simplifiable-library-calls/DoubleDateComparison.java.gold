@@ -1,6 +1,6 @@
 ## Source
 //! enable: J54005
-//! verdict: javac 25.0.5 accept h=ff5b69aa5cf762e8
+//! verdict: javac 27.0.1.1 accept h=ff5b69aa5cf762e8
 import java.util.Date;
 
 class DoubleDateComparison {

@@ -2,7 +2,7 @@
 //! tests: J11009 position-shapes
 //! expect: none
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=115244f270f4e633
+//! verdict: javac 27.0.1.1 accept h=115244f270f4e633
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;

@@ -2,7 +2,7 @@
 //! tests: J15002 pattern-variable-target
 //! tests: J15002 unnamed-pattern-annotation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f5780843a2f211e3
+//! verdict: javac 27.0.1.1 accept h=f5780843a2f211e3
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

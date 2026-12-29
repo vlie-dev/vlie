@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13008 class-file-supertypes-implemented
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f9181f6f2c7b00ba
+//! verdict: javac 27.0.1.1 accept h=f9181f6f2c7b00ba
 import java.util.AbstractList;
 import java.util.Iterator;
 

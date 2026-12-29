@@ -1,6 +1,6 @@
 //! expect: none
 //! kotlin-module-name: klib
-//! verdict: javac 25.0.5 accept h=9418a2a75b2487d5
+//! verdict: javac 27.0.1.1 accept h=9418a2a75b2487d5
 // ===== file: klib/Overloads.kt =====
 package klib
 

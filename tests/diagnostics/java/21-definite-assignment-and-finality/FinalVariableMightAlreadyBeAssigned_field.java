@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=e5173ee3139a8d56 compiler.err.var.might.already.be.assigned@7:9 compiler.err.var.might.already.be.assigned@13:13
+//! verdict: javac 27.0.1.1 reject h=e5173ee3139a8d56 compiler.err.var.might.already.be.assigned@7:9 compiler.err.var.might.already.be.assigned@13:13
 class G {
     final int q;
 

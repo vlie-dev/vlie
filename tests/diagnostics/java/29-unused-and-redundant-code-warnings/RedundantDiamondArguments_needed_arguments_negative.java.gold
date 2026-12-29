@@ -2,7 +2,7 @@
 //! tests: J29003 needed-arguments
 //! expect: none
 //! xlint: -XDfind=diamond
-//! verdict: javac 25.0.5 accept h=d37d6e43598bd045
+//! verdict: javac 27.0.1.1 accept h=d37d6e43598bd045
 import java.util.ArrayList;
 
 class Lists<X> {

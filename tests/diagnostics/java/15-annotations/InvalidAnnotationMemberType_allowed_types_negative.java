@@ -1,6 +1,6 @@
 //! tests: J15014 allowed-element-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8609935ade774972
+//! verdict: javac 27.0.1.1 accept h=8609935ade774972
 import java.lang.annotation.ElementType;
 
 @interface Settings {

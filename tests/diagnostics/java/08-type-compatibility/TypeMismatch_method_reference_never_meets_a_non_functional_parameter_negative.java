@@ -1,6 +1,6 @@
 //! tests: J08001 method-reference-argument-never-meets-a-non-functional-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3d879b5d1e3c8837
+//! verdict: javac 27.0.1.1 accept h=3d879b5d1e3c8837
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;

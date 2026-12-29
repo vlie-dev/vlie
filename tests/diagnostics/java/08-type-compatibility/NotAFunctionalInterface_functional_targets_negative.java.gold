@@ -3,7 +3,7 @@
 //! tests: J08021 functional-targets
 //! tests: J08022 functional-targets
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b546c44698ee85b5
+//! verdict: javac 27.0.1.1 accept h=b546c44698ee85b5
 import java.io.Serializable;
 import java.util.Comparator;
 

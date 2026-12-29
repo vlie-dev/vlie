@@ -1,6 +1,6 @@
 //! tests: J10003 f-bounded-capture-bounds-itself
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7a682ec6aecedee3
+//! verdict: javac 27.0.1.1 accept h=7a682ec6aecedee3
 // Capturing `Self<T, ?>` for `<T, S extends Self<T, S>>` bounds the capture
 // `CAP` by `Self<T, CAP>`, itself in its own bound (JLS 5.1.10), so `S = CAP`
 // meets `S extends Self<T, S>` and a diamond over the same parameters infers,

@@ -1,6 +1,6 @@
 ## Source
 //! tests: J15002 enum-constant-not-targeted
-//! verdict: javac 25.0.5 reject h=bff89ec0f8c5610c compiler.err.annotation.type.not.applicable@16:5 compiler.err.annotation.type.not.applicable@18:5 compiler.err.annotation.type.not.applicable@20:5
+//! verdict: javac 27.0.1.1 reject h=bff89ec0f8c5610c compiler.err.annotation.type.not.applicable@16:5 compiler.err.annotation.type.not.applicable@18:5 compiler.err.annotation.type.not.applicable@20:5
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

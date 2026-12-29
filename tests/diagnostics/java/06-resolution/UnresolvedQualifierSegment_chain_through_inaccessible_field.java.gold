@@ -1,6 +1,6 @@
 ## Source
 //! tests: J06001 qualifier-chain-through-inaccessible-field
-//! verdict: javac 25.0.5 reject h=92d59f70174edfab compiler.err.doesnt.exist@19:23
+//! verdict: javac 27.0.1.1 reject h=92d59f70174edfab compiler.err.doesnt.exist@19:23
 // `LOG` heads a qualifier that is itself qualified, which javac reads as
 // a variable, a type or a package, so the superclass's private `LOG` yields
 // no access error and `LOG` is a package that doesn't exist

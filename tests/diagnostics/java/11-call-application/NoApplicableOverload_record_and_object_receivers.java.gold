@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=f336bc16a8053727 compiler.err.cant.apply.symbols(-,kindname.constructor)@8:9 compiler.err.cant.apply.symbols(-,kindname.method)@9:12 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:18
+//! verdict: javac 27.0.1.1 reject h=f336bc16a8053727 compiler.err.cant.apply.symbols(-,kindname.constructor)@8:9 compiler.err.cant.apply.symbols(-,kindname.method)@9:12 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:18
 record Choice(int x) {
     Choice(int x) { this.x = x; }
     Choice(String s) { this(s.length()); }

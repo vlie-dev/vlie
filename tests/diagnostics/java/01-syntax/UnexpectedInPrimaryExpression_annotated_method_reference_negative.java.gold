@@ -1,7 +1,7 @@
 ## Source
 //! tests: J01059 annotated-method-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8ab1ccf00ba9066d
+//! verdict: javac 27.0.1.1 accept h=8ab1ccf00ba9066d
 // An annotation before a method reference's type qualifier, `@A T::new`, is
 // a type annotation, so javac's `JavacParser.term3` reads the reference as
 // an expression: an argument, the first one included, and a parenthesized

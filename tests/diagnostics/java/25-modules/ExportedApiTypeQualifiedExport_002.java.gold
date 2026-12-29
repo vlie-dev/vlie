@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25022 other-module-package-exported-to-named-modules
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=a8e3a41b9db6ba48 compiler.warn.leaks.not.accessible.unexported.qualified(-,kindname.class)@23:12
+//! verdict: javac 27.0.1.1 accept h=a8e3a41b9db6ba48 compiler.warn.leaks.not.accessible.unexported.qualified(-,kindname.class)@23:12
 // ===== file: lib/module-info.java =====
 module lib {
     exports lib.q to m;

@@ -2,7 +2,7 @@
 //! xlint: restricted
 //! tests: J30004 restricted-method-call
 //! tests: J30004 restricted-method-reference
-//! verdict: javac 25.0.5 accept h=691c53c6f956f9ad compiler.warn.restricted.method@10:15 compiler.warn.restricted.method@12:16 compiler.warn.restricted.method@14:34 compiler.warn.restricted.method@16:30
+//! verdict: javac 27.0.1.1 accept h=691c53c6f956f9ad compiler.warn.restricted.method@10:15 compiler.warn.restricted.method@12:16 compiler.warn.restricted.method@14:34 compiler.warn.restricted.method@16:30
 import java.lang.foreign.MemorySegment;
 import java.util.function.Consumer;
 

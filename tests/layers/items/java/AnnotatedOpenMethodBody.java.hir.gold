@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=a25c8e4f85bf2735 compiler.err.annotation.type.not.applicable@6:5 compiler.err.mod.not.allowed.here@7:16 compiler.err.expected@7:24 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@7:36 compiler.err.illegal.start.of.expr@8:5
+//! verdict: javac 27.0.1.1 reject h=a25c8e4f85bf2735 compiler.err.annotation.type.not.applicable@6:5 compiler.err.mod.not.allowed.here@7:16 compiler.err.expected@7:24 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@7:36 compiler.err.illegal.start.of.expr@8:5
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 class A {
@@ -15,16 +15,16 @@ class A {
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 395..397, kind: DECLARATOR })
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 397..399, kind: DECLARATOR })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 395..397, kind: DECLARATOR })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 397..399, kind: DECLARATOR })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Primitive(Int), init: None, mut: true) @Some(CstPtr { range: 395..397, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Primitive(Int), init: None, mut: true) @Some(CstPtr { range: 397..399, kind: DECLARATOR })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 389..398, kind: BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 391..400, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(0))
 }
@@ -41,12 +41,12 @@ Scopes {
 Body {
   params: []
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 440..450, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 442..452, kind: RETURN_STMT })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 447..449, kind: LITERAL_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 440..450, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 438..452, kind: BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Literal(Literal { kind: Int(1) }) @Some(CstPtr { range: 449..451, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 442..452, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 440..454, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(2))
 }
@@ -62,18 +62,18 @@ Scopes {
 Body {
   params: [Idx::<Pat<'_>>(0)]
   bindings: [
-    Idx::<Binding<'_>>(0) = "pfoo" @Some(CstPtr { range: 472..480, kind: PARAM })
+    Idx::<Binding<'_>>(0) = "pfoo" @Some(CstPtr { range: 474..482, kind: PARAM })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 472..480, kind: PARAM })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 474..482, kind: PARAM })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 483..496, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 485..498, kind: RETURN_STMT })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["pfoo"] }) @Some(CstPtr { range: 490..495, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 483..496, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 481..498, kind: BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["pfoo"] }) @Some(CstPtr { range: 492..497, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 485..498, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 483..500, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(2))
 }
@@ -89,18 +89,18 @@ Scopes {
 Body {
   params: [Idx::<Pat<'_>>(0)]
   bindings: [
-    Idx::<Binding<'_>>(0) = "pbar" @Some(CstPtr { range: 519..528, kind: PARAM })
+    Idx::<Binding<'_>>(0) = "pbar" @Some(CstPtr { range: 521..530, kind: PARAM })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 519..528, kind: PARAM })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 521..530, kind: PARAM })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 531..544, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 533..546, kind: RETURN_STMT })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["pbar"] }) @Some(CstPtr { range: 538..543, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 531..544, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 529..546, kind: BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["pbar"] }) @Some(CstPtr { range: 540..545, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 533..546, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 531..548, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(2))
 }
@@ -116,18 +116,18 @@ Scopes {
 Body {
   params: [Idx::<Pat<'_>>(0)]
   bindings: [
-    Idx::<Binding<'_>>(0) = "pbaz" @Some(CstPtr { range: 566..574, kind: PARAM })
+    Idx::<Binding<'_>>(0) = "pbaz" @Some(CstPtr { range: 568..576, kind: PARAM })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 566..574, kind: PARAM })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 568..576, kind: PARAM })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 577..590, kind: RETURN_STMT })
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 579..592, kind: RETURN_STMT })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["pbaz"] }) @Some(CstPtr { range: 584..589, kind: NAME_EXPR })
-    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 577..590, kind: RETURN_STMT })
-    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 575..592, kind: BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["pbaz"] }) @Some(CstPtr { range: 586..591, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 579..592, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 577..594, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(2))
 }

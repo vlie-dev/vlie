@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=104996d490044728
+//! verdict: javac 27.0.1.1 accept h=104996d490044728
 import java.util.List;
 import java.util.function.IntFunction;
 import java.util.function.Supplier;

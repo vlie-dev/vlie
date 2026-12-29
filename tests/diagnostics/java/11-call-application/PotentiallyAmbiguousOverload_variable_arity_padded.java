@@ -1,6 +1,6 @@
 //! tests: J11009 variable-arity-padded
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=f68990707a44c12e compiler.warn.potentially.ambiguous.overload@9:10 compiler.warn.potentially.ambiguous.overload@13:10 compiler.warn.potentially.ambiguous.overload@17:10 compiler.warn.potentially.ambiguous.overload@21:10
+//! verdict: javac 27.0.1.1 accept h=f68990707a44c12e compiler.warn.potentially.ambiguous.overload@9:10 compiler.warn.potentially.ambiguous.overload@13:10 compiler.warn.potentially.ambiguous.overload@17:10 compiler.warn.potentially.ambiguous.overload@21:10
 import java.util.function.Consumer;
 import java.util.function.Function;
 

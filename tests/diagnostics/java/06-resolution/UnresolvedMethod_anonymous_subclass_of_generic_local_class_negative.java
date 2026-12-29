@@ -1,6 +1,6 @@
 //! tests: J06005 anonymous-subclass-of-generic-local-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=94df5bd14109cc13
+//! verdict: javac 27.0.1.1 accept h=94df5bd14109cc13
 // An anonymous class's method inherited from a generic local class is typed
 // with the type arguments of the class instance creation (JLS 15.9.5,
 // 4.5.2): `get()` of `B<T>` in `new B<String>() {}` is a `String`.

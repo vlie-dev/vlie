@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: J11006 strict-phase-wins
-//! verdict: javac 25.0.5 accept h=0e60d24e0cc84ea4
+//! verdict: javac 27.0.1.1 accept h=0e60d24e0cc84ea4
 // Near miss: JLS 4.10.3 array-vs-class reduction, JLS 15.12 standalone generic
 // invocations, JLS 15.12.2.2 strict-phase no-boxing, JLS 18.2.1 exact method
 // reference return compatibility against array SAM returns, and JLS 4.10.1 /

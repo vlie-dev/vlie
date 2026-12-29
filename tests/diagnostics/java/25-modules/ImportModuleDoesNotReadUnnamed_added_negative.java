@@ -1,7 +1,7 @@
 //! options: --add-modules api
 //! tests: J25045 module-path-module-added
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d642102f09ac02ec
+//! verdict: javac 27.0.1.1 accept h=d642102f09ac02ec
 // ===== file: modulepath/api/module-info.java =====
 module api {
     exports api;

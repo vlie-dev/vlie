@@ -1,7 +1,7 @@
 ## Source
 //! tests: J01025 field-with-initializer-or-in-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1c6ce6f355f16786
+//! verdict: javac 27.0.1.1 accept h=1c6ce6f355f16786
 interface J {
     int x = 1, y = 2;
     int[] a = {}, b[] = {};

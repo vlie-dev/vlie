@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=d518741e2cbaf2d1 compiler.err.already.defined(-,kindname.variable)@6:9
+//! verdict: javac 27.0.1.1 reject h=d518741e2cbaf2d1 compiler.err.already.defined(-,kindname.variable)@6:9
 enum Size {
     SMALL;
 

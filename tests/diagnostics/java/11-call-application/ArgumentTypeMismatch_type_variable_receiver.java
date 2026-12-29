@@ -1,5 +1,5 @@
 //! tests: J11003 type-variable-receiver
-//! verdict: javac 25.0.5 reject h=43e782403718f6ad compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:15 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:15
+//! verdict: javac 27.0.1.1 reject h=43e782403718f6ad compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:15 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@28:15
 // A receiver typed by a type variable has the members of its bound (JLS
 // 4.4), each component of an intersection bound included (JLS 4.9), so a
 // parameter takes its type from the bound: `String` through `Box<String>`,

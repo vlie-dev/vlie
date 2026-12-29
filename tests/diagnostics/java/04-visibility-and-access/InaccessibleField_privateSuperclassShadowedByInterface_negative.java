@@ -1,6 +1,6 @@
 //! tests: J04001 private-superclass-field-shadowed-by-interface
 //! expect: none
-//! verdict: javac 25.0.5 accept h=26187c6b212f116a
+//! verdict: javac 27.0.1.1 accept h=26187c6b212f116a
 class GrandParent {
     @SuppressWarnings("unused")
     private static final String VALUE = "hidden";

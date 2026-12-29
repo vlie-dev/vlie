@@ -2,7 +2,7 @@
 //! tests: J08001 anonymous-subclass-reads-enclosing-field
 //! expect: none
 //! from: checkstyle InputRequireThisAnonymousInheritedPrivate
-//! verdict: javac 25.0.5 accept h=e34196d2852183c3
+//! verdict: javac 27.0.1.1 accept h=e34196d2852183c3
 class Outer {
     int separator;
 

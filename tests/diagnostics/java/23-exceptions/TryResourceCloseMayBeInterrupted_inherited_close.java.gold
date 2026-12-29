@@ -1,6 +1,7 @@
 ## Source
+//! release: 25
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=2df9794c8828e85c compiler.warn.try.resource.throws.interrupted.exc@4:12 compiler.warn.try.resource.throws.interrupted.exc@8:12 compiler.warn.try.resource.throws.interrupted.exc@10:5 compiler.warn.try.resource.throws.interrupted.exc@14:40
+//! verdict: javac 25.0.5 accept h=86fe214ed85291a6 compiler.warn.try.resource.throws.interrupted.exc@5:12 compiler.warn.try.resource.throws.interrupted.exc@9:12 compiler.warn.try.resource.throws.interrupted.exc@11:5 compiler.warn.try.resource.throws.interrupted.exc@15:40
 class Inherited {
     static class Owner implements AutoCloseable {
 //         ^ J23010 close-throws-exception
@@ -19,7 +20,7 @@ class Inherited {
 
 ## Diagnostics
   (count: 4)
-J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'Owner' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  4:12..4:17    "class"
-J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'Heir' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  8:12..8:17    "class"
-J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'Plain' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  10:5..10:14   "interface"
-J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'anonymous AutoCloseable' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  14:40..14:41  "{"
+J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'Owner' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  5:12..5:17    "class"
+J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'Heir' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  9:12..9:17    "class"
+J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'Plain' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  11:5..11:14   "interface"
+J23010    TryResourceCloseMayBeInterrupted     The 'close()' of resource type 'anonymous AutoCloseable' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.  15:40..15:41  "{"

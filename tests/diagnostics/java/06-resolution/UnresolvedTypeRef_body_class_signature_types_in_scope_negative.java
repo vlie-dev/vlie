@@ -1,6 +1,6 @@
 //! tests: J06007 body-class-signature-types-in-scope
 //! expect: none
-//! verdict: javac 25.0.5 accept h=66e1f7b145eba37d
+//! verdict: javac 27.0.1.1 accept h=66e1f7b145eba37d
 // The signatures of a local and an anonymous class see every scope around
 // them (JLS 6.3, 6.4.1): the member's own type parameters, the class's own
 // type parameters and member types, declared and inherited, a local class

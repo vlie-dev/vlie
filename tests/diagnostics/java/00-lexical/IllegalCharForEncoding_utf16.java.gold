@@ -2,7 +2,7 @@
 //! options: -encoding UTF-16
 //! tests: J00033 utf16-odd-trailing-byte
 //! at: J00033@11:4
-//! verdict: javac 25.0.5 reject h=2fc10249d3d88507 compiler.err.illegal.char.for.encoding@6:17 compiler.err.illegal.char.for.encoding@8:17 compiler.err.illegal.char.for.encoding@11:4
+//! verdict: javac 27.0.1.1 reject h=2fc10249d3d88507 compiler.err.illegal.char.for.encoding@6:17 compiler.err.illegal.char.for.encoding@8:17 compiler.err.illegal.char.for.encoding@11:4
 class IllegalCharForEncodingUtf16 {
     String s = "�";
 //              ^ J00033 utf16-unpaired-surrogate

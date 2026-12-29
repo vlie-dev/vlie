@@ -3,7 +3,7 @@
 //! tests: J21004 constructor-assigns-field
 //! tests: J21006 blank-final-assigned-once
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9bd196f03e5a801a
+//! verdict: javac 27.0.1.1 accept h=9bd196f03e5a801a
 class C {
   final int a = 1;
   static final int b = 2;

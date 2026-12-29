@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=7eabc4620e00a623 compiler.err.not.exhaustive.statement@4:9 compiler.err.not.exhaustive.statement@10:9
+//! verdict: javac 27.0.1.1 reject h=7eabc4620e00a623 compiler.err.not.exhaustive.statement.details@4:9 compiler.err.not.exhaustive.statement.details@10:9
 class T {
     void a(Object o) {
         switch (o) {

@@ -1,5 +1,5 @@
 //! tests: J06007 local-class-used-before-its-declaration
-//! verdict: javac 25.0.5 reject h=80322e76691fea99 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:27
+//! verdict: javac 27.0.1.1 reject h=80322e76691fea99 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:27
 // A local class is in scope from its declaration to the end of its block
 // (JLS 6.3), so the method body declaring it names no class of its name
 // before the declaration.

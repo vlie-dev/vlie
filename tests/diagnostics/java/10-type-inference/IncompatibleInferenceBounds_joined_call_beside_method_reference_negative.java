@@ -1,6 +1,6 @@
 //! tests: J10002 joined-call-beside-method-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=baabdce270086073
+//! verdict: javac 27.0.1.1 accept h=baabdce270086073
 // A generic call whose nested generic argument joins it sits beside a method
 // reference typed against the call's parameter before the joint solve: the
 // reference's parameter echoes that earlier answer and bounds nothing, its

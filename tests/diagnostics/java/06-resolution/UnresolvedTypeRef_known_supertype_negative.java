@@ -1,6 +1,6 @@
 //! tests: J06007 known-supertype
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bbf00278986cd36e
+//! verdict: javac 27.0.1.1 accept h=bbf00278986cd36e
 import java.util.AbstractList;
 
 class Base {

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=34b5c7d7ab9a770e compiler.err.expression.not.allowable.as.annotation.value@7:30 compiler.err.expression.not.allowable.as.annotation.value@10:18 compiler.err.expression.not.allowable.as.annotation.value@13:19
+//! verdict: javac 27.0.1.1 reject h=34b5c7d7ab9a770e compiler.err.expression.not.allowable.as.annotation.value@7:30 compiler.err.expression.not.allowable.as.annotation.value@10:18 compiler.err.expression.not.allowable.as.annotation.value@13:19
 @interface Label { String value(); }
 @interface Count { int value(); }
 class Holder {

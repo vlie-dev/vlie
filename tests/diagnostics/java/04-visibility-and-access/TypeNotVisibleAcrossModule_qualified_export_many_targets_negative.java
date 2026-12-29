@@ -1,6 +1,6 @@
 //! tests: J04002 package-exported-to-several-modules
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e6552f18e0f2e749 compiler.warn.module.not.found@5:31
+//! verdict: javac 27.0.1.1 accept h=e6552f18e0f2e749 compiler.warn.module.not.found@5:31
 // ===== file: a/module-info.java =====
 module a { exports pkga to b, c, d; }
 // ===== file: a/pkga/A.java =====

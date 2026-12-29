@@ -1,7 +1,7 @@
 ## Source
 //! tests: J01073 annotated-type-argument-with-array-value
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a7b942096036ed2c
+//! verdict: javac 27.0.1.1 accept h=a7b942096036ed2c
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.List;

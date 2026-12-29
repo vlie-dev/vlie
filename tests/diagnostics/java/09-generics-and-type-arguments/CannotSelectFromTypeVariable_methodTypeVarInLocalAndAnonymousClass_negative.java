@@ -1,6 +1,6 @@
 //! tests: J09001 method-type-var-selected-in-local-and-anonymous-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=09bfa640848b2611
+//! verdict: javac 27.0.1.1 accept h=09bfa640848b2611
 class Base {
     static class Z {}
 }

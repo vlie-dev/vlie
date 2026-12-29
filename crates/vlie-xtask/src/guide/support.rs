@@ -489,7 +489,7 @@ mod tests {
                 "V2_5: KotlinVersion = KotlinVersion::new(2, 5)",
                 "V2_5: KotlinVersion = KotlinVersion::new(2, 6)",
             ),
-            ("mise.toml", "temurin-25.", "temurin-26."),
+            ("mise.toml", "temurin-27.", "temurin-28."),
             ("mise.toml", "gradle = \"", "gradle = \"1"),
             ("mise.toml", "maven = \"", "maven = \"1"),
             (CI, "gradle@5.5.1", "gradle@5.6"),

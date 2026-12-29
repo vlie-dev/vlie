@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=957382b0203cf8ce compiler.err.ref.ambiguous@32:20
+//! verdict: javac 27.0.1.1 reject h=957382b0203cf8ce compiler.err.ref.ambiguous@32:20
 // `twice` is overloaded, so `Inexact::twice` is an inexact method reference,
 // not pertinent to applicability: both overloads apply, and with neither
 // `Function` nor `Supplier` a subtype of the other the call is ambiguous

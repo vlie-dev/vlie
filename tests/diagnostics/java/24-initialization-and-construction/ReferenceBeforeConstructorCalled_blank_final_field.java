@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=80d97fd737fef8ff compiler.err.cant.ref.before.ctor.called@6:17 compiler.err.cant.ref.before.ctor.called@12:17
+//! verdict: javac 27.0.1.1 reject h=80d97fd737fef8ff compiler.err.cant.ref.before.ctor.called@6:17 compiler.err.cant.ref.before.ctor.called@12:17
 class B {
     final int x;
 

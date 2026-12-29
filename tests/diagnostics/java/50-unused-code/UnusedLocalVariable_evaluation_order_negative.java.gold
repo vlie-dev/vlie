@@ -2,7 +2,7 @@
 //! tests: J50002 local-read
 //! enable: J50002, J50003
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7f6b56a6f37d5e69
+//! verdict: javac 27.0.1.1 accept h=7f6b56a6f37d5e69
 // A qualified creation evaluates its outer instance (JLS 15.9.4), and `$iter`
 // names the local declared here, not the iterator a for-each loop uses.
 class UnusedLocalVariable_evaluation_order_negative {

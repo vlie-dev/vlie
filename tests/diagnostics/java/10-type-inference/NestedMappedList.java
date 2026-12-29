@@ -1,7 +1,7 @@
 //! from: functionaljava/fj/test/GenTest.java
 //! tests: J10002 nested-mapped-list
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8a8bee13e2d14638
+//! verdict: javac 27.0.1.1 accept h=8a8bee13e2d14638
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.Function;

@@ -1,6 +1,6 @@
 //! tests: J08001 nested-call-variable-met-with-itself
 //! expect: none
-//! verdict: javac 25.0.5 accept h=97f22f747e69a2c7
+//! verdict: javac 27.0.1.1 accept h=97f22f747e69a2c7
 // A lambda's result that collects through a nested generic call solves the
 // nested `toMap`'s `K` and `U` with `collect`'s `R`: the two parameterizations
 // of `R` meet a variable with itself, which bounds nothing, so `U` takes the

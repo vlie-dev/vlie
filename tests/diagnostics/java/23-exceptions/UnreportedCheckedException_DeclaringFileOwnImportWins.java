@@ -1,6 +1,6 @@
 //! tests: J23001 throws-resolved-in-declaring-file
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bafc16898fcf8305
+//! verdict: javac 27.0.1.1 accept h=bafc16898fcf8305
 // ===== file: custom/InstantiationException.java =====
 package custom;
 public class InstantiationException extends RuntimeException {}

@@ -1,5 +1,5 @@
 //! tests: J10002 target-contradicts-an-ambiguous-call
-//! verdict: javac 25.0.5 reject h=d629e402436ee15d compiler.err.ref.ambiguous@16:20 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@16:21
+//! verdict: javac 27.0.1.1 reject h=d629e402436ee15d compiler.err.ref.ambiguous@16:20 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@16:21
 // An ambiguous call still has methods that apply: javac reports the
 // ambiguity and then infers the first of them against the target, whose
 // contradiction is its inference failure.

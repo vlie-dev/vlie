@@ -1,6 +1,6 @@
 ## Source
 //! tests: J13010 inherited-member-type-parameter
-//! verdict: javac 25.0.5 reject h=4717fe16f86aec1b compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@15:1
+//! verdict: javac 27.0.1.1 reject h=4717fe16f86aec1b compiler.err.types.incompatible(compiler.misc.incompatible.unrelated.defaults,-)@15:1
 interface Base {
     interface Key {}
 }

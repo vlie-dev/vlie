@@ -1,6 +1,6 @@
 //! tests: J06005 lambda-parameter-of-unbounded-wildcard-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4a954904c150d546
+//! verdict: javac 27.0.1.1 accept h=4a954904c150d546
 // spring's `(SessionAwareMessageListener<?>) (message, session) -> ...`: the
 // function type of a functional interface parameterized by `?` takes the
 // type parameter's declared bound for it (JLS 9.9), so `message` is a

@@ -169,8 +169,9 @@ report the warning J23010 TryResourceCloseMayBeInterrupted at the
 declaration's keyword or the anonymous class body's `{`, off by default,
 because javac 25's `Attr.attribClassBody` calls `checkAutoCloseable` on
 every class it attributes, which resolves the class's `close()` and
-reports `compiler.warn.try.resource.throws.interrupted.exc` when its
-thrown types handle `InterruptedException`.
+reports `compiler.warn.try.resource.throws.interrupted.exc` (javac 27:
+`compiler.warn.try.resource.can.throw.interrupted.exc`) when its thrown
+types handle `InterruptedException`.
 
 ## REQ-5111
 

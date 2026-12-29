@@ -588,7 +588,7 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 - **Pinned javac (`REQ-9793`, `REQ-9794`).** Every mode that invokes
   `javac` (default/`--isolate` with Java inputs, `--project`, and
   `--javac-examples`) resolves the exact version pinned in
-  `tests/oracle/reference.toml` (currently `25.0.5`).
+  `tests/oracle/reference.toml` (currently `27.0.1.1`).
   `jdk::reference_jdk` checks `--java`, `JAVA_HOME`, `PATH`, and
   `~/.cache/vlie/jdk/<version>` in order, accepting a JDK only when
   `javac -version` matches the pinned version verbatim. No JDK, build
@@ -632,8 +632,8 @@ Vlie against OpenJDK's `test/langtools/tools/javac/diags/examples` tree:
 - Below release 9, javac emits `has.been.deprecated` on imports of
   same-compilation source classes marked only `@Deprecated` depending on
   command-line file order (`SPC-1830`, `REQ-5722`).
-- Pinned javac 25 can emit `compiler.err.cant.attach.type.annotations`
-  on class files whose type annotations reference `runtimeOnly` classes
-  absent from the compile classpath (whereas a project's own javac 21
-  build accepts them); `--project` classifies those lines as `setup`
-  rather than failing the build.
+- `javac` can emit `compiler.err.cant.attach.type.annotations` on class
+  files whose type annotations reference `runtimeOnly` classes absent
+  from the compile classpath (whereas a project's own javac 21 build
+  accepts them); `--project` classifies those lines as `setup` rather
+  than failing the build.

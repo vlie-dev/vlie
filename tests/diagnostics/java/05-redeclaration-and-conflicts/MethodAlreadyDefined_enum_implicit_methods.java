@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=4c2f22820ad29624 compiler.err.already.defined(-,kindname.method)@5:25 compiler.err.already.defined(-,kindname.method)@10:27
+//! verdict: javac 27.0.1.1 reject h=4c2f22820ad29624 compiler.err.already.defined(-,kindname.method)@5:25 compiler.err.already.defined(-,kindname.method)@10:27
 enum Level {
     LOW;
 

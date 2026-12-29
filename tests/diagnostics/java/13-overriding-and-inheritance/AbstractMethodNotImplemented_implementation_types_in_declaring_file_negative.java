@@ -1,6 +1,6 @@
 //! tests: J13008 implementation-types-in-declaring-file
 //! expect: none
-//! verdict: javac 25.0.5 accept h=beece6af8d90ad03
+//! verdict: javac 27.0.1.1 accept h=beece6af8d90ad03
 // ===== file: m/Base.java =====
 package m;
 

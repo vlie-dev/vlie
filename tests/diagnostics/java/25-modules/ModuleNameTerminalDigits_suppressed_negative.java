@@ -1,6 +1,6 @@
 //! tests: J25017 component-ends-in-digit
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9fb599c7cd816e38
+//! verdict: javac 27.0.1.1 accept h=9fb599c7cd816e38
 // ===== file: com.app2.core3/com/app/A.java =====
 package com.app;
 

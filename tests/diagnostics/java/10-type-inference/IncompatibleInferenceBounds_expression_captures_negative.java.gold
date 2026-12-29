@@ -2,7 +2,7 @@
 //! tests: J10002 expression-captures
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=cd0c9a68053a8069
+//! verdict: javac 27.0.1.1 accept h=cd0c9a68053a8069
 // Values typed by captures meet each other and their bounds as javac's do:
 // a lambda typed against `? super CAP` lies above the receiver's capture, a
 // capture's fields are its upper bound's, a cast between a capture and the

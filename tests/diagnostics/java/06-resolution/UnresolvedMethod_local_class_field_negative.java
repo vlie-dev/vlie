@@ -1,6 +1,6 @@
 //! tests: J06005 method-found-through-local-class-field
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d9a093d0cb01bde4
+//! verdict: javac 27.0.1.1 accept h=d9a093d0cb01bde4
 // A named local class (`class WithSpy { ... }` declared inside a method
 // body) has no `ItemTree` entry of its own — only its own declared methods
 // were ever captured at lowering time. Its OTHER members, including

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J20001 case-label-after-abrupt-try
 //! expect: none
-//! verdict: javac 25.0.5 accept h=25bb14e979d9ea81
+//! verdict: javac 27.0.1.1 accept h=25bb14e979d9ea81
 // JLS 14.21: a statement bearing a `case` label is reachable whenever the
 // switch is. The preceding group here completes abruptly on every path (both
 // the try body and its catch return), which must not make `case 3` dead.

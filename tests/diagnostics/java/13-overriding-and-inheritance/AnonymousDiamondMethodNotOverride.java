@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=56b194d9544f5bfd compiler.err.anonymous.diamond.method.does.not.override.superclass(compiler.misc.diamond.anonymous.methods.implicitly.override,-)@10:18
+//! verdict: javac 27.0.1.1 reject h=56b194d9544f5bfd compiler.err.anonymous.diamond.method.does.not.override.superclass(compiler.misc.diamond.anonymous.methods.implicitly.override,-)@10:18
 class Handlers {
     interface Handler<T> {
         void handle(T value);

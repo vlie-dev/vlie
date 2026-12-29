@@ -1,7 +1,7 @@
 //! tests: J33037 package-private-processor
 //! options: -proc:full -processor p.Hidden
 //! compilation: J33037
-//! verdict: javac 25.0.5 reject h=8d112c3e60b519c7 compiler.err.proc.processor.cant.instantiate@0:0
+//! verdict: javac 27.0.1.1 reject h=8d112c3e60b519c7 compiler.err.proc.processor.cant.instantiate@0:0
 // ===== file: classpath/procs/p/Hidden.java =====
 package p;
 

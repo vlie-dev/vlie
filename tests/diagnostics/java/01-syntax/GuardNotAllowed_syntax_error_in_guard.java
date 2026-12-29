@@ -1,5 +1,5 @@
 //! tests: J01082 syntax-error-in-guard
-//! verdict: javac 25.0.5 reject h=507dd685bee6cc8d compiler.err.illegal.start.of.expr@8:29
+//! verdict: javac 27.0.1.1 reject h=507dd685bee6cc8d compiler.err.illegal.start.of.expr@8:29
 // javac checks a guard's label once it has read the guard, so the syntax
 // error the guard ends in hides the check.
 class Guards {

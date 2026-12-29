@@ -1,6 +1,6 @@
 //! tests: J06007 qualified-member-type-inherited-by-an-anonymous-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=335c18d6ba5bbc92
+//! verdict: javac 27.0.1.1 accept h=335c18d6ba5bbc92
 import java.util.concurrent.Future;
 
 // byte-buddy's `new Cancelable.ForFuture(...)` in an anonymous

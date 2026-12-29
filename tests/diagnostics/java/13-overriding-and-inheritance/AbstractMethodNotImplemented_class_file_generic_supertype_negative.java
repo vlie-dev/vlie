@@ -1,6 +1,6 @@
 //! tests: J13008 class-file-generic-supertype-implementation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=00967df38ec20ffe
+//! verdict: javac 27.0.1.1 accept h=00967df38ec20ffe
 import java.util.Spliterator;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;

@@ -1,6 +1,6 @@
 //! tests: J11006 zero-parameter-lambda-result-rules-out-an-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f75f32476520445e
+//! verdict: javac 27.0.1.1 accept h=f75f32476520445e
 import java.util.Arrays;
 import java.util.function.Supplier;
 

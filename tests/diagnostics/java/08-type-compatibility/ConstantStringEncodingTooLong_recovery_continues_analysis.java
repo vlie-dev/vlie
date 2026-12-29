@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=e1403ba158578199 compiler.err.limit.string.overflow@11:12
+//! verdict: javac 27.0.1.1 reject h=e1403ba158578199 compiler.err.limit.string.overflow@11:12
 class ConstantStringEncodingTooLongRecovery {
     static final String W16 = "\u0800\u0800\u0800\u0800\u0800\u0800\u0800\u0800"
         + "\u0800\u0800\u0800\u0800\u0800\u0800\u0800\u0800";

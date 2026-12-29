@@ -1,6 +1,6 @@
 ## Source
 //! tests: J10003 raw-type-meets-bound-unchecked
-//! verdict: javac 25.0.5 reject h=fe2f515ff1d32bc5 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@28:16
+//! verdict: javac 27.0.1.1 reject h=fe2f515ff1d32bc5 compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@28:16
 // A raw type meets a parameterized bound of its own type variable only by an
 // unchecked conversion, since its supertypes are erased, and inference
 // allows that conversion: `list(Property.class)` infers the raw `Property`

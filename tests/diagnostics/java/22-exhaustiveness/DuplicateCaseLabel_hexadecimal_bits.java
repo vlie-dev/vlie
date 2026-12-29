@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=98637bdbc645681d compiler.err.duplicate.case.label@7:13
+//! verdict: javac 27.0.1.1 reject h=98637bdbc645681d compiler.err.duplicate.case.label@7:13
 class Bits {
     static int classify(int value) {
         switch (value) {

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08040 local-variable-value
 //! tests: J08040 nested-class-field-value
-//! verdict: javac 25.0.5 reject h=e1189b2ca9a62d19 compiler.err.limit.string@19:24 compiler.err.limit.string@24:24
+//! verdict: javac 27.0.1.1 reject h=e1189b2ca9a62d19 compiler.err.limit.string@19:24 compiler.err.limit.string@24:24
 class Local {
     static final String A0 = "0123456789";
     static final String A1 = A0 + A0;

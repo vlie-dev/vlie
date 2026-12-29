@@ -1,7 +1,7 @@
 //! tests: J06010 same-package-simple-name
 //! tests: J06010 declaration-before-body
 //! tests: J06010 once-per-file
-//! verdict: javac 25.0.5 reject h=434c52e08a5345bb compiler.err.cant.access(compiler.misc.bad.source.file.header,-)@17:5
+//! verdict: javac 27.0.1.1 reject h=434c52e08a5345bb compiler.err.cant.access(compiler.misc.bad.source.file.header,-)@17:5
 // ===== file: sourcepath/p/A.java =====
 package q;
 

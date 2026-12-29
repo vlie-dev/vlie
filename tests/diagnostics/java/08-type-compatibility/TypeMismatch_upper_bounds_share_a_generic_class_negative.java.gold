@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 upper-bounds-share-a-generic-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1001a70c713e4a47
+//! verdict: javac 27.0.1.1 accept h=1001a70c713e4a47
 // `R <: List<String>` from the target and `R <: Collection<V>` from `R`'s
 // declared bound share `Collection`, so `V = String` (JLS 18.3.1), and the
 // nested `newList()` that joins the inference is an `ArrayList<String>`, as

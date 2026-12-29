@@ -1,7 +1,7 @@
 ## Source
 //! from: apache/lucene@141dd7d5 core.tests/TestRuntimeDependenciesSane.java
 //! tests: J06007 type-in-unrelated-module
-//! verdict: javac 25.0.5 reject h=522355e9b5bfc576 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@18:30
+//! verdict: javac 27.0.1.1 reject h=522355e9b5bfc576 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@18:30
 // ===== file: hidden/index/Removed.java =====
 // MODULE: :hidden ->
 package index;

@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 reject h=5d0d85514560550a compiler.err.abstract.cant.be.accessed.directly(-,kindname.method)@19:62
+//! verdict: javac 27.0.1.1 reject h=5d0d85514560550a compiler.err.abstract.cant.be.accessed.directly(-,kindname.method)@19:62
 class Use {
     void use() {
         class Base<T> {

@@ -1,6 +1,6 @@
 //! tests: J04004 annotation-interface-member-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=302127b95c41b811
+//! verdict: javac 27.0.1.1 accept h=302127b95c41b811
 // ===== file: Ann.java =====
 package a;
 public @interface Ann {

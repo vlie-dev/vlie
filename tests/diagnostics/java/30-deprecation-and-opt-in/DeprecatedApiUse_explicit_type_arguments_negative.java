@@ -1,7 +1,7 @@
 //! tests: J30002 explicit-type-arguments-select-another-overload
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=f511b4e506f66909
+//! verdict: javac 27.0.1.1 accept h=f511b4e506f66909
 // ===== file: p/Matchers.java =====
 package p;
 

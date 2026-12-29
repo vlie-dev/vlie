@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=f71270383a32aaa1 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.mref,-)@15:41
+//! verdict: javac 27.0.1.1 reject h=f71270383a32aaa1 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.mref,-)@15:41
 import java.util.function.Function;
 
 interface Sym {}

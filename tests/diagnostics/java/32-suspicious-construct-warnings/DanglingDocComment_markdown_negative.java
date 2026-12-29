@@ -1,7 +1,7 @@
 //! tests: J32005 markdown-comment-attached
 //! expect: none
 //! xlint: dangling-doc-comments
-//! verdict: javac 25.0.5 accept h=3ec41de5d86eba95
+//! verdict: javac 27.0.1.1 accept h=3ec41de5d86eba95
 // ===== file: Docs.java =====
 /// The first line, which a Unix shell would read as a shebang.
 package docs;

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=5a20a55f823dbad8 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@13:17 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:15
+//! verdict: javac 27.0.1.1 reject h=5a20a55f823dbad8 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@13:17 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@15:15
 class References {
     interface Sink<X> {
         void accept(X x);

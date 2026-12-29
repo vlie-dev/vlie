@@ -1,6 +1,6 @@
 //! tests: J08001 class-file-generic-call-takes-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d8e189931b4d6110
+//! verdict: javac 27.0.1.1 accept h=d8e189931b4d6110
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collector;

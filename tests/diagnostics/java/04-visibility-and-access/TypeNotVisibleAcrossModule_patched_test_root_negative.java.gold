@@ -1,7 +1,8 @@
 ## Source
+//! release: 25
 //! tests: J04002 one-module-in-two-roots
 //! expect: none
-//! verdict: javac 25.0.5 reject h=7f6813f9156a83a5 compiler.err.cant.access(compiler.misc.cant.resolve.modules,-)@0:0 compiler.err.module.name.mismatch@5:1 compiler.err.module.name.mismatch@5:8 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@7:30 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@9:25 compiler.err.duplicate.module@11:1 compiler.err.module.name.mismatch@11:8 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@14:11
+//! verdict: javac 25.0.5 reject h=254ea81c913f1749 compiler.err.cant.access(compiler.misc.cant.resolve.modules,-)@0:0 compiler.err.module.name.mismatch@6:1 compiler.err.module.name.mismatch@6:8 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@8:30 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.does.not.read,-)@10:25 compiler.err.duplicate.module@12:1 compiler.err.module.name.mismatch@12:8 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@15:11
 // ===== file: main/module-info.java =====
 module m { exports pkg.api; }
 // ===== file: main/pkg/internal/Internal.java =====

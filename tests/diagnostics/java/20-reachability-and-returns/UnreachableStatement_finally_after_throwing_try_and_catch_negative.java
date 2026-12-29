@@ -1,6 +1,6 @@
 //! tests: J20001 finally-after-throwing-try-and-catch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4eec7fa56f2a2245
+//! verdict: javac 27.0.1.1 accept h=4eec7fa56f2a2245
 import java.io.Closeable;
 import java.io.IOException;
 

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11002 class-file-consecutive-array-parameters
 //! expect: none
-//! verdict: javac 25.0.5 accept h=51f1c30b5959ff0b
+//! verdict: javac 27.0.1.1 accept h=51f1c30b5959ff0b
 // A class-file method whose generic signature holds an array parameter and
 // then a varargs one, as jakarta.validation's
 // `validateConstructorParameters(Constructor<? extends T>, Object[],

@@ -4,7 +4,7 @@
 //! tests: J23001 unchecked-throw
 //! tests: J23001 precise-rethrow
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6e8d647171efee7b
+//! verdict: javac 27.0.1.1 accept h=6e8d647171efee7b
 class Ex extends java.lang.Exception {}
 class MyRE extends java.lang.RuntimeException {}
 class A {

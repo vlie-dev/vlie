@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=55b524850fdf2271
+//! verdict: javac 27.0.1.1 accept h=55b524850fdf2271
 package test;
 
 record Point(int x, int y) {

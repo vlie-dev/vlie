@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=311a414ef91afdce compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@13:9
+//! verdict: javac 27.0.1.1 reject h=311a414ef91afdce compiler.err.cant.apply.symbol(compiler.misc.incompatible.bounds,kindname.method)@13:9
 import java.util.List;
 
 // `m("s", li)` for `<T, U extends T> m(U, List<T>)`: the list makes `T`

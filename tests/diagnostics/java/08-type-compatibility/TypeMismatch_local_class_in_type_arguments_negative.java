@@ -1,6 +1,6 @@
 //! tests: J08001 local-class-in-type-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b762556429000142
+//! verdict: javac 27.0.1.1 accept h=b762556429000142
 abstract class Token<T> {
     boolean isSubtypeOf(Token<?> other) {
         return true;

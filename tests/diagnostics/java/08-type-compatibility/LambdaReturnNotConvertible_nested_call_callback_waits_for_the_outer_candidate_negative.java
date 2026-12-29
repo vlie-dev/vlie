@@ -1,6 +1,6 @@
 //! tests: J08009 nested-call-callback-waits-for-the-outer-candidate
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2b9778f5eb59669c
+//! verdict: javac 27.0.1.1 accept h=2b9778f5eb59669c
 // `comparingInt(i -> i)` is a generic call holding an implicitly typed lambda,
 // passed to an overloaded method. Its `T` is inferred with each candidate's
 // parameter, `Comparator<? super Character>`, so the lambda's parameter is a

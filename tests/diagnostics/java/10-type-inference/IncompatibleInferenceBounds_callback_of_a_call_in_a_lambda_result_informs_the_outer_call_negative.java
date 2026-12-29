@@ -1,6 +1,6 @@
 //! tests: J10002 callback-of-a-call-in-a-lambda-result-informs-the-outer-call
 //! expect: none
-//! verdict: javac 25.0.5 accept h=94c1dc2081a8937e
+//! verdict: javac 27.0.1.1 accept h=94c1dc2081a8937e
 // `make(i -> s + i)` is the first callback's result, and its own callback
 // waits in the outer invocation's context: it is attributed in the same
 // order as the outer callbacks, so its `String` reaches `T` through `U`

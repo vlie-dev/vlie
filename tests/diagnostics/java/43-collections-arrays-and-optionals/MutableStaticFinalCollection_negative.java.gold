@@ -2,7 +2,7 @@
 //! tests: J43006 mutated-or-immutable
 //! expect: none
 //! enable: J43006
-//! verdict: javac 25.0.5 accept h=5f2b60da98b44892
+//! verdict: javac 27.0.1.1 accept h=5f2b60da98b44892
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;

@@ -1,6 +1,6 @@
 //! tests: J11002 throwing-switch-lambda
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b3992b7b1c9a803d
+//! verdict: javac 27.0.1.1 accept h=b3992b7b1c9a803d
 import java.util.function.Function;
 import java.util.function.Supplier;
 

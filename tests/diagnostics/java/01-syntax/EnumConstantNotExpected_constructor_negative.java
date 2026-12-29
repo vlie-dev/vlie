@@ -1,6 +1,6 @@
 //! tests: J01100 constructor-after-semicolon
 //! expect: none
-//! verdict: javac 25.0.5 accept h=699f9ed82b8c7d0e
+//! verdict: javac 27.0.1.1 accept h=699f9ed82b8c7d0e
 // After the `;` that ends the constants, the enum's own name followed by `(`
 // starts a constructor, not a constant.
 enum Sizes {

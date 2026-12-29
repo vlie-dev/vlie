@@ -1,6 +1,6 @@
 ## Source
 //! tests: J04002 member-through-class-of-unexported-package-in-field-initializer
-//! verdict: javac 25.0.5 reject h=9b421cc5e26b4e82 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@31:33 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@33:41
+//! verdict: javac 27.0.1.1 reject h=9b421cc5e26b4e82 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@31:33 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported,-)@33:41
 // ===== file: apib/module-info.java =====
 module apib {
     exports api2;

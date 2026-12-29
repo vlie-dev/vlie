@@ -1,7 +1,7 @@
 ## Source
 //! tests: J07001 inherited-inner-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1e214dd0460b09da
+//! verdict: javac 27.0.1.1 accept h=1e214dd0460b09da
 abstract class Writer<S> {
     protected abstract Unresolved create();
 

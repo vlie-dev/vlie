@@ -1,6 +1,6 @@
 //! tests: J08022 intersection-of-one-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=930099522d582b27
+//! verdict: javac 27.0.1.1 accept h=930099522d582b27
 // The abstract methods of an intersection's components are one method of the
 // notional interface that extends them all when they have one name and
 // override-equivalent signatures, so `E & D`, each with a `void test()`, and

@@ -1,6 +1,6 @@
 //! tests: J06007 local-class-from-inner-class-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d5ae8dee4c63a7ae
+//! verdict: javac 27.0.1.1 accept h=d5ae8dee4c63a7ae
 import java.util.function.Supplier;
 
 class Factory {

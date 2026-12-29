@@ -1,6 +1,6 @@
 //! tests: J19007 group-ends-in-loop-that-completes
 //! xlint: fallthrough
-//! verdict: javac 25.0.5 accept h=40ba0425986bbdfa compiler.warn.possible.fall-through.into.case@13:13 compiler.warn.possible.fall-through.into.case@18:13 compiler.warn.possible.fall-through.into.case@23:13 compiler.warn.possible.fall-through.into.case@28:13 compiler.warn.possible.fall-through.into.case@36:13 compiler.warn.possible.fall-through.into.case@44:13
+//! verdict: javac 27.0.1.1 accept h=40ba0425986bbdfa compiler.warn.possible.fall-through.into.case@13:13 compiler.warn.possible.fall-through.into.case@18:13 compiler.warn.possible.fall-through.into.case@23:13 compiler.warn.possible.fall-through.into.case@28:13 compiler.warn.possible.fall-through.into.case@36:13 compiler.warn.possible.fall-through.into.case@44:13
 class Loops {
     static final boolean RUNNING = true;
 

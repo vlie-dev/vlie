@@ -1,6 +1,6 @@
 //! tests: J08014 foreach-over-an-array-or-iterable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c4042662bd5abe6e
+//! verdict: javac 27.0.1.1 accept h=c4042662bd5abe6e
 import java.util.List;
 import java.util.Map;
 

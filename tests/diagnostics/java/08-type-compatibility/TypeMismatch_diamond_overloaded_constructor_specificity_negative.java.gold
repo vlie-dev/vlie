@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: J08001 diamond-infers-from-selected-constructor
-//! verdict: javac 25.0.5 accept h=de393fe03b49dbd8
+//! verdict: javac 27.0.1.1 accept h=de393fe03b49dbd8
 // Near miss: under JLS 15.9.3 and 18.5.4, each constructor of a generic class
 // instantiated with `<>` is treated as an independent synthetic generic method
 // with its own type parameters, so a more specific constructor declared later

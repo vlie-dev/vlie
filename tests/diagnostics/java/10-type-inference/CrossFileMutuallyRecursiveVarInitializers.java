@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=0883ff1340dbdb30 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:20
+//! verdict: javac 27.0.1.1 reject h=0883ff1340dbdb30 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:20
 // ===== file: A.java =====
 class A {
     int a(int n) {

@@ -1,6 +1,6 @@
 //! tests: J08001 anonymous-supertype-names-the-shadowing-type-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b5f2d0cf2b3ad950
+//! verdict: javac 27.0.1.1 accept h=b5f2d0cf2b3ad950
 abstract class Iter<T> {
     abstract T next();
 

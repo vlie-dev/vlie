@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=788b57f55c425076
+//! verdict: javac 27.0.1.1 accept h=788b57f55c425076
 import java.util.List;
 
 class Probe {

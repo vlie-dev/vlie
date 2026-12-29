@@ -1,5 +1,5 @@
 //! tests: J06005 var-of-a-recursive-capture
-//! verdict: javac 25.0.5 reject h=7b9f5693c417653c compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@29:16 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@30:23
+//! verdict: javac 27.0.1.1 reject h=7b9f5693c417653c compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@29:16 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@30:23
 // A `var` initialized with a capture of `Builder<?>` declares the capture's
 // upward projection, `Builder<?>`: the capture's own bound names it, and that
 // cycle projects to `?` (JLS 4.10.5). So the variable has `Builder`'s members

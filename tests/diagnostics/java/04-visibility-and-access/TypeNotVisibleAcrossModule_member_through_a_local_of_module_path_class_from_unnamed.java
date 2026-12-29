@@ -1,6 +1,6 @@
 //! options: --add-modules lib
 //! tests: J04002 member-through-a-local-of-a-module-path-signature-from-unnamed
-//! verdict: javac 25.0.5 reject h=bd45e06c2db57662 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported.to.module.from.unnamed,-)@34:10
+//! verdict: javac 27.0.1.1 reject h=bd45e06c2db57662 compiler.err.not.def.access.class.intf.cant.access.reason(compiler.misc.not.def.access.not.exported.to.module.from.unnamed,-)@34:10
 // ===== file: modulepath/hid/module-info.java =====
 module hid {
     exports hid.internal to lib;

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=9fb576936d542903 compiler.err.annotation.value.must.be.class.literal@5:11 compiler.err.annotation.value.must.be.class.literal@8:11
+//! verdict: javac 27.0.1.1 reject h=9fb576936d542903 compiler.err.annotation.value.must.be.class.literal@5:11 compiler.err.annotation.value.must.be.class.literal@8:11
 @interface Kind { Class<?> value(); }
 class Holder {
     static final Class<?> TYPE = Object.class;

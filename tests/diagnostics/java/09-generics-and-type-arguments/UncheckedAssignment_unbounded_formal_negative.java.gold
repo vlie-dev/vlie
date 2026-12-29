@@ -2,7 +2,7 @@
 //! tests: J09011 unbounded-formal-or-target
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=7642a6f65a415a72
+//! verdict: javac 27.0.1.1 accept h=7642a6f65a415a72
 import java.util.List;
 import java.util.function.Function;
 

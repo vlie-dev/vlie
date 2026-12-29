@@ -1,6 +1,6 @@
 //! tests: J10001 constructor-names-member-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=951962f7aeb500ca
+//! verdict: javac 27.0.1.1 accept h=951962f7aeb500ca
 class Outer<K, V> {
     interface Weigher<K, V> {}
 

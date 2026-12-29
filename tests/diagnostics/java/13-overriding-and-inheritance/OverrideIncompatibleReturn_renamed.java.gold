@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=0a54cb2b1b76ef35 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@7:16
+//! verdict: javac 27.0.1.1 reject h=0a54cb2b1b76ef35 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@7:16
 class Base {
     <T> T id(T t) { return t; }
     <T extends Comparable<T>> T copy(T t) { return t; }

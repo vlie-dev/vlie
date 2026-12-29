@@ -176,6 +176,10 @@ Compiler rule (`SPC-1000`). Across the 64 descriptors:
 - **Project model notice (1, `Information`, not configurable,
   `Counterpart::VlieOnly`):** `J33063`.
 
+In the condition tables below, the verdict column is the recorded
+verdict of the javac each fixture's release pins: javac 27.0.1.1, or
+javac 25.0.5 for a fixture at `//! release: 25`.
+
 ### J33001 UnsupportedEncoding
 
 A build module whose javac arguments pass `-encoding` with a name that
@@ -187,7 +191,7 @@ reference JDK (case-insensitively, matching `Charset.forName`) reports
 ref: `compiler.err.unsupported.encoding`. Message:
 `"The compiler option '-encoding {0}' names a character set the Java platform doesn't support, so javac reads no source file of this module. Name a supported encoding, such as UTF-8."`
 
-| Condition                       | Fixture                                   | javac 25        |
+| Condition                       | Fixture                                   | verdict         |
 | ------------------------------- | ----------------------------------------- | --------------- |
 | unknown-encoding-name           | `UnsupportedEncoding.java`                | reports the key |
 | an-alias-of-a-supported-charset | `UnsupportedEncoding_alias_negative.java` | accepts         |
@@ -210,7 +214,7 @@ raises no `J33002` (`SPC-0250`). Level: Error. javac ref:
 `compiler.err.warnings.and.werror`. Message:
 `"This module's compilation reports warnings, and '-Werror' makes javac fail on them. Fix the warnings, or drop '-Werror'."`
 
-| Condition                                 | Fixture                                                  | javac 25        |
+| Condition                                 | Fixture                                                  | verdict         |
 | ----------------------------------------- | -------------------------------------------------------- | --------------- |
 | a-lint-warning-and-no-error               | `WarningsWithWerror.java`                                | reports the key |
 | a-warning-on-by-default                   | `WarningsWithWerror_default_warning.java`                | reports the key |
@@ -230,7 +234,7 @@ at source levels up to 8. Level: Error. javac ref:
 `compiler.err.no.java.lang`. Message:
 `"The boot class path of this module names no entry, so javac finds no package 'java.lang'. Give it the platform's classes, or drop the boot class path option."`
 
-| Condition                          | Fixture                             | javac 25        |
+| Condition                          | Fixture                             | verdict         |
 | ---------------------------------- | ----------------------------------- | --------------- |
 | empty-boot-class-path              | `NoJavaLang.java`                   | reports the key |
 | source-8-without-a-boot-class-path | `NoJavaLang_source_8_negative.java` | accepts         |
@@ -244,7 +248,7 @@ or project-model placement, read from `ModulePlacements`) reports
 `compiler.err.too.many.patched.modules`. Message:
 `"This module's compilation holds files patched into several modules, {0}, and without a module source path javac compiles one module. Compile each patched module apart, or use a module source path."`
 
-| Condition                    | Fixture                                          | javac 25        |
+| Condition                    | Fixture                                          | verdict         |
 | ---------------------------- | ------------------------------------------------ | --------------- |
 | files-of-two-patched-modules | `TooManyPatchedModules.java`                     | reports the key |
 | files-of-one-patched-module  | `TooManyPatchedModules_one_module_negative.java` | accepts         |
@@ -264,7 +268,7 @@ five codes are `Warning` diagnostics in javac's `options` lint category
 the compilation's workspace folder configuration (`SPC-0250`,
 `SPC-0266`).
 
-- **Level 8 (`Source.MIN` / `Target.MIN` in javac 25):** Reports
+- **Level 8 (`Source.MIN` / `Target.MIN` in javac 27):** Reports
   `J33005 ObsoleteSourceLevel`, `J33006 ObsoleteTargetLevel`, and
   `J33007 ObsoleteLevelSuppression`, whether set via `-source 8` or
   `--release 8` (REQ-6906, REQ-6907, REQ-6908). javac refs:
@@ -287,13 +291,13 @@ the compilation's workspace folder configuration (`SPC-0250`,
   `J33009`. A module whose compilations all target Java 9 or newer
   against a build toolchain JDK other than the workspace JDK
   (`REQ-9985`) uses that JDK as `--system` (matching how the conformance
-  oracle runs javac 25 for such builds, `REQ-7063`) and also never fires
+  oracle runs javac 27 for such builds, `REQ-7063`) and also never fires
   `J33009` (REQ-5710; covered by bootstrap test
   `a_toolchain_platform_is_the_modules_system`). javac ref:
   `compiler.warn.source.no.system.modules.path`. Message:
   `"Source level {0} without '--release' compiles against this JDK's modules, not those of Java {0}, so the code may call an API the older release lacks. Use '--release {0}'."`
 
-| Code     | Condition                 | Fixture                                                    | javac 25         |
+| Code     | Condition                 | Fixture                                                    | verdict          |
 | -------- | ------------------------- | ---------------------------------------------------------- | ---------------- |
 | `J33005` | source-8-without-release  | `ObsoleteSourceLevel.java`                                 | reports the key  |
 | `J33006` | source-8-without-release  | `ObsoleteSourceLevel.java`                                 | reports the key  |
@@ -308,7 +312,7 @@ the compilation's workspace folder configuration (`SPC-0250`,
 | `J33007` | options-lint-turned-off   | `ObsoleteSourceLevel_options_lint_off_negative.java`       | accepts silently |
 | `J33009` | source-17-without-release | `SourceLevelWithoutSystemModules.java`                     | reports the key  |
 | `J33009` | release-17                | `SourceLevelWithoutSystemModules_release_17_negative.java` | accepts silently |
-| `J33009` | source-25-without-release | `SourceLevelWithoutSystemModules_source_25_negative.java`  | accepts silently |
+| `J33009` | source-27-without-release | `SourceLevelWithoutSystemModules_source_27_negative.java`  | accepts silently |
 
 Every other fixture compiled at level 8 lists these three or four codes
 in its `//! compilation:` header to match javac's recorded verdict.
@@ -361,10 +365,10 @@ places no files and emits no `J25046`).
   compiler's own floor. `J33054` takes precedence for a conflicting
   target. Each message names that minimum as the compilation's own
   javac's, so groups compiled by different JDKs report different
-  minimums. The gold harness compiles every fixture with javac 25.0.5,
-  which can't state an older compiler, so `crates/vlied/src/lib.rs`
-  verifies the legacy rule on project models reduced from joda-time,
-  cglib, and reactive-streams-jvm.
+  minimums. The gold harness compiles each fixture with javac 27.0.1.1
+  or an older release pin, which can't state an older compiler, so
+  `crates/vlied/src/lib.rs` verifies the legacy rule on project models
+  reduced from joda-time, cglib, and reactive-streams-jvm.
 - **Per-compilation deduplication:** A build module is any module with
   entries in `CompilerOptions::by_module` or `by_compilation`, which
   bootstrap gives every module of a project model; each check reads the
@@ -423,7 +427,7 @@ scanning. Manifest `Class-Path` traversal reports and skips entries
 outside the workspace and mapped library grants. The remaining admitted
 entries participate in the path-element diagnostics.
 
-| Code     | Condition                                        | Fixture                                                                 | javac 25              |
+| Code     | Condition                                        | Fixture                                                                 | verdict               |
 | -------- | ------------------------------------------------ | ----------------------------------------------------------------------- | --------------------- |
 | `J33010` | module-source-path-with-a-misplaced-star         | `IllegalArgumentForOption.java`                                         | reports the key       |
 | `J33010` | module-source-path-with-mismatched-braces        | `IllegalArgumentForOption_mismatched_braces.java`                       | reports the key       |
@@ -576,7 +580,7 @@ and processor; all other cases and `J33043` come from the capture
 | `J33042` | ProcessorUnmatchedOptions             | Warning | `always`     | an `-A` option is supported by no processor (where all options are decidable from class files); else captured                                                                                                               | `compiler.warn.proc.unmatched.processor.options`           | REQ-6943, REQ-6938 |
 | `J33043` | ProcessorAnnotationsWithoutProcessors | Warning | `processing` | captured from the build's javac                                                                                                                                                                                             | `compiler.warn.proc.annotations.without.processors`        | REQ-6938           |
 
-| Code     | Condition                                                 | Fixture                                                       | javac 25         |
+| Code     | Condition                                                 | Fixture                                                       | verdict          |
 | -------- | --------------------------------------------------------- | ------------------------------------------------------------- | ---------------- |
 | `J33036` | named-processor-is-no-processor                           | `ProcessorWrongType.java`                                     | reports the key  |
 | `J33037` | package-private-processor                                 | `ProcessorCantInstantiate.java`                               | reports the key  |
@@ -644,7 +648,7 @@ adding `-d` would duplicate compiled workspace source classes.
 | `J33046` | ProcPackageDoesNotExist         | Warning | `always` | under `-XDprocess.packages`, a name operand names neither a class nor a package          | `compiler.warn.proc.package.does.not.exist`                     | REQ-6946    |
 | `J33047` | GeneratedClassFileUnreadable    | Error   | —        | a processor-generated class file fails stub-reader validation matching javac's rejection | `compiler.err.cant.access(bad.class.file.header)`               | REQ-6947    |
 
-| Code     | Condition                                  | Fixture                                          | javac 25         |
+| Code     | Condition                                  | Fixture                                          | verdict          |
 | -------- | ------------------------------------------ | ------------------------------------------------ | ---------------- |
 | `J33044` | class-name-operand-without-processing      | `ProcClassNamesWithoutProcessing.java`           | reports the key  |
 | `J33044` | class-name-operand-under-proc-none         | `ProcClassNamesWithoutProcessing_proc_none.java` | reports the key  |
@@ -766,7 +770,7 @@ once in binary-name order.
   `compiler.warn.unknown.enum.constant.reason`,
   `compiler.warn.unknown.enum.constant`.
 
-| Code     | Condition                                                          | Fixture                                                                                                                          | javac 25         |
+| Code     | Condition                                                          | Fixture                                                                                                                          | verdict          |
 | -------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
 | `J33056` | enum-class-of-an-annotation-value-not-found                        | `UnknownEnumConstantReason.java`                                                                                                 | reports the key  |
 | `J33056` | enum-constant-found                                                | `UnknownEnumConstantReason_enum_found_negative.java`                                                                             | accepts silently |
@@ -837,7 +841,7 @@ Lint: `always` (on by default). javac ref:
 `compiler.warn.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
 
-| Code     | Condition                             | Fixture                                                                                                 | javac 25         |
+| Code     | Condition                             | Fixture                                                                                                 | verdict          |
 | -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------- |
 | `J33059` | lombok-flag-usage-error               | `ExtensionError_lombok_flag_usage.java`                                                                 | reports an error |
 | `J33060` | lombok-accessors-prefix-mismatch      | `ExtensionWarning_lombok_prefix_mismatch.java`                                                          | warns            |

@@ -1,6 +1,6 @@
 //! tests: J11003 anonymous-class-constructor-applies
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b16703c80b4f731e
+//! verdict: javac 27.0.1.1 accept h=b16703c80b4f731e
 // ===== file: lib/Base.java =====
 package lib;
 

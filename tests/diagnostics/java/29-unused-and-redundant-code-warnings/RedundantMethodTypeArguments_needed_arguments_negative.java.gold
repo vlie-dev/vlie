@@ -2,7 +2,7 @@
 //! tests: J29006 needed-arguments
 //! expect: none
 //! xlint: -XDfind=method
-//! verdict: javac 25.0.5 accept h=22405e1bab6b0092
+//! verdict: javac 27.0.1.1 accept h=22405e1bab6b0092
 import java.util.Collections;
 
 class Calls {

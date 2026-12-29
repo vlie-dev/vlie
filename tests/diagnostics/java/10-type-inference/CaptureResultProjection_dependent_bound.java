@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8ebbc2d372fe4d38
+//! verdict: javac 27.0.1.1 accept h=8ebbc2d372fe4d38
 import java.util.*;
 import java.util.function.*;
 

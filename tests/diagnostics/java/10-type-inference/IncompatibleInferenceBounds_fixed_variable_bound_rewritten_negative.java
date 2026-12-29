@@ -1,6 +1,6 @@
 //! tests: J10002 fixed-variable-bound-rewritten
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9539eabc8568f034
+//! verdict: javac 27.0.1.1 accept h=9539eabc8568f034
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;

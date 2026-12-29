@@ -1943,7 +1943,7 @@ instance fields as a constructor that runs the instance initializers and
 then assigns exactly those fields, with each resulting J21001 or J21002
 reported at the annotation the plugin names as the constructor's origin.
 
-javac with Lombok 1.18.46 rejects
+javac with Lombok 1.18.48 rejects
 `@NoArgsConstructor class A { private final int a; }` with
 `var.might.not.have.been.initialized` at the annotation, accepts it with
 `force = true`, and rejects

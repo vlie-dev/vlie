@@ -1,6 +1,6 @@
 //! tests: J08009 lambda-argument-meets-its-candidate
 //! expect: none
-//! verdict: javac 25.0.5 accept h=849ede6796f444d5
+//! verdict: javac 27.0.1.1 accept h=849ede6796f444d5
 import java.util.concurrent.ExecutorService;
 import java.util.function.Consumer;
 

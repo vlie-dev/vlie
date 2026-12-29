@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06004 pattern-in-scope-of-if-branches
 //! expect: none
-//! verdict: javac 25.0.5 accept h=000e5ad1039bff5a
+//! verdict: javac 27.0.1.1 accept h=000e5ad1039bff5a
 // JLS 6.3.2.2: the then branch sees the condition's when-true bindings and
 // the else branch its when-false bindings.
 class C {

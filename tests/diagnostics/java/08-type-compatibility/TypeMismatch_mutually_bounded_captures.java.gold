@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=052c2aaa481e514f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:17
+//! verdict: javac 27.0.1.1 reject h=052c2aaa481e514f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:17
 // Mutually bounded wildcards share one capture number per `(owner, index, site)`
 // even when pass-1 and finalized capture forms both appear in one diagnostic.
 import java.util.function.BiConsumer;

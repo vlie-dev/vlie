@@ -1,7 +1,7 @@
 //! from: reactor-core/AutomaticContextPropagationTest.java
 //! tests: J11006 captured-void-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ba7f7e9b601568d2
+//! verdict: javac 27.0.1.1 accept h=ba7f7e9b601568d2
 import java.util.concurrent.ExecutorService;
 import java.util.function.Function;
 

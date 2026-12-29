@@ -1,7 +1,7 @@
 ## Source
 //! tests: J21001 lambda-states
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4f53250f9df567a9
+//! verdict: javac 27.0.1.1 accept h=4f53250f9df567a9
 class N {
     void use(int i) {}
 

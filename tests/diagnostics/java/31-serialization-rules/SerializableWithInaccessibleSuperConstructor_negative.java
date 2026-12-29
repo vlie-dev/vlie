@@ -1,7 +1,7 @@
 //! tests: J31013 accessible-super-no-arg-constructor
 //! expect: none
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=c2264f5560873912
+//! verdict: javac 27.0.1.1 accept h=c2264f5560873912
 import java.io.*;
 class Base {
     protected Base() { }

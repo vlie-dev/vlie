@@ -1,7 +1,7 @@
 //! tests: J09012 nested-arguments-imply-target
 //! xlint: unchecked
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c88161cc61436c63
+//! verdict: javac 27.0.1.1 accept h=c88161cc61436c63
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
