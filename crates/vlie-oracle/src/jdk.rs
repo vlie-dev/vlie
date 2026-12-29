@@ -11,7 +11,7 @@
 //! SHA-256 the API publishes, and reused from there (REQ-9795), so the
 //! repository holds no JDK (REQ-9793).
 
-use std::io::Read;
+use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::{env, fs};
@@ -269,13 +269,7 @@ fn download(version: &str) -> Result<PathBuf> {
         fs::remove_dir_all(&staging).with_context(|| format!("removing {}", staging.display()))?;
     }
     fs::create_dir_all(&staging).with_context(|| format!("creating {}", staging.display()))?;
-    if package.name.ends_with(".tar.gz") {
-        tar::Archive::new(flate2::read::GzDecoder::new(archive.as_slice()))
-            .unpack(&staging)
-            .with_context(|| format!("unpacking {}", package.name))?;
-    } else {
-        bail!("unpacking {} is not supported here", package.name);
-    }
+    unpack(&package.name, &archive, &staging)?;
     let home =
         find_home(&staging).with_context(|| format!("{} holds no bin/javac", package.name))?;
     let relative = home
@@ -297,6 +291,24 @@ fn download(version: &str) -> Result<PathBuf> {
             target.display(),
             found.unwrap_or_else(|| "nothing".into())
         ),
+    }
+}
+
+/// Unpack the archive called `name`, whose content is `bytes`, into
+/// `staging`. Adoptium publishes a `.zip` for Windows and a `.tar.gz` for
+/// the other systems.
+fn unpack(name: &str, bytes: &[u8], staging: &Path) -> Result<()> {
+    let context = || format!("unpacking {name}");
+    if name.ends_with(".tar.gz") {
+        tar::Archive::new(flate2::read::GzDecoder::new(bytes))
+            .unpack(staging)
+            .with_context(context)
+    } else if name.ends_with(".zip") {
+        zip::ZipArchive::new(Cursor::new(bytes))
+            .and_then(|mut archive| archive.extract(staging))
+            .with_context(context)
+    } else {
+        bail!("{name} is neither a .tar.gz nor a .zip archive")
     }
 }
 
@@ -397,6 +409,31 @@ mod tests {
     fn a_zip_archive_unpacks_into_a_jdk_home() {
         let staging = tempfile::tempdir().unwrap();
         unpack("jdk-x.zip", JDK_ZIP, staging.path()).unwrap();
+
+        let home = find_home(staging.path()).unwrap();
+        assert_eq!(home, staging.path().join("jdk-x"));
+        assert_eq!(fs::read(javac(&home)).unwrap(), b"javac");
+    }
+
+    #[test]
+    fn a_tar_gz_archive_unpacks_into_a_jdk_home() {
+        let gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        let mut builder = tar::Builder::new(gzip);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(5);
+        header.set_mode(0o755);
+        let entry = if cfg!(windows) {
+            "jdk-x/bin/javac.exe"
+        } else {
+            "jdk-x/bin/javac"
+        };
+        builder
+            .append_data(&mut header, entry, b"javac".as_slice())
+            .unwrap();
+        let archive = builder.into_inner().unwrap().finish().unwrap();
+
+        let staging = tempfile::tempdir().unwrap();
+        unpack("jdk-x.tar.gz", &archive, staging.path()).unwrap();
 
         let home = find_home(staging.path()).unwrap();
         assert_eq!(home, staging.path().join("jdk-x"));

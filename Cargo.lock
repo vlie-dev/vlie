@@ -4902,6 +4902,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-stubs",
  "walkdir",
+ "zip",
 ]
 
 [[package]]
