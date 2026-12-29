@@ -157,9 +157,23 @@ there under `-Xlint:missing-explicit-ctor` (JLS 8.8.9).
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_array.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_class_creation.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_class_qualified_super.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_field_initializer.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_initializer_block.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_invoked_lambda.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_long_loop_propagation.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_overloaded_dispatch.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_qualified_new.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_returned_this.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_super_call.java,
+  tests/diagnostics/java/24-initialization-and-construction/PossibleThisEscape_switch_and_throw.java]
 
 When a public or protected constructor, or the implicit default
 constructor, of a class that is not final, sealed, an enum or a record,

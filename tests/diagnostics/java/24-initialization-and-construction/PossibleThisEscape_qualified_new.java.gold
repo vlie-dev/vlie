@@ -1,0 +1,41 @@
+## Source
+//! tests: J24011 qualified-class-creation
+//! xlint: this-escape
+//! verdict: javac 25.0.5 accept h=71fa6f9e87079350 compiler.warn.possible.this.escape@15:27 compiler.warn.possible.this.escape@24:27
+// ===== file: p/Registry.java =====
+package p;
+
+public class Registry {
+    public static void add(Object o) {}
+}
+// ===== file: p/QualifiedNew.java =====
+package p;
+
+public class QualifiedNew {
+    public QualifiedNew() {
+        Registry.add(this.new PrivateInner());
+        //~^ J24011 qualified-class-creation
+    }
+
+    public QualifiedNew(int n) {
+        Registry.add(new PrivateInner());
+    }
+
+    public QualifiedNew(long n) {
+        Registry.add(this.new PublicInner());
+        //~^ J24011 qualified-class-creation
+    }
+
+    private class PrivateInner {
+        PrivateInner() {}
+    }
+
+    public class PublicInner {
+        public PublicInner() {}
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  15:22..15:45  "this.new PrivateInner()"
+J24011    PossibleThisEscape                   This can hand 'this' to code a subclass supplies before the subclass is initialized. During construction call only private, static or final methods, and pass 'this' out once it is done.  24:22..24:44  "this.new PublicInner()"
