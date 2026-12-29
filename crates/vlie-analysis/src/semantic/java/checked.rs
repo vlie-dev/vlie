@@ -95,10 +95,10 @@ fn class_decl_name(node: &SyntaxNode) -> Option<SmolStr> {
     class_name_node(node).and_then(|n| last_ident(&n))
 }
 
-/// The class's own `TypeId`: a local class's from the body that declares it,
-/// a top-level or member class's from its package and the names of the
-/// classes that nest it, and any other class's resolved from its declared
-/// name.
+/// The class's own `TypeId`: a local class's or its member class's from
+/// the body that declares it, a top-level or member class's from its
+/// package and the names of the classes that nest it, and any other
+/// class's resolved from its declared name.
 ///
 /// A class's own simple name doesn't name it inside its body when the class
 /// inherits a member type of that name (JLS 6.4.1, 8.5): byte-buddy's
@@ -136,7 +136,7 @@ pub(super) fn class_self_tid<'db>(
             fqn,
         ));
     }
-    cx.resolve_type_ref_at(node, &named_ref(&name))
+    local_class_tid(cx, node).or_else(|| cx.resolve_type_ref_at(node, &named_ref(&name)))
 }
 
 /// Whether a type declaration is a top-level class or a member of one
@@ -175,8 +175,8 @@ fn is_local_class(node: &SyntaxNode) -> bool {
         .is_some_and(|a| a.kind() == SyntaxKind::BLOCK)
 }
 
-/// The `TypeId` of the local class `node` declares, found in the body of the
-/// function or field initializer whose lowering recorded it.
+/// The `TypeId` of the local class or body-local member type `node`
+/// declares, found in the function or field initializer that recorded it.
 fn local_class_tid<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
     let db = cx.db();
     let mut bodies = cx.functions();

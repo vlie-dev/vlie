@@ -115,10 +115,11 @@ mismatches, and unchecked override `throws` and return conversions.
   types are needed; rules that require expression types, such as
   `J07004`, live in `vlie-infer`).
 - Semantic checks resolve a top-level or member class's own `TypeId`
-  from its package and enclosing class names
-  (`checked::class_self_tid`), rather than looking up its simple name
-  inside its body where an inherited member type of the same name can
-  shadow it (JLS 6.4.1, 8.5, `REQ-6869`).
+  from its package and enclosing class names when it has a source class
+  path (`checked::class_self_tid`). Local classes and member types
+  declared inside local or anonymous classes use their declaration sites
+  recorded by HIR lowering. The class's own simple name inside its body
+  can denote an inherited member type (JLS 6.4.1, 8.5, `REQ-6869`).
 - Every code except `J13006` is Java-only.
 - Override pairing compares names and parameter erasures as members of
   the subclass. Generic subsignatures use the method variables in

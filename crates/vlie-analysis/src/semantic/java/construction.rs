@@ -6,13 +6,15 @@
 //! Structural rules over the class body and constructor bodies — field-initializer
 //! ordering, the constructor prologue (statements before the explicit
 //! `super()`/`this()` invocation), the `this(...)` delegation graph, and the
-//! enum-constructor `super()` prohibition. All are purely syntactic and need no
-//! type resolution.
+//! enum-constructor `super()` prohibition. The enum static-reference rule
+//! also reads the constant evaluator to classify declared fields.
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::{MemberItem, Modifiers};
 use vlie_parser::ast::java::{Block, CallExpr, ExprStmt};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
+use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::semantic::common::source_text;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
@@ -997,57 +999,49 @@ impl SemanticVisitor for QualifiedForwardReferenceVisitor {
 
 // ── J24013 IllegalEnumStaticReference ────────────────────────────────────
 
-/// The static fields of an enum declaration that aren't constant variables:
-/// its constants and every static field but a `final` one of a primitive
-/// type or `String` with an initializer, which is read as a constant (JLS
-/// 4.12.4). A field the reading treats as a constant when it isn't one is
-/// only a missed report.
-fn enum_static_non_constants(body: &SyntaxNode) -> Vec<SmolStr> {
-    let mut names = Vec::new();
-    for member in body.children() {
-        match member.kind() {
-            SyntaxKind::ENUM_CONSTANT => {
-                if let Some(name) = member
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::NAME)
-                    .and_then(|n| name_ident(&n))
-                {
-                    names.push(name);
-                }
-            }
-            SyntaxKind::FIELD_DECL if has_kw(&member, SyntaxKind::STATIC_KW) => {
-                let constant_type = member.children().any(|c| {
-                    c.kind() == SyntaxKind::PRIMITIVE_TYPE
-                        || (c.kind() == SyntaxKind::CLASS_TYPE
-                            && matches!(source_text(&c).as_str(), "String" | "java.lang.String"))
-                });
-                let is_final = has_kw(&member, SyntaxKind::FINAL_KW);
-                for declarator in member
-                    .children()
-                    .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
-                {
-                    let has_init = declarator
-                        .children_with_tokens()
-                        .any(|t| t.kind() == SyntaxKind::EQ);
-                    let has_dims = declarator
-                        .children()
-                        .any(|c| c.kind() == SyntaxKind::DIMENSIONS);
-                    if is_final && constant_type && has_init && !has_dims {
-                        continue;
-                    }
-                    if let Some(name) = declarator
-                        .children()
-                        .find(|c| c.kind() == SyntaxKind::NAME)
-                        .and_then(|n| name_ident(&n))
-                    {
-                        names.push(name);
-                    }
-                }
-            }
-            _ => {}
+/// The enum's static fields whose declarations are not constant variables
+/// (JLS 4.12.4), including the enum constants themselves.
+fn enum_static_non_constants<'db>(
+    cx: &SemanticContext<'db>,
+    owner: TypeId<'db>,
+) -> Option<Vec<SmolStr>> {
+    let db = cx.db();
+    let from = cx.file().file_id(db);
+    let local_members;
+    let members = match owner.origin(db) {
+        DeclOrigin::Source(file) if cx.declares(file) => {
+            let tree = &vlie_def::extensions::java_declarations(db, db.lookup_file(file)?).tree;
+            let loc = vlie_def::locate_class_path(tree, &owner.fqn(db).class_path)?;
+            &vlie_def::navigate_class_item(tree, &loc)?.members
         }
-    }
-    names
+        DeclOrigin::Local { .. } => {
+            local_members = vlie_hir::local_or_anon_members(db, owner)?;
+            &local_members
+        }
+        _ => return None,
+    };
+    Some(
+        members
+            .iter()
+            .enumerate()
+            .filter_map(|(index, member)| match member {
+                MemberItem::EnumConstant(constant) => Some(SmolStr::new(constant.name.as_str())),
+                MemberItem::Field(field)
+                    if field.modifiers.contains(Modifiers::STATIC)
+                        && vlie_resolve::constant::field_constant(
+                            db,
+                            from,
+                            owner,
+                            index as u32,
+                        )
+                        .is_none() =>
+                {
+                    Some(SmolStr::new(field.name.as_str()))
+                }
+                _ => None,
+            })
+            .collect(),
+    )
 }
 
 /// The code an enum runs as part of creating each instance: its
@@ -1204,7 +1198,7 @@ impl SemanticVisitor for IllegalEnumStaticReferenceVisitor {
         &[SyntaxKind::ENUM_DECL]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(body) = class_body(node) else { return };
         let Some(enum_name) = node
             .children()
@@ -1213,7 +1207,12 @@ impl SemanticVisitor for IllegalEnumStaticReferenceVisitor {
         else {
             return;
         };
-        let targets = enum_static_non_constants(&body);
+        let Some(owner) = super::checked::class_self_tid(cx, node) else {
+            return;
+        };
+        let Some(targets) = enum_static_non_constants(cx, owner) else {
+            return;
+        };
         if targets.is_empty() {
             return;
         }
