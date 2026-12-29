@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=18fad8bb3e71ffb7 CONFLICTING_IMPORT@2:18 CONFLICTING_IMPORT@3:17
+import java.util.Date
+import java.sql.Date
+//~^ K03005 two-jdk-types
+
+## Diagnostics
+  (count: 1)
+K03005    KConflictingImport                   Conflicting import: the name 'Date' is imported more than once. Alias one import with 'as', e.g. 'import java.sql.Date as SqlDate'.  3:1..3:21     "import java.sql.Date"

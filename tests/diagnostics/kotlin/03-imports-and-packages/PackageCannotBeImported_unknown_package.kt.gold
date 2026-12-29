@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=6ebbf9a49cd8e0e0 UNRESOLVED_IMPORT@3:8
+//! tests: K03002 unknown-package
+import no.such.pkg
+//~^ K03001
+
+## Diagnostics
+  (count: 1)
+K03001    KUnresolvedImport                    Unresolved import 'no.such.pkg': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  3:1..3:19     "import no.such.pkg"

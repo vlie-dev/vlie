@@ -276,8 +276,10 @@ first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs,
-  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody.kt]
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_top_level_body.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_member_body.kt,
+  crates/vlie-parser/src/queries.rs]
 
 In both diet and full mode, the parser MUST report K02024
 ConcreteFunctionWithoutBody once for each parsed named Kotlin function
@@ -330,8 +332,8 @@ PropertyInitializerError.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOnFunctionParameterIsFlagged.kt,
-  tests/diagnostics/kotlin/02-modifiers-and-declaration/VarOnSecondaryConstructorParameterIsFlagged.kt]
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_val_on_function_parameter.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_var_on_secondary_constructor_parameter.kt]
 
 When a Kotlin function or secondary-constructor parameter carries val or
 var, the syntax analysis MUST report K02028 ValOrVarOnParameter.

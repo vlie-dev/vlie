@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f43dd9f33bc92b70 INCOMPATIBLE_MODIFIERS@2:1 INCOMPATIBLE_MODIFIERS@2:10 INCOMPATIBLE_MODIFIERS@4:1 INCOMPATIBLE_MODIFIERS@4:6
+abstract final class BadAbstractFinal //~ K02010 conflicting-modality
+      // ^^^^^ K02010 conflicting-modality
+open final class BadOpenFinal //~ K02010 conflicting-modality
+  // ^^^^^ K02010 conflicting-modality
+
+## Diagnostics
+  (count: 4)
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  2:1..2:9      "abstract"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  2:10..2:15    "final"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  4:1..4:5      "open"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  4:6..4:11     "final"

@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=28b304025344c615 INCOMPATIBLE_MODIFIERS@2:1 INCOMPATIBLE_MODIFIERS@2:8
+public private class BadVisibility //~ K02010 conflicting-visibility
+    // ^^^^^^^ K02010 conflicting-visibility
+
+## Diagnostics
+  (count: 2)
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  2:1..2:7      "public"
+K02010    KConflictingModifiers                These modifiers are incompatible on the same declaration. Remove one of them.  2:8..2:15     "private"

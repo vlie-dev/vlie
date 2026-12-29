@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f4fb3d90d50c2e20 WRONG_MODIFIER_TARGET@2:1
+const fun badConst(): Int = 1 //~ K02011 continues-after-inapplicable
+val ok: Int = badConst()
+
+## Diagnostics
+  (count: 1)
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  2:1..2:6      "const"

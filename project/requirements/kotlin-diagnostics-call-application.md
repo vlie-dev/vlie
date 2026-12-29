@@ -26,7 +26,8 @@ RecursionInInline at the call.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/FactoryFunctionBesideInterfaceArityIsFlagged.kt,
+  [tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
+  tests/diagnostics/kotlin/11-call-application/FactoryFunctionBesideInterfaceArityIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/ConstructorBesideFactoryFunctionIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/FactoryFunctionTakesTrailingLambdaIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/HiddenReceiverPropertyGetterNearMiss.kt,
@@ -38,7 +39,6 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/DefaultedAndVarargArityIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/InheritedDefaultOverrideIsClean.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt,
   tests/diagnostics/kotlin/11-call-application/TrailingLambdaAfterArgumentsIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/UnclosedArgumentListArity.kt,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt]

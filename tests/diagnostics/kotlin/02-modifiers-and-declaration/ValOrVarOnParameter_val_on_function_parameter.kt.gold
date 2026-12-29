@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=81f5c419143b4bb9 VAL_OR_VAR_ON_FUN_PARAMETER@2:7
+fun f(val x: Int) {}
+   // ^^^ K02028 val-on-function-parameter
+
+## Diagnostics
+  (count: 1)
+K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  2:7..2:10     "val"

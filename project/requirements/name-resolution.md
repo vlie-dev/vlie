@@ -83,8 +83,8 @@ member type of the name is private or package-private in another package
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-resolve/src/resolve/tests.rs,
-  tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt]
+  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
+  tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
 
 When a name denotes an overload set, name resolution MUST return every
 candidate eligible for the lookup and leave the final selection to type
@@ -228,18 +228,19 @@ member of `C` named `member` into scope.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/03-declarations/Lambda.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfExtensionOfAnotherFile.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/StarImportOfExtensionOfAnotherFile.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/ImportOfPlatformOnlyFunctionFromCommonFires.kt,
+- tests:
+  [tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_dependency_module_import.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_extension_of_another_file.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_function_of_a_module_without_an_edge.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_platform_only_function.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_star_extension_of_another_file.kt,
+  tests/pipeline/kotlin/03-declarations/Lambda.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileInThePackage.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOverPrivateFunctionOfAnotherFile.kt,
   tests/diagnostics/kotlin/06-resolution/PackageExtensionThatDoesNotFitLeavesDefaultImport.kt,
   tests/diagnostics/kotlin/06-resolution/CommonExtensionUsedFromRefiningSourceSet.kt,
   tests/diagnostics/kotlin/06-resolution/CommonCallToPlatformOnlyFunctionFires.kt,
   tests/it/kotlin_source_sets.rs,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromModuleWithoutEdgeFires.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromDependencyModule.kt,
   tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt]
 
 Kotlin named, star and implicit imports, and a file's own package, MUST
@@ -609,8 +610,8 @@ assignments use the module boundary.
 - verification: behavioural
 - tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs,
   crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs,
-  crates/vlie-service/src/multiplatform_tests.rs,
-  tests/diagnostics/kotlin/03-imports-and-packages/ImportOfActualClassIsClean.kt]
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
+  crates/vlie-service/src/multiplatform_tests.rs]
 
 A declaration in a Kotlin multiplatform source set MUST have one
 identity in every compilation that refines the source set. A compilation

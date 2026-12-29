@@ -1,0 +1,19 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=95271e6b19bb79df UNRESOLVED_IMPORT@11:8
+// ===== file: platformMain/PlatformOnly.kt =====
+// MODULE: platformMain ->
+package sample.annotations
+
+annotation class PlatformOnly
+// ===== file: commonMain/UseHidden.kt =====
+// MODULE: commonMain ->
+package p
+
+import sample.annotations.PlatformOnly
+//~^ K03001 hidden-platform-declaration
+
+fun ok(): Int = 1
+
+## Diagnostics
+  (count: 1)
+K03001    KUnresolvedImport                    Unresolved import 'sample.annotations.PlatformOnly': the target is not on the classpath or in the project. Check the spelling, add the dependency, or remove the import.  11:1..11:39   "import sample.annotations.PlatformOnly"

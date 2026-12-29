@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=9782952f2b55bcc3 VAL_OR_VAR_ON_LOOP_PARAMETER@3:10 VAL_OR_VAR_ON_LOOP_PARAMETER@5:10
+fun f(xs: List<Int>) {
+    for (val x in xs) {}
+      // ^^^ K02007 val-or-var-on-loop-var
+    for (var y in xs) {}
+      // ^^^ K02007 val-or-var-on-loop-var
+}
+
+## Diagnostics
+  (count: 2)
+K02007    KValVarNotAllowedInForParam          In a Kotlin 'for' loop the binding is implicit. Remove 'val'/'var': 'for (x in list)'.  3:10..3:13    "val"
+K02007    KValVarNotAllowedInForParam          In a Kotlin 'for' loop the binding is implicit. Remove 'val'/'var': 'for (x in list)'.  5:10..5:13    "var"

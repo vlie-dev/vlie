@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b23a74c35accb577 WRONG_MODIFIER_TARGET@2:1 WRONG_MODIFIER_TARGET@3:1 WRONG_MODIFIER_TARGET@4:1
+const fun badConst() {} //~ K02011 wrong-declaration-kind
+lateinit class BadLateinit //~ K02011 wrong-declaration-kind
+tailrec class BadTailrec //~ K02011 wrong-declaration-kind
+
+## Diagnostics
+  (count: 3)
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  2:1..2:6      "const"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  3:1..3:9      "lateinit"
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  4:1..4:8      "tailrec"
