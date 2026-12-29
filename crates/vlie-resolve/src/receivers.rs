@@ -292,10 +292,20 @@ fn resolve_in_class_scope<'db>(
     if file_import_map.language.is_kotlin() && !enclosing_class_path.is_empty() {
         let class = class_on_path(db, file_import_map, enclosing_class_path);
         let enclosing = vlie_def::class_and_enclosing(db, class);
-        if let Some(aliased) =
-            vlie_def::expand_enclosing_type_alias(db, file_import_map.file, &enclosing, type_ref)
+        if let Some(loc) =
+            vlie_def::enclosing_type_alias_named(db, file_import_map.file, &enclosing, type_ref)
         {
-            return resolve_type_ref_to_id(db, file_import_map, &aliased);
+            let use_args = match type_ref {
+                TypeRef::Named { type_args, .. } => type_args.as_ref(),
+                _ => &[],
+            };
+            return crate::type_imports::resolved_alias_loc_class(
+                db,
+                crate::type_imports::TypeImports::Map(file_import_map),
+                loc,
+                use_args,
+                0,
+            );
         }
     }
     if let TypeRef::Named {

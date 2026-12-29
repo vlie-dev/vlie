@@ -1057,9 +1057,17 @@ name to a different declaration than kotlinc does.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt]
+- tests: [crates/vlie-analysis/src/semantic/kotlin/resolution.rs,
+  crates/vlie-def/src/type_aliases.rs,
+  crates/vlie-resolve/tests/type_aliases.rs,
+  tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,
+  tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt,
+  tests/layers/resolve/kotlin/TypeAliasBoundedAndRecursive.kt,
+  tests/layers/resolve/kotlin/TypeAliasDeclaringScope.kt,
+  tests/layers/resolve/kotlin/TypeAliasEnclosingArgs.kt,
+  tests/layers/resolve/kotlin/TypeAliasMalformed.kt]
 
 A Kotlin `typealias` declared in a class, interface or object MUST
 resolve by its simple name in that class, in its subclasses and in the

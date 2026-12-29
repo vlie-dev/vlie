@@ -257,9 +257,15 @@ pub(super) fn aliased_class<'db>(
     from: FileId,
     alias: TypeAliasLoc<'db>,
 ) -> Option<TypeId<'db>> {
-    let aliased = vlie_def::aliased_type(db, from, alias)?;
-    let file = db.lookup_file(from)?;
-    crate::resolve_type_ref_to_id(db, &crate::file_import_map(db, file), &aliased)
+    let expanded = vlie_def::expanded_alias_decl(db, from, alias)?;
+    let mut current = expanded.body.as_ref();
+    while let vlie_def::ExpandedAliasType::DefinitelyNonNull(inner) = current {
+        current = inner.as_ref();
+    }
+    match current {
+        vlie_def::ExpandedAliasType::Class { type_id, .. } => Some(*type_id),
+        _ => None,
+    }
 }
 
 /// A resolution to a member of a Kotlin source facade, in the form the rest

@@ -8,7 +8,10 @@
 use std::fmt::Write;
 
 use vlie_common::Diagnostic;
-use vlie_def::{Item, ItemLoc, ItemTree, MemberItem};
+use vlie_def::{
+    AliasError, ClassItem, ClassViewKey, ExpandedAliasType, ExpandedTypeArg, Item, ItemLoc,
+    ItemTree, MemberItem, TypeAliasLoc,
+};
 use vlie_hir::FunctionLoc;
 use vlie_resolve::types::CompletionCandidateKind;
 use vlie_resolve::types::{
@@ -18,6 +21,7 @@ use vlie_resolve::{
     FileImportMap, file_import_map, resolve_name_in_body, resolve_path, visible_names_at,
 };
 use vlie_salsa::{SourceFile, TestDb};
+use vlie_types::Nullability;
 
 // ── Import map ───────────────────────────────────────────────────────────────
 
@@ -352,4 +356,327 @@ fn format_candidate_kind(kind: &CompletionCandidateKind<'_>) -> String {
             format!("Extension(#{member_index})")
         }
     }
+}
+
+// ── Type aliases ─────────────────────────────────────────────────────────────
+
+/// Render every top-level and member Kotlin `typealias` declared in `sf`,
+/// showing its expanded right-hand side. Returns an empty string when `sf`
+/// declares no typealiases, leaving non-typealias resolve golds untouched.
+pub fn run_type_aliases(db: &TestDb, sf: SourceFile) -> String {
+    let db = db.db();
+    if !sf.language(db).is_kotlin() {
+        return String::new();
+    }
+    let file_id = sf.file_id(db);
+    let tree = vlie_def::queries::item_tree(db, sf);
+    let view = ClassViewKey::of_file(db, file_id);
+    let package = tree
+        .package
+        .as_ref()
+        .map(|p| {
+            p.segments()
+                .iter()
+                .map(|s| s.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+        })
+        .unwrap_or_default();
+
+    let mut lines: Vec<String> = Vec::new();
+    for (item_index, item) in tree.items.iter().enumerate() {
+        match item {
+            Item::TypeAlias(alias) => {
+                let loc = TypeAliasLoc::Source {
+                    file: file_id,
+                    item_index: item_index as u32,
+                };
+                lines.push(format_alias_line(
+                    db,
+                    file_id,
+                    alias.name.as_str(),
+                    &alias.type_params,
+                    loc,
+                ));
+            }
+            Item::Class(class) => {
+                let Some(class_name) = class.name.as_ref() else {
+                    continue;
+                };
+                let Some(owner) =
+                    vlie_def::resolve_type_id_from(db, file_id, &package, class_name.as_str())
+                else {
+                    continue;
+                };
+                collect_class_aliases(
+                    db,
+                    view,
+                    file_id,
+                    owner,
+                    class,
+                    class_name.as_str(),
+                    &mut lines,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut s = String::new();
+    let _ = writeln!(s, "\n## TypeAliases");
+    for line in lines {
+        let _ = writeln!(s, "  {line}");
+    }
+    s
+}
+
+fn collect_class_aliases<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: ClassViewKey<'db>,
+    file_id: vlie_salsa::FileId,
+    owner: vlie_salsa::TypeId<'db>,
+    class: &ClassItem,
+    prefix: &str,
+    out: &mut Vec<String>,
+) {
+    let mut stack: Vec<(vlie_salsa::TypeId<'db>, &ClassItem, String)> =
+        vec![(owner, class, prefix.to_string())];
+    while let Some((cur_owner, cur_class, cur_prefix)) = stack.pop() {
+        let mut nested: Vec<(vlie_salsa::TypeId<'db>, &ClassItem, String)> = Vec::new();
+        for (member_index, member) in cur_class.members.iter().enumerate() {
+            match member {
+                MemberItem::TypeAlias(alias) => {
+                    let loc = TypeAliasLoc::Member {
+                        owner: cur_owner,
+                        index: member_index as u32,
+                    };
+                    let label = format!("{cur_prefix}.{}", alias.name.as_str());
+                    out.push(format_alias_line(
+                        db,
+                        file_id,
+                        &label,
+                        &alias.type_params,
+                        loc,
+                    ));
+                }
+                MemberItem::Nested(child) => {
+                    if let Some(name) = child.name.as_ref()
+                        && let Some(child_id) =
+                            vlie_def::declared_nested_type_id_in(db, view, cur_owner, name.as_str())
+                    {
+                        nested.push((child_id, child, format!("{cur_prefix}.{}", name.as_str())));
+                    }
+                }
+                _ => {}
+            }
+        }
+        stack.extend(nested.into_iter().rev());
+    }
+}
+
+fn format_alias_line<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    file_id: vlie_salsa::FileId,
+    label: &str,
+    params: &[vlie_def::TypeParam],
+    loc: TypeAliasLoc<'db>,
+) -> String {
+    let mut header = label.to_string();
+    if !params.is_empty() {
+        header.push('<');
+        for (i, param) in params.iter().enumerate() {
+            if i > 0 {
+                header.push_str(", ");
+            }
+            header.push_str(param.name.as_str());
+        }
+        header.push('>');
+    }
+    let rhs = match vlie_def::expanded_alias_decl(db, file_id, loc) {
+        Some(expanded) => {
+            let mut budget = 128usize;
+            format_expanded_alias_type_bounded(db, &expanded.body, &mut budget).unwrap_or_else(
+                || {
+                    format!(
+                        "<dag: {} nodes, depth {}>",
+                        expanded.body.unique_node_count(),
+                        expanded.body.max_depth()
+                    )
+                },
+            )
+        }
+        None => "<none>".to_string(),
+    };
+    format!("{header} = {rhs}")
+}
+
+fn format_expanded_alias_type_bounded(
+    db: &dyn vlie_salsa::Db,
+    ty: &ExpandedAliasType<'_>,
+    budget: &mut usize,
+) -> Option<String> {
+    *budget = budget.checked_sub(1)?;
+    match ty {
+        ExpandedAliasType::Class {
+            type_id,
+            args,
+            outer,
+            nullable,
+        } => {
+            let fqn = type_id.fqn(db);
+            let mut out = String::new();
+            if let Some(outer_ty) = outer {
+                out.push('(');
+                out.push_str(&format_expanded_alias_type_bounded(db, outer_ty, budget)?);
+                out.push_str(").");
+                if let Some(simple) = fqn.class_path.last() {
+                    out.push_str(simple.as_str());
+                }
+            } else {
+                if !fqn.package.is_empty() {
+                    out.push_str(fqn.package.as_str());
+                    out.push('.');
+                }
+                for (i, seg) in fqn.class_path.iter().enumerate() {
+                    if i > 0 {
+                        out.push('.');
+                    }
+                    out.push_str(seg.as_str());
+                }
+            }
+            if !args.is_empty() {
+                push_expanded_args(db, &mut out, args, budget)?;
+            }
+            if *nullable == Nullability::Nullable {
+                out.push('?');
+            }
+            Some(out)
+        }
+        ExpandedAliasType::AliasParam { name, nullable, .. } => {
+            let mut out = name.as_str().to_string();
+            if *nullable == Nullability::Nullable {
+                out.push('?');
+            }
+            Some(out)
+        }
+        ExpandedAliasType::EnclosingTypeParam {
+            owner,
+            name,
+            nullable,
+            ..
+        } => {
+            let fqn = owner.fqn(db);
+            let mut out = String::new();
+            if !fqn.package.is_empty() {
+                out.push_str(fqn.package.as_str());
+                out.push('.');
+            }
+            for (i, seg) in fqn.class_path.iter().enumerate() {
+                if i > 0 {
+                    out.push('.');
+                }
+                out.push_str(seg.as_str());
+            }
+            out.push_str("::");
+            out.push_str(name.as_str());
+            if *nullable == Nullability::Nullable {
+                out.push('?');
+            }
+            Some(out)
+        }
+        ExpandedAliasType::Function(func) => {
+            let mut out = String::new();
+            if func.nullable == Nullability::Nullable {
+                out.push('(');
+            }
+            if !func.context.is_empty() {
+                out.push_str("context(");
+                for (i, c) in func.context.iter().enumerate() {
+                    if i > 0 {
+                        out.push_str(", ");
+                    }
+                    out.push_str(&format_expanded_alias_type_bounded(db, c, budget)?);
+                }
+                out.push_str(") ");
+            }
+            if func.suspend {
+                out.push_str("suspend ");
+            }
+            if let Some(r) = &func.receiver {
+                out.push_str(&format_expanded_alias_type_bounded(db, r, budget)?);
+                out.push('.');
+            }
+            out.push('(');
+            for (i, p) in func.params.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(&format_expanded_alias_type_bounded(db, p, budget)?);
+            }
+            out.push_str(") -> ");
+            out.push_str(&format_expanded_alias_type_bounded(db, &func.ret, budget)?);
+            if func.nullable == Nullability::Nullable {
+                out.push_str(")?");
+            }
+            Some(out)
+        }
+        ExpandedAliasType::Array { element, nullable } => {
+            let mut out = format!(
+                "{}[]",
+                format_expanded_alias_type_bounded(db, element, budget)?
+            );
+            if *nullable == Nullability::Nullable {
+                out.push('?');
+            }
+            Some(out)
+        }
+        ExpandedAliasType::Primitive(p) => Some(format!("{p:?}")),
+        ExpandedAliasType::DefinitelyNonNull(inner) => Some(format!(
+            "{} & Any",
+            format_expanded_alias_type_bounded(db, inner, budget)?
+        )),
+        ExpandedAliasType::Intersection(parts) => {
+            let mut rendered = Vec::with_capacity(parts.len());
+            for p in parts.iter() {
+                rendered.push(format_expanded_alias_type_bounded(db, p, budget)?);
+            }
+            Some(rendered.join(" & "))
+        }
+        ExpandedAliasType::Error(AliasError::Unresolved) => Some("<unresolved>".to_string()),
+        ExpandedAliasType::Error(AliasError::Recursive) => Some("<recursive>".to_string()),
+        ExpandedAliasType::Error(AliasError::LimitExceeded) => Some("<limit-exceeded>".to_string()),
+    }
+}
+
+fn push_expanded_args(
+    db: &dyn vlie_salsa::Db,
+    out: &mut String,
+    args: &[ExpandedTypeArg<'_>],
+    budget: &mut usize,
+) -> Option<()> {
+    out.push('<');
+    for (i, arg) in args.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        match arg {
+            ExpandedTypeArg::Invariant(ty) => {
+                out.push_str(&format_expanded_alias_type_bounded(db, ty, budget)?);
+            }
+            ExpandedTypeArg::Covariant(ty) => {
+                out.push_str("out ");
+                out.push_str(&format_expanded_alias_type_bounded(db, ty, budget)?);
+            }
+            ExpandedTypeArg::Contravariant(ty) => {
+                out.push_str("in ");
+                out.push_str(&format_expanded_alias_type_bounded(db, ty, budget)?);
+            }
+            ExpandedTypeArg::Star => out.push('*'),
+        }
+    }
+    out.push('>');
+    Some(())
 }

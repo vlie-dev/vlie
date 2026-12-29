@@ -88,6 +88,15 @@ const REVIEWED: &[(&str, &str)] = &[
          width and every bit of the canonical tree, skipping only a subtree \
          both sets share by pointer, so any changed bit compares unequal",
     ),
+    (
+        "ExpandedAliasType",
+        "an Arc-shared DAG representing an expanded Kotlin typealias that may \
+         have exponentially many paths (such as 2^30-leaf doubling chains); \
+         compares every variant and field structurally with an explicit \
+         worklist memoized by pointer pair, skipping only pairs already \
+         proven equal or identical by pointer, so any structural change \
+         compares unequal while staying linear in unique DAG nodes",
+    ),
 ];
 
 fn workspace_crates() -> PathBuf {

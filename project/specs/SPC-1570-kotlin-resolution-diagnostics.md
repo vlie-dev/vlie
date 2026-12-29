@@ -164,10 +164,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   with a non-empty name that is not an in-scope type parameter, not a
   same-file type or `typealias`, not a class that a body around it
   declares or that a class declared in one inherits, not the bare name
-  of a `typealias` a block around it declares before it, and for which
-  resolution returns `None`. A `typealias` gives no access to the
-  classes nested in the type it names, so `Alias.Nested` is reported at
-  its last name. (REQ-5851)
+  of a `typealias` a block around it declares before it, not a declared
+  `typealias` whose expansion resolved cleanly or hit the expansion
+  limit (`AliasError::LimitExceeded`) rather than being unresolved or
+  recursive, and for which resolution returns `None`. A `typealias`
+  gives no access to the classes nested in the type it names, so
+  `Alias.Nested` is reported at its last name. (REQ-5851)
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis

@@ -19,6 +19,8 @@
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
 //! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `jvm_names::tests::module_names_follow_kotlinc_normalization` |
 //! | A file ranks by the first source path entry whose directory holds it. | pure data structure or algorithm | REQ-9509 | `source_path::tests::a_file_ranks_by_the_first_entry_whose_directory_holds_it` |
+//! | Library Kotlin metadata inner-class aliases preserve enclosing outer types and parameters. | bytecode decoding | REQ-6953 | `type_aliases::tests::library_metadata_inner_class_alias_preserves_outer_type` |
+//! | Library Kotlin metadata lowering decodes context parameters, rejects absent aliases, and propagates budget limits to the root. | bytecode decoding | REQ-6953 | `type_aliases::tests::library_metadata_context_params_absent_alias_and_budget_propagation` |
 
 mod actuals;
 mod api_declarations;
@@ -128,9 +130,13 @@ pub use source_nullability::{
 };
 pub use source_path::reads_from_source;
 pub use type_aliases::{
-    TypeAliasDecl, TypeAliasLoc, aliased_type, aliased_with_params, class_and_enclosing,
-    declared_type_alias, enclosing_type_alias_named, expand_enclosing_type_alias,
-    expand_type_alias, expand_type_alias_loc, package_type_alias, source_alias_at,
+    AliasError, ClassifierLookup, ClassifierScope, ExpandedAlias, ExpandedAliasType,
+    ExpandedFunctionType, ExpandedTypeArg, MAX_ALIAS_EXPANSION_DEPTH, MAX_ALIAS_EXPANSION_NODES,
+    MAX_TYPE_REF_NODES, TypeAliasDecl, TypeAliasLoc, aliased_type, aliased_with_params,
+    class_and_enclosing, declared_type_alias, enclosing_type_alias_named,
+    expand_enclosing_type_alias, expand_type_alias, expand_type_alias_loc,
+    expand_type_alias_loc_resolved, expanded_alias_decl, lookup_kotlin_classifier,
+    lookup_kotlin_classifier_including_inaccessible, package_type_alias, source_alias_at,
     source_alias_item, source_type_alias, type_alias_decl, type_alias_in_scope, type_alias_name,
     type_alias_named,
 };

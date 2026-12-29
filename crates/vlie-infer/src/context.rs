@@ -2935,12 +2935,77 @@ pub(crate) fn class_type<'db>(
     Type::new(db, kind, nullability)
 }
 
+#[derive(Clone, Copy)]
+struct AliasExpansionGuard {
+    remaining_nodes: usize,
+    remaining_depth: usize,
+    alias_expanded: bool,
+}
+
+impl AliasExpansionGuard {
+    fn new() -> Self {
+        Self {
+            remaining_nodes: vlie_def::MAX_ALIAS_EXPANSION_NODES,
+            remaining_depth: vlie_def::MAX_ALIAS_EXPANSION_DEPTH,
+            alias_expanded: false,
+        }
+    }
+}
+
+fn guard_visit_node(cell: &std::cell::Cell<AliasExpansionGuard>) -> bool {
+    let mut state = cell.get();
+    if !state.alias_expanded {
+        return true;
+    }
+    let Some(next) = state.remaining_nodes.checked_sub(1) else {
+        return false;
+    };
+    state.remaining_nodes = next;
+    cell.set(state);
+    true
+}
+
+fn guard_enter_alias(cell: &std::cell::Cell<AliasExpansionGuard>) -> bool {
+    let mut state = cell.get();
+    state.alias_expanded = true;
+    let (Some(nodes), Some(depth)) = (
+        state.remaining_nodes.checked_sub(1),
+        state.remaining_depth.checked_sub(1),
+    ) else {
+        cell.set(state);
+        return false;
+    };
+    state.remaining_nodes = nodes;
+    state.remaining_depth = depth;
+    cell.set(state);
+    true
+}
+
+fn guard_leave_alias(cell: &std::cell::Cell<AliasExpansionGuard>) {
+    let mut state = cell.get();
+    state.remaining_depth += 1;
+    cell.set(state);
+}
+
 pub(crate) fn resolve_type_ref_impl<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     type_ref: &vlie_def::TypeRef,
 ) -> Type<'db> {
+    let guard = std::cell::Cell::new(AliasExpansionGuard::new());
+    resolve_type_ref_impl_bounded(db, file_import_map, type_ref, &guard)
+}
+
+fn resolve_type_ref_impl_bounded<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    type_ref: &vlie_def::TypeRef,
+    guard: &std::cell::Cell<AliasExpansionGuard>,
+) -> Type<'db> {
     use vlie_def::TypeRef;
+    if !guard_visit_node(guard) {
+        return Type::new_error(db);
+    }
     match type_ref {
         TypeRef::Primitive(p) => primitive_type(db, *p),
         TypeRef::Named {
@@ -2949,16 +3014,22 @@ pub(crate) fn resolve_type_ref_impl<'db>(
             ..
         } => {
             if let Some(aliased) = vlie_def::expand_type_alias(db, file_import_map.file, type_ref) {
-                return resolve_type_ref_impl(db, file_import_map, &aliased);
+                if !guard_enter_alias(guard) {
+                    return Type::new_error(db);
+                }
+                let resolved = resolve_type_ref_impl_bounded(db, file_import_map, &aliased, guard);
+                guard_leave_alias(guard);
+                return resolved;
             }
             let type_id = vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref);
             match type_id {
                 Some(tid) => {
-                    let resolve_arg = |a: &TypeRef| resolve_type_arg(db, file_import_map, a);
+                    let resolve_arg =
+                        |a: &TypeRef| resolve_type_arg_bounded(db, file_import_map, a, guard);
                     let args: Box<[TypeArg<'db>]> = type_args.iter().map(resolve_arg).collect();
                     let view = view_of_import_map(db, file_import_map);
                     let outer = enclosing_type_of_ref(db, view, tid, type_ref, None, &|q| {
-                        resolve_type_ref_impl(db, file_import_map, q)
+                        resolve_type_ref_impl_bounded(db, file_import_map, q, guard)
                     });
                     class_type(db, tid, args, outer, *nullable)
                 }
@@ -2966,12 +3037,14 @@ pub(crate) fn resolve_type_ref_impl<'db>(
             }
         }
         TypeRef::Array { element, nullable } => {
-            let elem_ty = resolve_type_ref_impl(db, file_import_map, element);
+            let elem_ty = resolve_type_ref_impl_bounded(db, file_import_map, element, guard);
             Type::new(db, TypeKind::Array(elem_ty), *nullable)
         }
-        TypeRef::Annotated { inner, .. } => resolve_type_ref_impl(db, file_import_map, inner),
+        TypeRef::Annotated { inner, .. } => {
+            resolve_type_ref_impl_bounded(db, file_import_map, inner, guard)
+        }
         TypeRef::DefinitelyNonNull(inner) => {
-            let ty = resolve_type_ref_impl(db, file_import_map, inner);
+            let ty = resolve_type_ref_impl_bounded(db, file_import_map, inner, guard);
             crate::kotlin_view::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
         }
         TypeRef::Function {
@@ -2984,13 +3057,13 @@ pub(crate) fn resolve_type_ref_impl<'db>(
         } => {
             let receiver_ty = receiver
                 .as_deref()
-                .map(|r| resolve_type_ref_impl(db, file_import_map, r));
+                .map(|r| resolve_type_ref_impl_bounded(db, file_import_map, r, guard));
             let params_ty: Box<[Type<'db>]> = context
                 .iter()
                 .chain(params.iter())
-                .map(|p| resolve_type_ref_impl(db, file_import_map, p))
+                .map(|p| resolve_type_ref_impl_bounded(db, file_import_map, p, guard))
                 .collect();
-            let ret_ty = resolve_type_ref_impl(db, file_import_map, ret);
+            let ret_ty = resolve_type_ref_impl_bounded(db, file_import_map, ret, guard);
             Type::new(
                 db,
                 TypeKind::Function {
@@ -3017,7 +3090,7 @@ pub(crate) fn resolve_type_ref_impl<'db>(
                 Nullability::Unknown,
             ),
             Some((vlie_def::WildcardBound::Extends, t)) => {
-                resolve_type_ref_impl(db, file_import_map, t)
+                resolve_type_ref_impl_bounded(db, file_import_map, t, guard)
             }
             Some((vlie_def::WildcardBound::Super, _)) => Type::new(
                 db,
@@ -3036,7 +3109,7 @@ pub(crate) fn resolve_type_ref_impl<'db>(
         TypeRef::Intersection(parts) => {
             let tys: Box<[Type<'db>]> = parts
                 .iter()
-                .map(|p| resolve_type_ref_impl(db, file_import_map, p))
+                .map(|p| resolve_type_ref_impl_bounded(db, file_import_map, p, guard))
                 .collect();
             // An unannotated Java intersection bound (`T extends A & B`) has no
             // explicit nullability of its own, matching every other
@@ -3073,7 +3146,21 @@ pub fn resolve_type_ref_with_owner<'db>(
     type_ref: &vlie_def::TypeRef,
     owner: Option<vlie_salsa::TypeId<'db>>,
 ) -> Type<'db> {
+    let guard = std::cell::Cell::new(AliasExpansionGuard::new());
+    resolve_type_ref_with_owner_bounded(db, file_import_map, type_ref, owner, &guard)
+}
+
+fn resolve_type_ref_with_owner_bounded<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    type_ref: &vlie_def::TypeRef,
+    owner: Option<vlie_salsa::TypeId<'db>>,
+    guard: &std::cell::Cell<AliasExpansionGuard>,
+) -> Type<'db> {
     use vlie_def::TypeRef;
+    if !guard_visit_node(guard) {
+        return Type::new_error(db);
+    }
     let view = view_of_import_map(db, file_import_map);
     match type_ref {
         TypeRef::Primitive(p) => primitive_type(db, *p),
@@ -3124,7 +3211,18 @@ pub fn resolve_type_ref_with_owner<'db>(
             if let Some(o) = owner
                 && let Some(aliased) = expand_member_alias(db, file_import_map, o, type_ref)
             {
-                return resolve_type_ref_with_owner(db, file_import_map, &aliased, owner);
+                if !guard_enter_alias(guard) {
+                    return Type::new_error(db);
+                }
+                let resolved = resolve_type_ref_with_owner_bounded(
+                    db,
+                    file_import_map,
+                    &aliased,
+                    owner,
+                    guard,
+                );
+                guard_leave_alias(guard);
+                return resolved;
             }
             let nested = qualifier
                 .is_empty()
@@ -3143,7 +3241,18 @@ pub fn resolve_type_ref_with_owner<'db>(
                 && let Some(aliased) =
                     vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
             {
-                return resolve_type_ref_with_owner(db, file_import_map, &aliased, owner);
+                if !guard_enter_alias(guard) {
+                    return Type::new_error(db);
+                }
+                let resolved = resolve_type_ref_with_owner_bounded(
+                    db,
+                    file_import_map,
+                    &aliased,
+                    owner,
+                    guard,
+                );
+                guard_leave_alias(guard);
+                return resolved;
             }
             let type_id = nested
                 .or_else(|| vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref))
@@ -3162,11 +3271,12 @@ pub fn resolve_type_ref_with_owner<'db>(
                 });
             match type_id {
                 Some(tid) => {
-                    let resolve_arg =
-                        |a: &TypeRef| resolve_type_arg_with_owner(db, file_import_map, a, owner);
+                    let resolve_arg = |a: &TypeRef| {
+                        resolve_type_arg_with_owner_bounded(db, file_import_map, a, owner, guard)
+                    };
                     let args: Box<[TypeArg<'db>]> = type_args.iter().map(resolve_arg).collect();
                     let outer = enclosing_type_of_ref(db, view, tid, type_ref, owner, &|q| {
-                        resolve_type_ref_with_owner(db, file_import_map, q, owner)
+                        resolve_type_ref_with_owner_bounded(db, file_import_map, q, owner, guard)
                     });
                     class_type(db, tid, args, outer, *nullable)
                 }
@@ -3174,14 +3284,15 @@ pub fn resolve_type_ref_with_owner<'db>(
             }
         }
         TypeRef::Array { element, nullable } => {
-            let elem_ty = resolve_type_ref_with_owner(db, file_import_map, element, owner);
+            let elem_ty =
+                resolve_type_ref_with_owner_bounded(db, file_import_map, element, owner, guard);
             Type::new(db, TypeKind::Array(elem_ty), *nullable)
         }
         TypeRef::Annotated { inner, .. } => {
-            resolve_type_ref_with_owner(db, file_import_map, inner, owner)
+            resolve_type_ref_with_owner_bounded(db, file_import_map, inner, owner, guard)
         }
         TypeRef::DefinitelyNonNull(inner) => {
-            let ty = resolve_type_ref_with_owner(db, file_import_map, inner, owner);
+            let ty = resolve_type_ref_with_owner_bounded(db, file_import_map, inner, owner, guard);
             crate::kotlin_view::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
         }
         TypeRef::Function {
@@ -3194,13 +3305,14 @@ pub fn resolve_type_ref_with_owner<'db>(
         } => {
             let receiver_ty = receiver
                 .as_deref()
-                .map(|r| resolve_type_ref_with_owner(db, file_import_map, r, owner));
+                .map(|r| resolve_type_ref_with_owner_bounded(db, file_import_map, r, owner, guard));
             let params_ty: Box<[Type<'db>]> = context
                 .iter()
                 .chain(params.iter())
-                .map(|p| resolve_type_ref_with_owner(db, file_import_map, p, owner))
+                .map(|p| resolve_type_ref_with_owner_bounded(db, file_import_map, p, owner, guard))
                 .collect();
-            let ret_ty = resolve_type_ref_with_owner(db, file_import_map, ret, owner);
+            let ret_ty =
+                resolve_type_ref_with_owner_bounded(db, file_import_map, ret, owner, guard);
             Type::new(
                 db,
                 TypeKind::Function {
@@ -3227,7 +3339,7 @@ pub fn resolve_type_ref_with_owner<'db>(
                 Nullability::Unknown,
             ),
             Some((vlie_def::WildcardBound::Extends, t)) => {
-                resolve_type_ref_with_owner(db, file_import_map, t, owner)
+                resolve_type_ref_with_owner_bounded(db, file_import_map, t, owner, guard)
             }
             Some((vlie_def::WildcardBound::Super, _)) => Type::new(
                 db,
@@ -3246,7 +3358,7 @@ pub fn resolve_type_ref_with_owner<'db>(
         TypeRef::Intersection(parts) => {
             let tys: Box<[Type<'db>]> = parts
                 .iter()
-                .map(|p| resolve_type_ref_with_owner(db, file_import_map, p, owner))
+                .map(|p| resolve_type_ref_with_owner_bounded(db, file_import_map, p, owner, guard))
                 .collect();
             Type::new(db, TypeKind::Intersection(tys), Nullability::NotNull)
         }
@@ -3258,27 +3370,41 @@ pub fn resolve_type_ref_with_owner<'db>(
 }
 
 /// Like `resolve_type_arg` but resolving each sub-`TypeRef` via
-/// `resolve_type_ref_with_owner` instead of `resolve_type_ref_impl`.
-fn resolve_type_arg_with_owner<'db>(
+/// `resolve_type_ref_with_owner_bounded` instead of `resolve_type_ref_impl_bounded`.
+fn resolve_type_arg_with_owner_bounded<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     type_ref: &vlie_def::TypeRef,
     owner: Option<vlie_salsa::TypeId<'db>>,
+    guard: &std::cell::Cell<AliasExpansionGuard>,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
     match type_ref.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),
-        } => TypeArg::Covariant(resolve_type_ref_with_owner(db, file_import_map, t, owner)),
+        } => TypeArg::Covariant(resolve_type_ref_with_owner_bounded(
+            db,
+            file_import_map,
+            t,
+            owner,
+            guard,
+        )),
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Super, t)),
-        } => TypeArg::Contravariant(resolve_type_ref_with_owner(db, file_import_map, t, owner)),
-        other => TypeArg::Invariant(resolve_type_ref_with_owner(
+        } => TypeArg::Contravariant(resolve_type_ref_with_owner_bounded(
+            db,
+            file_import_map,
+            t,
+            owner,
+            guard,
+        )),
+        other => TypeArg::Invariant(resolve_type_ref_with_owner_bounded(
             db,
             file_import_map,
             other,
             owner,
+            guard,
         )),
     }
 }
@@ -3504,12 +3630,14 @@ pub(crate) fn resolve_type_ref_with_optional_type_params_scoped<'db>(
     enclosing: EnclosingTypeParams<'_, 'db>,
     local_lookup: LocalTypeLookup<'_, 'db>,
 ) -> Type<'db> {
+    let alias_guard = std::cell::Cell::new(AliasExpansionGuard::new());
     resolve_signature_type_ref(
         db,
         SignatureTypeScope {
             view: view_of_import_map(db, file_import_map),
             imports: Some(file_import_map),
             local_lookup,
+            alias_guard: &alias_guard,
         },
         type_ref,
         own,
@@ -3527,12 +3655,14 @@ pub(crate) fn resolve_classfile_type_ref<'db>(
     owner: vlie_salsa::TypeId<'db>,
     enclosing: EnclosingTypeParams<'_, 'db>,
 ) -> Type<'db> {
+    let alias_guard = std::cell::Cell::new(AliasExpansionGuard::new());
     resolve_signature_type_ref(
         db,
         SignatureTypeScope {
             view,
             imports: None,
             local_lookup: None,
+            alias_guard: &alias_guard,
         },
         type_ref,
         Some((type_param_names, owner)),
@@ -3545,6 +3675,7 @@ struct SignatureTypeScope<'a, 'db> {
     view: vlie_def::ClassViewKey<'db>,
     imports: Option<&'a FileImportMap<'db>>,
     local_lookup: LocalTypeLookup<'a, 'db>,
+    alias_guard: &'a std::cell::Cell<AliasExpansionGuard>,
 }
 
 /// Resolve the fully qualified name of a bytecode signature. Its qualifier
@@ -3596,6 +3727,9 @@ fn resolve_signature_type_ref<'db>(
     enclosing: EnclosingTypeParams<'_, 'db>,
 ) -> Type<'db> {
     use vlie_def::TypeRef;
+    if !guard_visit_node(scope.alias_guard) {
+        return Type::new_error(db);
+    }
     let view = scope.view;
     let local_lookup = scope.local_lookup;
     let resolve = |r: &TypeRef| resolve_signature_type_ref(db, scope, r, own, enclosing);
@@ -3664,7 +3798,12 @@ fn resolve_signature_type_ref<'db>(
                     && let Some(aliased) =
                         expand_member_alias(db, file_import_map, owner_for_alias, type_ref)
                 {
-                    return resolve(&aliased);
+                    if !guard_enter_alias(scope.alias_guard) {
+                        return Type::new_error(db);
+                    }
+                    let resolved = resolve(&aliased);
+                    guard_leave_alias(scope.alias_guard);
+                    return resolved;
                 }
                 let nested = local_hit.or_else(|| {
                     qualifier
@@ -3686,7 +3825,12 @@ fn resolve_signature_type_ref<'db>(
                     && let Some(aliased) =
                         vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
                 {
-                    return resolve(&aliased);
+                    if !guard_enter_alias(scope.alias_guard) {
+                        return Type::new_error(db);
+                    }
+                    let resolved = resolve(&aliased);
+                    guard_leave_alias(scope.alias_guard);
+                    return resolved;
                 }
                 let qualified_local = (!qualifier.is_empty())
                     .then(|| {
@@ -3829,21 +3973,27 @@ fn resolve_signature_type_ref<'db>(
 /// `List<?>` → `Star`, `List<? extends T>` → `Covariant(T)`, `List<? super T>` →
 /// `Contravariant(T)`. Kotlin `out T` / `in T` type arguments (lowered as
 /// `Wildcard { Extends }` / `Wildcard { Super }`) are handled the same way.
-pub(crate) fn resolve_type_arg<'db>(
+fn resolve_type_arg_bounded<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     type_ref: &vlie_def::TypeRef,
+    guard: &std::cell::Cell<AliasExpansionGuard>,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
     match type_ref.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),
-        } => TypeArg::Covariant(resolve_type_ref_impl(db, file_import_map, t)),
+        } => TypeArg::Covariant(resolve_type_ref_impl_bounded(db, file_import_map, t, guard)),
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Super, t)),
-        } => TypeArg::Contravariant(resolve_type_ref_impl(db, file_import_map, t)),
-        other => TypeArg::Invariant(resolve_type_ref_impl(db, file_import_map, other)),
+        } => TypeArg::Contravariant(resolve_type_ref_impl_bounded(db, file_import_map, t, guard)),
+        other => TypeArg::Invariant(resolve_type_ref_impl_bounded(
+            db,
+            file_import_map,
+            other,
+            guard,
+        )),
     }
 }
 
