@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=84a9d753fce94ab8 NO_ELSE_IN_WHEN@22:14 NO_ELSE_IN_WHEN@26:14 NO_ELSE_IN_WHEN@37:14 INCOMPATIBLE_TYPES@38:9 NO_ELSE_IN_WHEN@40:14 INCOMPATIBLE_TYPES@41:9 NO_ELSE_IN_WHEN@46:12 NO_ELSE_IN_WHEN@57:38 NO_ELSE_IN_WHEN@62:38 NO_ELSE_IN_WHEN@67:38 NO_ELSE_IN_WHEN@81:13 NO_ELSE_IN_WHEN@88:13 NO_ELSE_IN_WHEN@96:13 NO_ELSE_IN_WHEN@104:31
+//! verdict: kotlinc 2.4.20 reject h=4dbc817f5c938e93 NO_ELSE_IN_WHEN@22:14 NO_ELSE_IN_WHEN@26:14 NO_ELSE_IN_WHEN@37:14 INCOMPATIBLE_TYPES@38:9 NO_ELSE_IN_WHEN@40:14 INCOMPATIBLE_TYPES@41:9 NO_ELSE_IN_WHEN@46:12 NO_ELSE_IN_WHEN@57:38 NO_ELSE_IN_WHEN@62:38 NO_ELSE_IN_WHEN@67:38 NO_ELSE_IN_WHEN@81:13 NO_ELSE_IN_WHEN@88:13 NO_ELSE_IN_WHEN@96:13 NO_ELSE_IN_WHEN@104:31
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: JavaEnum.java =====
@@ -20,11 +20,11 @@ fun get(f: Boolean) = if (f) A.A1 else ""
 
 fun anySubject() {
     val flag: Any = get(false)
-    val l1 = when (flag!!) { //~ K22006
+    val l1 = when (flag!!) { //~ K22006 sampled-shape
         A.A1 -> B()
         A.A2 -> B()
     }
-    val l2 = when (flag) { //~ K22006
+    val l2 = when (flag) { //~ K22006 sampled-shape
         A.A1 -> B()
         A.A2 -> B()
     }
@@ -35,16 +35,16 @@ fun stringSubject() {
     val l1 = when (flag!!) {
         else -> B()
     }
-    val l2 = when (flag) { //~ K22006
+    val l2 = when (flag) { //~ K22006 sampled-shape
         A.A1 -> B()
     }
-    val l3 = when (flag!!) { //~ K22006
+    val l3 = when (flag!!) { //~ K22006 sampled-shape
         A.A1 -> B()
     }
 }
 
 fun complex(arg: Boolean): String {
-    return when (arg) { //~ K22006
+    return when (arg) { //~ K22006 sampled-shape
         (2 == 2) -> "truth"
         (2 == 1) -> "falsehood"
     }
@@ -55,17 +55,17 @@ fun untrivial0(b: Boolean): String = when (b) {
     false -> "false"
 }
 
-fun untrivial1(b: Boolean): String = when (b) { //~ K22006
+fun untrivial1(b: Boolean): String = when (b) { //~ K22006 sampled-shape
     (1 == 1) -> "true"
     ("" != "") -> "false"
 }
 
-fun untrivial2(b: Boolean): String = when (b) { //~ K22006
+fun untrivial2(b: Boolean): String = when (b) { //~ K22006 sampled-shape
     TRUE -> "true"
     false -> "false"
 }
 
-fun untrivial3(b: Boolean): String = when (b) { //~ K22006
+fun untrivial3(b: Boolean): String = when (b) { //~ K22006 sampled-shape
     true -> "true"
     (S1 == S2) -> "false"
 }
@@ -79,14 +79,14 @@ fun constBoth(b: Boolean) {
 }
 
 fun constOne(b: Boolean) {
-    val s = when (b) { //~ K22006
+    val s = when (b) { //~ K22006 sampled-shape
         TRUE -> 1
         false -> 2
     }
 }
 
 fun constTwice(b: Boolean) {
-    val s = when (b) { //~ K22006
+    val s = when (b) { //~ K22006 sampled-shape
         TRUE -> 1
         TRUE -> 2
         false -> 3
@@ -94,7 +94,7 @@ fun constTwice(b: Boolean) {
 }
 
 fun constThrice(b: Boolean) {
-    val s = when (b) { //~ K22006
+    val s = when (b) { //~ K22006 sampled-shape
         TRUE -> 1
         TRUE -> 2
         TRUE -> 3
@@ -102,7 +102,7 @@ fun constThrice(b: Boolean) {
     }
 }
 
-fun javaStatic(e: JavaEnum) = when (e) { //~ K22006
+fun javaStatic(e: JavaEnum) = when (e) { //~ K22006 sampled-shape
     JavaEnum.second -> 2
 }
 

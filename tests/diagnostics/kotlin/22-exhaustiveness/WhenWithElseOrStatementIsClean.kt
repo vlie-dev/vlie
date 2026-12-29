@@ -1,3 +1,4 @@
+//! tests: K22006 else-branch
 //! expect: none
 fun a(c: Boolean): Int = when {
     c -> 1

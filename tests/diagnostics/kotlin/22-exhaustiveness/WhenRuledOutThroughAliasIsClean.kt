@@ -1,4 +1,5 @@
 //! verdict: kotlinc 2.4.20 accept h=52a9ab3a265356bb
+//! tests: K22006 ruled-out-through-alias
 //! expect: none
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0

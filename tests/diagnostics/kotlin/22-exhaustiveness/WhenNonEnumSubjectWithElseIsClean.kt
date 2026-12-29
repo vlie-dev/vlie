@@ -1,4 +1,5 @@
 //! verdict: kotlinc 2.4.20 accept h=e0ddca5765ce3d56
+//! tests: K22006 else-branch
 //! expect: none
 enum class Mode {
     FIRST,

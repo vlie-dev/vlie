@@ -1,4 +1,5 @@
-//! verdict: kotlinc 2.4.20 reject h=f8c0ef61737516c7 UNRESOLVED_REFERENCE@6:25 UNRESOLVED_REFERENCE@10:23 NO_ELSE_IN_WHEN@11:13 NO_ELSE_IN_WHEN@16:27 UNRESOLVED_REFERENCE@17:8 UNRESOLVED_REFERENCE@21:7 NO_ELSE_IN_WHEN@25:19
+//! verdict: kotlinc 2.4.20 reject h=e76230da9304c028 UNRESOLVED_REFERENCE@7:25 UNRESOLVED_REFERENCE@11:23 NO_ELSE_IN_WHEN@12:13 NO_ELSE_IN_WHEN@17:27 UNRESOLVED_REFERENCE@18:8 UNRESOLVED_REFERENCE@22:7 NO_ELSE_IN_WHEN@26:19
+//! tests: K22006 unresolved-types
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 sealed class Shape
@@ -22,6 +23,6 @@ fun unreadableEntry(x: E) = when (x) {
     else -> 2
 }
 
-fun after(e: E) = when (e) { //~ K22006
+fun after(e: E) = when (e) { //~ K22006 report-after-unknown
     E.A -> 1
 }

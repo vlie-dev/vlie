@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=35afa6d64cb59be8 NO_ELSE_IN_WHEN@23:32 NO_ELSE_IN_WHEN@27:28 NO_ELSE_IN_WHEN@32:5
+//! verdict: kotlinc 2.4.20 reject h=3222dd24d374d2c0 NO_ELSE_IN_WHEN@23:32 NO_ELSE_IN_WHEN@27:28 NO_ELSE_IN_WHEN@32:5
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 // ===== file: p/Platform.kt =====
@@ -20,16 +20,16 @@ expect enum class Mode { ONE }
 
 expect class Open
 
-fun sealedSubject(s: Sealed) = when (s) { //~ K22006
+fun sealedSubject(s: Sealed) = when (s) { //~ K22006 expect-sealed
     is Sealed -> 1
 }
 
-fun enumSubject(m: Mode) = when (m) { //~ K22006
+fun enumSubject(m: Mode) = when (m) { //~ K22006 expect-enum
     Mode.ONE -> 1
 }
 
 fun sealedStatement(s: Sealed) {
-    when (s) { //~ K22006
+    when (s) { //~ K22006 expect-statement
     }
 }
 
