@@ -46,9 +46,11 @@
 ## Diagnostic severities. A value is "error", "warning", "information" or
 ## "hint"; [lint.groups], [lint.categories] and [lint.rules] also accept "off".
 ##
-## "severity" gives every configurable diagnostic one severity. It is unset
-## by default, so it appears only here:
+## "severity" gives every configurable diagnostic one severity. "baseline"
+## names a JSON-lines report of pre-existing findings, resolved relative to
+## this file's directory. Both are unset by default, so they appear only here:
 ##   severity = "warning"
+##   baseline = ".vlie/baseline.jsonl"
 ## [lint.groups] maps a built-in group name such as "style", "java/unused" or
 ## "xlint:unchecked" to a severity, [lint.categories] maps a category slug to a
 ## severity, and [lint.rules] maps a diagnostic code such as J50001 to either a

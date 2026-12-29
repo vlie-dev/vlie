@@ -46,7 +46,7 @@ use crate::workspace::EditorSettings;
 
 mod indexing;
 mod membership;
-mod project_config;
+pub(crate) mod project_config;
 mod release_notice;
 mod reload;
 mod scan_hold;
@@ -217,6 +217,8 @@ pub struct WorkspaceData {
     /// The `.vlie.toml` configuration of each workspace folder in root order.
     /// The first also supplies language versions, extensions and analysis settings.
     pub(crate) project_configs: Vec<(PathBuf, vlie_project::Config)>,
+    /// The resolved `[lint].baseline` path of each workspace folder in root order.
+    pub(crate) baseline_paths: Vec<Option<PathBuf>>,
     /// Where memory reclamation stands (ADR-0871).
     pub(crate) idle: crate::idle::Idle,
     /// The background warming of the installed classpath's archive indexes.
@@ -263,6 +265,7 @@ impl Default for WorkspaceData {
             synced_while_indexing: FxHashSet::default(),
             staleness: crate::staleness::Staleness::default(),
             project_configs: Vec::new(),
+            baseline_paths: Vec::new(),
             idle: crate::idle::Idle::default(),
             classpath_prefetch: vlie_stubs::Prefetch::default(),
             started: false,

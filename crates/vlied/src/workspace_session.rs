@@ -132,6 +132,7 @@ pub struct WorkspaceSession {
     delta_files: Option<usize>,
     pub(crate) cancellation: Option<Arc<CallCancellation>>,
     pub(crate) probe: Option<vlie::cli::SessionProbe>,
+    pub(crate) baseline_override: Option<Arc<vlie_workspace::Baseline>>,
 }
 
 /// A prepared session and the work spent making it current.
@@ -208,6 +209,18 @@ impl WorkspaceSession {
         self.delta_files = None;
         if let (Some(sharing), Some(partition)) = (&self.sharing, partition) {
             sharing.interner.prune(partition);
+        }
+    }
+
+    /// Set an explicit CLI `--baseline` override for checks on this session.
+    pub fn set_baseline_override(&mut self, baseline: Option<Arc<vlie_workspace::Baseline>>) {
+        self.baseline_override = baseline;
+    }
+
+    pub(crate) fn baseline_load(&self) -> crate::BaselineLoad {
+        match &self.baseline_override {
+            Some(baseline) => crate::BaselineLoad::Override(Arc::clone(baseline)),
+            None => crate::BaselineLoad::Configured,
         }
     }
 
@@ -371,6 +384,38 @@ impl WorkspaceSession {
         sources: Sources,
         on_warning: &mut dyn FnMut(&str),
     ) -> Result<Prepared<'_>, vlie_project::ConfigError> {
+        self.prepare_with_baseline(
+            root,
+            crate::LoadOptions {
+                config_path: config,
+                jobs_flag: jobs,
+                min_severity,
+                baseline_load: crate::BaselineLoad::Ignore,
+            },
+            sources,
+            on_warning,
+        )
+        .map_err(|error| match error {
+            crate::LoadConfigError::Config(error) => error,
+            crate::LoadConfigError::Baseline(error) => {
+                unreachable!("BaselineLoad::Ignore never loads a baseline: {error}")
+            }
+        })
+    }
+
+    pub(crate) fn prepare_with_baseline(
+        &mut self,
+        root: &Path,
+        options: crate::LoadOptions<'_>,
+        sources: Sources,
+        on_warning: &mut dyn FnMut(&str),
+    ) -> Result<Prepared<'_>, crate::LoadConfigError> {
+        let crate::LoadOptions {
+            config_path: config,
+            jobs_flag: jobs,
+            min_severity,
+            baseline_load,
+        } = options;
         let started = std::time::Instant::now();
         let settings = vlie_workspace::BootstrapSettings::read(root, config);
         if self.settings.as_ref() == Some(&settings)
@@ -467,10 +512,19 @@ impl WorkspaceSession {
                     && !warning.starts_with("Workspace extensions skipped until trusted:")
                     && warning != vlie_project::config::WORKSPACE_DAEMON_WARNING
             });
-            let config = match config {
+            let resolved_config_path = config
+                .map(Path::to_path_buf)
+                .or_else(|| vlie_project::find_config_file(root));
+            let config = match &resolved_config_path {
                 Some(path) => vlie_project::load(path)?,
-                None => vlie_project::load_from(root)?,
+                None => vlie_project::Config::default(),
             };
+            let effective_baseline = crate::load_effective_baseline(
+                root,
+                resolved_config_path.as_deref(),
+                &config,
+                baseline_load,
+            )?;
             if config.daemon_ignored {
                 loaded
                     .warnings
@@ -511,6 +565,12 @@ impl WorkspaceSession {
                     .set_min_severity(&mut loaded.db)
                     .to(min_severity);
             }
+            if loaded.config.baseline(&loaded.db) != effective_baseline {
+                loaded
+                    .config
+                    .set_baseline(&mut loaded.db)
+                    .to(effective_baseline);
+            }
             for warning in &loaded.warnings {
                 on_warning(warning);
             }
@@ -538,9 +598,12 @@ impl WorkspaceSession {
         let hashes = vlie_workspace::ArchiveStamp::before_load(&settings.root);
         let (loaded, timings, shared_state) = load_with_sharing(
             root,
-            config,
-            jobs,
-            min_severity,
+            crate::LoadOptions {
+                config_path: config,
+                jobs_flag: jobs,
+                min_severity,
+                baseline_load,
+            },
             sources,
             self.sharing.as_ref(),
             on_warning,

@@ -28,6 +28,7 @@ pub(super) fn prepare(db: &mut VlieDatabase, roots: &[PathBuf]) -> Vec<String> {
         db,
         &vlie_project::Config::default(),
         Some(Severity::Hint),
+        None,
     );
     db.set_diagnostics_config(config);
     warnings

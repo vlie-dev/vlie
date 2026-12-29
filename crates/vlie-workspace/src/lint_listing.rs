@@ -47,7 +47,7 @@ pub fn lint_listing(config: &Config) -> LintListing {
         .language_versions()
         .map(|versions| versions.default(&db))
         .unwrap_or_default();
-    let diagnostics = crate::diagnostics_config(&db, config, None);
+    let diagnostics = crate::diagnostics_config(&db, config, None, None);
 
     let listed = |kind: DiagnosticKind| {
         let decision = vlie_salsa::configured_state(&db, diagnostics, kind, &versions);

@@ -236,6 +236,21 @@ pub fn merge_reported_views<T>(
     merged.into_iter().map(|(_, finding)| finding).collect()
 }
 
+/// Plain-text diagnostic message with multi-compilation and partial-analysis
+/// labels, shared by CLI output and LSP baseline matching (`SPC-0240`).
+#[must_use]
+pub fn labelled_message(diagnostic: &Diagnostic, compilations: &[String], partial: bool) -> String {
+    use std::fmt::Write as _;
+    let mut message = diagnostic.message().into_owned();
+    if !compilations.is_empty() {
+        let _ = write!(message, " [only in {}]", compilations.join(", "));
+    }
+    if partial {
+        message.push_str(" [partial analysis]");
+    }
+    message
+}
+
 /// A reported finding of a compilation, with its optional build descriptor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompilationReport {

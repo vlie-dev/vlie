@@ -281,6 +281,59 @@ fn record_extension_report(
     skipped
 }
 
+/// How a workspace load handles `[lint].baseline`.
+#[derive(Clone, Default)]
+pub(crate) enum BaselineLoad {
+    /// Ignore `[lint].baseline` (for non-check commands such as queries and scripts).
+    #[default]
+    Ignore,
+    /// Load `[lint].baseline` relative to `.vlie.toml` when configured.
+    Configured,
+    /// Use the CLI `--baseline` override and ignore `[lint].baseline`.
+    Override(Arc<vlie_workspace::Baseline>),
+}
+
+/// Failure loading `.vlie.toml` or its configured baseline.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum LoadConfigError {
+    #[error(transparent)]
+    Config(#[from] vlie_project::ConfigError),
+    #[error(transparent)]
+    Baseline(#[from] vlie_workspace::BaselineError),
+}
+
+impl From<LoadConfigError> for CheckError {
+    fn from(error: LoadConfigError) -> Self {
+        match error {
+            LoadConfigError::Config(error) => Self::Config(error),
+            LoadConfigError::Baseline(error) => Self::Baseline(error),
+        }
+    }
+}
+
+/// Resolves `[lint].baseline` relative to `config_path`'s directory and reads
+/// it against `project_dir`, honoring any CLI `--baseline` override.
+pub(crate) fn load_effective_baseline(
+    project_dir: &Path,
+    config_path: Option<&Path>,
+    config: &vlie_project::Config,
+    mode: BaselineLoad,
+) -> Result<Option<Arc<vlie_workspace::Baseline>>, vlie_workspace::BaselineError> {
+    match mode {
+        BaselineLoad::Ignore => Ok(None),
+        BaselineLoad::Override(baseline) => Ok(Some(baseline)),
+        BaselineLoad::Configured => {
+            let Some(config_path) = config_path else {
+                return Ok(None);
+            };
+            let Some(baseline_path) = config.lint.baseline_path(config_path) else {
+                return Ok(None);
+            };
+            vlie_workspace::read_baseline(&baseline_path, project_dir).map(|b| Some(Arc::new(b)))
+        }
+    }
+}
+
 /// Loads `.vlie.toml` — from `config_path` if given (`--config`), otherwise
 /// searching upward from `project_dir`; fully permissive if none is found —
 /// overrides `db`'s [`vlie_salsa::LanguageVersions`] default from its
@@ -300,13 +353,23 @@ fn load_diagnostics_config(
     project_dir: &Path,
     config_path: Option<&Path>,
     min_severity: Option<Severity>,
+    baseline_load: BaselineLoad,
     warnings: &mut Vec<String>,
     on_warning: &mut dyn FnMut(&str),
-) -> Result<CheckConfiguration, vlie_project::ConfigError> {
-    let config = match config_path {
+) -> Result<CheckConfiguration, LoadConfigError> {
+    let resolved_config_path = config_path
+        .map(Path::to_path_buf)
+        .or_else(|| vlie_project::find_config_file(project_dir));
+    let config = match &resolved_config_path {
         Some(path) => vlie_project::load(path)?,
-        None => vlie_project::load_from(project_dir)?,
+        None => vlie_project::Config::default(),
     };
+    let baseline = load_effective_baseline(
+        project_dir,
+        resolved_config_path.as_deref(),
+        &config,
+        baseline_load,
+    )?;
     if config.daemon_ignored {
         let message = vlie_project::config::WORKSPACE_DAEMON_WARNING.to_owned();
         on_warning(&message);
@@ -340,7 +403,7 @@ fn load_diagnostics_config(
         diet_trees: config.analysis.diet_trees,
         memory_limit: config.analysis.memory_limit,
     };
-    let diagnostics = vlie_workspace::diagnostics_config(db, &config, min_severity);
+    let diagnostics = vlie_workspace::diagnostics_config(db, &config, min_severity, baseline);
     db.set_diagnostics_config(diagnostics);
     Ok(CheckConfiguration {
         diagnostics,
@@ -367,6 +430,9 @@ pub enum CheckError {
     /// `.vlie.toml` or the project model could not be loaded.
     #[error(transparent)]
     Config(#[from] vlie_project::ConfigError),
+    /// The configured baseline file could not be opened or decoded.
+    #[error(transparent)]
+    Baseline(#[from] vlie_workspace::BaselineError),
     /// Analysis was canceled before every file was checked.
     #[error(transparent)]
     Analysis(#[from] vlie_analysis::DriverError),
@@ -556,6 +622,8 @@ pub struct CheckOutcome {
     pub skipped_extensions: Vec<PathBuf>,
     /// What a scoped check selected, or why it fell back to the whole workspace.
     pub scope_report: Option<CheckScopeReport>,
+    /// Effective baseline matcher from `--baseline` or `[lint].baseline`.
+    pub baseline: Option<Arc<vlie_workspace::Baseline>>,
 }
 
 /// What a caller wants measured beyond the diagnostics of a check.
@@ -769,7 +837,8 @@ pub(crate) struct LoadedSharing {
 }
 
 /// Bootstrap a workspace and classpath at `project_dir`, load its
-/// configuration, and warm the workspace-wide queries, so analysis can start.
+/// configuration (ignoring `[lint].baseline`), and warm the workspace-wide
+/// queries, so analysis can start.
 fn load(
     project_dir: &Path,
     config_path: Option<&Path>,
@@ -777,11 +846,50 @@ fn load(
     min_severity: Option<Severity>,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(Loaded, LoadTimings), vlie_project::ConfigError> {
-    let (loaded, timings, _) = load_with_sharing(
+    load_with_baseline(
         project_dir,
         config_path,
         jobs_flag,
         min_severity,
+        BaselineLoad::Ignore,
+        on_warning,
+    )
+    .map_err(|error| match error {
+        LoadConfigError::Config(error) => error,
+        LoadConfigError::Baseline(error) => {
+            unreachable!("BaselineLoad::Ignore never loads a baseline: {error}")
+        }
+    })
+}
+
+/// Options controlling `.vlie.toml`, worker count, severity floor, and
+/// baseline loading for a workspace load.
+#[derive(Clone, Default)]
+pub(crate) struct LoadOptions<'a> {
+    pub(crate) config_path: Option<&'a Path>,
+    pub(crate) jobs_flag: Option<usize>,
+    pub(crate) min_severity: Option<Severity>,
+    pub(crate) baseline_load: BaselineLoad,
+}
+
+/// [`load`], also loading or overriding `[lint].baseline` according to
+/// `baseline_load`.
+fn load_with_baseline(
+    project_dir: &Path,
+    config_path: Option<&Path>,
+    jobs_flag: Option<usize>,
+    min_severity: Option<Severity>,
+    baseline_load: BaselineLoad,
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<(Loaded, LoadTimings), LoadConfigError> {
+    let (loaded, timings, _) = load_with_sharing(
+        project_dir,
+        LoadOptions {
+            config_path,
+            jobs_flag,
+            min_severity,
+            baseline_load,
+        },
         Sources::Project,
         None,
         on_warning,
@@ -802,13 +910,17 @@ pub(crate) enum Sources {
 /// with sibling worktrees in the same `(TenantId, RepoGroupId)`.
 pub(crate) fn load_with_sharing(
     project_dir: &Path,
-    config_path: Option<&Path>,
-    jobs_flag: Option<usize>,
-    min_severity: Option<Severity>,
+    options: LoadOptions<'_>,
     sources_read: Sources,
     sharing: Option<&SharingContext>,
     on_warning: &mut dyn FnMut(&str),
-) -> Result<(Loaded, LoadTimings, Option<LoadedSharing>), vlie_project::ConfigError> {
+) -> Result<(Loaded, LoadTimings, Option<LoadedSharing>), LoadConfigError> {
+    let LoadOptions {
+        config_path,
+        jobs_flag,
+        min_severity,
+        baseline_load,
+    } = options;
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
     // Canonicalized to match how the VFS stores each indexed file's path
@@ -904,6 +1016,7 @@ pub(crate) fn load_with_sharing(
             config_path,
             jobs_flag,
             min_severity,
+            baseline_load,
         },
         LoadBootstrap {
             report,
@@ -926,6 +1039,7 @@ struct LoadContext<'a> {
     config_path: Option<&'a Path>,
     jobs_flag: Option<usize>,
     min_severity: Option<Severity>,
+    baseline_load: BaselineLoad,
 }
 
 /// Inputs produced by workspace bootstrap before shared classpath, config, and
@@ -949,13 +1063,14 @@ fn finish_load(
     context: LoadContext<'_>,
     bootstrap: LoadBootstrap,
     on_warning: &mut dyn FnMut(&str),
-) -> Result<(Loaded, LoadTimings), vlie_project::ConfigError> {
+) -> Result<(Loaded, LoadTimings), LoadConfigError> {
     let LoadContext {
         project_dir,
         project_root,
         config_path,
         jobs_flag,
         min_severity,
+        baseline_load,
     } = context;
     let LoadBootstrap {
         report,
@@ -992,6 +1107,7 @@ fn finish_load(
         project_dir,
         config_path,
         min_severity,
+        baseline_load,
         &mut warnings,
         on_warning,
     )?;
@@ -1101,13 +1217,17 @@ fn finish_load(
 /// opening or writing the persistent store.
 fn load_ref_overlay(
     project_dir: &Path,
-    config_path: Option<&Path>,
-    jobs_flag: Option<usize>,
-    min_severity: Option<Severity>,
+    options: LoadOptions<'_>,
     reference: &str,
     working_tree: Option<&vlie_workspace::WorkingTreeSnapshot>,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(Loaded, LoadTimings), CheckError> {
+    let LoadOptions {
+        config_path,
+        jobs_flag,
+        min_severity,
+        baseline_load,
+    } = options;
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
     let project_root = project_dir
@@ -1136,6 +1256,7 @@ fn load_ref_overlay(
             config_path,
             jobs_flag,
             min_severity,
+            baseline_load,
         },
         LoadBootstrap {
             report,
@@ -1166,9 +1287,12 @@ fn load_ref_overlay_until(
             vlie_common::cancellation::checkpoint();
             load_ref_overlay(
                 project_dir,
-                config_path,
-                None,
-                None,
+                LoadOptions {
+                    config_path,
+                    jobs_flag: None,
+                    min_severity: None,
+                    baseline_load: BaselineLoad::Ignore,
+                },
                 reference,
                 None,
                 on_warning,
@@ -1444,9 +1568,12 @@ impl WorkspaceSession {
         let working_tree = self.working_tree_snapshot(project_dir);
         let (mut loaded, load_timings) = load_ref_overlay(
             project_dir,
-            config_path,
-            jobs_flag,
-            min_severity,
+            LoadOptions {
+                config_path,
+                jobs_flag,
+                min_severity,
+                baseline_load: self.baseline_load(),
+            },
             reference,
             working_tree.as_ref(),
             &mut on_warning,
@@ -1489,6 +1616,9 @@ impl WorkspaceSession {
         let mut session = Self::default();
         session.cancellation.clone_from(&self.cancellation);
         session.probe = self.probe.take();
+        session
+            .baseline_override
+            .clone_from(&self.baseline_override);
         session.check_scope(request, on_warning)
     }
 
@@ -1553,11 +1683,14 @@ impl WorkspaceSession {
             loaded,
             timings: load_timings,
             warm,
-        } = self.prepare(
+        } = self.prepare_with_baseline(
             project_dir,
-            config_path,
-            jobs_flag,
-            min_severity,
+            LoadOptions {
+                config_path,
+                jobs_flag,
+                min_severity,
+                baseline_load: self.baseline_load(),
+            },
             sources_read,
             &mut on_warning,
         )?;
@@ -1847,6 +1980,7 @@ fn run_loaded_check(
         warnings: warnings.clone(),
         skipped_extensions: skipped_extensions.clone(),
         scope_report,
+        baseline: config.baseline(db),
     })
 }
 
@@ -4094,7 +4228,7 @@ public class MyBundle {
             db.insert_file(id, file);
             file
         });
-        let config = vlie_workspace::diagnostics_config(&db, &Default::default(), None);
+        let config = vlie_workspace::diagnostics_config(&db, &Default::default(), None, None);
         let reporter = Reporter {
             fixes: true,
             db: &db,

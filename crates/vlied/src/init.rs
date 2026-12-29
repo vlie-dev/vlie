@@ -175,6 +175,7 @@ mod tests {
                     enabled,
                     generated,
                     severity,
+                    baseline,
                     groups,
                     unknown_groups,
                     categories,
@@ -253,6 +254,7 @@ mod tests {
         assert_eq!(enabled, Some(defaults::LINT_ENABLED));
         assert_eq!(generated, Some(defaults::LINT_GENERATED));
         assert_eq!(severity, None);
+        assert_eq!(baseline, None);
         assert!(
             groups.is_empty()
                 && unknown_groups.is_empty()

@@ -62,7 +62,7 @@ pub use attach::{
     attach_sibling_workspace, bootstrap_workspace_interned, prepare_sibling_attach,
     prepare_sibling_attach_with_progress, refresh_sibling_base,
 };
-pub use baseline::{Baseline, BaselineError};
+pub use baseline::{Baseline, BaselineError, read_baseline};
 pub use bootstrap::{
     BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, ReadFile, SourceLayout,
     UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,

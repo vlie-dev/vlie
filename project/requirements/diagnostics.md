@@ -223,8 +223,12 @@ names, `"all"`, or other foreign-tool names.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-project/src/config/lint.rs,
+  crates/vlie-workspace/src/config.rs,
+  crates/vlie-lsp/src/server/project_config.rs,
+  crates/vlie-lsp/tests/it/delivery.rs, tests/it/baseline_cli.rs]
 
 When `DiagnosticsConfig` names a baseline file, the service layer MUST
 NOT report a diagnostic the baseline records as pre-existing.

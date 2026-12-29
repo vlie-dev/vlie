@@ -730,7 +730,11 @@ vlie check --all --baseline baseline.jsonl
 
 The baseline matches recorded occurrences by file, diagnostic code, and
 message, so moving a diagnostic to another line preserves suppression.
-Additional occurrences still count toward `--fail-on`.
+Additional occurrences still count toward `--fail-on`. Set
+`baseline = "baseline.jsonl"` under `[lint]` in `.vlie.toml` (resolved
+relative to `.vlie.toml`) to apply the same baseline in both
+`vlie check` and `vlie lsp`; `--baseline <FILE>` overrides the
+configured path on the command line.
 
 Run `vlie init` to write a commented default `.vlie.toml` in the current
 directory; `--java-version <N>` and `--kotlin` set those values,

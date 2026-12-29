@@ -4,13 +4,59 @@
 //! The `.vlie.toml` of each workspace folder, and the extension trust that
 //! decides what it may load.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use vlie_vfs::Vfs;
 
 use super::ServerState;
 use crate::guard::Update;
 use crate::window;
+
+/// Canonicalizes a path's deepest existing ancestor directory after lexically
+/// normalizing `.` and `..`, keeping any missing trailing directories and the
+/// final file name intact so missing or symlinked target files compare and
+/// watch consistently.
+pub(crate) fn canonical_target_path(path: &Path) -> PathBuf {
+    let mut lexical = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                lexical.pop();
+            }
+            other => lexical.push(other),
+        }
+    }
+    let mut tail = Vec::new();
+    let mut current = lexical.as_path();
+    while !current.is_dir() {
+        let Some(name) = current.file_name() else {
+            return lexical;
+        };
+        tail.push(name.to_os_string());
+        let Some(parent) = current.parent() else {
+            return lexical;
+        };
+        current = parent;
+    }
+    let mut result = Vfs::canonical_path(current);
+    for segment in tail.into_iter().rev() {
+        result.push(segment);
+    }
+    result
+}
+
+fn format_error_chain(error: &dyn std::error::Error) -> String {
+    use std::fmt::Write as _;
+    let mut message = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let _ = write!(message, ": {cause}");
+        source = cause.source();
+    }
+    message
+}
 
 impl ServerState {
     /// The first folder's configuration supplies workspace-wide analysis settings.
@@ -27,11 +73,124 @@ impl ServerState {
         if !self.workspace.project_configs.is_empty() {
             return false;
         }
+        self.workspace.baseline_paths.clear();
         let mut changed = false;
         for index in 0..self.roots.len() {
             changed |= self.apply_project_config(index);
         }
         changed
+    }
+
+    /// Configured `[lint].baseline` paths across all workspace folders.
+    pub(crate) fn configured_baseline_paths(&self) -> impl Iterator<Item = &Path> {
+        self.workspace
+            .baseline_paths
+            .iter()
+            .filter_map(|path| path.as_deref())
+    }
+
+    /// Whether `path` matches any workspace folder's configured baseline file.
+    pub(crate) fn is_baseline_path(&self, path: &Path) -> bool {
+        let target = canonical_target_path(path);
+        self.workspace
+            .baseline_paths
+            .iter()
+            .flatten()
+            .any(|configured| canonical_target_path(configured) == target)
+    }
+
+    /// Whether `path` is a strict ancestor directory of any workspace folder's
+    /// configured baseline file (used to upgrade native watches when a missing
+    /// parent directory is created).
+    pub(crate) fn is_baseline_ancestor(&self, path: &Path) -> bool {
+        let dir = Vfs::canonical_path(path);
+        self.workspace
+            .baseline_paths
+            .iter()
+            .flatten()
+            .any(|configured| {
+                let target = canonical_target_path(configured);
+                target != dir && target.starts_with(&dir)
+            })
+    }
+
+    /// Reload any workspace folder's baseline whose configured path lies under
+    /// `dir`, updating `DiagnosticsConfig::baseline` in place.
+    pub(crate) fn reload_baselines_under(&mut self, dir: &Path) -> bool {
+        let dir = Vfs::canonical_path(dir);
+        let paths = self.workspace.baseline_paths.clone();
+        let mut changed = false;
+        for configured in paths.into_iter().flatten() {
+            let target = canonical_target_path(&configured);
+            if target.starts_with(&dir) {
+                changed |= self.reload_baselines_for(&configured);
+            }
+        }
+        changed
+    }
+
+    /// Reload any workspace folder's baseline whose configured path matches
+    /// `changed_path`, updating `DiagnosticsConfig::baseline` in place so
+    /// analysis memos remain warm. Returns `true` when any folder's effective
+    /// baseline changed.
+    pub(crate) fn reload_baselines_for(&mut self, changed_path: &Path) -> bool {
+        use salsa::Setter as _;
+        let target = canonical_target_path(changed_path);
+        let paths = self.workspace.baseline_paths.clone();
+        let mut changed = false;
+        for (index, slot) in paths.into_iter().enumerate() {
+            let Some(configured) = slot else {
+                continue;
+            };
+            if canonical_target_path(&configured) != target {
+                continue;
+            }
+            let Some(root) = self.roots.get(index).cloned() else {
+                continue;
+            };
+            let new_baseline = self.load_folder_baseline(&root, Some(&configured));
+            let Some(&(_, handle)) = self.workspace.db.diagnostics_configs().get(index) else {
+                continue;
+            };
+            if handle.baseline(&self.workspace.db) != new_baseline {
+                if !changed {
+                    self.internal_change();
+                    self.before_db_mutation(Update::Configuration);
+                }
+                handle.set_baseline(&mut self.workspace.db).to(new_baseline);
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn load_folder_baseline(
+        &mut self,
+        root: &Path,
+        baseline_path: Option<&Path>,
+    ) -> Option<Arc<vlie_workspace::Baseline>> {
+        let key = format!("config-baseline:{}", Vfs::canonical_path(root).display());
+        let Some(path) = baseline_path else {
+            window::clear_condition(self, &key);
+            return None;
+        };
+        match vlie_workspace::read_baseline(path, root) {
+            Ok(baseline) => {
+                window::clear_condition(self, &key);
+                Some(Arc::new(baseline))
+            }
+            Err(error) => {
+                window::show_once(
+                    self,
+                    &key,
+                    format!(
+                        "Vlie ignores [lint].baseline until it is fixed: {}",
+                        format_error_chain(&error)
+                    ),
+                );
+                None
+            }
+        }
     }
 
     /// Reload the configurations reached by a watched change. Initialize all
@@ -75,17 +234,18 @@ impl ServerState {
         let root = self.roots[index].clone();
         let canonical_root = Vfs::canonical_path(&root);
         self.format_configs.clear_missing();
-        let config = match vlie_project::find_config_file(&root) {
+        let config_path = vlie_project::find_config_file(&root);
+        let config = match &config_path {
             Some(path) => {
-                let canonical = Vfs::canonical_path(&path);
+                let canonical = Vfs::canonical_path(path);
                 let key = format!("config:{}", canonical.display());
                 let starlark_key = format!("config-starlark:{}", canonical.display());
                 let group_key = format!("config-lint-groups:{}", canonical.display());
-                match vlie_project::load(&path) {
+                match vlie_project::load(path) {
                     Ok(config) => {
                         window::clear_condition(self, &key);
                         self.format_configs
-                            .observe_daemon(&path, config.daemon_ignored);
+                            .observe_daemon(path, config.daemon_ignored);
                         let starlark_warnings = config.starlark.unknown_key_warnings();
                         if starlark_warnings.is_empty() {
                             window::clear_condition(self, &starlark_key);
@@ -109,7 +269,7 @@ impl ServerState {
                         config
                     }
                     Err(e) => {
-                        self.format_configs.observe_daemon(&path, false);
+                        self.format_configs.observe_daemon(path, false);
                         window::clear_condition(self, &starlark_key);
                         window::clear_condition(self, &group_key);
                         window::show_once(
@@ -123,16 +283,32 @@ impl ServerState {
             }
             None => vlie_project::Config::default(),
         };
+        let baseline_path = config_path
+            .as_deref()
+            .and_then(|path| config.lint.baseline_path(path));
+        let baseline = self.load_folder_baseline(&root, baseline_path.as_deref());
+        if let Some(slot) = self.workspace.baseline_paths.get_mut(index) {
+            *slot = baseline_path;
+        } else {
+            self.workspace.baseline_paths.push(baseline_path);
+        }
+        let existing = self
+            .workspace
+            .db
+            .diagnostics_configs()
+            .get(index)
+            .map(|(_, entry)| *entry);
+        let baseline_changed =
+            existing.is_none_or(|handle| handle.baseline(&self.workspace.db) != baseline);
         let previous = self
             .workspace
             .project_configs
             .get(index)
             .map(|(_, config)| config);
-        let lint_changed = previous.is_none_or(|old| old.lint != config.lint);
-        let only_rule_params_changed = previous.is_some_and(|old| {
-            old.lint.same_severity_config(&config.lint)
-                && old.lint.rule_params != config.lint.rule_params
-        });
+        let same_severity = previous.is_some_and(|old| old.lint.same_severity_config(&config.lint));
+        let rule_params_changed =
+            previous.is_some_and(|old| old.lint.rule_params != config.lint.rule_params);
+        let db_lint_changed = !same_severity || rule_params_changed || baseline_changed;
         let trusted = index == 0 && self.is_folder_trusted(&root);
         let workspace_changed = index == 0
             && (previous.is_none_or(|old| {
@@ -144,7 +320,7 @@ impl ServerState {
                     || old.format != config.format
                     || old.refactor != config.refactor
             }) || self.workspace.watch.extension_trust() != trusted);
-        if lint_changed || workspace_changed {
+        if db_lint_changed || workspace_changed {
             self.internal_change();
             self.before_db_mutation(Update::Configuration);
         }
@@ -169,25 +345,25 @@ impl ServerState {
                 tracing::warn!("{refused}");
             }
         }
-        if lint_changed {
-            // Update rule parameters in place when no severity or enablement
-            // field changed so the existing DiagnosticsConfig handle stays
-            // identical and check_enabled callers do not re-execute.
-            let existing = self
-                .workspace
-                .db
-                .diagnostics_configs()
-                .get(index)
-                .map(|(_, entry)| *entry);
-            if let (true, Some(handle)) = (only_rule_params_changed, existing) {
+        if db_lint_changed {
+            // Update rule parameters and baseline in place when no severity or
+            // enablement field changed so the existing DiagnosticsConfig handle
+            // stays identical and check_enabled / all_diagnostics callers do
+            // not re-execute.
+            if let (true, Some(handle)) = (same_severity, existing) {
                 use salsa::Setter as _;
-                handle
-                    .set_rule_params(&mut self.workspace.db)
-                    .to(config.lint.rule_params.clone());
+                if rule_params_changed {
+                    handle
+                        .set_rule_params(&mut self.workspace.db)
+                        .to(config.lint.rule_params.clone());
+                }
+                if baseline_changed {
+                    handle.set_baseline(&mut self.workspace.db).to(baseline);
+                }
             } else {
                 // An editor shows every level; the client filters.
                 let diagnostics =
-                    vlie_workspace::diagnostics_config(&self.workspace.db, &config, None);
+                    vlie_workspace::diagnostics_config(&self.workspace.db, &config, None, baseline);
                 let mut configs = self.workspace.db.diagnostics_configs().to_vec();
                 if let Some((_, entry)) = configs.get_mut(index) {
                     *entry = diagnostics;
@@ -205,12 +381,13 @@ impl ServerState {
         if workspace_changed {
             crate::idle::size_memos(self);
         }
-        lint_changed || workspace_changed
+        db_lint_changed || workspace_changed
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
     use std::sync::Arc;
 
     use parking_lot::Mutex;
@@ -356,6 +533,123 @@ mod tests {
             ran.iter()
                 .any(|event| event.contains("probe_rule_b_with_check_enabled")),
             "parameter-only reload must re-execute the check whose parameter changed: {ran:?}"
+        );
+    }
+
+    #[test]
+    fn baseline_live_reload_updates_in_place_without_invalidating_checks() {
+        let root = tempfile::tempdir().unwrap();
+        let baseline_path = root.path().join("baseline.jsonl");
+        std::fs::write(
+            &baseline_path,
+            "{\"file\":\"A.java\",\"code\":\"J08001\",\"message\":\"old\"}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join(".vlie.toml"),
+            "[lint]\nbaseline = \"baseline.jsonl\"\n",
+        )
+        .unwrap();
+
+        let logs = Arc::new(Mutex::new(Some(Vec::new())));
+        let mut state = ServerState::for_test();
+        state.workspace.db = VlieDatabase::with_logs(Arc::clone(&logs));
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+
+        let canonical_file = Vfs::canonical_path(&root.path().join("A.java"));
+        let file_id = FileId::new(0);
+        let source = SourceFile::new(
+            &state.workspace.db,
+            file_id,
+            Arc::from("class A { int x = ; }"),
+            ContentHash::of("class A { int x = ; }"),
+            Language::Java,
+            vlie_common::logical_path(&canonical_file),
+        );
+        state.workspace.db.insert_file(file_id, source);
+        state
+            .workspace
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let handle_before = state.workspace.db.diagnostics_configs()[0].1;
+        assert!(probe_only_check_enabled(&state.workspace.db, source));
+        let initial_diags = vlie_analysis::all_diagnostics(&state.workspace.db, source);
+        assert!(!initial_diags.is_empty());
+        assert!(
+            handle_before
+                .baseline(&state.workspace.db)
+                .unwrap()
+                .as_ref()
+                .clone()
+                .suppress(Path::new("A.java"), "J08001", "old")
+        );
+
+        // Editing the baseline file reloads in place without invalidating
+        // check_enabled or all_diagnostics memos.
+        std::fs::write(
+            &baseline_path,
+            "{\"file\":\"A.java\",\"code\":\"J08001\",\"message\":\"updated\"}\n",
+        )
+        .unwrap();
+        assert!(state.is_baseline_path(&baseline_path));
+        assert!(state.reload_baselines_for(&baseline_path));
+        assert!(
+            state.workspace.db.diagnostics_configs()[0].1 == handle_before,
+            "baseline reload must update the existing DiagnosticsConfig handle in place"
+        );
+
+        *logs.lock() = Some(Vec::new());
+        assert!(probe_only_check_enabled(&state.workspace.db, source));
+        assert_eq!(
+            vlie_analysis::all_diagnostics(&state.workspace.db, source),
+            initial_diags
+        );
+        let ran = logs.lock().take().unwrap();
+        assert!(
+            !ran.iter().any(|event| {
+                event.contains("probe_only_check_enabled") || event.contains("WillExecute")
+            }),
+            "baseline reload must not re-execute analysis queries: {ran:?}"
+        );
+        assert!(
+            handle_before
+                .baseline(&state.workspace.db)
+                .unwrap()
+                .as_ref()
+                .clone()
+                .suppress(Path::new("A.java"), "J08001", "updated")
+        );
+
+        // Switching [lint].baseline to a different file with equal content must
+        // also keep the same DiagnosticsConfig handle and leave analysis warm.
+        let alias_path = root.path().join("baseline-copy.jsonl");
+        std::fs::write(
+            &alias_path,
+            "{\"file\":\"A.java\",\"code\":\"J08001\",\"message\":\"updated\"}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join(".vlie.toml"),
+            "[lint]\nbaseline = \"baseline-copy.jsonl\"\n",
+        )
+        .unwrap();
+        assert!(!state.reload_project_configs(|_| true));
+        assert!(
+            state.workspace.db.diagnostics_configs()[0].1 == handle_before,
+            "equal-content baseline path change must keep the existing handle"
+        );
+        assert!(state.is_baseline_path(&alias_path));
+
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(
+            vlie_analysis::all_diagnostics(&state.workspace.db, source),
+            initial_diags
+        );
+        let ran = logs.lock().take().unwrap();
+        assert!(
+            !ran.iter().any(|event| event.contains("WillExecute")),
+            "equal-content baseline path switch must not re-execute analysis: {ran:?}"
         );
     }
 }

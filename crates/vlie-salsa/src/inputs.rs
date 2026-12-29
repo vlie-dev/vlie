@@ -345,6 +345,12 @@ pub struct DiagnosticsConfig {
     #[default]
     #[returns(ref)]
     pub group_overrides: BTreeMap<DiagnosticGroup, Option<Severity>>,
+    /// Loaded baseline matcher from `[lint].baseline` (or CLI `--baseline`).
+    /// Filters delivered diagnostics only; never read by `check_enabled` or
+    /// `all_diagnostics`, so editing the baseline invalidates no analysis memos.
+    #[default]
+    #[returns(clone)]
+    pub baseline: Option<Arc<crate::Baseline>>,
 }
 
 impl DiagnosticsConfig {

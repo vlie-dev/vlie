@@ -24,6 +24,7 @@ use std::path::Path;
 
 use smol_str::SmolStr;
 
+mod baseline;
 mod cancellation;
 mod core_types;
 mod db;
@@ -45,6 +46,7 @@ pub mod test_db;
 mod vfs_bridge;
 mod well_known;
 
+pub use baseline::{Baseline, FileBaseline};
 pub use core_types::{
     Annotated, BodyOwner, DeclOrigin, FqName, InnerClass, InnerMember, InnerStep,
 };

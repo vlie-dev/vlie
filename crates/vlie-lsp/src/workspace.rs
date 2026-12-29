@@ -160,6 +160,18 @@ pub(crate) fn files_changed(
             }
             continue;
         }
+        if state.is_baseline_path(&path) {
+            if state.reload_baselines_for(&path) {
+                crate::delivery::configuration_changed(state);
+            }
+            continue;
+        }
+        if state.is_baseline_ancestor(&path) {
+            crate::watch::refresh_config_watch(state);
+            if state.reload_baselines_under(&path) {
+                crate::delivery::configuration_changed(state);
+            }
+        }
         if crate::watch::is_extension_config(state, &path) {
             crate::watch::reload_extension_config(state);
             continue;

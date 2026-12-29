@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use vlie_vfs::{BackgroundScanner, DiskReader, DiskSender, NativeWatcher, ScannerHandle};
 
 use self::session::WatchSession;
-use crate::{Loaded, WatchOptions, emit_watch_output, load, stale_model_diagnostic};
+use crate::{Loaded, WatchOptions, emit_watch_output, load_with_baseline, stale_model_diagnostic};
 
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
@@ -26,6 +26,9 @@ pub enum WatchError {
     /// `.vlie.toml` is malformed or holds an invalid value.
     #[error(transparent)]
     Config(#[from] vlie_project::ConfigError),
+    /// The configured baseline file could not be opened or decoded.
+    #[error(transparent)]
+    Baseline(#[from] vlie_workspace::BaselineError),
     /// Analysis was canceled before every file was checked.
     #[error(transparent)]
     Analysis(#[from] vlie_analysis::DriverError),
@@ -58,6 +61,15 @@ pub enum WatchError {
     /// Ctrl+C could not be caught, so the watch could not end cleanly.
     #[error("could not install the Ctrl+C handler: {0}")]
     Interrupt(std::io::Error),
+}
+
+impl From<crate::LoadConfigError> for WatchError {
+    fn from(error: crate::LoadConfigError) -> Self {
+        match error {
+            crate::LoadConfigError::Config(error) => Self::Config(error),
+            crate::LoadConfigError::Baseline(error) => Self::Baseline(error),
+        }
+    }
 }
 
 /// Bootstraps a Salsa workspace at `project_dir`, runs an initial full
@@ -117,6 +129,7 @@ pub fn run_check_watch(
     let source_roots = loaded.source_roots.clone();
     let files_indexed = loaded.files_indexed.clone();
     let skipped_extensions = loaded.skipped_extensions.clone();
+    let effective_baseline = loaded.config.baseline(&loaded.db);
     let (mut session, senders) = WatchSession::new(loaded, project_dir, options.scope.clone());
 
     let (initial_files, initial_scope_report) =
@@ -147,7 +160,7 @@ pub fn run_check_watch(
         return Ok(());
     }
 
-    if let Some(baseline) = options.baseline {
+    if let Some(baseline) = effective_baseline.as_deref() {
         crate::output::suppress_baseline(&mut initial, baseline)?;
     }
     let omitted = crate::output::limit::cut(&mut initial, options.limit);
@@ -203,7 +216,7 @@ pub fn run_check_watch(
         let Some(mut diagnostics) = session.check(&batch.affected, &interrupted)? else {
             break;
         };
-        if let Some(baseline) = options.baseline {
+        if let Some(baseline) = effective_baseline.as_deref() {
             crate::output::suppress_baseline(&mut diagnostics, baseline)?;
         }
         let omitted = crate::output::limit::cut(&mut diagnostics, options.limit);
@@ -254,12 +267,17 @@ fn load_for_watch(
     project_dir: &Path,
     options: &WatchOptions<'_>,
     on_warning: &mut dyn FnMut(&str),
-) -> Result<Loaded, vlie_project::ConfigError> {
-    load(
+) -> Result<Loaded, crate::LoadConfigError> {
+    let baseline_load = match options.baseline {
+        Some(baseline) => crate::BaselineLoad::Override(std::sync::Arc::new(baseline.clone())),
+        None => crate::BaselineLoad::Configured,
+    };
+    load_with_baseline(
         project_dir,
         options.config_path,
         options.jobs,
         options.min_severity,
+        baseline_load,
         on_warning,
     )
     .map(|(loaded, _)| loaded)

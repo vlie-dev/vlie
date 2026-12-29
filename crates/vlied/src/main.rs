@@ -238,7 +238,11 @@ fn worker_exit_code_with(
 /// error or analysis canceled before every file was checked. Both exit 2
 /// (REQ-3227), so a caller can tell a failed run from a clean one.
 fn check_failure_exit(error: &vlied::CheckError, stderr: &mut dyn std::io::Write) -> i32 {
-    let _ = writeln!(stderr, "Error: {error}");
+    if matches!(error, vlied::CheckError::Baseline(_)) {
+        let _ = writeln!(stderr, "Error: {}", project_cli::format_error_chain(error));
+    } else {
+        let _ = writeln!(stderr, "Error: {error}");
+    }
     2
 }
 
@@ -249,7 +253,11 @@ fn run_watch_command(
     stderr: &mut dyn std::io::Write,
 ) -> i32 {
     if let Err(e) = vlied::run_check_watch(project_dir, options, stdout, stderr) {
-        let _ = writeln!(stderr, "Error: {e}");
+        if matches!(e, vlied::WatchError::Baseline(_)) {
+            let _ = writeln!(stderr, "Error: {}", project_cli::format_error_chain(&e));
+        } else {
+            let _ = writeln!(stderr, "Error: {e}");
+        }
         return 2;
     }
     0
@@ -666,7 +674,7 @@ fn run_command(
                 ));
             }
             let baseline = match baseline
-                .map(|path| vlie_workspace::Baseline::read(&directory.join(path), &project_dir))
+                .map(|path| vlie_workspace::read_baseline(&directory.join(path), &project_dir))
                 .transpose()
             {
                 Ok(baseline) => baseline,
@@ -782,6 +790,7 @@ fn run_command(
             } else {
                 vlie_lsp::session::TextSource::Overlay
             });
+            session.set_baseline_override(baseline.map(std::sync::Arc::new));
             let prior_buffers = if agent_hook {
                 session.hook_before_buffers(&project_dir, &paths, &overlays)
             } else {
@@ -950,7 +959,7 @@ fn run_command(
                     diagnostic.path = PathBuf::from(vlied::STDIN_NAME);
                 }
             }
-            if let Some(baseline) = &baseline
+            if let Some(baseline) = outcome.baseline.as_deref()
                 && let Err(error) =
                     vlied::output::suppress_baseline(&mut outcome.diagnostics, baseline)
             {
