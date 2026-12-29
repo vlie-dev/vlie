@@ -61,8 +61,9 @@ pub use detector::{
     ConventionModel, ConventionModule, JavaVersion, detect_project, enclosing_workspace,
 };
 pub use format::{
-    FormatConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings,
-    editorconfig_overrides, normalize_path,
+    EditorConfigLookup, EditorConfigProperties, FormatConfigError, FormatConfigs, FormatOverrides,
+    FormatSection, FormatSettings, SpecVersion, SpecVersionError, editorconfig_overrides,
+    editorconfig_properties, normalize_path,
 };
 pub use repo_group::{
     GitDirs, RepoGroupId, WorktreeLocation, discover_common_dir, discover_git_dirs,
