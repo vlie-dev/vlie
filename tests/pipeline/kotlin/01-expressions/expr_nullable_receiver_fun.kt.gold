@@ -5,7 +5,7 @@ fun f() {
 
 ## Diagnostics
   (count: 2)
-K06004    KUnresolvedReference                 Unresolved reference 'foo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:13..2:18    "fun T"
+K06004    KUnresolvedReference                 Unresolved reference 'foo'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  2:13..2:28    "fun T?.foo() {}"
 K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  2:18..2:18    ""
 
 ## Lexer

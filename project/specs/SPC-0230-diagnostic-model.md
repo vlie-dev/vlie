@@ -2,7 +2,7 @@
 id: SPC-0230
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1245,
@@ -377,11 +377,11 @@ the construct as `range` and records `javac`'s offset via
 
 For synthetic or desugared expressions (such as a `for` loop's
 `iterator` or `next`, destructuring `componentN` or field access,
-try-with-resources `close`, or the block around a Kotlin `when` that
-declares its subject), `InferenceContext::expr_range` intentionally
-stays empty because callers use emptiness to detect synthetic
-expressions. Diagnostic emitters instead call
-`InferenceContext::expr_diagnostic_range`
+try-with-resources `close`, the call or access inside a Kotlin safe
+call, or the block around a Kotlin `when` that declares its subject),
+`InferenceContext::expr_range` intentionally stays empty because callers
+use emptiness to detect synthetic expressions. Diagnostic emitters
+instead call `InferenceContext::expr_diagnostic_range`
 (`crates/vlie-infer/src/context.rs`), which checks `expr_range`, falls
 back to `BodySourceMap::report_sites`
 (`crates/vlie-hir/src/source_map.rs`), and then walks `Call` and

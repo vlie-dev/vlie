@@ -2,7 +2,7 @@
 id: SPC-0780
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-0511,
@@ -297,13 +297,13 @@ parameter and from inference for the property of a Java getter
   through `InferenceContext::expr_diagnostic_range`, which checks in
   order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_sites`
   (`crates/vlie-hir/src/source_map.rs`, for precise per-construct
-  overrides such as enhanced-`for` `next` and try-with-resources
-  `close`), and (3) a receiver/`LocalRef` walk (`Call.receiver`,
-  `FieldAccess.receiver`, and `LocalRef` -> `binding_range`). This
-  eliminates zero-width diagnostics that editors and CLI users cannot
-  see or act on; ancestor fallback ranges can be wider than the
-  synthesized call, so constructs needing a tighter anchor register an
-  entry in `BodySourceMap::report_sites`.
+  overrides such as enhanced-`for` `next`, try-with-resources `close`,
+  and the call or access inside a Kotlin safe call), and (3) a
+  receiver/`LocalRef` walk (`Call.receiver`, `FieldAccess.receiver`, and
+  `LocalRef` -> `binding_range`). This eliminates zero-width diagnostics
+  that editors and CLI users cannot see or act on; ancestor fallback
+  ranges can be wider than the synthesized call, so constructs needing a
+  tighter anchor register an entry in `BodySourceMap::report_sites`.
 - Two explicit constructors produce empty ranges where a condition
   genuinely has no source span: `Diagnostic::at_point(kind, offset)` for
   missing tokens and EOF (`REQ-5354`), and

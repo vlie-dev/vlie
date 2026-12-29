@@ -108,7 +108,12 @@ pub(crate) fn module(
 /// Each diagnostic of `vlie check` on `root`, as `file:line code` with the
 /// line counted from 0, sorted, without the ones [`PROBE`] gives.
 fn check(root: &Path) -> Vec<String> {
-    let mut found: Vec<String> = diagnostics(root)
+    positions(&diagnostics(root))
+}
+
+/// Each of `found` as `file:line code` with the line counted from 0, sorted.
+fn positions(found: &[Value]) -> Vec<String> {
+    let mut found: Vec<String> = found
         .iter()
         .map(|d| {
             let (file, code) = (d["file"].as_str().unwrap(), d["code"].as_str().unwrap());
@@ -707,7 +712,7 @@ fn stdlib_slice_jar() -> Value {
 }
 
 /// Attach jar pool entry 0 to every named compilation of `module`.
-fn attach_stdlib_to(module: &mut Value, compilations: &[&str]) {
+fn attach_archive_to(module: &mut Value, compilations: &[&str]) {
     module["dependency_refs"] = json!(
         compilations
             .iter()
@@ -731,7 +736,7 @@ fn attach_stdlib_to(module: &mut Value, compilations: &[&str]) {
 #[test]
 fn a_common_property_initializer_matches_a_platform_stdlib_type() {
     let mut app = module("app", COMMON_AND_JVM, &[]);
-    attach_stdlib_to(&mut app, &["jvmMain"]);
+    attach_archive_to(&mut app, &["jvmMain"]);
     let dir = project_with_jars(
         &json!([app]),
         &stdlib_slice_jar(),
@@ -801,7 +806,7 @@ fn a_common_inherited_call_matches_a_platform_stdlib_parameter_type() {
             _ => {}
         }
     }
-    attach_stdlib_to(&mut app, &["jvmMain", "jvmTest"]);
+    attach_archive_to(&mut app, &["jvmMain", "jvmTest"]);
     let dir = project_with_jars(
         &json!([app]),
         &stdlib_slice_jar(),
@@ -845,6 +850,133 @@ fn a_common_inherited_call_matches_a_platform_stdlib_parameter_type() {
     assert!(!common_msg.contains("[only in"), "{common_msg}");
 }
 
+/// A safe call that forwards a callback over the caller's bounded type
+/// parameter infers it for the callee's parameter in every view of the common
+/// file, whichever of the views have a standard library, while an invariant
+/// argument outside the callee's bound, or two that disagree, stay errors in
+/// all of them.
+#[test]
+fn a_common_safe_call_forwards_a_bounded_callback_in_each_view() {
+    let sets: &[(&str, &str, &[&str])] = &[
+        ("commonMain", "common", &[]),
+        ("jvmMain", "jvm", &["commonMain"]),
+        ("nativeMain", "common", &["commonMain"]),
+        ("linuxX64Main", "native", &["nativeMain"]),
+        ("iosArm64Main", "native", &["nativeMain"]),
+    ];
+    let with_stdlib: &[&[&str]] = &[
+        &[],
+        &["jvmMain"],
+        &["commonMain", "jvmMain"],
+        &["linuxX64Main", "iosArm64Main"],
+        &["commonMain", "nativeMain", "linuxX64Main"],
+    ];
+    for compilations in with_stdlib {
+        let mut app = module("app", sets, &[]);
+        attach_archive_to(&mut app, compilations);
+        let dir = project_with_jars(
+            &json!([app]),
+            &stdlib_slice_jar(),
+            &[(
+                "app/commonMain/Server.kt",
+                "package p\n\n\
+                 interface Note\n\
+                 interface Other\n\
+                 interface Later<out R>\n\
+                 class Box<V>\n\n\
+                 open class Protocol {\n    \
+                 fun <T : Note> bind(handler: (T) -> Unit) {}\n    \
+                 fun <T : Note> bindLater(name: String, handler: (note: T) -> Later<Unit>) {}\n    \
+                 fun <T : Note> hold(box: Box<T>) {}\n    \
+                 fun <T : Note> pair(first: Box<T>, second: Box<T>) {}\n\
+                 }\n\n\
+                 class Session : Protocol()\n\n\
+                 fun <T : Note> dispatch(session: Session?, handler: (T) -> Unit) {\n    \
+                 session?.bind(handler)\n\
+                 }\n\n\
+                 fun <T : Note> dispatchLater(session: Session?, handler: (T) -> Later<Unit>) {\n    \
+                 session?.bindLater(\"name\", handler)\n\
+                 }\n\n\
+                 fun <T : Other> outsideBound(session: Session?, box: Box<T>) {\n    \
+                 session?.hold(box)\n\
+                 }\n\n\
+                 fun <T : Note, U : Note> twoArguments(session: Session?, a: Box<T>, b: Box<U>) {\n    \
+                 session?.pair(a, b)\n\
+                 }\n",
+            )],
+        );
+        let found = diagnostics(dir.path());
+        assert_eq!(
+            positions(&found),
+            [
+                "app/commonMain/Server.kt:25 K10005",
+                "app/commonMain/Server.kt:29 K10004",
+            ],
+            "standard library in {compilations:?}: {found:?}"
+        );
+        for d in found {
+            let message = d["message"].as_str().unwrap();
+            assert!(
+                !message.contains("[only in"),
+                "standard library in {compilations:?}: {message}"
+            );
+        }
+    }
+}
+
+/// The callback a safe call forwards can return a library class that the
+/// Native views don't have: they report each written use of its name, as
+/// kotlinc does, and the call reports no incompatible bounds in any view.
+#[test]
+fn a_forwarded_callback_over_an_absent_library_class_has_no_bound_error() {
+    let sets: &[(&str, &str, &[&str])] = &[
+        ("commonMain", "common", &[]),
+        ("nativeMain", "common", &["commonMain"]),
+        ("linuxX64Main", "native", &["nativeMain"]),
+    ];
+    let library = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("crates/vlie-stubs/tests/fixtures/kmplib-metadata-1.0.jar");
+    let jars = json!([{
+        "id": "fixture:kmplib:1.0",
+        "group": "fixture",
+        "artifact": "kmplib",
+        "version": "1.0",
+        "path": library.to_string_lossy(),
+        "scope": "commonMain",
+    }]);
+    let mut app = module("app", sets, &[]);
+    attach_archive_to(&mut app, &["commonMain"]);
+    let dir = project_with_jars(
+        &json!([app]),
+        &jars,
+        &[(
+            "app/commonMain/Server.kt",
+            "package p\n\n\
+             import fixture.lib.CommonApi\n\n\
+             interface Note\n\n\
+             class Session {\n    \
+             fun <T : Note> bind(name: String, handler: (note: T) -> CommonApi) {}\n\
+             }\n\n\
+             fun <T : Note> dispatch(session: Session?, handler: (T) -> CommonApi) {\n    \
+             session?.bind(\"name\", handler)\n\
+             }\n",
+        )],
+    );
+    let found = diagnostics(dir.path());
+    assert_eq!(
+        positions(&found),
+        [
+            "app/commonMain/Server.kt:10 K06001",
+            "app/commonMain/Server.kt:2 K03001",
+            "app/commonMain/Server.kt:7 K06001",
+        ]
+    );
+    for d in found {
+        let message = d["message"].as_str().unwrap();
+        assert!(message.contains("[only in"), "{message}");
+    }
+}
+
 /// Builtin supertypes (`Number`, `Enum`), generic builtin containers
 /// (`List<String>`), and JVM overrides of common members stay compatible when
 /// only the platform compilation has the standard library, while real
@@ -852,7 +984,7 @@ fn a_common_inherited_call_matches_a_platform_stdlib_parameter_type() {
 #[test]
 fn common_supertypes_generics_and_overrides_match_a_platform_stdlib() {
     let mut app = module("app", COMMON_AND_JVM, &[]);
-    attach_stdlib_to(&mut app, &["jvmMain"]);
+    attach_archive_to(&mut app, &["jvmMain"]);
     let dir = project_with_jars(
         &json!([app]),
         &stdlib_slice_jar(),
@@ -955,7 +1087,7 @@ fn kotlinc_lib(name: &str) -> Option<std::path::PathBuf> {
 #[test]
 fn common_any_members_and_written_builtin_supertypes_work_across_views() {
     let mut app = module("app", COMMON_AND_JVM, &[]);
-    attach_stdlib_to(&mut app, &["jvmMain"]);
+    attach_archive_to(&mut app, &["jvmMain"]);
     let dir = project_with_jars(
         &json!([app]),
         &stdlib_slice_jar(),
@@ -1060,7 +1192,7 @@ fn common_any_members_and_written_builtin_supertypes_work_across_views() {
 #[test]
 fn common_fun_interface_local_and_anonymous_supertypes_match_platform_stdlib() {
     let mut app = module("app", COMMON_AND_JVM, &[]);
-    attach_stdlib_to(&mut app, &["jvmMain"]);
+    attach_archive_to(&mut app, &["jvmMain"]);
     let dir = project_with_jars(
         &json!([app]),
         &stdlib_slice_jar(),

@@ -115,8 +115,9 @@ pub struct BodySourceMap<'db> {
     pub block_braces: FxHashMap<ExprId<'db>, rowan::TextSize>,
     /// Where a diagnostic on a synthetic expression is reported, for one that
     /// stands for source text another expression owns: an enhanced `for`'s
-    /// `next()` call reports at the iterable. The expression stays synthetic
-    /// in `expr_map_back`.
+    /// `next()` call reports at the iterable, and the call or access inside
+    /// an `Expr::SafeCall` at the whole safe call. The expression stays
+    /// synthetic in `expr_map_back`.
     pub report_sites: FxHashMap<ExprId<'db>, CstPtr>,
     /// Where source calls a Kotlin convention function without writing its
     /// name, in lowering order.

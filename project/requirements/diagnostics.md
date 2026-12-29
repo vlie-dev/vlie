@@ -324,7 +324,10 @@ card shows the pending marker.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/it/main.rs]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/SafeCallForwardsBoundedCallbackInPlatformView.kt,
+  tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
+  crates/vlie-testsuite/tests/it/main.rs]
 
 A diagnostic's range MUST NOT be empty; a diagnostic on a desugared
 construct with no source text of its own is reported on the nearest

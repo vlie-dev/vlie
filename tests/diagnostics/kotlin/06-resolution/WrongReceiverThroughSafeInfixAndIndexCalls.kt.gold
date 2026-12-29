@@ -19,6 +19,6 @@ fun use(sheet: Sheet, maybe: Sheet?) {
 
 ## Diagnostics
   (count: 3)
-K06011    KUnresolvedReferenceWrongReceiver    Candidate 'insert' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  14:5..14:10   "maybe"
+K06011    KUnresolvedReferenceWrongReceiver    Candidate 'insert' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  14:5..14:23   "maybe?.insert("a")"
 K06011    KUnresolvedReferenceWrongReceiver    Candidate 'after' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  15:5..15:18   "sheet after 1"
 K06011    KUnresolvedReferenceWrongReceiver    Candidate 'get' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension.  16:5..16:13   "sheet[1]"

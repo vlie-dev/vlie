@@ -489,11 +489,12 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
   whether the name is a value's.
 - Diagnostic positioning and semantic metadata maps: `report_sites`
   (where a synthetic node such as enhanced-`for` `next`, implicit
-  `super`, or TWR `close` reports diagnostics), `catch_keywords`,
-  `statement_keywords`, `binding_pattern_heads` (JLS 14.11.1
-  fall-through into pattern bindings), `member_names`,
-  `conflicting_pattern_variables` (JLS 6.3.1), `invocation_sites`,
-  `selection_sites`, `method_selection_sites`, `resource_closes`
+  `super`, TWR `close`, or the call or access inside a `SafeCall`
+  reports diagnostics), `catch_keywords`, `statement_keywords`,
+  `binding_pattern_heads` (JLS 14.11.1 fall-through into pattern
+  bindings), `member_names`, `conflicting_pattern_variables` (JLS
+  6.3.1), `invocation_sites`, `selection_sites`,
+  `method_selection_sites`, `resource_closes`
   (`ResourceClose::{Declared, Expression}`), and `parenthesized`.
 - Java lowering unwraps `PAREN_EXPR` to its inner `ExprId` and records
   the outermost parenthesized `TextRange` in
@@ -766,7 +767,9 @@ uses the entry's original index, including skipped underscore entries.
   inference falling back to value lookup plus `invoke` when `g` is a
   function-typed local or property), `a.b(...)` to
   `Call { receiver: Some(a), method_name: "b" }`, `a?.b(...)`
-  (`KT_SAFE_ACCESS_EXPR`) to `SafeCall { receiver, call: Call }`, nested
+  (`KT_SAFE_ACCESS_EXPR`) to `SafeCall { receiver, call: Call }` with
+  the inner call reporting at the whole safe call through
+  `report_sites`, as the `FieldAccess` of `a?.b` does, nested
   `f<T> { ... }` unwraps `KT_CALL_EXPR` without `KT_VALUE_ARG_LIST` in
   `call_target`, trailing lambdas append to `args` (`f(a) { ... }`,
   which parses as an outer `KT_CALL_EXPR` holding the lambda around an
