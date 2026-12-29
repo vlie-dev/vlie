@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2600,
@@ -933,7 +933,9 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
   `delegated_constructors`, `type_ref_resolutions` stored as a sorted
   `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by
   `TypeRefSource::sort_key` (expression IDs and Kotlin type-test pattern
-  IDs), `type_names`, `self_recursive_calls`, `final_bindings`,
+  IDs, including Java `SuperQualifier` and `ConstructorReference`
+  entries whose resolved qualifiers supply enclosing-instance analysis),
+  `type_names`, `self_recursive_calls`, `final_bindings`,
   `record_component_types`, `anonymous_creation_throws`,
   `anonymous_supertypes`, `serializable_functions`,
   `compound_assign_operators`, `operator_resolutions`, `update_setters`,

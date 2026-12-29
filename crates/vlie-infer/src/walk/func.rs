@@ -105,6 +105,15 @@ pub(super) fn infer_method_ref_combine<'db>(
             .record_expr(r, InferTy::Resolved(site.self_ty));
     }
     let qualifier_ty = (!bound).then_some(site.qualifier);
+    if super::flow::is_java(ctx)
+        && method_name == "new"
+        && let Some(qualifier) = qualifier_ty
+    {
+        ctx.in_progress.type_ref_resolutions.insert(
+            vlie_hir::TypeRefSource::ConstructorReference { expr: expr_id },
+            qualifier,
+        );
+    }
     ctx.reference_sites.insert(expr_id, site.clone());
 
     // If the expected context is a SAM interface, try to match the

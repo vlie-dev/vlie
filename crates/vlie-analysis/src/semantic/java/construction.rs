@@ -274,7 +274,13 @@ pub(crate) fn early_construction_context(
         .syntax()
         .descendants()
         .find(|n| n.kind() == SyntaxKind::ARG_LIST);
-    let early = prologue.iter().cloned().chain(arguments).collect();
+    // A local class declaration is a block statement too, even though the
+    // expression-statement checks over `prologue` do not inspect its body.
+    let early = block
+        .children()
+        .take_while(|stmt| Some(stmt) != call.syntax().parent().as_ref())
+        .chain(arguments)
+        .collect();
     Some((prologue, early))
 }
 
@@ -588,6 +594,7 @@ fn prologue_instance_uses(
 ) {
     use SyntaxKind::*;
     match node.kind() {
+        CLASS_DECL | INTERFACE_DECL | ENUM_DECL | RECORD_DECL => return,
         RETURN_STMT if !in_lambda => {
             out.push(Diagnostic::new(
                 DiagnosticKind::ReturnBeforeConstructorInvocation,

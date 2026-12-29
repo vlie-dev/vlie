@@ -103,7 +103,8 @@ pub use subtypes::{
 };
 pub use super_members::{SuperAccess, kotlin_super_candidates};
 pub use supertypes::{
-    direct_supertypes, is_raw_class_type, parameterized_supertypes, supertypes_resolved,
+    direct_supertypes, is_raw_class_type, lexically_enclosing_class, parameterized_supertypes,
+    resolve_body_class_member_type, supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
 pub use walk::{

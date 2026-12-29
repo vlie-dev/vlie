@@ -1,0 +1,17 @@
+## Source
+//! tests: J05016 local-class-creation-capture
+//! verdict: javac 25.0.5 reject h=61a94891a9231061 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:9
+class Outer {
+    static class Holder { Outer this$0; }
+    void run() {
+        class L {}
+        class Inner extends Holder {
+//      ^^^^^ J05016 local-class-creation-capture
+            class Deep { Object c = new L(); }
+        }
+    }
+}
+
+## Diagnostics
+  (count: 1)
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  7:9..7:14     "class"

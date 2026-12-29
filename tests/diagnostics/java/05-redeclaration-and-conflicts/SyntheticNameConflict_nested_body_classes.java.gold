@@ -1,0 +1,49 @@
+## Source
+//! tests: J05016 nested-body-class-capture
+//! verdict: javac 25.0.5 reject h=3c649768d614488a compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@7:9 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@10:13 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@15:35 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@21:41 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@29:5
+class Outer {
+    int field;
+    static class Holder { Outer this$0; }
+    void run() {
+        class Local extends Holder {
+//      ^^^^^ J05016 nested-body-class-capture
+            static class Base { Local this$1; }
+            class Deep extends Base {
+//          ^^^^^ J05016 nested-body-class-capture
+                Object capture = Outer.this;
+            }
+            Object make() {
+                return new Base() {
+//                                ^ J05016 nested-body-class-capture
+                    int capture = field;
+                };
+            }
+        }
+        Object anonymous = new Holder() {
+//                                      ^ J05016 nested-body-class-capture
+            class Deep { int capture = field; }
+        };
+        class Unused extends Holder {
+            class Deep { Object capture = Unused.this; }
+        }
+    }
+    class Inner extends Holder {
+//  ^^^^^ J05016 nested-body-class-capture
+        class Deep { Deep() { Object capture = Outer.this; } }
+    }
+    class Unused extends Holder {
+        void run() {
+            Object anonymous = new Object() {
+                Object capture = Unused.this;
+            };
+        }
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  7:9..7:14     "class"
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$1', and 'Local.Base', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  10:13..10:18  "class"
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$1', and 'Local.Base', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  15:35..15:36  "{"
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  21:41..21:42  "{"
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer.Holder', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  29:5..29:10   "class"

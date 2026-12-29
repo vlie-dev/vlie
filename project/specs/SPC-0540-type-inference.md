@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2200,
@@ -524,7 +524,8 @@ During fixup:
   callee that owns it), `call_candidates`, `method_ref_resolutions`,
   `constructor_resolutions`, `delegated_constructors`,
   `type_ref_resolutions` (including resolved Kotlin `when` type-test
-  patterns keyed by their `PatId`), `type_names`,
+  patterns keyed by their `PatId`, Java qualified `super` and
+  constructor reference type qualifiers), `type_names`,
   `self_recursive_calls`, `final_bindings`, `record_component_types`,
   `anonymous_creation_throws`, `anonymous_supertypes`,
   `serializable_functions`, `implicit_returns_read`,

@@ -3562,16 +3562,7 @@ pub(super) fn resolve_body_class_signature_type<'db>(
     class: TypeId<'db>,
     type_ref: &vlie_def::TypeRef,
 ) -> Type<'db> {
-    let scope = |name: &str| body_class_signature_type_name(ctx, class, name);
-    crate::context::resolve_type_ref_with_type_params_scoped(
-        ctx.db,
-        ctx.fim(),
-        type_ref,
-        &[],
-        class,
-        None,
-        Some(&scope),
-    )
+    crate::supertypes::resolve_body_class_member_type(ctx.db, ctx.view, ctx.fim(), class, type_ref)
 }
 
 /// The simple type name `name` in the signature of a member of `class`, a

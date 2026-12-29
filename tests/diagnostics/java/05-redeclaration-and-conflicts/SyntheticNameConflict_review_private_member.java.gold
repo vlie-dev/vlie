@@ -1,0 +1,20 @@
+## Source
+//! tests: J05016 non-inherited-private-member-capture
+//! verdict: javac 25.0.5 reject h=2c516c6e3af6eeb5 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@6:5 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@10:5
+class Outer {
+    private int f;
+    Outer this$0;
+    class Direct extends Outer {
+//  ^^^^^ J05016 non-inherited-private-member-capture
+        int c = f;
+    }
+    class Inner extends Outer {
+//  ^^^^^ J05016 non-inherited-private-member-capture
+        class Deep { int c = f; }
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  6:5..6:10     "class"
+J05016    SyntheticNameConflict                This inner class keeps its enclosing instance in a field named 'this$0', and 'Outer', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field.  10:5..10:10   "class"

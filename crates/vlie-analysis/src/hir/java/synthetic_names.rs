@@ -6,32 +6,44 @@
 //!
 //! javac's `Lower` gives every inner class, a member class that isn't
 //! static or a local or anonymous class in an instance context, a synthetic
-//! field `this$N` for its enclosing instance (`Lower.makeOuterThisVarSymbol`).
+//! field `this$N` when it has an accessible enclosing instance
+//! (`Lower.makeOuterThisVarSymbol`).
 //! `N` counts the enclosing instances of the class around it, and a `$` is
 //! appended while the class itself declares a member of that name
 //! (`Lower.outerThisName`). From release 18 javac keeps the field only when a
-//! body of the class outside its constructors reads the enclosing instance,
+//! body of the class or of a nested class reads the enclosing-instance field,
 //! or the class is serializable (`Lower.shouldEmitOuterThis`); a constructor
 //! reads it from its own parameter. `Lower.checkConflicts` then reports a
 //! kept field whose name and erasure a field a superclass declares shares, at
 //! the class, a superclass from source or from a class file alike.
 //!
-//! What this check reads as a use of the enclosing instance is what it can
-//! tell for certain: `Outer.this` naming another class, and a bare name or an
-//! unqualified call that resolves to an instance member of a class the inner
-//! class doesn't inherit. A use it can't see, such as one only a class nested
-//! in the inner class makes, leaves a field it reads as not kept, so the
-//! check never reports a field javac drops.
+//! Like `Lower.makeOuterThis` and `Lower.makeOwnerThis`, this check follows
+//! the accessible enclosing-instance chain to the receiver of qualified
+//! `this` and `super`, bare instance member names and unqualified calls,
+//! and the implicit instances passed to inner-class creations, constructor
+//! references and superclass constructor calls. Private members are not
+//! inherited, hidden fields are excluded by name resolution, and package
+//! access must survive each inheritance step. Early construction contexts
+//! skip the instance under construction. Simple constant-variable reads
+//! and constant conditional branches pruned by Lower use no field. A
+//! constructor uses its enclosing-instance parameter for the first link
+//! in its chain and fields for the rest. Unresolved target types and uses
+//! for which inference records no receiver are unobserved.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, JavaVersion, SyntaxKind};
-use vlie_hir::{DefKind, Expr, FunctionLoc, InnerClass};
+use vlie_hir::{
+    BodyWithSourceMap, DefKind, Expr, ExprId, FunctionLoc, HirNode, MemberId, TypeRefSource,
+};
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
+use vlie_types::constant::Constant;
+use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::hir::HirFileCheck;
 use crate::semantic::SemanticContext;
-use crate::semantic::common::{class_item_of, qualified_class_ref, resolve_in_owner};
+use crate::semantic::common::qualified_class_ref;
+use crate::semantic::java::construction::early_construction_context;
 
 /// J05016 for an inner class's kept enclosing-instance field that a field of
 /// a superclass clashes with.
@@ -57,6 +69,7 @@ impl HirFileCheck for SyntheticNameConflictCheck {
             .chain(vlie_hir::file_field_initializers(db, file))
             .collect();
         let root = cx.cst_root();
+        let mut candidates = Vec::new();
 
         // Member classes, which the item tree declares.
         for node in root
@@ -78,40 +91,37 @@ impl HirFileCheck for SyntheticNameConflictCheck {
             let Some(at) = vlie_parser::positioning::declaration_keyword(&node) else {
                 continue;
             };
-            let own: Vec<FunctionLoc<'_>> = bodies
-                .iter()
-                .copied()
-                .filter(|f| f.inner(db).is_empty() && owner_of(cx, *f) == Some(class))
-                .filter(|f| !is_member_constructor(cx, *f))
-                .collect();
-            let candidate = Candidate {
+            candidates.push(Candidate {
                 class,
                 enclosing,
                 at: at.text_range(),
-                bodies: own,
-            };
-            candidate.check(cx, optimized, out);
+            });
         }
 
-        // Local and anonymous classes declared in an instance member's body.
-        for &declaring in bodies.iter().filter(|f| f.inner(db).is_empty()) {
-            let Some(owner) = owner_of(cx, declaring) else {
-                continue;
-            };
-            if is_static_member(cx, declaring) {
+        // The HIR body list includes bodies of classes at every depth.
+        for &declaring in &bodies {
+            let body = vlie_hir::function_body(db, declaring);
+            if body.body.local_classes.is_empty() && body.body.anonymous_classes.is_empty() {
                 continue;
             }
-            let body = vlie_hir::function_body(db, declaring);
+            let static_context = is_static_member(cx, declaring);
             for (index, info) in body.body.local_classes.iter().enumerate() {
                 let index = index as u32;
-                if info.parent_local_index.is_some()
-                    || info.parent_anonymous_index.is_some()
+                let member =
+                    info.parent_local_index.is_some() || info.parent_anonymous_index.is_some();
+                if (!member && static_context)
                     || info.declaration_site.kind != SyntaxKind::CLASS_DECL
                 {
                     continue;
                 }
                 let Some(class) = vlie_hir::local_class_type_id(db, &body.body, declaring, index)
                 else {
+                    continue;
+                };
+                if !vlie_hir::is_inner_body_class(db, class) {
+                    continue;
+                }
+                let Some(enclosing) = vlie_infer::lexically_enclosing_class(db, class) else {
                     continue;
                 };
                 let Some(at) = info
@@ -121,17 +131,21 @@ impl HirFileCheck for SyntheticNameConflictCheck {
                 else {
                     continue;
                 };
-                let candidate = Candidate {
+                candidates.push(Candidate {
                     class,
-                    enclosing: owner,
+                    enclosing,
                     at: at.text_range(),
-                    bodies: inner_bodies(cx, declaring, InnerClass::Local(index)),
-                };
-                candidate.check(cx, optimized, out);
+                });
+            }
+            if static_context {
+                continue;
             }
             for (index, info) in body.body.anonymous_classes.iter().enumerate() {
                 let index = index as u32;
                 let class = vlie_hir::anonymous_class_type_id(db, declaring, index);
+                let Some(enclosing) = vlie_infer::lexically_enclosing_class(db, class) else {
+                    continue;
+                };
                 // javac's tree of an anonymous class stands at its body's `{`.
                 let Some(at) = info
                     .declaration_site
@@ -150,37 +164,84 @@ impl HirFileCheck for SyntheticNameConflictCheck {
                 else {
                     continue;
                 };
-                let candidate = Candidate {
+                candidates.push(Candidate {
                     class,
-                    enclosing: owner,
+                    enclosing,
                     at: at.text_range(),
-                    bodies: inner_bodies(cx, declaring, InnerClass::Anonymous(index)),
-                };
-                candidate.check(cx, optimized, out);
+                });
             }
+        }
+        if candidates.is_empty() {
+            return;
+        }
+        // A body class declared in an early construction context cannot
+        // capture the instance under construction (Lower's
+        // innermostAccessibleEnclosingClass). Normalize the lexical edges
+        // before any field depth or receiver lookup uses them.
+        let early = early_constructor_ranges(cx, &bodies, &root);
+        let lexical: FxHashMap<_, _> = candidates
+            .iter()
+            .map(|candidate| (candidate.class, candidate.enclosing))
+            .collect();
+        candidates.retain_mut(|candidate| {
+            let mut seen = FxHashSet::default();
+            while early.get(&candidate.enclosing).is_some_and(|ranges| {
+                ranges
+                    .iter()
+                    .any(|range| range.contains_range(candidate.at))
+            }) {
+                if !seen.insert(candidate.enclosing) {
+                    return false;
+                }
+                let Some(&next) = lexical.get(&candidate.enclosing) else {
+                    return false;
+                };
+                candidate.enclosing = next;
+            }
+            true
+        });
+        let enclosing_instances: FxHashMap<_, _> = candidates
+            .iter()
+            .map(|candidate| (candidate.class, candidate.enclosing))
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        let reads = if optimized {
+            enclosing_reads(cx, &bodies, &enclosing_instances)
+        } else {
+            FxHashSet::default()
+        };
+        for candidate in candidates {
+            candidate.check(cx, optimized, &enclosing_instances, &reads, out);
         }
     }
 }
 
-/// An inner class with an enclosing instance, and its bodies outside its
-/// constructors.
+/// An inner class with an enclosing instance.
 struct Candidate<'db> {
     class: TypeId<'db>,
     /// The class of its enclosing instance.
     enclosing: TypeId<'db>,
     /// Where javac reports the class.
     at: rowan::TextRange,
-    bodies: Vec<FunctionLoc<'db>>,
 }
 
 impl<'db> Candidate<'db> {
-    fn check(&self, cx: &SemanticContext<'db>, optimized: bool, out: &mut Vec<Diagnostic>) {
+    fn check(
+        &self,
+        cx: &SemanticContext<'db>,
+        optimized: bool,
+        enclosing_instances: &FxHashMap<TypeId<'db>, TypeId<'db>>,
+        reads: &FxHashSet<TypeId<'db>>,
+        out: &mut Vec<Diagnostic>,
+    ) {
         let db = cx.db();
-        let name = self.field_name(cx);
-        let kept = !optimized || is_serializable(cx, self.class) || self.reads_enclosing(cx);
+        let kept = !optimized || reads.contains(&self.class) || is_serializable(cx, self.class);
         if !kept {
             return;
         }
+        let name = self.field_name(cx, enclosing_instances);
         // The superclasses, nearest first, that declare a field of the name
         // whose type erases to the enclosing class. A class file's synthetic
         // fields aren't read, so each field it declares is a user's, which
@@ -191,29 +252,7 @@ impl<'db> Candidate<'db> {
             if !seen.insert(class) {
                 break;
             }
-            let clashes = match class.origin(db) {
-                DeclOrigin::Source(_) => class_item_of(cx, class).is_some_and(|item| {
-                    item.members.iter().any(|member| match member {
-                        vlie_def::MemberItem::Field(field) => {
-                            field.name.as_str() == name.as_str()
-                                && resolve_in_owner(cx, class, &field.type_ref)
-                                    == Some(self.enclosing)
-                        }
-                        _ => false,
-                    })
-                }),
-                _ => {
-                    let decl = cx.type_decl(class);
-                    decl.members(db).iter().any(|member| {
-                        matches!(member.kind, vlie_def::MemberDeclKind::Field { .. })
-                            && member.name.as_str() == name.as_str()
-                            && decl
-                                .member_type_ref(db, member.member_index)
-                                .and_then(|t| resolve_in_owner(cx, class, &t))
-                                == Some(self.enclosing)
-                    })
-                }
-            };
+            let clashes = field_clashes(cx, class, &name, self.enclosing);
             if clashes {
                 let fqn = class.fqn(db);
                 let location = fqn
@@ -241,98 +280,452 @@ impl<'db> Candidate<'db> {
     /// `this$N`, `N` the number of enclosing instances its enclosing class
     /// has, with a `$` appended while the class declares a member of that
     /// name (`Lower.outerThisName`).
-    fn field_name(&self, cx: &SemanticContext<'db>) -> SmolStr {
+    fn field_name(
+        &self,
+        cx: &SemanticContext<'db>,
+        enclosing_instances: &FxHashMap<TypeId<'db>, TypeId<'db>>,
+    ) -> SmolStr {
         let db = cx.db();
-        let mut depth = 0;
-        let mut outer = self.enclosing;
-        let view = cx.view();
-        while let Some(next) = vlie_def::enclosing_instance_class_in(db, view, outer) {
-            depth += 1;
-            outer = next;
-        }
-        let own: FxHashSet<SmolStr> = cx
-            .type_decl(self.class)
-            .members(db)
-            .iter()
-            .map(|m| SmolStr::new(m.name.as_str()))
-            .collect();
+        let depth = enclosing_chain(self.enclosing, enclosing_instances).len() - 1;
         let mut name = format!("this${depth}");
-        while own.contains(name.as_str()) {
+        let local_members = vlie_hir::local_or_anon_members(db, self.class);
+        let decl = cx.type_decl(self.class);
+        while if let Some(members) = &local_members {
+            members.iter().any(|member| match member {
+                vlie_def::MemberItem::Field(field) => field.name.as_str() == name,
+                vlie_def::MemberItem::Method(method) => method.name.as_str() == name,
+                vlie_def::MemberItem::Nested(class) => {
+                    class.name.as_ref().is_some_and(|n| n.as_str() == name)
+                }
+                _ => false,
+            })
+        } else {
+            decl.members(db)
+                .iter()
+                .any(|member| member.name.as_str() == name)
+        } {
             name.push('$');
         }
         SmolStr::new(name)
     }
+}
 
-    /// Whether a body of the class outside its constructors reads its
-    /// enclosing instance, which then keeps the field.
-    fn reads_enclosing(&self, cx: &SemanticContext<'db>) -> bool {
-        let db = cx.db();
-        let own = supertype_closure(cx, self.class);
-        let own_name = self
-            .class
-            .fqn(db)
-            .class_path
-            .last()
-            .map(|n| SmolStr::new(n.as_str()));
-        self.bodies.iter().any(|&func| {
-            let body = vlie_hir::function_body(db, func);
-            let inference = vlie_infer::inference(db, func);
-            body.body.exprs.iter().any(|(id, expr)| {
-                let resolved = match expr {
-                    Expr::This {
-                        qualifier: Some(qualifier),
-                    } => return own_name.as_ref() != Some(qualifier),
-                    Expr::Path(_) => inference.path_resolutions.get(id),
-                    Expr::Call { receiver: None, .. } => inference.call_resolutions.get(id),
-                    _ => None,
-                };
-                let Some(def) = resolved else {
-                    return false;
-                };
-                let (DefKind::Field(member) | DefKind::Function(member)) = &def.kind else {
-                    return false;
-                };
-                !own.contains(&member.owner)
-                    && cx
-                        .type_decl(member.owner)
-                        .member(db, member.index)
-                        .is_some_and(|m| !m.modifiers.contains(vlie_def::Modifiers::STATIC))
-            })
-        })
+/// Compare the declared field's erasure, independent of the subclass's
+/// instantiation of its type parameters (JLS 4.6, Lower.checkConflicts).
+fn field_clashes<'db>(
+    cx: &SemanticContext<'db>,
+    class: TypeId<'db>,
+    name: &str,
+    enclosing: TypeId<'db>,
+) -> bool {
+    let db = cx.db();
+    let fim = cx.import_map();
+    let matches = |ty| {
+        vlie_infer::parameter_erasure(db, cx.view(), ty).and_then(|ty| class_of_type(db, ty))
+            == Some(enclosing)
+    };
+    if let Some(members) = vlie_hir::local_or_anon_members(db, class) {
+        return members.iter().any(|member| match member {
+            vlie_def::MemberItem::Field(field) if field.name.as_str() == name => {
+                matches(vlie_infer::resolve_body_class_member_type(
+                    db,
+                    cx.view(),
+                    &fim,
+                    class,
+                    &field.type_ref,
+                ))
+            }
+            _ => false,
+        });
+    }
+    let receiver = Type::new(
+        db,
+        TypeKind::Applied {
+            base: class,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    cx.type_decl(class).members(db).iter().any(|member| {
+        matches!(member.kind, vlie_def::MemberDeclKind::Field { .. })
+            && member.name.as_str() == name
+            && vlie_infer::member_field_type(db, &fim, receiver, class, member.member_index)
+                .is_some_and(matches)
+    })
+}
+
+fn class_of_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Option<TypeId<'db>> {
+    match ty.kind(db) {
+        TypeKind::Applied { base, .. } => Some(*base),
+        _ => None,
     }
 }
 
-/// The bodies of the local or anonymous class `class` that `declaring`
-/// declares, outside its constructors.
-fn inner_bodies<'db>(
+/// The ranges in which each constructor's own instance is inaccessible.
+fn early_constructor_ranges<'db>(
     cx: &SemanticContext<'db>,
-    declaring: FunctionLoc<'db>,
-    class: InnerClass,
-) -> Vec<FunctionLoc<'db>> {
+    bodies: &[FunctionLoc<'db>],
+    root: &vlie_parser::SyntaxNode,
+) -> FxHashMap<TypeId<'db>, Vec<rowan::TextRange>> {
     let db = cx.db();
-    vlie_hir::inner_class_bodies(db, declaring, class)
-        .into_iter()
-        .filter(|f| f.parent(db) == declaring)
-        .filter(|f| {
-            !matches!(
-                vlie_hir::inner_member_item(db, *f),
-                Some(vlie_def::MemberItem::Constructor(_))
-            )
-        })
-        .collect()
+    let mut ranges: FxHashMap<_, Vec<_>> = FxHashMap::default();
+    for &func in bodies {
+        if !is_constructor(cx, func) {
+            continue;
+        }
+        let body = vlie_hir::function_body(db, func);
+        let Some(block) = body
+            .body
+            .body_expr
+            .and_then(|id| body.source_map.expr_map_back.get(id))
+            .and_then(|ptr| ptr.as_ref())
+            .and_then(|ptr| ptr.to_node(root))
+        else {
+            continue;
+        };
+        let Some((_, early)) = early_construction_context(&block) else {
+            continue;
+        };
+        if let Some(class) = owner_of(cx, func) {
+            ranges
+                .entry(class)
+                .or_default()
+                .extend(early.iter().map(|n| n.text_range()));
+        }
+    }
+    ranges
 }
 
-/// The class the item tree declares that the member `func` is a body of.
+/// The receiver's enclosing-instance chain, including the receiver itself.
+fn enclosing_chain<'db>(
+    class: TypeId<'db>,
+    enclosing_instances: &FxHashMap<TypeId<'db>, TypeId<'db>>,
+) -> Vec<TypeId<'db>> {
+    let mut chain = Vec::new();
+    let mut seen = FxHashSet::default();
+    let mut current = Some(class);
+    while let Some(class) = current {
+        if !seen.insert(class) {
+            break;
+        }
+        chain.push(class);
+        current = enclosing_instances.get(&class).copied();
+    }
+    chain
+}
+
+/// Every class whose enclosing-instance field a body uses. javac's
+/// `Lower.makeOuterThis` and `makeOwnerThis` mark each link on the way to
+/// the exact receiver (JLS 15.8.4, 6.5.6.1 and 15.12.1). The first link
+/// in a constructor is its parameter, so only later links keep fields.
+fn enclosing_reads<'db>(
+    cx: &SemanticContext<'db>,
+    bodies: &[FunctionLoc<'db>],
+    enclosing_instances: &FxHashMap<TypeId<'db>, TypeId<'db>>,
+) -> FxHashSet<TypeId<'db>> {
+    let db = cx.db();
+    let mut reads = FxHashSet::default();
+    let mut supertypes = FxHashMap::default();
+    for &func in bodies {
+        let Some(class) = owner_of(cx, func) else {
+            continue;
+        };
+        if !enclosing_instances.contains_key(&class) || is_static_member(cx, func) {
+            continue;
+        }
+        let chain = enclosing_chain(class, enclosing_instances);
+        let constructor = is_constructor(cx, func);
+        let first = usize::from(constructor);
+        let body = vlie_hir::function_body(db, func);
+        let inference = vlie_infer::inference(db, func);
+        let mut constants = None;
+        let mut pending: Vec<_> = body.body.roots().map(HirNode::Expr).collect();
+        let mut seen = FxHashSet::default();
+        while let Some(node) = pending.pop() {
+            if !seen.insert(node) {
+                continue;
+            }
+            let Some(id) = node.as_expr() else {
+                vlie_hir::each_child(&body.body, node, |child| pending.push(child));
+                continue;
+            };
+            if let Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } = &body.body.exprs[id]
+                && body
+                    .source_map
+                    .expr_map_back
+                    .get(id)
+                    .and_then(|p| p.as_ref())
+                    .is_some_and(|p| {
+                        matches!(p.kind, SyntaxKind::IF_STMT | SyntaxKind::TERNARY_EXPR)
+                    })
+                && let Some(Constant::Boolean(value)) = constants
+                    .get_or_insert_with(|| {
+                        vlie_resolve::constant::body_constants_with(
+                            db,
+                            func,
+                            &body,
+                            &vlie_infer::InferredFacts,
+                        )
+                    })
+                    .get(*condition)
+            {
+                let (kept, pruned) = if *value {
+                    (Some(*then_branch), *else_branch)
+                } else {
+                    (*else_branch, Some(*then_branch))
+                };
+                if pruned.is_none_or(|branch| !contains_class_declaration(&body, branch)) {
+                    pending.push(HirNode::Expr(*condition));
+                    pending.extend(kept.map(HirNode::Expr));
+                    continue;
+                }
+            }
+            vlie_hir::each_child(&body.body, node, |child| pending.push(child));
+            let mut creation_target = |created, skip_receiver| {
+                enclosing_creation_receiver(
+                    cx,
+                    &chain,
+                    enclosing_instances,
+                    &mut supertypes,
+                    created,
+                    skip_receiver,
+                )
+            };
+            let target = match &body.body.exprs[id] {
+                Expr::This { qualifier: Some(_) } => inference
+                    .expr_types
+                    .get(id)
+                    .and_then(|ty| class_of_type(db, ty))
+                    .and_then(|target| chain.iter().position(|class| *class == target)),
+                Expr::Super {
+                    qualifier: Some(_), ..
+                } => inference
+                    .type_ref_resolution(&TypeRefSource::SuperQualifier { expr: id })
+                    .and_then(|ty| class_of_type(db, ty))
+                    .and_then(|target| chain.iter().position(|class| *class == target)),
+                Expr::New { outer: None, .. } => inference
+                    .expr_types
+                    .get(id)
+                    .and_then(|ty| class_of_type(db, ty))
+                    .and_then(|created| creation_target(created, false)),
+                Expr::NewAnonymous {
+                    anonymous_type_id,
+                    outer,
+                    ..
+                } => {
+                    let own = creation_target(*anonymous_type_id, false);
+                    // The anonymous constructor also passes an enclosing
+                    // instance to the superclass, unless the creation's
+                    // explicit qualifier supplies it.
+                    let parent = if outer.is_none() {
+                        superclass(cx, *anonymous_type_id)
+                            .and_then(|sup| creation_target(sup, false))
+                    } else {
+                        None
+                    };
+                    own.max(parent)
+                }
+                Expr::MethodRef { method_name, .. } if method_name == "new" => inference
+                    .type_ref_resolution(&TypeRefSource::ConstructorReference { expr: id })
+                    .and_then(|ty| class_of_type(db, ty))
+                    .and_then(|created| creation_target(created, false)),
+                Expr::Call {
+                    receiver: None,
+                    outer: None,
+                    method_name,
+                    ..
+                } if constructor && method_name == "super" => {
+                    superclass(cx, class).and_then(|sup| creation_target(sup, true))
+                }
+                Expr::Path(_) | Expr::Call { receiver: None, .. } => {
+                    let resolved = match &body.body.exprs[id] {
+                        Expr::Path(_) => inference.path_resolutions.get(id),
+                        _ => inference.call_resolutions.get(id),
+                    };
+                    let Some(def) = resolved else {
+                        continue;
+                    };
+                    let (DefKind::Field(member) | DefKind::Function(member)) = &def.kind else {
+                        continue;
+                    };
+                    let Some(visibility) = instance_member_visibility(cx, member) else {
+                        continue;
+                    };
+                    if matches!(def.kind, DefKind::Field(_))
+                        && vlie_resolve::constant::field_constant(
+                            db,
+                            func.file(db),
+                            member.owner,
+                            member.index,
+                        )
+                        .is_some()
+                    {
+                        continue;
+                    }
+                    let field_name = match (&body.body.exprs[id], &def.kind) {
+                        (Expr::Path(path), DefKind::Field(_)) => path.segments.last(),
+                        _ => None,
+                    };
+                    chain.iter().position(|&class| {
+                        member_inherits(cx, class, member.owner, visibility, &mut supertypes)
+                            && (class == member.owner || field_name.is_none_or(|name| {
+                                vlie_resolve::resolve::members_over_type_closure(
+                                    db, class, name.as_str(), func.file(db),
+                                ).iter().any(|resolved| {
+                                    matches!(resolved, vlie_resolve::ResolvedName::Member { owner, member_index }
+                                        if *owner == member.owner && *member_index == member.index)
+                                })
+                            }))
+                    })
+                }
+                _ => None,
+            };
+            if let Some(target) = target {
+                reads.extend(chain.iter().take(target).skip(first).copied());
+            }
+        }
+    }
+    reads
+}
+
+/// Lower prunes a constant conditional branch only when no class declaration
+/// occurs inside it (Lower.noClassDefIn). Missing syntax stays observable.
+fn contains_class_declaration<'db>(body: &BodyWithSourceMap<'db>, branch: ExprId<'db>) -> bool {
+    let Some(range) = body
+        .source_map
+        .expr_map_back
+        .get(branch)
+        .and_then(|p| p.as_ref())
+        .map(|p| p.range)
+    else {
+        return true;
+    };
+    body.body
+        .local_classes
+        .iter()
+        .any(|info| range.contains_range(info.declaration_site.range))
+        || body.body.anonymous_classes.iter().any(|info| {
+            info.declaration_site
+                .as_ref()
+                .is_some_and(|site| range.contains_range(site.range))
+        })
+}
+
+/// The implicit instance passed to a creation or superclass constructor
+/// (Lower.visitNewClass/visitApply): a body class takes its exact accessible
+/// lexical owner, a member class the nearest instance of its enclosing type
+/// or a subclass. A super call cannot use the instance under construction.
+fn enclosing_creation_receiver<'db>(
+    cx: &SemanticContext<'db>,
+    chain: &[TypeId<'db>],
+    enclosing_instances: &FxHashMap<TypeId<'db>, TypeId<'db>>,
+    supertypes: &mut FxHashMap<TypeId<'db>, FxHashSet<TypeId<'db>>>,
+    created: TypeId<'db>,
+    skip_receiver: bool,
+) -> Option<usize> {
+    let db = cx.db();
+    let body_class = vlie_hir::is_local_or_anonymous(db, created);
+    let target = if body_class {
+        enclosing_instances.get(&created).copied()
+    } else {
+        vlie_def::enclosing_instance_class_in(db, cx.view(), created)
+    }?;
+    chain
+        .iter()
+        .enumerate()
+        .skip(usize::from(skip_receiver))
+        .find_map(|(index, &class)| {
+            (class == target
+                || (!body_class
+                    && supertypes
+                        .entry(class)
+                        .or_insert_with(|| supertype_closure(cx, class))
+                        .contains(&target)))
+            .then_some(index)
+        })
+}
+
+/// The visibility of a resolved instance field or method.
+fn instance_member_visibility<'db>(
+    cx: &SemanticContext<'db>,
+    member: &MemberId<'db>,
+) -> Option<vlie_def::Visibility> {
+    let db = cx.db();
+    let (visibility, modifiers) =
+        if let Some(items) = vlie_hir::local_or_anon_members(db, member.owner) {
+            match items.get(member.index as usize)? {
+                vlie_def::MemberItem::Field(field) => (field.visibility, field.modifiers),
+                vlie_def::MemberItem::Method(method) => (method.visibility, method.modifiers),
+                _ => return None,
+            }
+        } else {
+            let m = cx.type_decl(member.owner).member(db, member.index)?;
+            (m.visibility, m.modifiers)
+        };
+    (!modifiers.contains(vlie_def::Modifiers::STATIC)).then_some(visibility)
+}
+
+/// Whether the selected member's visibility allows `class` to inherit it
+/// (Lower.makeOwnerThis, Symbol.isMemberOf, JLS 8.2). Package access must
+/// survive every inheritance step. The member-closure lookup also tests
+/// field hiding.
+fn member_inherits<'db>(
+    cx: &SemanticContext<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+    supertypes: &mut FxHashMap<TypeId<'db>, FxHashSet<TypeId<'db>>>,
+) -> bool {
+    if class == owner {
+        return true;
+    }
+    if visibility == vlie_def::Visibility::Private {
+        return false;
+    }
+    if !supertypes
+        .entry(class)
+        .or_insert_with(|| supertype_closure(cx, class))
+        .contains(&owner)
+    {
+        return false;
+    }
+    if visibility != vlie_def::Visibility::PackagePrivate {
+        return true;
+    }
+    let db = cx.db();
+    let package_of = |class: TypeId<'db>| {
+        vlie_hir::declaring_body(db, class)
+            .and_then(|(func, _)| vlie_resolve::enclosing_type_ids(db, func).first().copied())
+            .unwrap_or(class)
+            .fqn_ref(db)
+            .package
+            .as_str()
+    };
+    let package = package_of(owner);
+    let mut pending = vec![class];
+    let mut seen = FxHashSet::default();
+    while let Some(class) = pending.pop() {
+        if !seen.insert(class) || package_of(class) != package {
+            continue;
+        }
+        if class == owner {
+            return true;
+        }
+        pending.extend(vlie_infer::direct_supertypes(db, cx.view(), class));
+    }
+    false
+}
+
+/// The class the member `func` is a body of, including body classes.
 fn owner_of<'db>(cx: &SemanticContext<'db>, func: FunctionLoc<'db>) -> Option<TypeId<'db>> {
     let db = cx.db();
-    let file_id = func.file(db);
-    let sf = db.lookup_file(file_id)?;
-    let tree = vlie_def::queries::item_tree(db, sf);
-    let fqn = vlie_def::compute_fqn(file_id, tree, func.item_loc(db)?);
-    if fqn.class_path.is_empty() {
-        return None;
-    }
-    Some(TypeId::new(db, DeclOrigin::Source(file_id), fqn))
+    vlie_hir::inner_class_type_id(db, func)
+        .or_else(|| vlie_resolve::enclosing_type_ids(db, func).first().copied())
 }
 
 /// The member of its class the body `func` belongs to.
@@ -341,28 +734,38 @@ fn member_of<'db>(
     func: FunctionLoc<'db>,
 ) -> Option<vlie_def::MemberItem> {
     let db = cx.db();
+    if func.inner_step(db).is_some() {
+        return vlie_hir::inner_member_item(db, func);
+    }
     let sf = db.lookup_file(func.file(db))?;
     let tree = vlie_def::queries::item_tree(db, sf);
     func.class_member(db, tree).cloned()
 }
 
-fn is_member_constructor(cx: &SemanticContext<'_>, func: FunctionLoc<'_>) -> bool {
-    matches!(
-        member_of(cx, func),
-        Some(vlie_def::MemberItem::Constructor(_))
-    )
+fn is_constructor(cx: &SemanticContext<'_>, func: FunctionLoc<'_>) -> bool {
+    vlie_hir::is_default_constructor(cx.db(), func)
+        || matches!(
+            member_of(cx, func),
+            Some(vlie_def::MemberItem::Constructor(_))
+        )
 }
 
 /// Whether the member whose body `func` is is static, a static method,
 /// initializer or field, where no enclosing instance exists.
 fn is_static_member(cx: &SemanticContext<'_>, func: FunctionLoc<'_>) -> bool {
+    let db = cx.db();
+    if func.inner_step(db).is_some() {
+        return vlie_hir::is_static_inner_member(db, func)
+            || vlie_hir::anonymous_method_item(db, func)
+                .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC));
+    }
     match member_of(cx, func) {
         Some(vlie_def::MemberItem::Method(m)) => m.modifiers.contains(vlie_def::Modifiers::STATIC),
         Some(vlie_def::MemberItem::Field(f)) => f.modifiers.contains(vlie_def::Modifiers::STATIC),
         Some(vlie_def::MemberItem::Initializer(i)) => i.is_static,
         Some(vlie_def::MemberItem::Constructor(_)) => false,
-        // A body of an unknown kind has no instance this check can rely on.
-        _ => true,
+        // Only a default constructor supplies an instance without a member item.
+        _ => !vlie_hir::is_default_constructor(db, func),
     }
 }
 
@@ -371,7 +774,12 @@ fn superclass<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Option<Type
     let db = cx.db();
     vlie_infer::direct_supertypes(db, cx.view(), class)
         .into_iter()
-        .find(|s| cx.type_decl(*s).kind(db).is_class_like())
+        .find(|s| {
+            vlie_hir::local_class_item(db, *s).map_or_else(
+                || cx.type_decl(*s).kind(db).is_class_like(),
+                |item| item.kind == vlie_def::ClassKind::Class,
+            )
+        })
 }
 
 /// `class` and every class and interface it extends or implements.

@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5721,
@@ -636,6 +636,12 @@ through `vlie_infer::supertypes`:
   `local_or_anon_method_item`, `local_field_type_ref`, and
   `local_supertypes` key directly on `declaration_site` and
   `local_index`.
+- `vlie_infer::lexically_enclosing_class` reads the immediate lexical
+  owner of a body class from its parent class indexes or its declaring
+  body. `vlie_infer::resolve_body_class_member_type` resolves a type
+  written in a member signature in that class's scope, shared by
+  inference and HIR diagnostic checks that read local or anonymous class
+  declarations.
 - **Mandatory filter invariant:** Because parent linkage is data rather
   than tree structure, every consumer scanning `Body::local_classes` by
   simple name in a method body must filter
