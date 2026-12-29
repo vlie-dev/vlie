@@ -5,9 +5,11 @@
 //! what diagnostics, navigation and the module graph enumerate.
 
 use vlie_common::{Language, SyntaxKind};
-use vlie_def::{ClassItem, FileAstId, Item, ItemLoc, MemberItem, PropertyItem, queries::item_tree};
+use vlie_def::{
+    ClassItem, ClassWalkEvent, FileAstId, Item, ItemLoc, MemberItem, PropertyItem,
+    queries::item_tree, walk_class,
+};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::FileId;
 
 use crate::lower::annotations::{kotlin_gives_values, on_kotlin};
 use crate::lower::class_init::class_init_parts;
@@ -33,8 +35,10 @@ pub fn file_functions<'db>(
     file: vlie_salsa::SourceFile,
 ) -> Vec<FunctionLoc<'db>> {
     let mut out = analyzed_bodies(db, file);
+    let mut roots = out.clone();
+    roots.extend(member_field_initializers(db, file));
     out.extend(
-        inner_bodies(db, file)
+        inner_bodies_from(db, roots)
             .into_iter()
             .filter(|func| !is_inner_field(db, *func)),
     );
@@ -203,48 +207,58 @@ impl<'a, 'db> MemberWalk<'a, 'db> {
         }
     }
 
-    fn class(&mut self, class: &ClassItem, loc: ItemLoc) {
+    fn class(&mut self, root_class: &ClassItem, root_loc: ItemLoc) {
         let (db, file) = (self.db, self.file.file_id(self.db));
-        if !self.java {
-            let parts = self.node(class.ast_id).map(class_init_parts);
-            let parts = parts.unwrap_or_default();
-            if !parts.is_empty() {
-                let init = FunctionLoc::class_init(db, file, loc.clone());
-                self.out.push(init);
-                self.sites
-                    .extend(parts.into_iter().map(|part| (init, part)));
-            }
-        }
-        for (index, member) in class.members.iter().enumerate() {
-            let index = index as u32;
-            if member.is_generated() {
-                continue;
-            }
-            match member {
-                // A Kotlin class's initialization runs its `init` blocks.
-                MemberItem::Initializer(_) if !self.java => {}
-                // An initializer block is a body of its own, which javac
-                // attributes and checks like a method's (JLS 8.6, 8.7).
-                MemberItem::Method(f) => self.member(&loc, index, f.ast_id),
-                MemberItem::Constructor(c) => self.member(&loc, index, c.ast_id),
-                MemberItem::Initializer(i) => self.member(&loc, index, i.ast_id),
-                MemberItem::Field(f) if self.fields => self.member(&loc, index, f.ast_id),
-                MemberItem::EnumConstant(c) if !self.java || self.fields => {
-                    self.member(&loc, index, c.ast_id);
+        for event in walk_class(root_class, root_loc) {
+            match event {
+                ClassWalkEvent::EnterClass(class, loc) => {
+                    if !self.java {
+                        let parts = self.node(class.ast_id).map(class_init_parts);
+                        let parts = parts.unwrap_or_default();
+                        if !parts.is_empty() {
+                            let init = FunctionLoc::class_init(db, file, loc);
+                            self.out.push(init);
+                            self.sites
+                                .extend(parts.into_iter().map(|part| (init, part)));
+                        }
+                    }
                 }
-                MemberItem::Nested(inner) => self.class(inner, loc.clone().nested(index)),
-                MemberItem::Property(property) if !self.java => {
-                    self.accessors(property, &loc, index);
+                ClassWalkEvent::Member {
+                    loc, index, member, ..
+                } => {
+                    if member.is_generated() {
+                        continue;
+                    }
+                    match member {
+                        // A Kotlin class's initialization runs its `init` blocks.
+                        MemberItem::Initializer(_) if !self.java => {}
+                        // An initializer block is a body of its own, which javac
+                        // attributes and checks like a method's (JLS 8.6, 8.7).
+                        MemberItem::Method(f) => self.member(&loc, index, f.ast_id),
+                        MemberItem::Constructor(c) => self.member(&loc, index, c.ast_id),
+                        MemberItem::Initializer(i) => self.member(&loc, index, i.ast_id),
+                        MemberItem::Field(f) if self.fields => self.member(&loc, index, f.ast_id),
+                        MemberItem::EnumConstant(c) if !self.java || self.fields => {
+                            self.member(&loc, index, c.ast_id);
+                        }
+                        MemberItem::Property(property) if !self.java => {
+                            self.accessors(property, &loc, index);
+                        }
+                        _ => {}
+                    }
                 }
-                _ => {}
+                // A Java class that declares no constructor has a default one, a
+                // body of its own that calls `super()` (JLS 8.8.9).
+                ClassWalkEvent::LeaveClass(_, loc) => {
+                    if self.java
+                        && vlie_def::extensions::has_default_constructor(db, self.file, &loc)
+                    {
+                        let owner = BodyOwner::DefaultConstructor;
+                        self.out
+                            .push(FunctionLoc::new(db, file, Some(loc), owner, None));
+                    }
+                }
             }
-        }
-        // A Java class that declares no constructor has a default one, a
-        // body of its own that calls `super()` (JLS 8.8.9).
-        if self.java && vlie_def::extensions::has_default_constructor(db, self.file, &loc) {
-            let owner = BodyOwner::DefaultConstructor;
-            self.out
-                .push(FunctionLoc::new(db, file, Some(loc), owner, None));
         }
     }
 }
@@ -259,9 +273,14 @@ pub fn file_field_initializers<'db>(
     db: &'db dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> Vec<FunctionLoc<'db>> {
+    if file.language(db) != Language::Java {
+        return Vec::new();
+    }
     let mut out = member_field_initializers(db, file);
+    let mut roots = analyzed_bodies(db, file);
+    roots.extend_from_slice(&out);
     out.extend(
-        inner_bodies(db, file)
+        inner_bodies_from(db, roots)
             .into_iter()
             .filter(|func| is_inner_field(db, *func)),
     );
@@ -392,46 +411,57 @@ impl<'a, 'db> AnnotationWalk<'a, 'db> {
         }
     }
 
-    fn class(&mut self, class: &ClassItem, loc: &ItemLoc) {
-        // The item tree keeps no annotation a component writes without a
-        // modifier list, which is how the parser writes every one, so a
-        // record with components has the body, empty when they give none.
-        if self.java && !class.record_components.is_empty() {
-            let FileAstId(id) = class.ast_id;
-            let node = self.nodes.and_then(|nodes| nodes.get(id as usize)).cloned();
-            self.body(Some(loc), Annotated::RecordComponents, node);
-        }
-        for (index, member) in class.members.iter().enumerate() {
-            if member.is_generated() {
-                continue;
-            }
-            let (id, java_values) = match member {
-                MemberItem::Method(f) => (
-                    f.ast_id,
-                    gives_values(&f.annotations)
-                        || f.params.iter().any(|p| gives_values(&p.annotations))
-                        || f.has_default_value,
-                ),
-                MemberItem::Constructor(c) => (
-                    c.ast_id,
-                    gives_values(&c.annotations)
-                        || c.params.iter().any(|p| gives_values(&p.annotations)),
-                ),
-                MemberItem::Field(f) => (f.ast_id, gives_values(&f.annotations)),
-                MemberItem::EnumConstant(c) => (c.ast_id, gives_values(&c.annotations)),
-                MemberItem::Nested(inner) => (inner.ast_id, gives_values(&inner.annotations)),
-                MemberItem::Property(p) => (p.ast_id, false),
-                MemberItem::TypeAlias(alias) => (alias.ast_id, false),
-                _ => continue,
-            };
-            // An implicit member has the class's node, whose annotations
-            // are the class's.
-            if id != class.ast_id && !self.is_constructor_property(member, id) {
-                let annotated = Annotated::Member(index as u32);
-                self.declaration(Some(loc), annotated, id, java_values);
-            }
-            if let MemberItem::Nested(inner) = member {
-                self.class(inner, &loc.clone().nested(index as u32));
+    fn class(&mut self, root_class: &ClassItem, root_loc: &ItemLoc) {
+        for event in walk_class(root_class, root_loc.clone()) {
+            match event {
+                ClassWalkEvent::EnterClass(class, loc) => {
+                    if self.java && !class.record_components.is_empty() {
+                        // The item tree keeps no annotation a component writes without a
+                        // modifier list, which is how the parser writes every one, so a
+                        // record with components has the body, empty when they give none.
+                        let FileAstId(id) = class.ast_id;
+                        let node = self.nodes.and_then(|nodes| nodes.get(id as usize)).cloned();
+                        self.body(Some(&loc), Annotated::RecordComponents, node);
+                    }
+                }
+                ClassWalkEvent::Member {
+                    class,
+                    loc,
+                    index,
+                    member,
+                } => {
+                    if member.is_generated() {
+                        continue;
+                    }
+                    let (id, java_values) = match member {
+                        MemberItem::Method(f) => (
+                            f.ast_id,
+                            gives_values(&f.annotations)
+                                || f.params.iter().any(|p| gives_values(&p.annotations))
+                                || f.has_default_value,
+                        ),
+                        MemberItem::Constructor(c) => (
+                            c.ast_id,
+                            gives_values(&c.annotations)
+                                || c.params.iter().any(|p| gives_values(&p.annotations)),
+                        ),
+                        MemberItem::Field(f) => (f.ast_id, gives_values(&f.annotations)),
+                        MemberItem::EnumConstant(c) => (c.ast_id, gives_values(&c.annotations)),
+                        MemberItem::Nested(inner) => {
+                            (inner.ast_id, gives_values(&inner.annotations))
+                        }
+                        MemberItem::Property(p) => (p.ast_id, false),
+                        MemberItem::TypeAlias(alias) => (alias.ast_id, false),
+                        _ => continue,
+                    };
+                    // An implicit member has the class's node, whose annotations
+                    // are the class's.
+                    if id != class.ast_id && !self.is_constructor_property(member, id) {
+                        let annotated = Annotated::Member(index);
+                        self.declaration(Some(&loc), annotated, id, java_values);
+                    }
+                }
+                ClassWalkEvent::LeaveClass(_, _) => {}
             }
         }
     }
@@ -458,19 +488,18 @@ fn is_inner_field(db: &dyn vlie_salsa::Db, func: FunctionLoc<'_>) -> bool {
         .is_some_and(|step| matches!(step.member, InnerMember::Field(_)))
 }
 
-/// The bodies of the members of every anonymous and local class of `file`,
-/// at any depth: each class a body declares contributes a body per
-/// method and constructor, field and initializer block, and each of those
-/// is searched for the classes it declares in turn (REQ-9781).
-fn inner_bodies<'db>(
+/// The bodies of the members of every anonymous and local class reachable from
+/// `queue` (the item tree's top-level and member bodies), at any depth: each
+/// class a body declares contributes a body per method and constructor, field
+/// and initializer block, and each of those is searched for the classes it
+/// declares in turn (REQ-9781).
+fn inner_bodies_from<'db>(
     db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
+    mut queue: Vec<FunctionLoc<'db>>,
 ) -> Vec<FunctionLoc<'db>> {
     // Breadth first, so a body's classes come before the classes theirs
     // declare, each in document order. `queue` starts with the item tree's
     // bodies, and every body after them is an inner one.
-    let mut queue = analyzed_bodies(db, file);
-    queue.extend(member_field_initializers(db, file));
     let roots = queue.len();
     let mut next = 0;
     while let Some(&func) = queue.get(next) {
@@ -536,7 +565,11 @@ pub(crate) fn has_local_default_constructor(class: &LocalClassInfo) -> bool {
 /// Every body inside `class`, a class the body of `func` declares: the
 /// bodies of its members and, at any depth, of the members of the classes
 /// those declare. A local of `func` that any of them names is one `class`
-/// captures (JLS 8.1.3).
+/// captures (JLS 8.1.3). Member types declared directly inside `class` are
+/// sibling entries in `func`'s [`Body::local_classes`] (carrying
+/// [`LocalClassInfo::parent_local_index`] or
+/// [`LocalClassInfo::parent_anonymous_index`]) and are enumerated under their
+/// own [`InnerClass::Local`] indices.
 pub fn inner_class_bodies<'db>(
     db: &'db dyn vlie_salsa::Db,
     func: FunctionLoc<'db>,
@@ -566,37 +599,6 @@ fn member_field_initializers<'db>(
     db: &'db dyn vlie_salsa::Db,
     file: vlie_salsa::SourceFile,
 ) -> Vec<FunctionLoc<'db>> {
-    fn class_fields<'db>(
-        db: &'db dyn vlie_salsa::Db,
-        file_id: FileId,
-        cls: &ClassItem,
-        loc: &ItemLoc,
-        out: &mut Vec<FunctionLoc<'db>>,
-    ) {
-        for (member_idx, member) in cls.members.iter().enumerate() {
-            match member {
-                MemberItem::Field(_) | MemberItem::EnumConstant(_) => {
-                    out.push(FunctionLoc::of_member(
-                        db,
-                        file_id,
-                        loc.clone(),
-                        member_idx as u32,
-                    ));
-                }
-                MemberItem::Nested(inner) => {
-                    class_fields(
-                        db,
-                        file_id,
-                        inner,
-                        &loc.clone().nested(member_idx as u32),
-                        out,
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
-
     if file.language(db) != Language::Java {
         return Vec::new();
     }
@@ -604,14 +606,19 @@ fn member_field_initializers<'db>(
     let file_id = file.file_id(db);
     let mut out = Vec::new();
     for (top_idx, item) in tree.items.iter().enumerate() {
-        if let Item::Class(cls) = item {
-            class_fields(
-                db,
-                file_id,
-                cls,
-                &ItemLoc::top_level(top_idx as u32),
-                &mut out,
-            );
+        let Item::Class(cls) = item else {
+            continue;
+        };
+        for event in walk_class(cls, ItemLoc::top_level(top_idx as u32)) {
+            if let ClassWalkEvent::Member {
+                loc,
+                index,
+                member: MemberItem::Field(_) | MemberItem::EnumConstant(_),
+                ..
+            } = event
+            {
+                out.push(FunctionLoc::of_member(db, file_id, loc, index));
+            }
         }
     }
     out

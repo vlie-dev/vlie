@@ -600,3 +600,208 @@ fn warm_completion_does_not_relex_the_whole_document() {
          (language, tokens lexed, whole document tokens): {excessive:?}"
     );
 }
+
+/// One document of `language` with two methods/functions: `first`, whose body
+/// receives a trivia-only `insert` (whitespace or a comment that changes the
+/// body's byte length), and `second`, which sits after `first` so every offset
+/// inside `second` shifts without changing `second`'s tokens or semantics.
+fn trivia_body_fixture(language: Language, insert: &str) -> String {
+    match language {
+        Language::Java => format!(
+            "package app;\n\
+             import lib.Util;\n\
+             class Edited extends Util {{\n\
+             \x20   Util field;\n\
+             \x20   @Override public int base() {{ return 1; }}\n\
+             \x20   int first(int p) {{\n\
+             \x20       int x = p + 1;{insert}\n\
+             \x20       return x;\n\
+             \x20   }}\n\
+             \x20   int second(int q) {{\n\
+             \x20       int y = q + 2;\n\
+             \x20       return first(y);\n\
+             \x20   }}\n\
+             }}\n"
+        ),
+        _ => format!(
+            "package app\n\
+             import lib.Util\n\
+             class Edited : Util() {{\n\
+             \x20   val field: Util? = null\n\
+             \x20   override fun base(): Int = 1\n\
+             \x20   fun first(p: Int): Int {{\n\
+             \x20       val x = p + 1{insert}\n\
+             \x20       return x\n\
+             \x20   }}\n\
+             \x20   fun second(q: Int): Int {{\n\
+             \x20       val y = q + 2\n\
+             \x20       return first(y)\n\
+             \x20   }}\n\
+             }}\n"
+        ),
+    }
+}
+
+/// Extract sorted, deduplicated query names from `events`, optionally
+/// filtered to events whose database key matches `key_filter`.
+fn logged_queries(events: &[String], key_filter: Option<&str>) -> Vec<String> {
+    let mut names: Vec<String> = events
+        .iter()
+        .filter(|event| key_filter.is_none_or(|key| event.contains(key)))
+        .map(|event| query_name(event).to_owned())
+        .collect();
+    names.sort_unstable();
+    names.dedup();
+    names
+}
+
+/// REQ-1158: whitespace-only and comment-only edits inside a Java method body
+/// or Kotlin function body backdate `item_tree` and leave declaration readers
+/// memoized (`file_import_map`, `resolution_diagnostics`, `type_decl`,
+/// `supertypes_in_view`, `override_table`, and `module_graph`), while
+/// body-level queries carrying file-absolute positions (`function_body`,
+/// `body_sites`, `inference_acyclic`, `flow_diagnostics`, `body_hints`, and
+/// `body_uses`, plus Java `body_constants` and `not_effectively_final_locals`)
+/// re-execute for both the edited body and a later body in the same file whose
+/// byte offsets shifted.
+#[test]
+fn trivia_only_body_edits_leave_declaration_readers_memoized() {
+    let edits = [
+        ("whitespace", "        \n        "),
+        ("comment", " /* trivia-only comment inside body */"),
+    ];
+    for language in [Language::Java, Language::Kotlin] {
+        let library = match language {
+            Language::Java => {
+                "package lib;\npublic class Util { public int base() { return 0; } }\n"
+            }
+            _ => "package lib\nopen class Util { open fun base(): Int = 0 }\n",
+        };
+        let logs: Logs = Arc::new(Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        db.db_mut()
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let before = trivia_body_fixture(language, "");
+        let file = db.add_file_lang(&before, language).0;
+        db.add_file_lang(library, language);
+        db.seal_workspace();
+
+        let functions = vlie_hir::file_functions(db.db(), file);
+        let tree = vlie_def::queries::item_tree(db.db(), file);
+        let find_fn = |name: &str| {
+            functions
+                .iter()
+                .copied()
+                .find(|f| {
+                    f.function_item(db.db(), tree)
+                        .is_some_and(|item| item.name.as_str() == name)
+                })
+                .unwrap_or_else(|| panic!("{language:?}: missing function {name}"))
+        };
+        let first_key = format!("({:?})", find_fn("first").as_id());
+        let second_key = format!("({:?})", find_fn("second").as_id());
+
+        let warm_at =
+            |text: &str| TextSize::from(text.find("first(y)").expect("second calls first") as u32);
+        let run_all = |db: &TestDb, text: &str| {
+            let results = run_every_class(db, file, warm_at(text));
+            let _ = vlie_analysis::module_graph::module_graph(db.db());
+            results
+        };
+        *logs.lock() = Some(Vec::new());
+        for (request, found) in run_all(&db, &before) {
+            assert!(found, "{language:?}: warm {request} found nothing");
+        }
+        let warmed = executed(&logs.lock().take().unwrap_or_default())
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let memoized_readers: &[&str] = match language {
+            Language::Java => &[
+                "file_import_map",
+                "resolution_diagnostics",
+                "type_decl",
+                "supertypes_in_view",
+                "inherited_methods",
+                "member_closure",
+                "module_graph",
+            ],
+            _ => &[
+                "file_import_map",
+                "resolution_diagnostics",
+                "type_decl",
+                "supertypes_in_view",
+                "build_table",
+                "module_graph",
+            ],
+        };
+        for &reader in memoized_readers {
+            assert!(
+                warmed.iter().any(|name| name == reader),
+                "{language:?}: warm run never executed {reader}: {warmed:?}"
+            );
+        }
+
+        let expected_body_queries: &[&str] = match language {
+            Language::Java => &[
+                "body_constants",
+                "body_hints",
+                "body_sites",
+                "body_uses",
+                "flow_diagnostics",
+                "function_body",
+                "inference_acyclic",
+                "not_effectively_final_locals",
+            ],
+            _ => &[
+                "body_hints",
+                "body_sites",
+                "body_uses",
+                "flow_diagnostics",
+                "function_body",
+                "inference_acyclic",
+            ],
+        };
+
+        for (edit_kind, insert) in edits {
+            let after = trivia_body_fixture(language, insert);
+            db.set_file_text(file, &after);
+            *logs.lock() = Some(Vec::new());
+            run_all(&db, &after);
+            let events = logs.lock().take().unwrap_or_default();
+            let all = logged_queries(&events, None);
+            let first_ran = logged_queries(&events, Some(&first_key));
+            let second_ran = logged_queries(&events, Some(&second_key));
+
+            // Declaration readers stay memoized via `item_tree` backdating.
+            assert!(
+                all.iter().any(|name| name == "unversioned_item_tree"),
+                "{language:?}/{edit_kind}: unversioned_item_tree should re-extract and backdate: {all:?}"
+            );
+            assert!(
+                !all.iter().any(|name| name == "item_tree"),
+                "{language:?}/{edit_kind}: item_tree must backdate: {all:?}"
+            );
+            for &reader in memoized_readers {
+                assert!(
+                    !all.iter().any(|name| name == reader),
+                    "{language:?}/{edit_kind}: declaration reader {reader} re-executed: {all:?}"
+                );
+            }
+
+            // Body-level queries re-execute for both the edited body (`first`)
+            // and the shifted later body (`second`) because `BodyWithSourceMap`,
+            // `BodySites`, and per-body diagnostics hold file-absolute ranges.
+            for &expected in expected_body_queries {
+                assert!(
+                    first_ran.iter().any(|name| name == expected),
+                    "{language:?}/{edit_kind}: expected edited body to re-run {expected}: {first_ran:?}"
+                );
+                assert!(
+                    second_ran.iter().any(|name| name == expected),
+                    "{language:?}/{edit_kind}: expected shifted later body to re-run {expected}: {second_ran:?}"
+                );
+            }
+        }
+    }
+}

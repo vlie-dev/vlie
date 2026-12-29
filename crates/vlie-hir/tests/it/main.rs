@@ -5,6 +5,7 @@
 //! relinks one executable instead of one per file. `layer_hir` stays its own
 //! binary, because it runs its own harness.
 
+mod body_invariants;
 mod common;
 mod lower_java_misc_tests;
 mod lower_kotlin_tests;

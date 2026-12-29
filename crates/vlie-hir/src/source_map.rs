@@ -62,6 +62,9 @@ impl CstPtr {
     /// visited them, which is what makes the `kind` tie-break pick the same node
     /// out of a same-range wrapper chain.
     pub fn to_node(&self, root: &vlie_parser::SyntaxNode) -> Option<vlie_parser::SyntaxNode> {
+        if !root.text_range().contains_range(self.range) {
+            return None;
+        }
         std::iter::successors(Some(root.clone()), |node| {
             node.child_or_token_at_range(self.range)?.into_node()
         })
@@ -520,7 +523,10 @@ impl<'db> JavaSites<'db> {
         }
         let mut names = Vec::new();
         let mut cur = expr;
-        loop {
+        for _ in 0..=body.exprs.len() {
+            if (cur.into_raw().into_u32() as usize) >= body.exprs.len() {
+                return None;
+            }
             match &body.exprs[cur] {
                 crate::Expr::FieldAccess { receiver, name } => {
                     names.push(name.clone());
@@ -528,13 +534,13 @@ impl<'db> JavaSites<'db> {
                 }
                 crate::Expr::Path(path) => {
                     names.extend(path.segments.iter().rev().cloned());
-                    break;
+                    names.reverse();
+                    return Some(names);
                 }
                 _ => return None,
             }
         }
-        names.reverse();
-        Some(names)
+        None
     }
 }
 
@@ -598,13 +604,16 @@ impl<'db> BodySourceMap<'db> {
         body: &crate::Body<'db>,
         mut expr: ExprId<'db>,
     ) -> TextRange {
-        loop {
+        for _ in 0..=body.exprs.len() {
             let range = self.expr_range(expr);
             if !range.is_empty() {
                 return range;
             }
             if let Some(site) = self.report_sites.get(&expr) {
                 return site.range;
+            }
+            if (expr.into_raw().into_u32() as usize) >= body.exprs.len() {
+                return range;
             }
             match &body.exprs[expr] {
                 crate::Expr::Call {
@@ -616,5 +625,6 @@ impl<'db> BodySourceMap<'db> {
                 _ => return range,
             }
         }
+        TextRange::default()
     }
 }

@@ -232,9 +232,21 @@ of 200 timed edits per file and mode (SPC-0830).
    text length, keeps prior diagnostics before the body, shifts prior
    diagnostics after the body by `delta`, and inserts the body's new
    diagnostics shifted by `body_start`.
-3. **Backdating**: `ParseResult` implements structural `PartialEq`/`Eq`
-   over `GreenNode` and `errors`, so Salsa backdates whenever a reparse
-   produces an identical tree and error list.
+3. **Backdating and trivia-edit invalidation**: `ParseResult` implements
+   structural `PartialEq`/`Eq` over `GreenNode` and `errors`, so Salsa
+   backdates whenever a reparse produces an identical tree and error
+   list. Because the CST is lossless, a whitespace-only or comment-only
+   edit inside a method or function body changes `full_cst` and
+   `diet_cst`. `unversioned_item_tree` re-extracts the file's
+   declarations and backdates `item_tree`, so declaration readers
+   (`file_import_map`, `type_decl`, `resolution_diagnostics`,
+   supertypes, override tables, `module_graph`) and all queries keyed by
+   other workspace files stay memoized (`REQ-1158`). Body-level queries
+   that carry file-absolute source positions (`function_body`,
+   `body_sites`, body inference, `flow_diagnostics`, `body_hints`, and
+   `body_uses`) and per-file diagnostic aggregators re-execute for both
+   the edited body and any later body in the same file whose byte
+   offsets shifted.
 
 ### Asynchronous stub cache writer
 

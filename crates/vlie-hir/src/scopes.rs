@@ -123,6 +123,7 @@ impl<'db> BodyScopes<'db> {
     ) -> impl Iterator<Item = (ScopeIdx<'db>, &ScopeData<'db>)> + '_ {
         let at = |scope| Some((scope, self.get(scope)?));
         std::iter::successors(at(scope), move |(_, data)| at(data.parent()?))
+            .take(self.scopes.len())
     }
 
     /// Every scope of the tree, in arena order.
@@ -156,6 +157,12 @@ impl<'db> BodyScopes<'db> {
         emptied: &[ScopeIdx<'db>],
         bindings: &Arena<Binding<'db>>,
     ) -> Self {
+        if !emptied
+            .iter()
+            .any(|&scope| self.get(scope).is_some_and(|s| !s.bindings.is_empty()))
+        {
+            return self.clone();
+        }
         let mut scopes = self.scopes.clone();
         for &scope in emptied {
             if self.get(scope).is_some() {
@@ -371,5 +378,33 @@ mod tests {
     fn scope_kind_eq() {
         assert_eq!(ScopeKind::Block, ScopeKind::Block);
         assert_ne!(ScopeKind::Block, ScopeKind::Lambda);
+    }
+
+    #[test]
+    fn cyclic_parent_scope_terminates() {
+        let mut scopes: Arena<ScopeData<'_>> = Arena::new();
+        let s0 = scopes.alloc(ScopeData {
+            parent: None,
+            kind: ScopeKind::Function,
+            bindings: SmallVec::new(),
+            introduced_by: None,
+            declaration_continuation: false,
+        });
+        let s1 = scopes.alloc(ScopeData {
+            parent: Some(s0),
+            kind: ScopeKind::Block,
+            bindings: SmallVec::new(),
+            introduced_by: None,
+            declaration_continuation: false,
+        });
+        scopes[s0].parent = Some(s1);
+        let tree = BodyScopes::new(
+            scopes,
+            FxHashMap::default(),
+            FxHashMap::default(),
+            s0,
+            &Arena::new(),
+        );
+        assert_eq!(tree.enclosing(s0).count(), 2);
     }
 }

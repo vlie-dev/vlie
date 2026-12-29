@@ -107,20 +107,25 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 | Module                            | Responsibility                                                                                                                                                                                                                                                                                                               |
 | --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib.rs`                          | `FunctionLoc`, `Annotated`, `Body`, `BodyWithSourceMap`, `AnonymousClassInfo`, `LocalClassInfo`, `InnerBodies`, Salsa queries (`function_body`, `body_sites`, `decl_name_ranges`), and `validate_body`.                                                                                                                      |
-| `bodies.rs`                       | Body enumerators: `file_functions`, `file_field_initializers`, `file_annotation_bodies`, `annotation_sites`, `declared_bodies` and `inner_class_bodies`.                                                                                                                                                                     |
-| `expr.rs`                         | `Expr`, `ForEachOp`, `BinaryOp`, `UnaryOp`, `Literal`, `LiteralKind`, `Path`.                                                                                                                                                                                                                                                |
+| `lib.rs`                          | `Body`, `BodyWithSourceMap`, `ExprSet`, `SafeSelector`, `AnonymousClassInfo`, `LocalClassInfo`, `InnerBodies`, Salsa queries (`function_body`, `body_sites`, `decl_name_ranges`), `set_memo_capacity`, and crate re-exports.                                                                                                 |
+| `function_loc.rs`                 | Salsa-interned `FunctionLoc` body address and owner/inner-step helpers (`Annotated`, `BodyOwner`, `InnerClass`, `InnerMember`, `InnerStep`).                                                                                                                                                                                 |
+| `validate.rs`                     | `validate_body` structural arena-bounds and `SafeSelector` validator (`REQ-2601`, `REQ-2603`).                                                                                                                                                                                                                               |
+| `bodies.rs`                       | Body enumerators: `file_functions`, `file_field_initializers`, `file_annotation_bodies`, `annotation_sites`, `declared_bodies`, `class_init_property_values`, and `inner_class_bodies`.                                                                                                                                      |
+| `call_labels.rs`                  | `Body::unannotated` and `Body::call_argument_labels` for Kotlin implicit lambda return labels.                                                                                                                                                                                                                               |
+| `contracts.rs`                    | Source Kotlin `contract { ... }` block extraction (`function_contract`, `file_contracts`).                                                                                                                                                                                                                                   |
+| `expr.rs`                         | `Expr`, `ForEachOp`, `BinaryOp`, `UnaryOp`, `Literal`, `LiteralKind`, `Path`, `ClassRefTarget`, `FunctionSignature`, `MISSING_NAME`.                                                                                                                                                                                         |
 | `stmt.rs`, `pat.rs`, `binding.rs` | `Stmt`, `Pat`, `Binding`, `Label`, `MatchArm`, `CatchClause`, `AnnotationRef`.                                                                                                                                                                                                                                               |
 | `def_id.rs`                       | `DefId`, `DefKind`, `MemberId`.                                                                                                                                                                                                                                                                                              |
-| `scopes.rs`                       | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`).                                                                                                                                           |
-| `source_map.rs`                   | `CstPtr` (`O(depth)` range lookup), `BodySourceMap`, `ResourceClose`.                                                                                                                                                                                                                                                        |
+| `scopes.rs`, `scope_index.rs`     | `BodyScopes`, `ScopeData`, `ScopeIdx`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `PatternIntroduction`, `IntroductionRule` (re-exported by `vlie-resolve::scopes`), and `ScopeIndex`.                                                                                                                         |
+| `source_map.rs`                   | `CstPtr` (`O(depth)` range lookup returning `None` when outside root bounds), `BodySourceMap`, `BodySites`, `JavaSites`, `KotlinSites`, `ResourceClose`.                                                                                                                                                                     |
 | `inference.rs`                    | `InferenceResult`, `InferenceExtras`, `ExprTypeMap`, `TypeRefSource`, `TypeName`.                                                                                                                                                                                                                                            |
 | `narrowing.rs`                    | `NarrowTarget`, `NarrowRoot`, `PropertyReceiver`, `Narrowing`, `Facts`.                                                                                                                                                                                                                                                      |
 | `sparse.rs`                       | `SparseKey`, `SparseMap`, `SparseSet`.                                                                                                                                                                                                                                                                                       |
 | `walk.rs`                         | Non-recursive worklist traversal primitives (`HirNode`, `WalkStep`, `each_child`, `each_pat_expr`, `walk_body`), including pattern-embedded expressions (`Pat::Literal`) and qualified creation outer expressions.                                                                                                           |
+| `java_body_class_signature.rs`    | `java_body_class_signatures`, `BodyClassSignatureType`, `BodyClassSignaturePlace` for Java local and anonymous class signature type lookup.                                                                                                                                                                                  |
 | `local_anon_lookup.rs`            | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                         |
 | `lower/`                          | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `expr/`, `kind`, `members`, `stmt`). |
-| `counters.rs`                     | Lowering telemetry counters (`BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                                                                |
+| `counters.rs`                     | Lowering and scope telemetry counters (`SCOPE_PROBES`, `SCOPE_STEPS`, `BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                       |
 
 Java local and anonymous class signatures read from the body CST use
 `vlie-def`'s source nullability normalization after extraction, so their
@@ -291,14 +296,16 @@ pub struct Body<'db> {
 }
 ```
 
-Arena indices (`ExprId`, `PatId`, `StmtId`, `BindingId`, `LabelId`,
-`MatchArmId`, `CatchClauseId`) are 32-bit `la_arena::Idx` handles.
-Arenas grow monotonically during lowering. `validate_body` verifies that
-every referenced arena index lies in bounds (`REQ-2601`). The corpus and
-`vlie check --strict` (`SPC-0750`) use this structural validator.
-`body_expr: None` stays distinct from `Some(Expr::Missing)` so consumers
-and corpus checks distinguish bodyless declarations from CST error
-recovery.
+Arena indices (`ExprId`, `PatId`, `StmtId`, `BindingId`, `LabelId`) are
+32-bit `la_arena::Idx` handles. Arenas grow monotonically during
+lowering. `validate_body` verifies that every referenced arena index
+lies in bounds (`REQ-2601`), including expression fields, lambda
+signature defaults and varargs, annotation argument lists on expressions
+and bindings, `ExprSet` side tables, and `local_declarations`. The
+corpus and `vlie check --strict` (`SPC-0750`) use this structural
+validator. `body_expr: None` stays distinct from `Some(Expr::Missing)`
+so consumers and corpus checks distinguish bodyless declarations from
+CST error recovery.
 
 The three `ExprSet` tables preserve syntactic distinctions across
 lowering for `vlie-cfg` (reachability `J20001` and `K20003`) and
@@ -734,7 +741,7 @@ empty block statement, so flow analysis can report it unreachable.
 - **Java enum constants (`REQ-9313`)**: Each Java enum constant is a
   body of its own addressed by `(enum ItemLoc, constant member_index)`,
   listed in `file_field_initializers` (per JLS 8.9.3, implicit
-  `public static final` field) and walked by `inner_bodies`
+  `public static final` field) and walked by `inner_bodies_from`
   (`bodies.rs`) so methods, fields, and initializer blocks inside a
   constant's class body are inferred and checked; keeping one body per
   constant preserves incremental edit isolation and stable

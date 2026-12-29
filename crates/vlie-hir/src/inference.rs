@@ -626,24 +626,24 @@ impl<'db> InferenceResult<'db> {
     pub fn same_capture_environment(&self, other: &Self) -> bool {
         self.binding_types == other.binding_types
             && self.capture_in_place_closures() == other.capture_in_place_closures()
-            && self.extras.as_deref().map(|extras| &extras.class_facts)
-                == other.extras.as_deref().map(|extras| &extras.class_facts)
+            && self.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
+                == other.extras.as_deref().map_or(&[][..], |e| &e.class_facts)
             && self
                 .extras
                 .as_deref()
-                .map(|extras| &extras.class_implicit_params)
+                .map_or(&[][..], |e| &e.class_implicit_params)
                 == other
                     .extras
                     .as_deref()
-                    .map(|extras| &extras.class_implicit_params)
+                    .map_or(&[][..], |e| &e.class_implicit_params)
             && self
                 .extras
                 .as_deref()
-                .map(|extras| &extras.assignment_value_types)
+                .map_or(&[][..], |e| e.assignment_value_types.as_slice())
                 == other
                     .extras
                     .as_deref()
-                    .map(|extras| &extras.assignment_value_types)
+                    .map_or(&[][..], |e| e.assignment_value_types.as_slice())
     }
 
     /// Grounded values of capturing writes, including writes in member bodies.

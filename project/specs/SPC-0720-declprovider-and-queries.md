@@ -604,14 +604,13 @@ through `vlie_infer::supertypes`:
   body of a Kotlin object expression via
   `vlie_def::kotlin_object_literal_members`, which reads it as an
   `object` declaration's body, and `local_or_anon_members`,
-  `local_or_anon_methods`, `local_or_anon_member_method`,
-  `local_or_anon_member_field`, and `local_field_type_ref` expose
-  members in collector index order. `local_class_item` and
-  `local_or_anon_members` are plain helpers (not standalone Salsa
-  queries) that re-run the collector over one class body behind the
-  already-memoized `full_cst` and `function_body` queries (cost
-  proportional to one class body per lookup), and no second
-  `CstPtr`-based lookup mechanism exists beside them.
+  `local_or_anon_methods`, `local_or_anon_member_method`, and
+  `local_or_anon_member_field` expose members in collector index order.
+  `local_class_item` and `local_or_anon_members` are plain helpers (not
+  standalone Salsa queries) that re-run the collector over one class
+  body behind the already-memoized `full_cst` and `function_body`
+  queries (cost proportional to one class body per lookup), and no
+  second `CstPtr`-based lookup mechanism exists beside them.
 - **Inner-member type parameters and helper alignment:**
   `vlie_hir::local_anon_lookup` exposes `body_class_type_id`,
   `inner_method_owner_class`, `inner_method_type_params`,
@@ -681,9 +680,8 @@ through `vlie_infer::supertypes`:
   sibling entries preserves `vlie-salsa`'s `DeclOrigin::Local` shape
   without introducing a separate `DeclOrigin::LocalNested` variant
   across every matching crate, letting `class_item_from_node`,
-  `local_or_anon_method_item`, `local_field_type_ref`, and
-  `local_supertypes` key directly on `declaration_site` and
-  `local_index`.
+  `local_class_item`, `local_or_anon_members`, and `local_class_type_id`
+  key directly on `declaration_site` and `local_index`.
 - `vlie_infer::lexically_enclosing_class` reads the immediate lexical
   owner of a body class from its parent class indexes or its declaring
   body. `vlie_infer::resolve_body_class_member_type` resolves a type

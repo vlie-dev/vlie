@@ -77,6 +77,22 @@ pub fn each_child<'db>(body: &Body<'db>, node: HirNode<'db>, mut f: impl FnMut(H
 /// Invoke `f` for each expression embedded inside `pat` (such as
 /// [`Pat::Literal`] arm conditions), in source order without call recursion.
 pub fn each_pat_expr<'db>(body: &Body<'db>, pat: PatId<'db>, mut f: impl FnMut(ExprId<'db>)) {
+    match &body.pats[pat] {
+        Pat::Literal(expr) => {
+            f(*expr);
+            return;
+        }
+        Pat::Missing
+        | Pat::Wild
+        | Pat::Bind { subpat: None, .. }
+        | Pat::TypeTest { .. }
+        | Pat::Path(_) => return,
+        Pat::Bind {
+            subpat: Some(_), ..
+        }
+        | Pat::Destructure { .. }
+        | Pat::Or(_) => {}
+    }
     let mut stack = vec![pat];
     while let Some(id) = stack.pop() {
         match &body.pats[id] {
@@ -316,6 +332,7 @@ pub fn walk_body<'db>(body: &Body<'db>, mut on_step: impl FnMut(WalkStep<'db>)) 
         .map(|root| WalkStep::Enter(HirNode::Expr(root)))
         .collect();
     stack.reverse();
+    let mut children = Vec::new();
     while let Some(step) = stack.pop() {
         match step {
             WalkStep::Exit(node) => on_step(WalkStep::Exit(node)),
@@ -324,9 +341,9 @@ pub fn walk_body<'db>(body: &Body<'db>, mut on_step: impl FnMut(WalkStep<'db>)) 
                 stack.push(WalkStep::Exit(node));
                 // Push children in reverse so they are entered in source order,
                 // each fully (enter…exit) before the next sibling.
-                let mut children = Vec::new();
+                children.clear();
                 each_child(body, node, |child| children.push(child));
-                for child in children.into_iter().rev() {
+                for child in children.drain(..).rev() {
                     stack.push(WalkStep::Enter(child));
                 }
             }

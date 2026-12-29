@@ -934,6 +934,70 @@ pub fn function_item<'a>(
     }
 }
 
+/// One step of an iterative depth-first walk over a [`ClassItem`] and its
+/// nested classes in declaration order, yielded by [`walk_class`].
+#[derive(Debug)]
+pub enum ClassWalkEvent<'a> {
+    /// Entering `class` at `loc`, before any of its members.
+    EnterClass(&'a ClassItem, ItemLoc),
+    /// One member of `class` at `loc` and raw member `index`. When `member` is
+    /// [`crate::item_tree::MemberItem::Nested`], the walk descends into that
+    /// nested class immediately on the next step.
+    Member {
+        /// The class declaring `member`.
+        class: &'a ClassItem,
+        /// The location of `class` in its [`ItemTree`].
+        loc: ItemLoc,
+        /// Raw index of `member` in `class.members`.
+        index: u32,
+        /// The member declaration.
+        member: &'a crate::item_tree::MemberItem,
+    },
+    /// Leaving `class` at `loc`, after all of its members and nested classes.
+    LeaveClass(&'a ClassItem, ItemLoc),
+}
+
+/// Iterative depth-first iterator over a [`ClassItem`] and its nested classes.
+pub struct ClassWalk<'a> {
+    stack: Vec<(&'a ClassItem, ItemLoc, Option<usize>)>,
+}
+
+impl<'a> Iterator for ClassWalk<'a> {
+    type Item = ClassWalkEvent<'a>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let (class, loc, next_member) = self.stack.last_mut()?;
+        let Some(index) = *next_member else {
+            *next_member = Some(0);
+            return Some(ClassWalkEvent::EnterClass(*class, loc.clone()));
+        };
+        if let Some(member) = class.members.get(index) {
+            *next_member = Some(index + 1);
+            let event = ClassWalkEvent::Member {
+                class: *class,
+                loc: loc.clone(),
+                index: index as u32,
+                member,
+            };
+            if let crate::item_tree::MemberItem::Nested(inner) = member {
+                let inner_loc = loc.clone().nested(index as u32);
+                self.stack.push((inner, inner_loc, None));
+            }
+            return Some(event);
+        }
+        let (class, loc, _) = self.stack.pop()?;
+        Some(ClassWalkEvent::LeaveClass(class, loc))
+    }
+}
+
+/// Walk `class` at `loc` and every nested class under it in declaration order
+/// using an explicit stack, without call recursion (`REQ-9889`).
+pub fn walk_class<'a>(class: &'a ClassItem, loc: ItemLoc) -> ClassWalk<'a> {
+    ClassWalk {
+        stack: vec![(class, loc, None)],
+    }
+}
+
 impl DeclProvider for SourceTypeDecl {
     fn with_compilation(&self, compilation: crate::CompilationView) -> Option<TypeDeclKind> {
         if self.compilation.as_ref() == Some(&compilation) {

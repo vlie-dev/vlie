@@ -348,37 +348,6 @@ fn has_primary_constructor<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
     })
 }
 
-/// The syntax node for one of `tid`'s own declared methods, matched by
-/// simple name — `None` if `tid` is not a `DeclOrigin::Local`/`Anonymous`
-/// type, or it declares no method of that name itself (an *inherited*
-/// method still resolves normally through the real supertype's own
-/// `DeclProvider`; this is only ever consulted for a member `tid` declares
-/// directly).
-fn method_node<'db>(
-    db: &'db dyn Db,
-    tid: TypeId<'db>,
-    method_name: &str,
-) -> Option<(FileId, vlie_parser::SyntaxNode, vlie_common::Language)> {
-    let (func, index) = declaring_body(db, tid)?;
-    let file = func.file(db);
-    let bwsm = crate::function_body(db, func);
-    let methods = match tid.origin(db) {
-        DeclOrigin::Local { .. } => &bwsm.body.local_classes.get(index as usize)?.methods,
-        _ => &bwsm.body.anonymous_classes.get(index as usize)?.methods,
-    };
-    let cst_ptr = methods
-        .iter()
-        .find(|m| m.name.as_str() == method_name && !m.is_constructor())?
-        .cst_ptr
-        .clone();
-    let sf = db.lookup_file(file)?;
-    let language = sf.language(db);
-    let parsed = vlie_parser::queries::full_cst(db, sf);
-    let root = parsed.cst();
-    let node = cst_ptr.to_node(&root)?;
-    Some((file, node, language))
-}
-
 /// The members a local or anonymous class declares, in the order its member
 /// indexes count them: a local class's as the item tree reads its
 /// declaration, an anonymous class's as it reads a Java class body, one
@@ -435,9 +404,7 @@ fn anonymous_class_members<'db>(
 }
 
 /// The method at `member_index` of a local or anonymous class, as name
-/// resolution reports it (see [`local_or_anon_members`]). One of several
-/// overloads of a name is found this way, where
-/// [`local_or_anon_method_item`] finds the first by name.
+/// resolution reports it (see [`local_or_anon_members`]).
 pub fn local_or_anon_member_method<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
@@ -492,63 +459,26 @@ pub fn local_or_anon_declared_methods<'db>(
     db: &'db dyn Db,
     tid: TypeId<'db>,
 ) -> Option<Vec<(u32, vlie_def::FunctionItem)>> {
-    let implicit_ast_id = match tid.origin(db) {
-        DeclOrigin::Local { .. } => Some(local_class_item(db, tid)?.ast_id),
-        DeclOrigin::Anonymous { .. } => None,
+    let (members, implicit_ast_id) = match tid.origin(db) {
+        DeclOrigin::Local { .. } => {
+            let item = local_class_item(db, tid)?;
+            (item.members, Some(item.ast_id))
+        }
+        DeclOrigin::Anonymous { .. } => (anonymous_class_members(db, tid)?, None),
         _ => return None,
     };
     Some(
-        local_or_anon_methods(db, tid)?
-            .into_iter()
-            .filter(|(_, f)| Some(f.ast_id) != implicit_ast_id)
+        members
+            .iter()
+            .enumerate()
+            .filter_map(|(i, m)| match m {
+                vlie_def::MemberItem::Method(f) if Some(f.ast_id) != implicit_ast_id => {
+                    Some((i as u32, f.clone()))
+                }
+                _ => None,
+            })
             .collect(),
     )
-}
-
-/// A local class's own declared method, resolved from its `CstPtr` on
-/// demand — mirrors what `ItemTree`-based lookup gives every other
-/// `DeclOrigin` for free. `db.lookup_file`/`full_cst` are already
-/// Salsa-tracked and memoized, so repeated lookups for the same file are
-/// cheap; this function itself is a plain helper, not its own query.
-pub fn local_or_anon_method_item<'db>(
-    db: &'db dyn Db,
-    tid: TypeId<'db>,
-    method_name: &str,
-) -> Option<vlie_def::FunctionItem> {
-    // A `DeclOrigin::Local` class is re-extracted whole, the same way
-    // `local_field_type_ref` does. The `CstPtr`-per-method path below can
-    // only see members with a `METHOD_DECL` node, which misses everything
-    // the item-tree collector *synthesizes*: a record's component
-    // accessors and canonical constructor, an enum's `values()`/`valueOf()`.
-    // `class_item_from_node` runs that same collector, so those arrive for
-    // free — along with real parameter types, where the `CstPtr` path could
-    // only compare arity.
-    //
-    // `DeclOrigin::Anonymous` stays on the `CstPtr` path: an anonymous
-    // class has no `CLASS_DECL` for `collect_class` to walk, so extracting
-    // it needs `collect_class_body` against its `CLASS_BODY` instead —
-    // separate work, tracked in the declarations spec.
-    if matches!(tid.origin(db), DeclOrigin::Local { .. })
-        && let Some(item) = local_class_item(db, tid)
-        && let Some(found) = item.members.iter().find_map(|m| match m {
-            vlie_def::MemberItem::Method(f) if f.name.as_str() == method_name => Some(f.clone()),
-            _ => None,
-        })
-    {
-        return Some(found);
-    }
-    let (file, node, language) = method_node(db, tid, method_name)?;
-    let mut member =
-        vlie_def::MemberItem::Method(vlie_def::method_item_from_node(file, &node, language)?);
-    vlie_def::normalize_java_member_declarations(
-        db,
-        db.lookup_file(file)?,
-        std::slice::from_mut(&mut member),
-    );
-    match member {
-        vlie_def::MemberItem::Method(method) => Some(method),
-        _ => None,
-    }
 }
 
 /// The whole `ClassItem` for a `DeclOrigin::Local` type, re-extracted from
@@ -592,6 +522,9 @@ pub fn local_class_type_id<'db>(
     let mut segments: Vec<&str> = Vec::new();
     let mut cursor = Some(local_index);
     while let Some(i) = cursor {
+        if segments.len() >= body.local_classes.len() {
+            return None;
+        }
         let info = body.local_classes.get(i as usize)?;
         segments.push(info.name.as_str());
         cursor = info.parent_local_index;
@@ -751,37 +684,4 @@ pub fn is_inner_body_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
         }
         _ => false,
     }
-}
-
-/// A named local class's own declared field or property, matched by simple
-/// name and resolved from its `CstPtr` on demand — the field-lookup
-/// counterpart of [`local_or_anon_method_item`]. `None` if `tid` is not a
-/// `DeclOrigin::Local` type, or it declares no field of that name itself (an
-/// *inherited* field still resolves normally through the real supertype's
-/// own `DeclProvider`).
-///
-/// Java only: unlike a method, whose own declaration node
-/// (`AnonMethodInfo::cst_ptr`) is recorded directly, a local class's *other*
-/// members were never captured at lowering time at all — `LocalClassInfo`
-/// only ever stored its own `methods`. Re-extracting the whole class
-/// (`vlie_def::class_item_from_node`) from `declaration_site` — the one CST
-/// pointer that *is* stored — answers this without needing to add field data
-/// to `LocalClassInfo` for a case this rare. A local class with a JDK
-/// generic-typed field (mockito's own `class WithSpy { @Spy List<String>
-/// list; }`, declared inside a test method to hold a `@Spy` under test)
-/// otherwise had no member data at all: `type_decl` fell through its final
-/// `else` for any origin it has no arm for, returning an empty synthetic
-/// decl, so every field access on a local class typed as bare `Object` and
-/// every further member call off it reported unresolved (J06005).
-pub fn local_field_type_ref<'db>(
-    db: &'db dyn Db,
-    tid: TypeId<'db>,
-    field_name: &str,
-) -> Option<vlie_def::TypeRef> {
-    let class_item = local_class_item(db, tid)?;
-    class_item.members.iter().find_map(|m| match m {
-        vlie_def::MemberItem::Field(f) if f.name.as_str() == field_name => Some(f.type_ref.clone()),
-        vlie_def::MemberItem::Property(p) if p.name.as_str() == field_name => p.type_ref.clone(),
-        _ => None,
-    })
 }

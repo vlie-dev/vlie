@@ -153,29 +153,34 @@ type, re-executes zero queries keyed by another document (`REQ-9880`).
 `item_tree_body_edit_no_change` and
 `item_tree_kotlin_body_edit_no_change`
 (`crates/vlie-def/src/queries.rs`) check the same edit's `ItemTree`
-equality directly. Because `ItemTree` and HIR discard body trivia and
-doc comment text (aside from the Java `@deprecated` block-tag bit),
-trivia-only edits inside bodies leave semantic query results unchanged
-(`REQ-1063`), and comment-only edits anywhere that do not toggle
-`@deprecated` leave `ItemTree` unchanged (`REQ-1371`).
+equality directly. Because `ItemTree` discards body trivia and doc
+comment text (aside from the Java `@deprecated` block-tag bit),
+trivia-only edits inside bodies and comment-only edits anywhere that do
+not toggle `@deprecated` leave `ItemTree` and declaration readers
+(`file_import_map`, `resolution_diagnostics`, `type_decl`, supertypes,
+override tables, and `module_graph`) unchanged (`REQ-1371`).
 `item_tree_doc_comment_edit_no_change` and
 `item_tree_deprecated_doc_tag_edit_changes`
 (`crates/vlie-def/src/queries.rs`) check that a length-changing doc
 comment edit leaves `ItemTree` equal and that toggling `@deprecated`
-changes it. `a_doc_comment_edit_leaves_the_declaration_readers_memoized`
-and `toggling_a_deprecated_doc_tag_reruns_the_declaration_readers`
+changes it.
+`a_doc_comment_edit_leaves_the_declaration_readers_memoized`,
+`toggling_a_deprecated_doc_tag_reruns_the_declaration_readers`, and
+`trivia_only_body_edits_leave_declaration_readers_memoized`
 (`crates/vlie-lsp/tests/it/invalidation.rs`) log the executed queries: a
-comment edit above the imports and inside doc comments re-extracts the
-tree, which backdates, so `item_tree`, `file_import_map`,
-`resolution_diagnostics` and `type_decl` stay memoized, while
-`full_cst`, `function_body` and the inference over a body whose position
-moved run again, as their results carry source positions; adding a Java
-`@deprecated` tag runs `item_tree` and its readers again. `file_package`
-projects the package out of `item_tree`, so an edit to any other
-declaration or an import re-runs it, finds the package equal, and leaves
-`module_graph`, its only reader, memoized (`REQ-2821`). Documentation
-text comes from the separate `doc_comment` query (`SPC-0310`), never
-from `ItemTree`.
+comment edit above the imports and inside doc comments, or a
+whitespace-only or comment-only edit inside a Java method or Kotlin
+function body, re-extracts `unversioned_item_tree`, which backdates, so
+`item_tree` and the declaration readers stay memoized, while `full_cst`
+and position-carrying body queries (`function_body`, `body_sites`, body
+inference, `flow_diagnostics`, `body_hints`, and `body_uses`) run again
+for both the edited body and any later body in the same file whose
+file-absolute source offsets shifted; adding a Java `@deprecated` tag
+runs `item_tree` and its readers again. `file_package` projects the
+package out of `item_tree`, so an edit to any other declaration or an
+import re-runs it, finds the package equal, and leaves `module_graph`,
+its only reader, memoized (`REQ-2821`). Documentation text comes from
+the separate `doc_comment` query (`SPC-0310`), never from `ItemTree`.
 
 On a warm start, `item_tree` checks `SourceFile::persisted`
 (`vlie-store` LMDB) first: if the file's `content_hash` matches the
