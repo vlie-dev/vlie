@@ -185,7 +185,8 @@ mod tests {
 
     #[test]
     fn non_property_constructor_param_does_not_shadow_body_property() {
-        let (mut db, file) = TestDb::single_kotlin("fun f() { class Local(x: Int) { val x = 1 } }\n");
+        let (mut db, file) =
+            TestDb::single_kotlin("fun f() { class Local(x: Int) { val x = 1 } }\n");
         db.seal_workspace();
         let root = vlie_parser::queries::full_cst(db.db(), file).cst();
         let local_tok = root
@@ -193,9 +194,13 @@ mod tests {
             .filter_map(|e| e.into_token())
             .find(|t| t.text() == "Local")
             .expect("Local token");
-        let tid = body_class_at(db.db(), file, local_tok.text_range().start()).expect("Local TypeId");
+        let tid =
+            body_class_at(db.db(), file, local_tok.text_range().start()).expect("Local TypeId");
         let (_, members) = body_class_members(db.db(), tid).expect("Local members");
         assert_eq!(members.len(), 1);
-        assert_eq!(members[0].1.kind(), vlie_common::SyntaxKind::KT_PROPERTY_DECL);
+        assert_eq!(
+            members[0].1.kind(),
+            vlie_common::SyntaxKind::KT_PROPERTY_DECL
+        );
     }
 }

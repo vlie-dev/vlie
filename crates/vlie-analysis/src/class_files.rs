@@ -434,13 +434,13 @@ impl CompletedClassFiles {
                     self.forget_file(file_id);
                 }
                 self.key_of.insert(file_id, key.clone());
-                let dest = self
-                    .compilations
-                    .entry(key.clone())
-                    .or_insert_with(|| CompilationClasses {
-                        sample,
-                        by_file: FxHashMap::default(),
-                    });
+                let dest =
+                    self.compilations
+                        .entry(key.clone())
+                        .or_insert_with(|| CompilationClasses {
+                            sample,
+                            by_file: FxHashMap::default(),
+                        });
                 dest.sample = dest.sample.min(sample);
                 dest.by_file.insert(file_id, classes);
             }
@@ -1017,12 +1017,8 @@ mod tests {
         let (f3, id3) = db.add_java("package p; class C {}");
         db.seal_workspace();
 
-        let sample_of = |acc: &CompletedClassFiles| {
-            acc.compilations
-                .values()
-                .next()
-                .map(|entry| entry.sample)
-        };
+        let sample_of =
+            |acc: &CompletedClassFiles| acc.compilations.values().next().map(|entry| entry.sample);
 
         // Record in reverse order: sample must still be id1.
         let mut rev = CompletedClassFiles::new();

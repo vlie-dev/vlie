@@ -17,9 +17,7 @@ use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Severity, SyntaxKind};
-use vlie_hir::{
-    ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body,
-};
+use vlie_hir::{ConventionSiteKind, DefId, DefKind, Expr, ExprId, InferenceResult, function_body};
 use vlie_infer::inference;
 use vlie_parser::positioning::significant_range;
 use vlie_parser::{SyntaxNode, SyntaxToken, identifier_name, kotlin_string_ref_name};
@@ -653,6 +651,12 @@ mod tests {
             key: SmolStr::new("xfoo"),
             range: TextRange::default(),
         };
-        assert!(!is_imported(&cx, first.facade, first.item_index, &fake_import, &[]));
+        assert!(!is_imported(
+            &cx,
+            first.facade,
+            first.item_index,
+            &fake_import,
+            &[]
+        ));
     }
 }

@@ -164,15 +164,25 @@ class Holder {
 
 #[test]
 fn reference_entries_are_sorted_deterministically_by_range_and_kind() {
-    let (mut db, file) = TestDb::single_kotlin(
-        "class Box { operator fun invoke() = 1 }\n\
-         fun use(b: Box) { b(); b() }\n",
+    use rowan::{TextRange, TextSize};
+
+    let at = |start, end| TextRange::new(TextSize::from(start), TextSize::from(end));
+    let mut forward = vec![
+        (at(10, 15), ReferenceKind::Operator),
+        (at(10, 12), ReferenceKind::Write),
+        (at(10, 12), ReferenceKind::Read),
+    ];
+    let mut reversed = forward.clone();
+    reversed.reverse();
+    sort_references(&mut forward);
+    sort_references(&mut reversed);
+    assert_eq!(forward, reversed);
+    assert_eq!(
+        forward,
+        [
+            (at(10, 12), ReferenceKind::Read),
+            (at(10, 12), ReferenceKind::Write),
+            (at(10, 15), ReferenceKind::Operator),
+        ]
     );
-    db.seal_workspace();
-    let index = file_references(db.db(), file);
-    for (_, refs) in index.iter() {
-        let mut expected = refs.to_vec();
-        expected.sort_by_key(|&(range, kind)| (range.start(), range.end(), kind as u8));
-        assert_eq!(refs, expected.as_slice());
-    }
 }

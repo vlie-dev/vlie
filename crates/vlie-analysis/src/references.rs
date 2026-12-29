@@ -213,9 +213,13 @@ fn index_file<'db>(
         index.refs.entry(symbol).or_default().push((range, kind));
     }
     for list in index.refs.values_mut() {
-        list.sort_by_key(|&(range, kind)| (range.start(), range.end(), kind as u8));
+        sort_references(list);
     }
     index
+}
+
+fn sort_references(list: &mut [(TextRange, ReferenceKind)]) {
+    list.sort_by_key(|&(range, kind)| (range.start(), range.end(), kind as u8));
 }
 
 /// The class `func` is declared in, for a use with no receiver.

@@ -124,8 +124,9 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// same inputs flow analysis passes to [`vlie_cfg::cfg`]. A check that
     /// never calls this adds no dependency on CFG inputs.
     pub fn cfg(&self) -> &vlie_cfg::Cfg<'db> {
-        self.cfg
-            .get_or_init(|| vlie_cfg::body_cfg(self.db, self.func, self.file, self.bwsm, self.inference))
+        self.cfg.get_or_init(|| {
+            vlie_cfg::body_cfg(self.db, self.func, self.file, self.bwsm, self.inference)
+        })
     }
 
     /// The expression at `id`.
@@ -182,7 +183,9 @@ impl<'a, 'db> HirContext<'a, 'db> {
     /// expression's reported at the source it stands for
     /// ([`BodySourceMap::expr_diagnostic_range`]).
     pub fn expr_diagnostic_range(&self, id: ExprId<'db>) -> rowan::TextRange {
-        self.bwsm.source_map.expr_diagnostic_range(&self.bwsm.body, id)
+        self.bwsm
+            .source_map
+            .expr_diagnostic_range(&self.bwsm.body, id)
     }
 
     /// The source range of an expression, if it maps back to the CST.

@@ -98,8 +98,10 @@ impl HirVisitor for DivisionVisitor {
 /// counterpart (for compound assignments such as `Integer x = 1; x /= 0;`).
 fn is_integral<'db>(cx: &HirContext<'_, 'db>, expr: ExprId<'db>) -> bool {
     let db = cx.db();
-    cx.inference().expr_types.get(expr).is_some_and(|ty| {
-        match ty.kind(db) {
+    cx.inference()
+        .expr_types
+        .get(expr)
+        .is_some_and(|ty| match ty.kind(db) {
             TypeKind::Primitive(
                 PrimitiveType::Int
                 | PrimitiveType::Long
@@ -120,6 +122,5 @@ fn is_integral<'db>(cx: &HirContext<'_, 'db>, expr: ExprId<'db>) -> bool {
                     )
             }
             _ => false,
-        }
-    })
+        })
 }

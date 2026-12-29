@@ -329,8 +329,8 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   lowered, `syntax_diagnostics`, `semantic_diagnostics`,
   `hir_diagnostics` and `file_flow_diagnostics` handle code nested past
   `MAX_DEPTH` HIR levels on a 2 MiB thread, the Rust runtime's default.
-  The `deep_analysis` tests in `crates/vlie-analysis/src/hir.rs` cover
-  Java and Kotlin.
+  The `deep_analysis` tests in `crates/vlie-analysis/src/hir/tests.rs`
+  cover Java and Kotlin.
 
 ## Failure paths
 

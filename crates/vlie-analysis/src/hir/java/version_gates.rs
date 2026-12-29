@@ -341,15 +341,11 @@ pub(super) fn parenthesized_selector(
         rowan::NodeOrToken::Node(n) => Some(n),
         rowan::NodeOrToken::Token(t) => t.parent(),
     };
-    let switch = covering?
-        .ancestors()
-        .find(|n| {
-            matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR)
-                && n.text_range() == switch
-        })?;
-    let mut tokens = switch
-        .children_with_tokens()
-        .filter_map(|c| c.into_token());
+    let switch = covering?.ancestors().find(|n| {
+        matches!(n.kind(), SyntaxKind::SWITCH_STMT | SyntaxKind::SWITCH_EXPR)
+            && n.text_range() == switch
+    })?;
+    let mut tokens = switch.children_with_tokens().filter_map(|c| c.into_token());
     let open = tokens.find(|t| t.kind() == SyntaxKind::L_PAREN)?;
     let close = tokens.find(|t| t.kind() == SyntaxKind::R_PAREN)?;
     Some(rowan::TextRange::new(
@@ -466,6 +462,9 @@ mod tests {
         let valid = parenthesized_selector(&root, switches[1].text_range())
             .expect("valid switch should have parenthesized selector");
         let text = file.content(db.db());
-        assert_eq!(&text[usize::from(valid.start())..usize::from(valid.end())], "(x)");
+        assert_eq!(
+            &text[usize::from(valid.start())..usize::from(valid.end())],
+            "(x)"
+        );
     }
 }

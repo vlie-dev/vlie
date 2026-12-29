@@ -509,9 +509,7 @@ mod tests {
             "package p; import java.lang.annotation.*; \
              @Retention(RetentionPolicy.RUNTIME) public @interface Outer { Inner value(); }",
         );
-        let (file, _) = db.add_java(
-            "package p; @Outer(@Inner(e = E.Y)) public class C {}",
-        );
+        let (file, _) = db.add_java("package p; @Outer(@Inner(e = E.Y)) public class C {}");
         db.seal_workspace();
         assert_eq!(constants(&db, file, "C"), [of(Some("p.Inner"), "Y")]);
     }

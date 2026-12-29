@@ -292,7 +292,7 @@ mod tests {
     use vlie_salsa::TestDb;
 
     #[test]
-    fn malformed_javadoc_link_with_early_close_paren_does_not_panic() {
+    fn malformed_javadoc_link_with_early_close_paren_yields_no_reference() {
         let (db, file) = TestDb::single_java("/** {@link foo)bar(int)} */\nclass A {}\n");
         let root = vlie_parser::queries::full_cst(db.db(), file).cst();
         let comment = root

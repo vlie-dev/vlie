@@ -277,9 +277,9 @@ pub(crate) fn declared_below<'db>(
             .iter()
             .any(|decl| matches!(decl.kind, vlie_def::MemberDeclKind::Method { .. }))
             || vlie_hir::local_or_anon_members(db, next).is_some_and(|members| {
-                members
-                    .iter()
-                    .any(|m| matches!(m, vlie_def::MemberItem::Method(method) if method.name == name))
+                members.iter().any(
+                    |m| matches!(m, vlie_def::MemberItem::Method(method) if method.name == name),
+                )
             });
         if declares {
             return true;
@@ -654,17 +654,20 @@ fun run(s: java.lang.String, l: kotlin.collections.MutableList<kotlin.String>) {
             .into_iter()
             .find_map(|func| {
                 let infer = vlie_infer::inference(db_ref, func);
-                infer.expr_types.values().find_map(|ty| match ty.kind(db_ref) {
-                    vlie_types::TypeKind::Applied { base, .. }
-                        if matches!(
-                            base.origin(db_ref),
-                            vlie_salsa::DeclOrigin::Anonymous { .. }
-                        ) =>
-                    {
-                        Some(*base)
-                    }
-                    _ => None,
-                })
+                infer
+                    .expr_types
+                    .values()
+                    .find_map(|ty| match ty.kind(db_ref) {
+                        vlie_types::TypeKind::Applied { base, .. }
+                            if matches!(
+                                base.origin(db_ref),
+                                vlie_salsa::DeclOrigin::Anonymous { .. }
+                            ) =>
+                        {
+                            Some(*base)
+                        }
+                        _ => None,
+                    })
             })
             .expect("anonymous subclass TypeId");
         assert!(declared_below(db_ref, file, anon_tid, "p.Base", "size"));

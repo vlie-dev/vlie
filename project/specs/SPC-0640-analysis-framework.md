@@ -184,8 +184,8 @@ as qualifiers (`REQ-2901`):
   passes to `vlie_cfg::cfg`), `expr`, `stmt`, `type_of` (applying
   `capture_upper_bound`), `call_resolution`, `path_resolution`,
   `field_resolution`, `inference`, `source_map`, and
-  `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A file-level `HirFileCheck`
-  (`builtin_hir_file_checks(language)`, in
+  `expr_diagnostic_range`/`expr_range`/`stmt_range`/`node_range`. A
+  file-level `HirFileCheck` (`builtin_hir_file_checks(language)`, in
   `crates/vlie-analysis/src/hir/java/` and `hir/kotlin/`) runs once per
   file with the `SemanticContext` for the declarations it reads and
   calls `vlie_infer::inference` itself; it carries the rules that

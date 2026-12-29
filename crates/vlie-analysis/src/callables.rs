@@ -439,7 +439,8 @@ mod tests {
 
     #[test]
     fn receiver_keys_revisits_type_param_at_shallower_depth() {
-        let (mut db, file) = TestDb::single_kotlin("package p\ninterface Base\nclass Box<T : Base>\n");
+        let (mut db, file) =
+            TestDb::single_kotlin("package p\ninterface Base\nclass Box<T : Base, A : T>\n");
         db.seal_workspace();
         let db_ref = db.db();
         let view = view_of(db_ref, file);
@@ -453,20 +454,33 @@ mod tests {
             },
             Nullability::NotNull,
         );
-        // Convergent DAG: visiting T at MAX_BOUND_DEPTH first must not block
-        // expanding T's upper bound `p.Base` when T is reached again at depth 1.
+        let a_param = Type::new(
+            db_ref,
+            TypeKind::TypeParam {
+                owner: box_tid,
+                index: 1,
+            },
+            Nullability::NotNull,
+        );
+        let intersection = Type::new(
+            db_ref,
+            TypeKind::Intersection(Box::new([a_param, t_param])),
+            Nullability::NotNull,
+        );
+        // Convergent DAG in a single add_type call: A is popped first at
+        // MAX_BOUND_DEPTH - 1 and pushes T at MAX_BOUND_DEPTH (where T's
+        // bounds are not expanded); the intersection's own T then arrives at
+        // MAX_BOUND_DEPTH - 1 and must still expand T's bound `p.Base`.
         let mut keys = ReceiverKeys {
             db: db_ref,
             view,
             seen: FxHashSet::default(),
             keys: Vec::new(),
         };
-        keys.add_type(t_param, MAX_BOUND_DEPTH);
-        assert!(keys.keys.is_empty());
-        keys.add_type(t_param, 1);
+        keys.add_type(intersection, MAX_BOUND_DEPTH - 1);
         assert!(
             keys.keys.iter().any(|k| k == "p.Base"),
-            "expected p.Base after shallower visit, got {:?}",
+            "expected p.Base when T is revisited at shallower depth, got {:?}",
             keys.keys
         );
     }

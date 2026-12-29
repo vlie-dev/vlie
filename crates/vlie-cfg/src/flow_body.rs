@@ -112,7 +112,9 @@ pub fn body_cfg<'db>(
     infer: &InferenceResult<'db>,
 ) -> Cfg<'db> {
     match file.language(db) {
-        vlie_common::Language::Java => JavaInputs::gather(db, func, file, bwsm, infer).graph(&bwsm.body),
+        vlie_common::Language::Java => {
+            JavaInputs::gather(db, func, file, bwsm, infer).graph(&bwsm.body)
+        }
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => {
             let inputs = KotlinInputs::gather(db, func, bwsm, infer);
             kotlin_body_cfg(bwsm, infer, &inputs)

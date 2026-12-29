@@ -13,7 +13,7 @@ states: [REQ-3427, REQ-8911, REQ-9721]
 | Field             | Value                                                                                                                                                                  |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Theme             | `32` (`suspicious-construct-warnings`), `ThemeKind::CompilerRule`                                                                                                      |
-| Implemented codes | `3` (`0 Error`, `3 Warning`: `K32001` `KDivisionByZero`, `K32002` `KEmptyRange`, `K32003` `KTrimMarginBlankPrefix`; `12` theme-32 fixtures, `6` flagged and `6` clean) |
+| Implemented codes | `3` (`0 Error`, `3 Warning`: `K32001` `KDivisionByZero`, `K32002` `KEmptyRange`, `K32003` `KTrimMarginBlankPrefix`; `13` theme-32 fixtures, `7` flagged and `6` clean) |
 | Emitting crates   | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/literal_misuse.rs`), reading the body `vlie-hir` lowers                                                          |
 
 ## Scope
@@ -94,16 +94,15 @@ so a call written out reads the same as its operator. The names `div`,
 
 ### K32002 KEmptyRange
 
-- **Rule** (`REQ-8911`, `REQ-9721`): A call resolved to a Kotlin
-  standard-library `rangeTo` (`..`), `rangeUntil` (`..<`), `until`, or
-  `downTo` function in `kotlin` or `kotlin.ranges`, whose receiver and
-  argument are literals of one kind (an integer of any width or
+- **Rule** (`REQ-8911`, `REQ-9721`): A call named `rangeTo` (`..`),
+  `rangeUntil` (`..<`), `until`, or `downTo` (the callee's declaration
+  does not matter, matching kotlinc's name-based check), whose receiver
+  and argument are literals of one kind (an integer of any width or
   signedness, a `Char`, a `Float` or a `Double`), fires when the range
   has no element: `rangeTo` when the left bound exceeds the right,
   `downTo` when the left bound is below the right, and `until` and
   `rangeUntil` when the left bound is not below the right. Bounds of two
-  kinds, a bound that is not a literal, an unresolved call, and a
-  user-defined range function report nothing.
+  kinds, and a bound that is not a literal, report nothing.
 - **Counterpart**: kotlinc `EMPTY_RANGE`, reported by kotlinc 2.4.20
   only through its experimental checkers.
 - **Message**:
@@ -156,9 +155,9 @@ by a fixture that names it with `//! tests:` and expects nothing.
 ## Failure paths
 
 - An expression whose type or callee inference cannot resolve reports
-  nothing for `K32001`, `K32002`, and `K32003`, because a user-defined
-  `div`, range function, or `trimMargin` is no kotlinc division, range,
-  or margin call.
+  nothing for `K32001` and `K32003`, because a user-defined `div` or
+  `trimMargin` is no kotlinc division or margin call. `K32002` matches
+  by callee name alone, as kotlinc 2.4.20 does.
 - A call to `div` without a receiver reports only when it resolves to a
   `kotlin` number class's member.
 - kotlinc also reports `K32001` and `K32003` on a constant held in a

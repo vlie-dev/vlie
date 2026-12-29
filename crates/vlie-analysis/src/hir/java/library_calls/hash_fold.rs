@@ -345,7 +345,14 @@ mod tests {
         let hash_code = vlie_hir::file_functions(db.db(), file)[0];
         let bwsm = vlie_hir::function_body(db.db(), hash_code);
         let infer = vlie_infer::inference(db.db(), hash_code);
-        let cx = HirContext::for_test(db.db(), hash_code, file, vlie_common::Language::Java, &bwsm, &infer);
+        let cx = HirContext::for_test(
+            db.db(),
+            hash_code,
+            file,
+            vlie_common::Language::Java,
+            &bwsm,
+            &infer,
+        );
         let declarator = rowan::TextSize::try_from(source.find("result = 1").unwrap()).unwrap();
         // Multi-byte punctuation before `int` must not panic on a char boundary;
         // the comment preceding the declaration is not a `{`/`;` boundary so

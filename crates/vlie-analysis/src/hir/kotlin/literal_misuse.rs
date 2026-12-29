@@ -292,9 +292,6 @@ impl HirVisitor for RangeVisitor {
         let Some(order) = from.compare(to) else {
             return;
         };
-        if !is_stdlib_range(cx, call) {
-            return;
-        }
         let empty = match ConventionName::from_name(method_name) {
             Some(ConventionName::RangeTo) => order == Ordering::Greater,
             Some(ConventionName::RangeUntil) => order != Ordering::Less,
@@ -347,24 +344,6 @@ impl HirVisitor for TrimMarginVisitor {
     fn finish(&mut self, _cx: &HirContext<'_, '_>, _out: &mut Vec<Diagnostic>) {
         vlie_common::counters::record_check(DiagnosticKind::KTrimMarginBlankPrefix);
     }
-}
-
-/// Whether `id` resolves to a Kotlin standard-library range function in
-/// `kotlin` or `kotlin.ranges` (never an unresolved call or a user-defined
-/// source declaration).
-fn is_stdlib_range<'db>(cx: &HirContext<'_, 'db>, id: ExprId<'db>) -> bool {
-    let Some(def) = cx.call_resolution(id) else {
-        return false;
-    };
-    let DefKind::Function(member) = def.kind else {
-        return false;
-    };
-    let db = cx.db();
-    member.owner.origin(db) == vlie_salsa::DeclOrigin::Bytecode
-        && matches!(
-            member.owner.fqn(db).package.as_str(),
-            "kotlin" | "kotlin.ranges"
-        )
 }
 
 /// Whether the call `id` resolved to a function of the `kotlin.text`

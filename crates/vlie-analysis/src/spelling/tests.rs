@@ -9,9 +9,8 @@ use super::*;
 fn aliased_uses_finds_short_string_template_reference() {
     let mut db = TestDb::new();
     db.add_kotlin("package lib\nval pad = \"x\"\n");
-    let (file, _) = db.add_kotlin(
-        "package app\nimport lib.pad as fill\nfun use(): String = \"$fill\"\n",
-    );
+    let (file, _) =
+        db.add_kotlin("package app\nimport lib.pad as fill\nfun use(): String = \"$fill\"\n");
     db.seal_workspace();
     let db_ref = db.db();
     let top = vlie_def::source_package_members(db_ref, file.file_id(db_ref), "lib", "pad");
@@ -21,9 +20,7 @@ fn aliased_uses_finds_short_string_template_reference() {
         crate::navigation::view_of(db_ref, file),
         first.facade,
     );
-    let member = decl
-        .member(db_ref, first.item_index)
-        .expect("pad member");
+    let member = decl.member(db_ref, first.item_index).expect("pad member");
     let symbol = crate::symbol::declared_symbol(
         db_ref,
         crate::navigation::view_of(db_ref, file),

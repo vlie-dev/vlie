@@ -243,7 +243,7 @@ Kotlin stdlib.
 - status: approved
 - revised: 2026-12-29
 - verification: static
-- tests: [crates/vlie-analysis/src/hir.rs]
+- tests: [crates/vlie-analysis/src/hir/tests.rs]
 
 An analysis MUST NOT mutate a model it reads.
 
@@ -1786,8 +1786,8 @@ KInternalError. For Java files it reports J90001 JInternalError.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-analysis/src/hir.rs, crates/vlie-common/src/depth.rs,
+- tests: [crates/vlie-analysis/src/hir/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs, crates/vlie-common/src/depth.rs,
   crates/vlie-service/src/completion/unlowered/chain.rs,
   crates/vlie-analysis/src/module_graph/sites.rs,
   crates/vlie-cfg/src/exhaustiveness/java/tests.rs,
