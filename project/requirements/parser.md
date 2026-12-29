@@ -317,8 +317,7 @@ for it.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [crates/vlie-parser/src/parser/mod.rs,
+- tests: [crates/vlie-parser/src/parser/mod.rs,
   crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
   tests/layers/cst/java/it_module_package_recovery.java,
   tests/layers/cst/java/it_wildcard_annotation_1.java,
@@ -686,8 +685,7 @@ the colon form.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests:
-  [tests/layers/cst/java/TypeArgumentContinuations.java,
+- tests: [tests/layers/cst/java/TypeArgumentContinuations.java,
   tests/layers/cst/java/expr_method_reference.java,
   tests/layers/cst/java/expr_type_arg_calls.java,
   tests/layers/cst/java/it_type_argument_continuations.java,
@@ -1155,7 +1153,8 @@ The Kotlin parser MUST parse `!!` as a postfix operator and never as a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt,
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt,
   tests/layers/cst/kotlin/ConstructedBranchBoundaries.kt,
   tests/layers/cst/kotlin/ConstructedFragments.kt,
   tests/layers/cst/kotlin/expr_when_basic.kt,
@@ -1244,7 +1243,8 @@ objects, data classes, and enum classes with their member lists.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/01-syntax/AnonymousFunctionReceiversAreClean.kt,
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/AnonymousFunctionReceiversAreClean.kt,
   tests/diagnostics/kotlin/01-syntax/ConstructedBranchBoundaries.kt,
   tests/diagnostics/kotlin/01-syntax/NullableExtensionReceiver.kt,
   tests/layers/cst/kotlin/AnonymousFunctionReceivers.kt,
@@ -1407,7 +1407,8 @@ The Kotlin parser MUST parse soft keywords such as `data`, `sealed`, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt,
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt,
   tests/layers/cst/kotlin/GetAfterLocalProperty.kt,
   tests/layers/cst/kotlin/it_get_after_local_property.kt,
   tests/layers/cst/kotlin/it_where_clause_terminators.kt]
@@ -1551,8 +1552,7 @@ block or expression-body stub node found by a brace-balanced skip.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests:
-  [crates/vlie-def/src/collector/mod.rs,
+- tests: [crates/vlie-def/src/collector/mod.rs,
   tests/layers/cst/java/unit_diet_abstract_method_no_stub.java,
   tests/layers/cst/java/unit_diet_constructor_body_becomes_block_stub.java,
   tests/layers/cst/java/unit_diet_field_initializer_is_kept.java,

@@ -627,10 +627,10 @@ Entry point `kotlin::declarations::parse_source_file(p)` under
   `if`, read a newline inside the parentheses as whitespace. An unclosed
   header ending at a declaration on its own line leaves that declaration
   in its enclosing list in both parse modes. A `;` between a branch and
-  its `else` belongs to the `if`. Assignments and
-  compound assignments (`KT_ASSIGNMENT_STMT` wherever an expression is
-  parsed, so an assignment used as a value keeps the same node and is
-  reported by a syntax check, `REQ-8113`), positional destructuring
+  its `else` belongs to the `if`. Assignments and compound assignments
+  (`KT_ASSIGNMENT_STMT` wherever an expression is parsed, so an
+  assignment used as a value keeps the same node and is reported by a
+  syntax check, `REQ-8113`), positional destructuring
   (`val (a, b) = pair`, `REQ-8114`), and Kotlin 2.5 name-based
   destructuring: `[x, y]` (`REQ-8157`), `(val first, val second) = expr`
   (`REQ-8158`), and `(name = property)` (`REQ-8159`). One rule in

@@ -60,12 +60,16 @@ fn kotlin_modifier_run_without_a_declaration_is_read_once() {
         let root = parse.tree().syntax().clone();
         assert_eq!(root.text().to_string(), source);
         assert_eq!(
-            root.descendants().filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST).count(),
+            root.descendants()
+                .filter(|n| n.kind() == SyntaxKind::KT_MODIFIER_LIST)
+                .count(),
             1,
             "{before}"
         );
         assert_eq!(
-            root.descendants().filter(|n| n.kind() == SyntaxKind::KT_PROPERTY_DECL).count(),
+            root.descendants()
+                .filter(|n| n.kind() == SyntaxKind::KT_PROPERTY_DECL)
+                .count(),
             1,
             "{before}"
         );

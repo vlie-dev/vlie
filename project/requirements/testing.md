@@ -241,8 +241,7 @@ baseline, CI MUST fail.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-xtask/tests/it/fuzz_workflow.rs,
-  fuzz/fuzz_targets/java_parser.rs,
-  fuzz/fuzz_targets/kotlin_parser.rs]
+  fuzz/fuzz_targets/java_parser.rs, fuzz/fuzz_targets/kotlin_parser.rs]
 
 Every lexer SHOULD have a fuzz target that asserts the lossless
 invariant, runs crash-free for at least one hour, and runs nightly in

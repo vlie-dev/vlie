@@ -279,17 +279,17 @@ impl JavaDriver<'_, '_> {
         let m = self.p.start();
         self.p
             .expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
-        let state = ArrayInitState {
+        let state = Box::new(ArrayInitState {
             m,
             saved_guard,
             missing_comma: false,
             first: true,
             _depth,
-        };
+        });
         if self.p.at(SyntaxKind::R_BRACE) {
-            self.finish_array_init(state);
+            self.finish_array_init(*state);
         } else {
-            self.tasks.push(JavaTask::ArrayInitLoop(Box::new(state)));
+            self.tasks.push(JavaTask::ArrayInitLoop(state));
             self.push_array_init_element();
         }
     }
@@ -340,13 +340,13 @@ impl JavaDriver<'_, '_> {
         let m = self.p.start();
         self.p
             .expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
-        let state = ArgListState {
+        let state = Box::new(ArgListState {
             m,
             saved_guard,
             first: true,
-        };
+        });
         if self.p.at(SyntaxKind::R_PAREN) {
-            self.finish_arg_list(state);
+            self.finish_arg_list(*state);
             return;
         }
         if self.p.at(SyntaxKind::AT)
@@ -359,10 +359,10 @@ impl JavaDriver<'_, '_> {
             self.p
                 .error_before_current(DiagnosticKind::JUnexpectedInPrimaryExpression, start);
             em.complete(self.p, SyntaxKind::ERROR);
-            self.finish_arg_list(state);
+            self.finish_arg_list(*state);
             return;
         }
-        self.tasks.push(JavaTask::ArgListLoop(Box::new(state)));
+        self.tasks.push(JavaTask::ArgListLoop(state));
         self.tasks.push(JavaTask::Expr { min_bp: 0 });
     }
 
