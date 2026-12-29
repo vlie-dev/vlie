@@ -101,22 +101,22 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                     .alloc_expr_with_ptr(Expr::ClassLiteral(type_ref), &node);
                 self.exprs.push(id);
             }
-            SyntaxKind::BINARY_EXPR => self.start_binary_expr(node),
+            SyntaxKind::BINARY_EXPR => self.start_binary_expr(&node),
             SyntaxKind::UNARY_EXPR => self.start_unary_expr(node),
             SyntaxKind::POSTFIX_EXPR => self.start_postfix_expr(node),
-            SyntaxKind::ASSIGN_EXPR => self.start_assign_expr(node),
+            SyntaxKind::ASSIGN_EXPR => self.start_assign_expr(&node),
             SyntaxKind::TERNARY_EXPR => self.start_ternary_expr(node),
             SyntaxKind::CAST_EXPR => self.start_cast_expr(node),
             SyntaxKind::INSTANCEOF_EXPR => self.start_instanceof_expr(node),
-            SyntaxKind::CALL_EXPR => self.start_call_expr(node),
+            SyntaxKind::CALL_EXPR => self.start_call_expr(&node),
             SyntaxKind::FIELD_ACCESS_EXPR => self.start_field_access_expr(node),
-            SyntaxKind::ARRAY_ACCESS_EXPR => self.start_array_access_expr(node),
+            SyntaxKind::ARRAY_ACCESS_EXPR => self.start_array_access_expr(&node),
             SyntaxKind::NEW_EXPR => self.start_new_expr(node),
             SyntaxKind::NEW_ARRAY_EXPR => self.start_new_array_expr(node),
             SyntaxKind::ARRAY_INIT_EXPR => self.start_array_init_expr(node),
-            SyntaxKind::LAMBDA_EXPR => self.start_lambda_expr(node),
+            SyntaxKind::LAMBDA_EXPR => self.start_lambda_expr(&node),
             SyntaxKind::METHOD_REF_EXPR => self.start_method_ref_expr(node),
-            SyntaxKind::SWITCH_EXPR => self.start_switch(node, true),
+            SyntaxKind::SWITCH_EXPR => self.start_switch(&node, true),
             SyntaxKind::BLOCK => self.step_block(node, None),
             // If statements can appear as expressions in switch rules.
             SyntaxKind::IF_STMT => self.start_if_stmt(node),
@@ -127,10 +127,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         }
     }
 
-    fn start_binary_expr(&mut self, node: SyntaxNode) {
-        let spine = left_spine(&node, binary_operator);
+    fn start_binary_expr(&mut self, node: &SyntaxNode) {
+        let spine = left_spine(node, binary_operator);
         let Some((innermost, _)) = spine.last() else {
-            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
+            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, node);
             self.exprs.push(id);
             return;
         };
@@ -238,18 +238,18 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&node);
             self.exprs.push(absent);
-            self.step_finish_unary(node, kind);
+            self.step_finish_unary(&node, kind);
         }
     }
 
-    pub(super) fn step_finish_unary(&mut self, node: SyntaxNode, kind: UnaryLowerKind) {
+    pub(super) fn step_finish_unary(&mut self, node: &SyntaxNode, kind: UnaryLowerKind) {
         let operand = self.pop_expr();
         let expr = match kind {
             UnaryLowerKind::PreInc => Expr::PreIncrement { target: operand },
             UnaryLowerKind::PreDec => Expr::PreDecrement { target: operand },
             UnaryLowerKind::Op(op) => Expr::UnaryOp { expr: operand, op },
         };
-        let id = self.ctx.alloc_expr_with_ptr(expr, &node);
+        let id = self.ctx.alloc_expr_with_ptr(expr, node);
         self.exprs.push(id);
     }
 
@@ -272,22 +272,22 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&node);
             self.exprs.push(absent);
-            self.step_finish_postfix(node, is_inc);
+            self.step_finish_postfix(&node, is_inc);
         }
     }
 
-    pub(super) fn step_finish_postfix(&mut self, node: SyntaxNode, is_inc: bool) {
+    pub(super) fn step_finish_postfix(&mut self, node: &SyntaxNode, is_inc: bool) {
         let target = self.pop_expr();
         let expr = if is_inc {
             Expr::PostIncrement { target }
         } else {
             Expr::PostDecrement { target }
         };
-        let id = self.ctx.alloc_expr_with_ptr(expr, &node);
+        let id = self.ctx.alloc_expr_with_ptr(expr, node);
         self.exprs.push(id);
     }
 
-    fn start_assign_expr(&mut self, node: SyntaxNode) {
+    fn start_assign_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let target_node = children.next();
         let value_node = children.next();
@@ -299,11 +299,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             node: node.clone(),
             op_kind,
         });
-        self.push_expr_or_absent(value_node, &node);
-        self.push_expr_or_absent(target_node, &node);
+        self.push_expr_or_absent(value_node, node);
+        self.push_expr_or_absent(target_node, node);
     }
 
-    pub(super) fn step_finish_assign(&mut self, node: SyntaxNode, op_kind: Option<SyntaxKind>) {
+    pub(super) fn step_finish_assign(&mut self, node: &SyntaxNode, op_kind: Option<SyntaxKind>) {
         let value = self.pop_expr();
         let target = self.pop_expr();
         let expr = if let Some(op_kind) = op_kind {
@@ -313,7 +313,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             Expr::Assign { target, value }
         };
-        let id = self.ctx.alloc_expr_with_ptr(expr, &node);
+        let id = self.ctx.alloc_expr_with_ptr(expr, node);
         self.exprs.push(id);
     }
 
@@ -372,11 +372,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_ternary_after_else(*state);
+            self.step_ternary_after_else(&state);
         }
     }
 
-    pub(super) fn step_ternary_after_else(&mut self, state: TernaryLowerState<'db>) {
+    pub(super) fn step_ternary_after_else(&mut self, state: &TernaryLowerState<'db>) {
         let else_branch = self.pop_expr();
         self.ctx.pop_pattern_scope(state.pushed);
         let condition = state
@@ -442,11 +442,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&node);
             self.exprs.push(absent);
-            self.step_finish_cast(node, target_type);
+            self.step_finish_cast(&node, target_type);
         }
     }
 
-    pub(super) fn step_finish_cast(&mut self, node: SyntaxNode, target_type: TypeRef) {
+    pub(super) fn step_finish_cast(&mut self, node: &SyntaxNode, target_type: TypeRef) {
         let expr = self.pop_expr();
         let id = self.ctx.alloc_expr_with_ptr(
             Expr::Cast {
@@ -454,7 +454,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 target_type,
                 safe: false,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }
@@ -475,11 +475,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&node);
             self.exprs.push(absent);
-            self.step_finish_instanceof(node, right);
+            self.step_finish_instanceof(&node, right);
         }
     }
 
-    pub(super) fn step_finish_instanceof(&mut self, node: SyntaxNode, right: Option<SyntaxNode>) {
+    pub(super) fn step_finish_instanceof(&mut self, node: &SyntaxNode, right: Option<SyntaxNode>) {
         let expr = self.pop_expr();
         if let Some(record) = right
             .as_ref()
@@ -502,7 +502,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                     binding: None,
                     pattern: Some(pattern),
                 },
-                &node,
+                node,
             );
             self.exprs.push(id);
             return;
@@ -536,7 +536,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 binding,
                 pattern: None,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }

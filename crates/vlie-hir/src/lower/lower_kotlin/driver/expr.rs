@@ -9,7 +9,7 @@ use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 
 use super::{
-    KtAnnotatedState, KtBinaryChainState, KtLowerDriver, KtLowerTask, KtPostfixKind,
+    KtAnnotatedState, KtArgNode, KtBinaryChainState, KtLowerDriver, KtLowerTask, KtPostfixKind,
     KtStringTemplateState, KtUnaryKind,
 };
 use crate::lower::left_spine;
@@ -68,24 +68,24 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 );
                 self.exprs.push(id);
             }
-            SyntaxKind::KT_BINARY_EXPR => self.start_binary_expr(node),
-            SyntaxKind::KT_ASSIGNMENT_STMT => self.start_assign_stmt(node),
-            SyntaxKind::KT_IN_EXPR => self.start_in_expr(node),
-            SyntaxKind::KT_UNARY_EXPR => self.start_unary_expr(node),
-            SyntaxKind::KT_POSTFIX_EXPR => self.start_postfix_expr(node),
-            SyntaxKind::KT_AS_EXPR => self.start_as_expr(node),
-            SyntaxKind::KT_IS_EXPR => self.start_is_expr(node),
-            SyntaxKind::KT_ELVIS_EXPR => self.start_elvis_expr(node),
-            SyntaxKind::KT_INFIX_EXPR => self.start_infix_expr(node),
-            SyntaxKind::KT_CALL_EXPR => self.start_call_expr(node),
+            SyntaxKind::KT_BINARY_EXPR => self.start_binary_expr(&node),
+            SyntaxKind::KT_ASSIGNMENT_STMT => self.start_assign_stmt(&node),
+            SyntaxKind::KT_IN_EXPR => self.start_in_expr(&node),
+            SyntaxKind::KT_UNARY_EXPR => self.start_unary_expr(&node),
+            SyntaxKind::KT_POSTFIX_EXPR => self.start_postfix_expr(&node),
+            SyntaxKind::KT_AS_EXPR => self.start_as_expr(&node),
+            SyntaxKind::KT_IS_EXPR => self.start_is_expr(&node),
+            SyntaxKind::KT_ELVIS_EXPR => self.start_elvis_expr(&node),
+            SyntaxKind::KT_INFIX_EXPR => self.start_infix_expr(&node),
+            SyntaxKind::KT_CALL_EXPR => self.start_call_expr(&node),
             SyntaxKind::KT_DOT_EXPR => self.start_dot_expr(node),
-            SyntaxKind::KT_SAFE_ACCESS_EXPR => self.start_safe_access_expr(node),
-            SyntaxKind::KT_INDEX_EXPR => self.start_index_expr(node),
+            SyntaxKind::KT_SAFE_ACCESS_EXPR => self.start_safe_access_expr(&node),
+            SyntaxKind::KT_INDEX_EXPR => self.start_index_expr(&node),
             SyntaxKind::KT_LAMBDA_EXPR => self.start_lambda_expr(node),
             SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_ANONYMOUS_FUN_EXPR => {
                 self.start_fun_as_lambda(node, true);
             }
-            SyntaxKind::KT_IF_EXPR => self.start_if_expr(node),
+            SyntaxKind::KT_IF_EXPR => self.start_if_expr(&node),
             SyntaxKind::KT_WHEN_EXPR => self.start_when_expr(node),
             SyntaxKind::KT_TRY_EXPR => self.start_try_expr(node),
             SyntaxKind::KT_JUMP_EXPR => self.start_jump_expr(node),
@@ -93,13 +93,13 @@ impl<'db> KtLowerDriver<'_, 'db> {
             SyntaxKind::KT_CALLABLE_REF => self.start_callable_ref(node),
             SyntaxKind::KT_STRING_TEMPLATE_EXPR => self.start_string_template(node),
             SyntaxKind::KT_LABELED_EXPR => self.start_labeled_expr(node),
-            SyntaxKind::KT_ANNOTATED_EXPR => self.start_annotated_expr(node),
-            SyntaxKind::KT_SPREAD_EXPR => self.start_spread_expr(node),
-            SyntaxKind::KT_RANGE_EXPR => self.start_range_expr(node),
+            SyntaxKind::KT_ANNOTATED_EXPR => self.start_annotated_expr(&node),
+            SyntaxKind::KT_SPREAD_EXPR => self.start_spread_expr(&node),
+            SyntaxKind::KT_RANGE_EXPR => self.start_range_expr(&node),
             SyntaxKind::KT_COLLECTION_LITERAL_EXPR => self.start_collection_literal(node),
             SyntaxKind::KT_BLOCK => self.start_block(node, true, None),
-            SyntaxKind::KT_FOR_STMT => self.start_for_stmt(node),
-            SyntaxKind::KT_WHILE_STMT => self.start_while_stmt(node),
+            SyntaxKind::KT_FOR_STMT => self.start_for_stmt(&node),
+            SyntaxKind::KT_WHILE_STMT => self.start_while_stmt(&node),
             SyntaxKind::ERROR => {
                 let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
                 self.exprs.push(id);
@@ -126,14 +126,14 @@ impl<'db> KtLowerDriver<'_, 'db> {
         }
     }
 
-    fn start_binary_expr(&mut self, node: SyntaxNode) {
-        let spine = left_spine(&node, |n| {
+    fn start_binary_expr(&mut self, node: &SyntaxNode) {
+        let spine = left_spine(node, |n| {
             n.children_with_tokens()
                 .filter_map(|it| it.into_token())
                 .find_map(|t| kt_binary_op(t.kind()))
         });
         let Some((innermost, _)) = spine.last() else {
-            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
+            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, node);
             self.exprs.push(id);
             return;
         };
@@ -184,17 +184,17 @@ impl<'db> KtLowerDriver<'_, 'db> {
         }
     }
 
-    pub(super) fn start_assign_stmt(&mut self, node: SyntaxNode) {
+    pub(super) fn start_assign_stmt(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let target = children.next();
         let value = children.next();
         self.tasks
             .push(KtLowerTask::FinishAssign { node: node.clone() });
-        self.push_expr_or_absent(value, &node);
-        self.push_expr_or_absent(target, &node);
+        self.push_expr_or_absent(value, node);
+        self.push_expr_or_absent(target, node);
     }
 
-    pub(super) fn step_finish_assign(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_assign(&mut self, node: &SyntaxNode) {
         let value = self.pop_expr();
         let target = self.pop_expr();
         let compound = node
@@ -205,13 +205,13 @@ impl<'db> KtLowerDriver<'_, 'db> {
             Some(op) => Expr::CompoundAssign { target, value, op },
             None => Expr::Assign { target, value },
         };
-        let id = self.ctx.alloc_expr_with_ptr(expr, &node);
+        let id = self.ctx.alloc_expr_with_ptr(expr, node);
         self.exprs.push(id);
     }
 
-    fn start_in_expr(&mut self, node: SyntaxNode) {
-        let Some(op) = detect_kt_in_op(&node) else {
-            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
+    fn start_in_expr(&mut self, node: &SyntaxNode) {
+        let Some(op) = detect_kt_in_op(node) else {
+            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, node);
             self.exprs.push(id);
             return;
         };
@@ -222,11 +222,11 @@ impl<'db> KtLowerDriver<'_, 'db> {
             node: node.clone(),
             op,
         });
-        self.push_expr_or_absent(rhs, &node);
-        self.push_expr_or_absent(lhs, &node);
+        self.push_expr_or_absent(rhs, node);
+        self.push_expr_or_absent(lhs, node);
     }
 
-    fn start_unary_expr(&mut self, node: SyntaxNode) {
+    fn start_unary_expr(&mut self, node: &SyntaxNode) {
         let is_pre_inc = node.children_with_tokens().any(
             |it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == SyntaxKind::PLUS_PLUS),
         );
@@ -249,7 +249,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 _ => None,
             });
             let Some(op) = op else {
-                let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
+                let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, node);
                 self.exprs.push(id);
                 return;
             };
@@ -260,21 +260,21 @@ impl<'db> KtLowerDriver<'_, 'db> {
             node: node.clone(),
             kind,
         });
-        self.push_expr_or_absent(child, &node);
+        self.push_expr_or_absent(child, node);
     }
 
-    pub(super) fn step_finish_unary(&mut self, node: SyntaxNode, kind: KtUnaryKind) {
+    pub(super) fn step_finish_unary(&mut self, node: &SyntaxNode, kind: KtUnaryKind) {
         let operand = self.pop_expr();
         let expr = match kind {
             KtUnaryKind::PreInc => Expr::PreIncrement { target: operand },
             KtUnaryKind::PreDec => Expr::PreDecrement { target: operand },
             KtUnaryKind::Op(op) => Expr::UnaryOp { expr: operand, op },
         };
-        let id = self.ctx.alloc_expr_with_ptr(expr, &node);
+        let id = self.ctx.alloc_expr_with_ptr(expr, node);
         self.exprs.push(id);
     }
 
-    fn start_postfix_expr(&mut self, node: SyntaxNode) {
+    fn start_postfix_expr(&mut self, node: &SyntaxNode) {
         let has_token = |kind: SyntaxKind| {
             node.children_with_tokens()
                 .any(|it| matches!(&it, rowan::NodeOrToken::Token(t) if t.kind() == kind))
@@ -286,7 +286,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         } else if has_token(SyntaxKind::MINUS_MINUS) {
             KtPostfixKind::PostDec
         } else {
-            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, &node);
+            let id = self.ctx.alloc_expr_with_ptr(Expr::Missing, node);
             self.exprs.push(id);
             return;
         };
@@ -295,21 +295,21 @@ impl<'db> KtLowerDriver<'_, 'db> {
             node: node.clone(),
             kind,
         });
-        self.push_expr_or_absent(child, &node);
+        self.push_expr_or_absent(child, node);
     }
 
-    pub(super) fn step_finish_postfix(&mut self, node: SyntaxNode, kind: KtPostfixKind) {
+    pub(super) fn step_finish_postfix(&mut self, node: &SyntaxNode, kind: KtPostfixKind) {
         let operand = self.pop_expr();
         let expr = match kind {
             KtPostfixKind::NotNull => Expr::NotNullAssert(operand),
             KtPostfixKind::PostInc => Expr::PostIncrement { target: operand },
             KtPostfixKind::PostDec => Expr::PostDecrement { target: operand },
         };
-        let id = self.ctx.alloc_expr_with_ptr(expr, &node);
+        let id = self.ctx.alloc_expr_with_ptr(expr, node);
         self.exprs.push(id);
     }
 
-    fn start_as_expr(&mut self, node: SyntaxNode) {
+    fn start_as_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let expr = children.next();
         let safe = node.children_with_tokens().any(
@@ -324,10 +324,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
             target_type: Box::new(target_type),
             safe,
         });
-        self.push_expr_or_absent(expr, &node);
+        self.push_expr_or_absent(expr, node);
     }
 
-    fn start_is_expr(&mut self, node: SyntaxNode) {
+    fn start_is_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let expr = children.next();
         let negated = node
@@ -342,33 +342,33 @@ impl<'db> KtLowerDriver<'_, 'db> {
             target_type: Box::new(target_type),
             negated,
         });
-        self.push_expr_or_absent(expr, &node);
+        self.push_expr_or_absent(expr, node);
     }
 
-    fn start_elvis_expr(&mut self, node: SyntaxNode) {
+    fn start_elvis_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let expr = children.next();
         let fallback = children.next();
         self.tasks
             .push(KtLowerTask::FinishElvis { node: node.clone() });
-        self.push_expr_or_absent(fallback, &node);
-        self.push_expr_or_absent(expr, &node);
+        self.push_expr_or_absent(fallback, node);
+        self.push_expr_or_absent(expr, node);
     }
 
-    fn start_infix_expr(&mut self, node: SyntaxNode) {
+    fn start_infix_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let receiver = children.next();
         let arg = children.next();
         self.tasks
             .push(KtLowerTask::FinishInfix { node: node.clone() });
-        self.push_expr_or_absent(arg, &node);
-        self.push_expr_or_absent(receiver, &node);
+        self.push_expr_or_absent(arg, node);
+        self.push_expr_or_absent(receiver, node);
     }
 
-    pub(super) fn step_finish_infix(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_infix(&mut self, node: &SyntaxNode) {
         let arg = self.pop_expr();
         let receiver = self.pop_expr();
-        let method_name = node_ident_text(&node).unwrap_or_else(|| SmolStr::new_inline("invoke"));
+        let method_name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("invoke"));
         let id = self.ctx.alloc_expr_with_ptr(
             Expr::Call {
                 receiver: Some(receiver),
@@ -378,22 +378,22 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 type_args: Box::new([]),
                 outer: None,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }
 
-    fn start_range_expr(&mut self, node: SyntaxNode) {
+    fn start_range_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let lhs = children.next();
         let rhs = children.next();
         self.tasks
             .push(KtLowerTask::FinishRange { node: node.clone() });
-        self.push_expr_or_absent(rhs, &node);
-        self.push_expr_or_absent(lhs, &node);
+        self.push_expr_or_absent(rhs, node);
+        self.push_expr_or_absent(lhs, node);
     }
 
-    pub(super) fn step_finish_range(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_range(&mut self, node: &SyntaxNode) {
         let rhs = self.pop_expr();
         let lhs = self.pop_expr();
         let excludes_end = node
@@ -413,16 +413,16 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 type_args: Box::new([]),
                 outer: None,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }
 
-    fn start_spread_expr(&mut self, node: SyntaxNode) {
+    fn start_spread_expr(&mut self, node: &SyntaxNode) {
         let child = node.children().next();
         self.tasks
             .push(KtLowerTask::FinishSpread { node: node.clone() });
-        self.push_expr_or_absent(child, &node);
+        self.push_expr_or_absent(child, node);
     }
 
     fn start_dot_expr(&mut self, node: SyntaxNode) {
@@ -440,43 +440,43 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.tasks.push(KtLowerTask::Expr(receiver_node));
     }
 
-    pub(super) fn step_finish_dot(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_dot(&mut self, node: &SyntaxNode) {
         let receiver = self.pop_expr();
         let name =
-            node_ident_text(&node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
+            node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
         let access = self
             .ctx
-            .alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, &node);
-        record_member_name(self.ctx, access, Some(&node));
+            .alloc_expr_with_ptr(Expr::FieldAccess { receiver, name }, node);
+        record_member_name(self.ctx, access, Some(node));
         self.exprs.push(access);
     }
 
-    fn start_safe_access_expr(&mut self, node: SyntaxNode) {
+    fn start_safe_access_expr(&mut self, node: &SyntaxNode) {
         let receiver = node.children().next();
         self.tasks
             .push(KtLowerTask::FinishSafeAccess { node: node.clone() });
-        self.push_expr_or_absent(receiver, &node);
+        self.push_expr_or_absent(receiver, node);
     }
 
-    pub(super) fn step_finish_safe_access(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_safe_access(&mut self, node: &SyntaxNode) {
         let receiver = self.pop_expr();
         let name =
-            node_ident_text(&node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
+            node_ident_text(node).unwrap_or_else(|| SmolStr::new_static(crate::MISSING_NAME));
         let access = self
             .ctx
-            .alloc_expr_reported_at(Expr::FieldAccess { receiver, name }, &node);
-        record_member_name(self.ctx, access, Some(&node));
+            .alloc_expr_reported_at(Expr::FieldAccess { receiver, name }, node);
+        record_member_name(self.ctx, access, Some(node));
         let id = self.ctx.alloc_expr_with_ptr(
             Expr::SafeCall {
                 receiver,
                 call: access,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }
 
-    fn start_index_expr(&mut self, node: SyntaxNode) {
+    fn start_index_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let base = children.next();
         let indices: Vec<SyntaxNode> = children.collect();
@@ -488,10 +488,10 @@ impl<'db> KtLowerDriver<'_, 'db> {
         for idx in indices.into_iter().rev() {
             self.tasks.push(KtLowerTask::Expr(idx));
         }
-        self.push_expr_or_absent(base, &node);
+        self.push_expr_or_absent(base, node);
     }
 
-    pub(super) fn step_finish_index(&mut self, node: SyntaxNode, index_count: usize) {
+    pub(super) fn step_finish_index(&mut self, node: &SyntaxNode, index_count: usize) {
         let start = self.exprs.len() - index_count;
         let indices: Vec<ExprId<'db>> = self.exprs.drain(start..).collect();
         let base = self.pop_expr();
@@ -499,9 +499,9 @@ impl<'db> KtLowerDriver<'_, 'db> {
             let index = indices
                 .first()
                 .copied()
-                .unwrap_or_else(|| self.ctx.absent_expr(&node));
+                .unwrap_or_else(|| self.ctx.absent_expr(node));
             self.ctx
-                .alloc_expr_with_ptr(Expr::Index { base, index }, &node)
+                .alloc_expr_with_ptr(Expr::Index { base, index }, node)
         } else {
             let arg_names = vec![None; indices.len()].into_boxed_slice();
             self.ctx.alloc_expr_with_ptr(
@@ -513,7 +513,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     type_args: Box::new([]),
                     outer: None,
                 },
-                &node,
+                node,
             )
         };
         self.exprs.push(id);
@@ -595,9 +595,9 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.exprs.push(id);
     }
 
-    pub(super) fn step_finish_method_ref(&mut self, node: SyntaxNode) {
+    pub(super) fn step_finish_method_ref(&mut self, node: &SyntaxNode) {
         let receiver = self.pop_expr();
-        let method_name = node_ident_text(&node).unwrap_or_else(|| SmolStr::new_inline("ref"));
+        let method_name = node_ident_text(node).unwrap_or_else(|| SmolStr::new_inline("ref"));
         let id = self.ctx.alloc_expr_with_ptr(
             Expr::MethodRef {
                 receiver: Some(receiver),
@@ -605,7 +605,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 method_name,
                 type_args: Box::default(),
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }
@@ -700,24 +700,23 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.step_string_template_loop(state);
     }
 
-    fn start_annotated_expr(&mut self, node: SyntaxNode) {
+    fn start_annotated_expr(&mut self, node: &SyntaxNode) {
         let inner_node = node
             .children()
             .find(|c| c.kind() != SyntaxKind::KT_ANNOTATION);
-        let entries: Vec<(SmolStr, Vec<(Option<SyntaxNode>, SyntaxNode)>)> = node
+        let entries: Vec<(SmolStr, Vec<KtArgNode>)> = node
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
             .flat_map(|a| child_nodes(&a, SyntaxKind::KT_ANNOTATION_ENTRY))
             .map(|entry| {
                 let name =
                     node_ident_text(&entry).unwrap_or_else(|| SmolStr::new_inline("Annotation"));
-                let args: Vec<(Option<SyntaxNode>, SyntaxNode)> =
-                    child_node(&entry, SyntaxKind::KT_VALUE_ARG_LIST)
-                        .into_iter()
-                        .flat_map(|list| list.children())
-                        .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
-                        .map(|arg| (kt_value_arg_expr(&arg), arg))
-                        .collect();
+                let args: Vec<KtArgNode> = child_node(&entry, SyntaxKind::KT_VALUE_ARG_LIST)
+                    .into_iter()
+                    .flat_map(|list| list.children())
+                    .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
+                    .map(|arg| (kt_value_arg_expr(&arg), arg))
+                    .collect();
                 (name, args)
             })
             .collect();
@@ -732,7 +731,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.tasks.push(KtLowerTask::AnnotatedAfterInner(state));
             self.tasks.push(KtLowerTask::StmtOrExpr(inner));
         } else {
-            let absent = self.ctx.absent_expr(&node);
+            let absent = self.ctx.absent_expr(node);
             self.exprs.push(absent);
             self.step_annotated_after_inner(state);
         }

@@ -118,9 +118,9 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_block_after_local_var(
         &mut self,
         state: Box<BlockLowerState<'db>>,
-        child: SyntaxNode,
+        child: &SyntaxNode,
     ) {
-        if let Some((_, ins)) = state.insert.as_ref().filter(|(after, _)| *after == child) {
+        if let Some((_, ins)) = state.insert.as_ref().filter(|(after, _)| after == child) {
             self.stmts
                 .last_mut()
                 .expect("invariant: Block has active stmt buffer")
@@ -132,10 +132,10 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_block_after_stmt(
         &mut self,
         mut state: Box<BlockLowerState<'db>>,
-        child: SyntaxNode,
+        child: &SyntaxNode,
     ) {
         let expr = self.pop_expr();
-        let stmt = self.ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child);
+        let stmt = self.ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), child);
         {
             let buf = self
                 .stmts
@@ -144,7 +144,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
             buf.push(stmt);
         }
         state.opened_for_locals += open_introduced_scopes(self.ctx, expr);
-        if let Some((_, ins)) = state.insert.as_ref().filter(|(after, _)| *after == child) {
+        if let Some((_, ins)) = state.insert.as_ref().filter(|(after, _)| after == child) {
             self.stmts
                 .last_mut()
                 .expect("invariant: Block has active stmt buffer")
@@ -171,8 +171,8 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                 let id = lower_continue_stmt(self.ctx, &node);
                 self.exprs.push(id);
             }
-            SyntaxKind::ASSERT_STMT => self.start_assert_stmt(node),
-            SyntaxKind::SYNCHRONIZED_STMT => self.start_synchronized_stmt(node),
+            SyntaxKind::ASSERT_STMT => self.start_assert_stmt(&node),
+            SyntaxKind::SYNCHRONIZED_STMT => self.start_synchronized_stmt(&node),
             SyntaxKind::LABELED_STMT => self.start_labeled_stmt(node),
             SyntaxKind::LOCAL_VAR_DECL => {
                 self.stmts.push(Vec::new());
@@ -196,7 +196,7 @@ impl<'db> JavaLowerDriver<'_, 'db> {
                     self.exprs.push(id);
                 }
             }
-            SyntaxKind::SWITCH_STMT => self.start_switch(node, false),
+            SyntaxKind::SWITCH_STMT => self.start_switch(&node, false),
             SyntaxKind::YIELD_STMT => self.start_yield_stmt(node),
             SyntaxKind::EMPTY_STMT => {
                 let id = self.ctx.alloc_expr_with_ptr(
@@ -288,11 +288,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
     pub(super) fn step_local_var_after_init(
         &mut self,
         state: Box<LocalVarLowerState>,
-        decl: SyntaxNode,
+        decl: &SyntaxNode,
         flat: bool,
     ) {
         let init = self.pop_expr();
-        self.finish_one_local_var(&state, &decl, Some(init));
+        self.finish_one_local_var(&state, decl, Some(init));
         if !flat {
             self.step_local_var_loop(state);
         }
@@ -466,11 +466,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_while_after_body(*state);
+            self.step_while_after_body(&state);
         }
     }
 
-    pub(super) fn step_while_after_body(&mut self, state: WhileLowerState<'db>) {
+    pub(super) fn step_while_after_body(&mut self, state: &WhileLowerState<'db>) {
         let body_inner = self.pop_expr();
         self.ctx.loop_depth -= 1;
         self.ctx.pop_pattern_scope(state.pushed);
@@ -532,11 +532,11 @@ impl<'db> JavaLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_do_while_after_cond(*state);
+            self.step_do_while_after_cond(&state);
         }
     }
 
-    pub(super) fn step_do_while_after_cond(&mut self, state: DoWhileLowerState<'db>) {
+    pub(super) fn step_do_while_after_cond(&mut self, state: &DoWhileLowerState<'db>) {
         let cond = self.pop_expr();
         let body_inner = state
             .body_inner

@@ -11,8 +11,8 @@ use vlie_parser::ast::kotlin::KtParamList;
 use vlie_parser::{AstNode, SyntaxNode};
 
 use super::{
-    CallReceiverMode, KtCallState, KtFunState, KtLambdaState, KtLowerDriver, KtLowerTask,
-    KtObjectLiteralState,
+    CallReceiverMode, KtArgNode, KtCallState, KtFunState, KtLambdaState, KtLowerDriver,
+    KtLowerTask, KtObjectLiteralState,
 };
 use crate::lower::lower_kotlin::expr::{
     call_type_args, lower_kt_lambda_param, record_member_name, record_supertype_name,
@@ -28,7 +28,7 @@ use crate::lower::{
 use crate::{Binding, ConventionSiteKind, Expr, ExprId, Pat, PatId, StmtId};
 
 impl<'db> KtLowerDriver<'_, 'db> {
-    pub(super) fn start_call_expr(&mut self, node: SyntaxNode) {
+    pub(super) fn start_call_expr(&mut self, node: &SyntaxNode) {
         let callee_node = node.children().next();
         let find_trailing_lambda = |n: &SyntaxNode| {
             n.children().skip(1).find(|c| {
@@ -45,8 +45,8 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 lambda.kind() == SyntaxKind::KT_LAMBDA_EXPR
             })
         };
-        let own_arg_list = child_node(&node, SyntaxKind::KT_VALUE_ARG_LIST);
-        let own_lambda = find_trailing_lambda(&node);
+        let own_arg_list = child_node(node, SyntaxKind::KT_VALUE_ARG_LIST);
+        let own_lambda = find_trailing_lambda(node);
         let flattened_inner = callee_node.as_ref().filter(|callee| {
             own_arg_list.is_none()
                 && own_lambda.is_some()
@@ -61,7 +61,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             ),
             None => (callee_node.clone(), own_arg_list),
         };
-        let type_args = call_type_args(&node, flattened_inner, target_node.as_ref());
+        let type_args = call_type_args(node, flattened_inner, target_node.as_ref());
 
         // Iteratively unwrap bare type-arg `KT_CALL_EXPR`s (`f<T> { }`).
         let mut unwrapped = target_node.clone();
@@ -111,7 +111,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
         match unwrapped {
             None => {
-                let absent = self.ctx.absent_expr(&node);
+                let absent = self.ctx.absent_expr(node);
                 state.receiver = Some(absent);
                 self.push_call_args_and_finish(state);
             }
@@ -164,7 +164,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     }
                 }
                 self.tasks.push(KtLowerTask::CallAfterReceiver(state));
-                self.push_expr_or_absent(base, &node);
+                self.push_expr_or_absent(base, node);
             }
             Some(callee) => {
                 state.receiver_mode = CallReceiverMode::SimpleExpr;
@@ -215,7 +215,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
 
     fn push_call_args_and_finish(&mut self, mut state: Box<KtCallState<'db>>) {
         let trailing = state.trailing_lambda.take();
-        let args: Vec<(Option<SyntaxNode>, SyntaxNode)> = state
+        let args: Vec<KtArgNode> = state
             .value_args
             .iter()
             .map(|(expr_opt, arg_node, _)| (expr_opt.clone(), arg_node.clone()))
@@ -613,7 +613,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         let args_list = specifiers
             .get(class_at)
             .and_then(|spec| child_node(spec, SyntaxKind::KT_VALUE_ARG_LIST));
-        let arg_items: Vec<(Option<SyntaxNode>, SyntaxNode)> = args_list
+        let arg_items: Vec<KtArgNode> = args_list
             .into_iter()
             .flat_map(|list| list.children())
             .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)

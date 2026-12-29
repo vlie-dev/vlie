@@ -72,7 +72,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.push_expr_or_absent(cond, &node);
     }
 
-    pub(super) fn step_do_while_after_cond(&mut self, state: KtDoWhileState<'db>) {
+    pub(super) fn step_do_while_after_cond(&mut self, state: &KtDoWhileState<'db>) {
         let cond = self.pop_expr();
         let body_inner = state
             .body_inner
@@ -89,7 +89,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
         self.exprs.push(loop_expr);
     }
 
-    pub(super) fn start_if_expr(&mut self, node: SyntaxNode) {
+    pub(super) fn start_if_expr(&mut self, node: &SyntaxNode) {
         let mut children = node.children();
         let cond_node = children.next();
         let then_node = children.next();
@@ -102,7 +102,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             then_branch: None,
         });
         self.tasks.push(KtLowerTask::IfAfterCond(state));
-        self.push_expr_or_absent(cond_node, &node);
+        self.push_expr_or_absent(cond_node, node);
     }
 
     pub(super) fn step_if_after_cond(&mut self, mut state: Box<KtIfState<'db>>) {
@@ -123,16 +123,16 @@ impl<'db> KtLowerDriver<'_, 'db> {
             self.tasks.push(KtLowerTask::IfAfterElse(state));
             self.tasks.push(KtLowerTask::StmtOrBlock(else_node));
         } else {
-            self.finish_if(*state, None);
+            self.finish_if(&state, None);
         }
     }
 
-    pub(super) fn step_if_after_else(&mut self, state: KtIfState<'db>) {
+    pub(super) fn step_if_after_else(&mut self, state: &KtIfState<'db>) {
         let else_branch = self.pop_expr();
         self.finish_if(state, Some(else_branch));
     }
 
-    fn finish_if(&mut self, state: KtIfState<'db>, else_branch: Option<ExprId<'db>>) {
+    fn finish_if(&mut self, state: &KtIfState<'db>, else_branch: Option<ExprId<'db>>) {
         let condition = state
             .condition
             .expect("invariant: condition set in IfAfterCond");
@@ -186,7 +186,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             let cc = state.catch_nodes[state.catch_index].clone();
             state.catch_index += 1;
             self.tasks.push(KtLowerTask::TryClausesStep(state));
-            self.start_catch_clause(cc);
+            self.start_catch_clause(&cc);
             return;
         }
         if let Some(finally_block) = state.finally_block {
@@ -196,13 +196,13 @@ impl<'db> KtLowerDriver<'_, 'db> {
             });
             self.tasks.push(KtLowerTask::Block(finally_block));
         } else {
-            self.step_try_finish(state.node, false);
+            self.step_try_finish(&state.node, false);
         }
     }
 
-    fn start_catch_clause(&mut self, node: SyntaxNode) {
+    fn start_catch_clause(&mut self, node: &SyntaxNode) {
         self.ctx.push_scope(crate::scopes::ScopeKind::Catch);
-        let param = child_node(&node, SyntaxKind::KT_PARAM_LIST)
+        let param = child_node(node, SyntaxKind::KT_PARAM_LIST)
             .and_then(|list| child_node(&list, SyntaxKind::KT_PARAM));
         let name = param
             .as_ref()
@@ -221,7 +221,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 is_mutable: false,
                 annotations: Box::new([]),
             },
-            Some(ptr_of(param.as_ref().unwrap_or(&node))),
+            Some(ptr_of(param.as_ref().unwrap_or(node))),
             param.as_ref().and_then(node_ident_range),
         );
         let catch_state = KtCatchState {
@@ -239,7 +239,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     tail: None,
                     label: None,
                 },
-                &node,
+                node,
             );
             self.exprs.push(empty);
             self.step_try_catch_after_body(catch_state);
@@ -259,7 +259,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
             });
     }
 
-    pub(super) fn step_try_finish(&mut self, node: SyntaxNode, has_finally: bool) {
+    pub(super) fn step_try_finish(&mut self, node: &SyntaxNode, has_finally: bool) {
         let finally = has_finally.then(|| self.pop_expr());
         let body = self.pop_expr();
         let catches = self
@@ -273,7 +273,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
                 finally,
                 resource: None,
             },
-            &node,
+            node,
         );
         self.exprs.push(id);
     }
@@ -640,7 +640,7 @@ impl<'db> KtLowerDriver<'_, 'db> {
     pub(super) fn step_when_entry_cond_after_expr(
         &mut self,
         mut state: Box<KtWhenEntryState<'db>>,
-        cond_node: SyntaxNode,
+        cond_node: &SyntaxNode,
         is_in: bool,
         negated: bool,
     ) {
@@ -652,12 +652,12 @@ impl<'db> KtLowerDriver<'_, 'db> {
                     container: operand,
                     negated,
                 },
-                &cond_node,
+                cond_node,
             );
         }
         let pat = self
             .ctx
-            .alloc_pat_with_ptr(Pat::Literal(operand), &cond_node);
+            .alloc_pat_with_ptr(Pat::Literal(operand), cond_node);
         state.cond_pats.push(pat);
         self.step_when_entry_conds(state);
     }
@@ -679,11 +679,11 @@ impl<'db> KtLowerDriver<'_, 'db> {
         } else {
             let absent = self.ctx.absent_expr(&state.node);
             self.exprs.push(absent);
-            self.step_when_entry_after_body(*state);
+            self.step_when_entry_after_body(&state);
         }
     }
 
-    pub(super) fn step_when_entry_after_body(&mut self, state: KtWhenEntryState<'db>) {
+    pub(super) fn step_when_entry_after_body(&mut self, state: &KtWhenEntryState<'db>) {
         let body = self.pop_expr();
         let pat = state
             .pat

@@ -25,12 +25,17 @@ use crate::{
     MatchArm, PatId, StmtId, UnaryOp,
 };
 
+/// The expression of an argument, if it has one, and the argument itself.
+pub(super) type KtArgNode = (Option<SyntaxNode>, SyntaxNode);
+
+#[derive(Clone, Copy)]
 pub(super) enum KtUnaryKind {
     PreInc,
     PreDec,
     Op(UnaryOp),
 }
 
+#[derive(Clone, Copy)]
 pub(super) enum KtPostfixKind {
     NotNull,
     PostInc,
@@ -108,7 +113,8 @@ pub(super) struct KtStringTemplateState<'db> {
 pub(super) struct KtAnnotatedState<'db> {
     pub(super) node: SyntaxNode,
     pub(super) inner: Option<ExprId<'db>>,
-    pub(super) entries: Vec<(SmolStr, Vec<(Option<SyntaxNode>, SyntaxNode)>)>,
+    /// The name and the arguments of each annotation.
+    pub(super) entries: Vec<(SmolStr, Vec<KtArgNode>)>,
     pub(super) entry_index: usize,
     pub(super) annotations: Vec<AnnotationRef<'db>>,
 }
@@ -419,7 +425,7 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                 }
                 KtLowerTask::BinaryChainStep(state) => self.step_binary_chain(state),
                 KtLowerTask::BinaryAfterRhs { state, lhs } => {
-                    self.step_binary_after_rhs(state, lhs)
+                    self.step_binary_after_rhs(state, lhs);
                 }
                 KtLowerTask::FinishBinary { node, op } => {
                     let rhs = self.pop_expr();
@@ -429,9 +435,9 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                         .alloc_expr_with_ptr(Expr::BinaryOp { lhs, rhs, op }, &node);
                     self.exprs.push(id);
                 }
-                KtLowerTask::FinishAssign { node } => self.step_finish_assign(node),
-                KtLowerTask::FinishUnary { node, kind } => self.step_finish_unary(node, kind),
-                KtLowerTask::FinishPostfix { node, kind } => self.step_finish_postfix(node, kind),
+                KtLowerTask::FinishAssign { node } => self.step_finish_assign(&node),
+                KtLowerTask::FinishUnary { node, kind } => self.step_finish_unary(&node, kind),
+                KtLowerTask::FinishPostfix { node, kind } => self.step_finish_postfix(&node, kind),
                 KtLowerTask::FinishAs {
                     node,
                     target_type,
@@ -474,17 +480,17 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                         .alloc_expr_with_ptr(Expr::Elvis { expr, fallback }, &node);
                     self.exprs.push(id);
                 }
-                KtLowerTask::FinishInfix { node } => self.step_finish_infix(node),
-                KtLowerTask::FinishRange { node } => self.step_finish_range(node),
+                KtLowerTask::FinishInfix { node } => self.step_finish_infix(&node),
+                KtLowerTask::FinishRange { node } => self.step_finish_range(&node),
                 KtLowerTask::FinishSpread { node } => {
                     let inner = self.pop_expr();
                     let id = self.ctx.alloc_expr_with_ptr(Expr::Spread(inner), &node);
                     self.exprs.push(id);
                 }
-                KtLowerTask::FinishDot { node } => self.step_finish_dot(node),
-                KtLowerTask::FinishSafeAccess { node } => self.step_finish_safe_access(node),
+                KtLowerTask::FinishDot { node } => self.step_finish_dot(&node),
+                KtLowerTask::FinishSafeAccess { node } => self.step_finish_safe_access(&node),
                 KtLowerTask::FinishIndex { node, index_count } => {
-                    self.step_finish_index(node, index_count);
+                    self.step_finish_index(&node, index_count);
                 }
                 KtLowerTask::FinishCollection { node, count } => {
                     let start = self.exprs.len() - count;
@@ -506,7 +512,7 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     );
                     self.exprs.push(id);
                 }
-                KtLowerTask::FinishMethodRef { node } => self.step_finish_method_ref(node),
+                KtLowerTask::FinishMethodRef { node } => self.step_finish_method_ref(&node),
                 KtLowerTask::StringTemplateAfterPart(state) => {
                     self.step_string_template_after_part(state);
                 }
@@ -549,14 +555,14 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     state,
                     node,
                     binding,
-                } => self.step_block_after_local_fun(state, node, binding),
+                } => self.step_block_after_local_fun(state, &node, binding),
                 KtLowerTask::BlockAfterStmt {
                     state,
                     child,
                     is_last,
-                } => self.step_block_after_stmt(state, child, is_last),
+                } => self.step_block_after_stmt(state, &child, is_last),
                 KtLowerTask::BlockDoWhileAfterCond { state, tail } => {
-                    self.step_block_do_while_after_cond(*state, tail);
+                    self.step_block_do_while_after_cond(&state, &tail);
                 }
                 KtLowerTask::PropertyAfterInit(state) => self.step_property_after_init(state),
                 KtLowerTask::PropertyAfterDelegate(state) => {
@@ -567,21 +573,23 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     value_node,
                     is_var,
                     wrapped_in_prop,
-                } => self.step_destructuring_after_value(node, value_node, is_var, wrapped_in_prop),
+                } => {
+                    self.step_destructuring_after_value(&node, value_node, is_var, wrapped_in_prop)
+                }
                 KtLowerTask::ForAfterIterable(state) => self.step_for_after_iterable(state),
                 KtLowerTask::ForAfterParam(state) => self.step_for_after_param(state),
-                KtLowerTask::ForAfterBody(state) => self.step_for_after_body(*state),
+                KtLowerTask::ForAfterBody(state) => self.step_for_after_body(&state),
                 KtLowerTask::WhileAfterCond(state) => self.step_while_after_cond(state),
-                KtLowerTask::WhileAfterBody(state) => self.step_while_after_body(*state),
+                KtLowerTask::WhileAfterBody(state) => self.step_while_after_body(&state),
                 KtLowerTask::DoWhileAfterBody(state) => self.step_do_while_after_body(state),
-                KtLowerTask::DoWhileAfterCond(state) => self.step_do_while_after_cond(*state),
+                KtLowerTask::DoWhileAfterCond(state) => self.step_do_while_after_cond(&state),
                 KtLowerTask::IfAfterCond(state) => self.step_if_after_cond(state),
                 KtLowerTask::IfAfterThen(state) => self.step_if_after_then(state),
-                KtLowerTask::IfAfterElse(state) => self.step_if_after_else(*state),
+                KtLowerTask::IfAfterElse(state) => self.step_if_after_else(&state),
                 KtLowerTask::TryClausesStep(state) => self.step_try_clauses(state),
                 KtLowerTask::TryCatchAfterBody(state) => self.step_try_catch_after_body(*state),
                 KtLowerTask::TryFinish { node, has_finally } => {
-                    self.step_try_finish(node, has_finally);
+                    self.step_try_finish(&node, has_finally);
                 }
                 KtLowerTask::FinishJumpReturn {
                     node,
@@ -617,9 +625,9 @@ impl<'a, 'db> KtLowerDriver<'a, 'db> {
                     cond_node,
                     is_in,
                     negated,
-                } => self.step_when_entry_cond_after_expr(state, cond_node, is_in, negated),
+                } => self.step_when_entry_cond_after_expr(state, &cond_node, is_in, negated),
                 KtLowerTask::WhenEntryAfterGuard(state) => self.step_when_entry_after_guard(state),
-                KtLowerTask::WhenEntryAfterBody(state) => self.step_when_entry_after_body(*state),
+                KtLowerTask::WhenEntryAfterBody(state) => self.step_when_entry_after_body(&state),
             }
         }
     }
