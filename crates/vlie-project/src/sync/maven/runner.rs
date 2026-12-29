@@ -13,15 +13,17 @@ use super::super::tool;
 /// if installed, else its wrapper (made executable when needed, REQ-1139)
 /// or the `mvn` on `PATH`.
 pub(super) fn find_maven(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
-    if let Some(daemon) = tool::find_maven_daemon(options.settings.maven.daemon) {
+    let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
+    let environment = options.sync_environment();
+    if let Some(daemon) = tool::find_maven_daemon(options.settings.maven.daemon, environment, &root)
+    {
         return Ok(daemon);
     }
-    let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
     if let Some(wrapper) = tool::find_wrapper(&root, crate::BuildSystem::Maven)? {
         tool::ensure_executable(&wrapper)?;
         return Ok(wrapper);
     }
-    tool::find_system_tool(crate::BuildSystem::Maven).ok_or(SyncError::NoMaven)
+    tool::find_system_tool(crate::BuildSystem::Maven, environment, &root).ok_or(SyncError::NoMaven)
 }
 
 /// One Maven run of `args` at `root`, in batch mode, offline under
@@ -52,7 +54,9 @@ pub(super) fn maven_run(
     if options.offline {
         command.arg("-o");
     }
-    if let Some(repo) = super::super::process::fallback_maven_local_repo() {
+    if let Some(repo) =
+        super::super::process::fallback_maven_local_repo(options.sync_environment(), root)
+    {
         command.arg(format!("-Dmaven.repo.local={}", repo.display()));
     }
     if !options.settings.maven.profiles.is_empty() {

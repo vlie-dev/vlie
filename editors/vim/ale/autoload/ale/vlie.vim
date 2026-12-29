@@ -29,6 +29,8 @@ let s:server_settings = [
 \   'inlayHints',
 \   'formatOnSave',
 \   'captureBuildDiagnostics',
+\   'syncEnvironmentFile',
+\   'syncLoginShell',
 \]
 
 function! ale#vlie#FindProjectRoot(buffer) abort

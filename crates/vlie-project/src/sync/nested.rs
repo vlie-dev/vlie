@@ -208,6 +208,7 @@ pub(super) fn merge_nested_builds(
                         .collect::<Vec<_>>()
                         .join("\n"),
                     unresolved_only: false,
+                    downloads: Vec::new(),
                 });
             }
         }

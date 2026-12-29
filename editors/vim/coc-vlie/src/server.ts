@@ -196,12 +196,15 @@ export interface Effects {
 
 export const realEffects: Effects = {
   probe,
+  // curl, not fetch: it honors the proxy variables and the system's
+  // certificates, which Node doesn't read by itself.
   async download(url) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(120_000) });
-    if (!response.ok) {
-      throw new Error(`GET ${url} answered ${response.status}.`);
-    }
-    return new Uint8Array(await response.arrayBuffer());
+    const { stdout } = await execFileAsync(
+      "curl",
+      ["--fail", "--silent", "--show-error", "--location", "--max-time", "120", url],
+      { encoding: "buffer", maxBuffer: 1024 * 1024 * 1024, windowsHide: true },
+    );
+    return new Uint8Array(stdout);
   },
   extract: extractBinaries,
   hasEngine: hasSibling,

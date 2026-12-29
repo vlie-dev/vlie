@@ -30,6 +30,7 @@
 # [sync]
 # timeout_secs = 3600
 # offline = false
+# environment = []
 
 # [sync.maven]
 # daemon = false

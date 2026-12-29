@@ -1423,11 +1423,13 @@ fn maven_daemon_selection_and_model_parity() {
             match mode {
                 "network" => assert!(matches!(
                     error,
-                    SyncError::NetworkUnavailable { offline: true, .. }
+                    SyncError::Download(ref failures)
+                        if matches!(failures.as_slice(), [failure] if failure.offline)
                 )),
                 "online-network" => assert!(matches!(
                     error,
-                    SyncError::NetworkUnavailable { offline: false, .. }
+                    SyncError::Download(ref failures)
+                        if matches!(failures.as_slice(), [failure] if !failure.offline)
                 )),
                 "no-jvm" => assert!(matches!(error, SyncError::NoJvm)),
                 _ => assert!(matches!(error, SyncError::MavenFailed(_))),

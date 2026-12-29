@@ -201,7 +201,7 @@ compatible release pair. System and project discovery are disabled in
 untrusted roots.
 
 Candidates are inspected with `vlie version --json` and require the
-sibling engine. The client range is protocol 2 through 11 inclusive.
+sibling engine. The client range is protocol 2 through 12 inclusive.
 Missing, malformed or unsupported protocols are skipped, with an
 incompatibility notice identifying the candidate. A compatible different
 release is accepted. `vlie.daemon.address` (Neovim `daemon.address`),
@@ -225,6 +225,10 @@ resolution (`auto` or `bundled`) or requires an explicit path
 (`system`). Emacs, Helix and Sublime use their editor's own binary
 lookup; their guides describe selecting a trusted compatible pair
 manually.
+
+The Coc and Neovim downloads run `curl`, which honors the proxy
+variables and the system's certificates, and Zed downloads through the
+editor.
 
 The Neovim plugin downloads only when `server.download` is enabled. An
 explicit absolute server path allows an initial untrusted workspace to
@@ -272,6 +276,8 @@ or `workspace/didChangeConfiguration`, defined in one canonical table
 | `vlie.inlayHints.lambdaReturns`   | boolean                  | `true`  | Shows the label of a multi-line Kotlin lambda before its result.                                                                                                                           |
 | `vlie.formatOnSave`               | boolean                  | `false` | Formats documents automatically before saving via `textDocument/willSaveWaitUntil`.                                                                                                        |
 | `vlie.captureBuildDiagnostics`    | boolean                  | `true`  | Whether a project sync captures the diagnostics the build's javac reports; `false` syncs the model with no capture (`REQ-6951`).                                                           |
+| `vlie.syncEnvironmentFile`        | string                   | `""`    | A file of `NAME=value` lines that a project sync adds to the editor's environment (`REQ-1145`).                                                                                            |
+| `vlie.syncLoginShell`             | boolean                  | `false` | Whether a project sync adds the environment of the user's login shell (`REQ-1145`).                                                                                                        |
 
 Wrong-typed values are ignored in favor of defaults.
 `vlie lsp --settings-schema` emits draft 2020-12 JSON Schema for this
@@ -548,7 +554,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   ships (`REQ-9965`), verified against `serverInfo.version` and
   `vlie version`.
 - The server exposes the Vlie client protocol under
-  `capabilities.experimental.vlie.protocol` (currently 11). Features are
+  `capabilities.experimental.vlie.protocol` (currently 12). Features are
   identified by the advertised `requests`, `serverRequests`,
   `notifications`, `commands`, `settings`, `initializationOptions`, and
   `uriSchemes` lists. `vlie version --json` provides the local sibling's

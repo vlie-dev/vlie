@@ -65,6 +65,31 @@ def vlieFirstLine = { text ->
     def lines = String.valueOf(text).readLines()
     lines.isEmpty() ? '' : lines.first().trim()
 }
+// Prints the messages of `failure` and its causes, each cause indented under
+// what it caused, once for each such chain, for the sync to read why a
+// download failed: a lenient resolution fails nothing itself.
+def vliePrintedCauses = java.util.concurrent.ConcurrentHashMap.newKeySet()
+def vliePrintCauses = { Throwable failure ->
+    def lines = []
+    def seen = [] as Set
+    def walk
+    walk = { Throwable at, int depth ->
+        if (at == null || !seen.add(at)) {
+            return
+        }
+        String.valueOf(at.message).readLines().each {
+            lines << 'vlie-cause: ' + ('  ' * depth) + it
+        }
+        // A resolution failure holds one cause for each thing it lost.
+        def causes = at.metaClass.hasProperty(at, 'causes') ? at.causes : [at.cause]
+        causes.each { walk(it, depth + 1) }
+    }
+    walk(failure, 0)
+    def chain = lines.join('\n')
+    if (!chain.isEmpty() && vliePrintedCauses.add(chain)) {
+        System.err.println(chain)
+    }
+}
 def vlieNoteResolutionFailure = { String projectPath, String sourceSet, String what, String cause ->
     // A `null` source set marks a read that no source uses.
     if (sourceSet == null) {
@@ -77,6 +102,7 @@ def vlieNoteResolutionFailure = { String projectPath, String sourceSet, String w
 // A failure to resolve `conf` as a whole. Every API that hits it records it
 // under this one key, so it counts as one dependency.
 def vlieNoteResolutionError = { String projectPath, String sourceSet, String configuration, Throwable failure ->
+    vliePrintCauses(failure)
     vlieNoteResolutionFailure(projectPath, sourceSet, "${configuration} resolution".toString(),
         vlieFirstLine(failure))
 }
@@ -99,6 +125,7 @@ def vlieNoteConfigurationFailures = { proj, String sourceSet, conf, lenientConfi
         lenientConfiguration?.unresolvedModuleDependencies?.each { unresolved ->
             def what = unresolved.selector.toString()
             named << what
+            vliePrintCauses(unresolved.problem)
             vlieNoteResolutionFailure(proj.path, sourceSet, what,
                 vlieFirstLine(unresolved.problem?.message))
         }
@@ -107,6 +134,7 @@ def vlieNoteConfigurationFailures = { proj, String sourceSet, conf, lenientConfi
     }
     try {
         view?.artifacts?.failures?.each { failure ->
+            vliePrintCauses(failure)
             def message = vlieFirstLine(failure.message)
             // `org.x:y:1` doesn't name `org.x:y:10`, nor `project :a` `project :ab`.
             def names = { String what ->
@@ -3111,7 +3139,10 @@ allprojects {
             def resolutionReport = vlieResolutionFailureReport()
             if (!resolutionReport.isEmpty()) {
                 model.failed_builds = [[
-                    path: '.', error: resolutionReport.join('\n'), unresolved_only: true,
+                    path: '.',
+                    error: resolutionReport.join('\n')
+                        .replaceAll('(://)[^/\\s\'"]*@', '$1***@'),
+                    unresolved_only: true,
                 ]]
             }
             def outputFile = new File(rootProject.projectDir, '.vlie/sync-output.json')

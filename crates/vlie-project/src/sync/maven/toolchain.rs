@@ -3,6 +3,7 @@
 
 //! Maven toolchain, host JDK, and local repository lookup helpers.
 
+use super::super::environment::SyncEnvironment;
 use super::super::options::{BuildTool, SyncError};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -111,8 +112,8 @@ pub(super) struct Toolchains(Vec<(String, String)>);
 
 impl Toolchains {
     /// The user's toolchains file, or none when it can't be read.
-    pub(super) fn read() -> Self {
-        let Some(home) = dirs::home_dir() else {
+    pub(super) fn read(environment: &SyncEnvironment) -> Self {
+        let Some(home) = environment.home() else {
             return Self::default();
         };
         let path = home.join(".m2/toolchains.xml");
@@ -187,10 +188,10 @@ pub(super) enum RepositoryLocation {
 }
 
 impl RepositoryLocation {
-    fn from_evaluation(path: Option<PathBuf>) -> Self {
+    fn from_evaluation(path: Option<PathBuf>, options: &SyncOptions) -> Self {
         match path {
             Some(path) => Self::Evaluated(path),
-            None => Self::Default(default_repository()),
+            None => Self::Default(default_repository(options)),
         }
     }
 
@@ -222,6 +223,7 @@ impl LocalRepository<'_> {
                 std::fs::read_to_string(&path)
                     .ok()
                     .and_then(|text| evaluated_local_repository(&text)),
+                self.options,
             )
         });
         std::fs::remove_file(path).ok();
@@ -233,7 +235,7 @@ impl LocalRepository<'_> {
         self.path
             .get_or_init(|| {
                 local_repository(self.mvn, self.root, self.options)
-                    .unwrap_or_else(|_| RepositoryLocation::from_evaluation(None))
+                    .unwrap_or_else(|_| RepositoryLocation::from_evaluation(None, self.options))
             })
             .path()
     }
@@ -281,11 +283,13 @@ fn local_repository(
         output
             .filter(|o| o.status.success())
             .and_then(|o| evaluated_local_repository(&String::from_utf8_lossy(&o.stdout))),
+        options,
     ))
 }
 
-fn default_repository() -> PathBuf {
-    dirs::home_dir().unwrap_or_default().join(".m2/repository")
+fn default_repository(options: &SyncOptions) -> PathBuf {
+    let home = options.sync_environment().home();
+    home.unwrap_or_default().join(".m2/repository")
 }
 
 /// The path `help:evaluate -DforceStdout` printed: its first line, when that

@@ -325,14 +325,17 @@ executable bit, warn, and retry.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/tool.rs,
   crates/vlie-project/src/sync/gradle/failure_tests.rs,
   crates/vlie-project/src/sync/maven/failure_tests.rs,
+  crates/vlie-project/src/sync/redact.rs,
   crates/vlie-project/tests/it/freshness.rs,
-  crates/vlie-project/src/config/sync.rs, tests/it/sync_cli.rs,
-  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/tests/it/private_network.rs,
+  crates/vlie-project/src/config/sync.rs,
+  crates/vlie-project/src/sync/download.rs, tests/it/sync_cli.rs,
+  crates/vlie-lsp/tests/it/session.rs, tests/it/private_network.rs,
   crates/vlie-project/tests/it/template.rs]
 
 When the network is unavailable during sync, `vlie sync` MUST suggest
@@ -340,6 +343,11 @@ When the network is unavailable during sync, `vlie sync` MUST suggest
 automatic syncs MUST use workspace `[sync]` offline mode and build
 arguments, with per-run flag overrides. Changing the table MUST make the
 model stale.
+
+A failed download MUST be reported with its host, whether the proxy, the
+credentials, the certificate, or a missing artifact failed it, and the
+settings file that applies. No message, record, or log of a sync may
+contain a credential.
 
 ## REQ-1141
 
@@ -667,7 +675,7 @@ through project dependency edges.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/it/smoke.rs, tests/it/daemon/upgrade.rs]
 
@@ -953,7 +961,7 @@ element.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/tests.rs,
   crates/vlie-project/tests/bazel_sync.rs,
@@ -972,7 +980,7 @@ toolchain-provided compiler options.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/tests.rs,
   crates/vlie-project/tests/bazel_sync.rs,
@@ -991,7 +999,7 @@ code, and compiler flags that the build itself compiles with.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-config/src/sync.rs,
   crates/vlie-project/src/config/sync.rs,
@@ -1009,7 +1017,7 @@ model size bounded to the targets being worked on.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 
 `vlie sync` MUST import the Java and Kotlin compilations of Bazel
@@ -1064,3 +1072,20 @@ process environment from the current sync.
 
 The opt-in permits a daemon to remain alive between syncs and may use a
 Maven version different from the project's wrapper.
+
+## REQ-1145
+
+- class: functional
+- status: approved
+- revised: 2026-12-28
+- verification: behavioural
+- tests: [crates/vlie-project/src/sync/environment.rs,
+  crates/vlie-project/tests/it/private_network.rs, tests/it/daemon.rs,
+  tests/it/private_network.rs]
+
+A sync MUST run with the environment of the client that asked for it,
+limited to the allowed variables and those `[sync] environment` names,
+and MUST work behind a proxy, against a private repository, and with a
+private certificate authority that the build tool's settings declare. An
+editor MUST be able to add an environment file or its login shell's
+environment.

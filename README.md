@@ -492,6 +492,29 @@ Use `--timeout-secs`, `--offline` or `--online`, `--maven-profile`,
 settings for a single `vlie sync`. Changing `[sync]` settings or a
 configured init script makes the project model stale.
 
+### Proxies, private repositories, and certificates
+
+Maven and Gradle keep their own proxy, mirror, credential, and trust
+store settings (`settings.xml`, `gradle.properties`), and Vlie uses them
+as they are. A sync runs with the environment of the terminal or editor
+that asked for it, limited to system, proxy, JVM, Maven, Gradle, Kotlin,
+Android, and Bazel variables. Name any other variable your build reads,
+such as a repository password, in `.vlie.toml`:
+
+```toml
+[sync]
+environment = ["NEXUS_USER", "NEXUS_PASSWORD"]
+```
+
+An editor started from the desktop lacks your shell's variables. Set
+`vlie.syncLoginShell` to take them from your login shell, or point
+`vlie.syncEnvironmentFile` at a file of `NAME=value` lines.
+
+A failed download names the host, what failed (proxy, credentials,
+certificate, or a missing artifact), and the settings file to check,
+without printing credentials. `vlie doctor` shows which settings file
+and proxy apply.
+
 Workspace processors and scripts under `.vlie/extensions/` require
 workspace trust. For a workspace you trust, grant consent without
 running a build, including in CI:

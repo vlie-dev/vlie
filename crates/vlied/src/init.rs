@@ -145,6 +145,7 @@ mod tests {
             "properties = {}",
             "init_scripts = []",
             "targets = []",
+            "environment = []",
             "[lint.groups]",
             "[lint.categories]",
             "[lint.rules]",
@@ -212,6 +213,7 @@ mod tests {
             Some(vlie_project::sync::DEFAULT_BUILD_TIMEOUT.as_secs())
         );
         assert_eq!(sync.offline, Some(false));
+        assert!(sync.environment.is_empty());
         assert_eq!(
             sync.maven,
             vlie_project::MavenSyncSection {

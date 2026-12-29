@@ -97,6 +97,9 @@ pub struct FailedBuild {
     /// could not resolve.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unresolved_only: bool,
+    /// The downloads the build tool couldn't make for this build.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub downloads: Vec<super::download::DownloadFailure>,
 }
 
 impl ProjectConfig {
@@ -201,7 +204,8 @@ impl ProjectConfig {
                 "failed"
             };
             report.extend(["\n  the build in ", &failed.path, " ", what, ":"]);
-            for line in failed.error.lines() {
+            let downloads = super::download::listed(&failed.downloads);
+            for line in failed.error.lines().chain(downloads.lines()) {
                 report.extend(["\n    ", line]);
             }
         }

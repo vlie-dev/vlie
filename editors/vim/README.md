@@ -45,8 +45,9 @@ The extension starts the first usable pair it finds. Keep a matching
    pairs on PATH and known package-manager locations, with preference
    for a running daemon;
 3. the matching release pair in the cache or bundled with the extension.
-   If absent, the extension downloads the exact-tag archive and verifies
-   its SHA-256 checksum.
+   If absent, the extension downloads the exact-tag archive with `curl`,
+   which honors the proxy variables and system certificates, and
+   verifies its SHA-256 checksum.
 
 Set `vlie.server.trustedRoots` in user settings to the canonical
 workspace root paths where discovery is permitted. The server
@@ -72,6 +73,8 @@ Set them in `:CocConfig`:
 | `vlie.inlayHints.lambdaReceivers` | `true`   | Show what `this` is in a Kotlin lambda.                                                                                                                                            |
 | `vlie.inlayHints.lambdaReturns`   | `true`   | Show which Kotlin lambda a result belongs to.                                                                                                                                      |
 | `vlie.captureBuildDiagnostics`    | `true`   | Capture the build's own javac diagnostics on a sync.                                                                                                                               |
+| `vlie.syncEnvironmentFile`        | `""`     | A file of `NAME=value` lines a project sync adds to the environment.                                                                                                               |
+| `vlie.syncLoginShell`             | `false`  | Add the login shell's environment to a project sync.                                                                                                                               |
 | `vlie.telemetry`                  | `false`  | Send telemetry events to the editor.                                                                                                                                               |
 
 ### Semantic highlighting

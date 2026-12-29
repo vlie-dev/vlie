@@ -88,6 +88,7 @@ struct Report {
     sync_jdk: Section,
     kotlin_stdlib: Section,
     build_tool: Section,
+    network: Section,
     trust: Section,
     model: Section,
     workspace_store: Section,
@@ -113,12 +114,14 @@ impl Report {
             analysis_jdk.path(),
             stdlib.as_deref(),
         );
+        let network = network(root, launcher.system);
         Self {
             workspace: path_text(root),
             analysis_jdk: analysis_platform(&analysis_jdk, origin),
             sync_jdk: sync_platform(jvm),
             kotlin_stdlib: kotlin_stdlib(published, stdlib.as_deref()),
             build_tool: build_tool(launcher),
+            network,
             trust: trust(root),
             model: model_section(&model),
             workspace_store: workspace_store(
@@ -138,6 +141,7 @@ impl Report {
             ("Sync JDK", &self.sync_jdk),
             ("Kotlin stdlib", &self.kotlin_stdlib),
             ("Build tool", &self.build_tool),
+            ("Downloads", &self.network),
             ("Workspace trust", &self.trust),
             ("Model", &self.model),
             ("Workspace store", &self.workspace_store),
@@ -318,6 +322,44 @@ fn kotlin_stdlib(model: Option<&ProjectConfig>, fallback: Option<&Path>) -> Sect
         )
     };
     Section::new(status, summary, hint, details)
+}
+
+/// Which settings file and proxy apply to the build tool's downloads.
+fn network(root: &Path, system: BuildSystem) -> Section {
+    let tool = match system {
+        BuildSystem::Gradle => vlie_project::BuildTool::Gradle,
+        BuildSystem::Maven => vlie_project::BuildTool::Maven,
+        BuildSystem::Bazel => vlie_project::BuildTool::Bazel,
+        BuildSystem::Unknown => {
+            return Section::new(Status::Ok, "No build tool downloads.", None, json!({}));
+        }
+    };
+    let environment = vlie_project::SyncEnvironment::of_process();
+    let file = vlie_project::settings_file(tool, &environment, root);
+    let proxy = vlie_project::tool_proxy(tool, &environment, root);
+    let variable = vlie_project::variable_proxy(&environment);
+    let details = json!({
+        "settings_file": file.as_deref().map(path_text),
+        "settings_file_exists": file.as_deref().is_some_and(Path::is_file),
+        "proxy": proxy.as_ref().map(|p| p.address.as_str()),
+        "proxy_source": proxy.as_ref().map(|p| p.source.as_str()),
+        "proxy_variable": variable.as_ref().map(|p| p.address.as_str()),
+        "proxy_variable_name": variable.as_ref().map(|p| p.source.as_str()),
+    });
+    match (proxy, variable, tool) {
+        (None, Some(_), vlie_project::BuildTool::Maven | vlie_project::BuildTool::Gradle) => {
+            Section::new(
+                Status::Warning,
+                "A proxy variable is set, but the build tool has no proxy configured.",
+                Some(
+                    "Set the proxy in the settings file: Maven and Gradle don't read the variable.",
+                ),
+                details,
+            )
+        }
+        (Some(_), ..) => Section::new(Status::Ok, "A proxy applies.", None, details),
+        _ => Section::new(Status::Ok, "No proxy configured.", None, details),
+    }
 }
 
 fn build_tool(LauncherInspection { system, launcher }: LauncherInspection) -> Section {

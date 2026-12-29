@@ -1364,17 +1364,22 @@ needed.
   result. It honors `--config`; otherwise the nearest file above the
   workspace is used, then the user configuration, or built-in defaults.
   A workspace daemon table produces a warning.
+- **Downloads** gives the settings file that applies to the build tool,
+  the proxy the tool is configured with and the file or variable that
+  sets it, chosen by the precedence in `SPC-0160`, and the proxy the
+  environment's variables name, each without credentials. It warns when
+  a variable names a proxy and Maven or Gradle has none configured.
 - **Daemon configuration** gives the effective per-user daemon settings
   and any warnings from loading them (`SPC-0770`).
 
 `--format json` prints one JSON object with `workspace` and the section
 objects `analysis_jdk`, `sync_jdk`, `kotlin_stdlib`, `build_tool`,
-`trust`, `model`, `workspace_store`, `library_store`, `configuration`,
-and `daemon`. Each section contains `status`, `summary`, a nullable
-`hint`, and structured findings. `--format text` selects plain text.
-Doctor performs no builds or filesystem writes. It reads store metadata
-without opening the stores, and inspects model hashes without taking the
-sync lock.
+`network`, `trust`, `model`, `workspace_store`, `library_store`,
+`configuration`, and `daemon`. Each section contains `status`,
+`summary`, a nullable `hint`, and structured findings. `--format text`
+selects plain text. Doctor performs no builds or filesystem writes. It
+reads store metadata without opening the stores, and inspects model
+hashes without taking the sync lock.
 
 ### `vlie agent <COMMAND>`
 

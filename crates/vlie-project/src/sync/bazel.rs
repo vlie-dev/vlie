@@ -22,6 +22,7 @@ use rustc_hash::FxHashSet;
 
 use super::Extracted;
 use super::config::FailedBuild;
+use super::download;
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::tool;
 use crate::wrapper::BuildSystem;
@@ -70,11 +71,11 @@ struct BazelInfo {
 /// Returns [`SyncError::InvalidBazelTarget`] if any configured target pattern
 /// is syntactically invalid, [`SyncError::NoBazel`] if neither `bazel` nor
 /// `bazelisk` is on `PATH`, [`SyncError::Timeout`] if Bazel exceeds
-/// [`SyncOptions::timeout`], [`SyncError::NetworkUnavailable`] on network
-/// errors, or [`SyncError::BazelFailed`] if Bazel produces no usable targets.
+/// [`SyncOptions::timeout`], [`SyncError::Download`] on network errors, or
+/// [`SyncError::BazelFailed`] if Bazel produces no usable targets.
 pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
     validate_target_patterns(&options.settings.bazel.targets)?;
-    let bazel = find_bazel()?;
+    let bazel = find_bazel(root, options)?;
     extract_with_bazel(&bazel, root, options)
 }
 
@@ -205,7 +206,7 @@ fn extract_with_bazel(
     }
 
     if !output.status.success() && targets.is_empty() {
-        if let Some(net_err) = tool::network_failure(&output, options.offline) {
+        if let Some(net_err) = download::failure(BuildTool::Bazel, &output, root, options) {
             return Err(net_err);
         }
         let detail = tool::error_lines(BuildTool::Bazel, &output);
@@ -242,6 +243,7 @@ fn extract_with_bazel(
             path: ".".to_owned(),
             error,
             unresolved_only: false,
+            downloads: download::failures(BuildTool::Bazel, &output, root, options),
         });
     }
 
@@ -251,8 +253,9 @@ fn extract_with_bazel(
     })
 }
 
-fn find_bazel() -> Result<PathBuf, SyncError> {
-    tool::find_system_tool(BuildSystem::Bazel).ok_or(SyncError::NoBazel)
+fn find_bazel(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
+    tool::find_system_tool(BuildSystem::Bazel, options.sync_environment(), root)
+        .ok_or(SyncError::NoBazel)
 }
 
 fn query_bazel_info(
@@ -265,7 +268,7 @@ fn query_bazel_info(
         .args(["info", "release", "execution_root"]);
     let output = tool::run(&mut cmd, BuildTool::Bazel, options)?;
     if !output.status.success() {
-        if let Some(net_err) = tool::network_failure(&output, options.offline) {
+        if let Some(net_err) = download::failure(BuildTool::Bazel, &output, root, options) {
             return Err(net_err);
         }
         let detail = tool::error_lines(BuildTool::Bazel, &output);

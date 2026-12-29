@@ -142,6 +142,19 @@ impl LspClient {
         self.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
     }
 
+    /// The next message, for a wait on work that outlasts [`SESSION_BOUND`],
+    /// as a real build does.
+    ///
+    /// # Panics
+    ///
+    /// Panics when none arrives within `bound`.
+    #[must_use]
+    pub fn receive_within(&self, bound: Duration) -> Value {
+        self.messages
+            .recv_timeout(bound)
+            .expect("the server sends a message")
+    }
+
     /// The first message `matches` accepts, those before it dropped.
     ///
     /// # Panics

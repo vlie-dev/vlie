@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use super::super::download::{DownloadFailure, DownloadFailureKind};
 use super::*;
 
 #[test]
@@ -191,19 +192,24 @@ fn a_missing_build_tool_says_how_to_get_one() {
 /// sync, unless it was one, and building the project once.
 #[test]
 fn a_network_failure_suggests_an_offline_sync_or_a_build() {
-    let online = SyncError::NetworkUnavailable {
-        detail: "java.net.UnknownHostException: repo.example".into(),
-        offline: false,
-    }
-    .to_string();
-    assert!(online.starts_with("network required but unavailable: java.net."));
+    let message = |kind, offline| {
+        SyncError::Download(vec![DownloadFailure {
+            kind,
+            host: Some("repo.example".into()),
+            settings: None,
+            detail: "No cached version of a:b:1 available for offline mode.".into(),
+            offline,
+        }])
+        .to_string()
+    };
+    let online = message(DownloadFailureKind::Unreachable, false);
+    assert!(
+        online.starts_with("network required but unavailable: repo.example"),
+        "{online}"
+    );
     assert!(online.contains("`vlie sync --offline`"), "{online}");
     assert!(online.contains("build the project once"), "{online}");
-    let offline = SyncError::NetworkUnavailable {
-        detail: "No cached version of a:b:1 available for offline mode.".into(),
-        offline: true,
-    }
-    .to_string();
+    let offline = message(DownloadFailureKind::Offline, true);
     assert!(!offline.contains("--offline"), "{offline}");
     assert!(offline.contains("build the project once"), "{offline}");
 }

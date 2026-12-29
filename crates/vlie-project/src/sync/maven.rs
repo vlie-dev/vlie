@@ -138,6 +138,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
     let model_run::ModelRun {
         mut reactor,
         failure,
+        downloads,
     } = model_run::run(&mvn, root, &lifecycle, options)?;
     let root_failed = failure.is_some();
     if let Some(error) = failure {
@@ -146,6 +147,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             path: ".".into(),
             error,
             unresolved_only: false,
+            downloads,
         });
     }
     for project in &mut reactor {
@@ -177,7 +179,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
     {
         local.ensure()?;
     }
-    let toolchains = Toolchains::read();
+    let toolchains = Toolchains::read(options.sync_environment());
     let host = HostJdk::find(root, options)?;
     let processors = compile_processors(&local, &reactor, &recovered, &host, &toolchains)?;
 
@@ -332,6 +334,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 path: module.path.clone().unwrap_or_else(|| ".".into()),
                 error: "Maven did not resolve the module's classpath".into(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             });
         }
         let mut compilations = module.effective_compilations();

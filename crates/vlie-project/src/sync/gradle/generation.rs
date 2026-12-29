@@ -608,6 +608,7 @@ pub(super) fn apply_generation_outcome(config: &mut ProjectConfig, outcome: &Gen
             path: ".".into(),
             error: summary(),
             unresolved_only: true,
+            downloads: Vec::new(),
         }),
     }
 }

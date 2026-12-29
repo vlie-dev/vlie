@@ -1333,3 +1333,56 @@ fn agent_hook_git_baseline_keeps_other_working_tree_edits() {
         timed_out.status.success() && timed_out.stdout.is_empty() && timed_out.stderr.is_empty()
     );
 }
+
+/// REQ-1140: a sync runs with the environment of the client that asked for
+/// it, not with that of the daemon another client started, and only the
+/// allowed and the named variables reach the build tool.
+#[cfg(unix)]
+#[test]
+fn a_sync_runs_with_its_clients_allowed_environment() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    std::fs::write(root.join("settings.gradle"), "").unwrap();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[sync]\nenvironment = ['REPO_TOKEN']\n",
+    )
+    .unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+         env > env.log\nmkdir -p .vlie\n\
+         printf '{\"version\":2,\"build_system\":\"gradle\",\"modules\":[]}' \
+         > .vlie/sync-output.json\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for client in ["terminal", "editor"] {
+        let output = home
+            .vlie()
+            .env("HTTPS_PROXY", format!("http://{client}:3128"))
+            .env("REPO_TOKEN", format!("token-of-{client}"))
+            .env("UNLISTED", "left-out")
+            .args(["sync", "--trust", "--project-dir"])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let seen = std::fs::read_to_string(root.join("env.log")).unwrap();
+        assert!(
+            seen.contains(&format!("HTTPS_PROXY=http://{client}:3128\n")),
+            "{seen}"
+        );
+        assert!(
+            seen.contains(&format!("REPO_TOKEN=token-of-{client}\n")),
+            "{seen}"
+        );
+        assert!(!seen.contains("UNLISTED"), "{seen}");
+    }
+    // Both ran through one daemon.
+    home.only_daemon();
+}

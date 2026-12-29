@@ -369,6 +369,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         let trust_config_dir = state.trust_config_dir.clone();
         let capture_mode =
             vlie_project::CaptureMode::from_enabled(state.settings.capture_build_diagnostics);
+        let environment = state.settings.sync_environment.clone();
         // A client tracing the server sees a sync begin whatever the build
         // tool then does, which can take minutes (REQ-9821).
         window::trace(
@@ -389,7 +390,9 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
                 if let Some(dir) = trust_config_dir {
                     options = options.with_trust_config_dir(dir);
                 }
-                let synced = vlie_project::sync(&root, &options);
+                let synced = options
+                    .import_environment(&environment)
+                    .and_then(|options| vlie_project::sync(&root, &options));
                 let incomplete = synced.as_ref().ok().and_then(failed_builds);
                 let result = synced.map(|_| ());
                 // The sync says when the build's javac ran uncaptured (ADR-0592).
@@ -515,11 +518,13 @@ mod tests {
                 path: ".".into(),
                 error: "* What went wrong:\nDeprecated Gradle features".into(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             },
             vlie_project::FailedBuild {
                 path: "plugin".into(),
                 error: "Gradle failed: boom".into(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             },
         ];
         assert_eq!(

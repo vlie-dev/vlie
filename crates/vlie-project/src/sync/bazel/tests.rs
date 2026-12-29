@@ -770,10 +770,7 @@ fn total_failure_network_failure_and_timeout_report_matching_errors() {
         ),
     );
     let err = extract_with_bazel(&net_bazel, root, &trusted_options(root)).unwrap_err();
-    assert!(
-        matches!(err, SyncError::NetworkUnavailable { .. }),
-        "{err:?}"
-    );
+    assert!(matches!(err, SyncError::Download(..)), "{err:?}");
 
     // 3. Timeout
     let slow_bazel = bin_dir.path().join("bazel-slow");

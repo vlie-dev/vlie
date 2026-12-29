@@ -635,7 +635,10 @@ with the shared atomic writer as `vlie run` requests (`SPC-0750`,
 directory. Scripts that need automatic external build synchronization
 use the worker process path. A launch mismatch also uses a worker with
 the client's engine, environment, directory and umask (`REQ-0768`).
-Resource limits and scheduling priority are the daemon's.
+Resource limits and scheduling priority are the daemon's. A sync passes
+its build tools the allowed part of the environment of the process that
+runs it (`SPC-0160`): the client's on the local transport, and the
+daemon's for a call that arrives at an address.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor

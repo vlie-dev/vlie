@@ -18,6 +18,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use super::config::ProjectConfig;
 use super::options::{SyncError, SyncOptions};
 
 const SYNC_LOCK_FILE: &str = ".vlie/sync.lock";
@@ -87,6 +88,9 @@ pub(super) struct SyncRequest {
     offline: bool,
     #[serde(default)]
     settings_digest: Option<String>,
+    /// What tells the environment the sync ran in from another one.
+    #[serde(default)]
+    environment_digest: Option<String>,
     /// Whether the sync discards the previous model before rebuilding it.
     #[serde(default)]
     resync: bool,
@@ -99,7 +103,10 @@ pub(super) struct SyncRequest {
 impl SyncRequest {
     /// Whether a cached failure applies to the effective build settings.
     pub(super) fn same_settings(&self, options: &SyncOptions) -> bool {
-        self.offline == options.offline && self.settings_digest == options.settings_digest()
+        self.offline == options.offline
+            && self.settings_digest == options.settings_digest()
+            && self.environment_digest.as_deref()
+                == Some(options.sync_environment().digest().as_str())
     }
 
     /// The request a sync with `build_system`'s tool under `options` makes.
@@ -113,6 +120,7 @@ impl SyncRequest {
             build_system: build_system.to_owned(),
             build: options.build,
             offline: options.offline,
+            environment_digest: Some(options.sync_environment().digest()),
             settings_digest: options.settings_digest(),
             resync: options.resync,
             capture: options.capture_mode,
@@ -216,6 +224,39 @@ pub(super) fn remove_run(root: &Path) {
     let _ = fs::remove_file(root.join(RUN_RECORD_FILE));
 }
 
+/// The result of a sync that ended at `root` while this one waited for the
+/// lock, when it stands for this one: it made the request `request`, and the
+/// build files are still the ones its result is for. `seen` is the last run
+/// this sync found on arrival and `published` the model on disk now.
+///
+/// A sync that arrives after the last run ended waited for none, so it runs
+/// its own build: asking again is how a user refreshes a model whose build
+/// files didn't change.
+pub(super) fn ended_while_waiting(
+    root: &Path,
+    seen: Option<&RunRecord>,
+    request: &SyncRequest,
+    published: Option<&ProjectConfig>,
+) -> Option<Result<ProjectConfig, SyncError>> {
+    let last = load_run(root)?;
+    let ended_since_arrival =
+        last.ended() && seen.is_none_or(|seen| seen.run != last.run || !seen.ended());
+    if !ended_since_arrival || last.request != *request {
+        return None;
+    }
+    let current = super::hashes::collect_build_file_hashes(root, published);
+    match last.state {
+        RunState::Running => None,
+        RunState::Published => published
+            .filter(|model| model.build_files.as_ref() == Some(&current))
+            .cloned()
+            .map(Ok),
+        RunState::Failed { error } => {
+            (last.build_files == current).then_some(Err(SyncError::Repeated(error)))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -234,6 +275,33 @@ mod tests {
         let old: SyncRequest =
             serde_json::from_str(r#"{"build_system":"maven","build":false,"offline":false}"#)
                 .unwrap();
-        assert_eq!(old, SyncRequest::of(build, &on));
+        assert_eq!(
+            old,
+            SyncRequest {
+                environment_digest: None,
+                ..SyncRequest::of(build, &on)
+            }
+        );
+    }
+
+    /// REQ-1145: syncs in different environments make different requests,
+    /// so neither takes the other's result or cached failure.
+    #[test]
+    fn the_environment_is_part_of_the_request() {
+        let options = |token: &str| {
+            SyncOptions::new(PathBuf::from("/p")).with_environment(
+                [(
+                    std::ffi::OsString::from("HTTPS_PROXY"),
+                    std::ffi::OsString::from(token),
+                )]
+                .into_iter()
+                .collect(),
+            )
+        };
+        let build = crate::wrapper::BuildSystem::Maven;
+        assert_ne!(
+            SyncRequest::of(build, &options("http://one:1")),
+            SyncRequest::of(build, &options("http://two:2"))
+        );
     }
 }

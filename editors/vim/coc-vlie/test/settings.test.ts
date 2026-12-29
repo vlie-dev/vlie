@@ -42,6 +42,8 @@ describe("settings", () => {
       },
       formatOnSave: false,
       captureBuildDiagnostics: true,
+      syncEnvironmentFile: "",
+      syncLoginShell: false,
     });
   });
 

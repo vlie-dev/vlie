@@ -9,6 +9,9 @@ pub mod capture;
 mod capture_policy;
 mod completeness;
 mod config;
+mod detect;
+mod download;
+mod environment;
 mod fingerprint;
 mod first;
 mod flight;
@@ -25,8 +28,10 @@ mod jdk_tests;
 mod maven;
 mod model_file;
 mod nested;
+mod network;
 mod options;
 mod process;
+mod redact;
 mod refinement;
 mod run;
 mod template;
@@ -42,6 +47,8 @@ pub use config::{
     ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceFilter, SourceRootConfig,
     excluded_by,
 };
+pub use download::{DownloadFailure, DownloadFailureKind};
+pub use environment::{EnvironmentError, EnvironmentImport, SyncEnvironment};
 pub use first::needs_first_sync;
 pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};
 pub use gradle::{InitScript, bundled_gradle_init_script};
@@ -51,12 +58,16 @@ pub use inspection::{
 };
 pub use jdk::{LauncherJvm, inspect_launcher_jvm, inspect_launcher_jvm_in, selected_jdk_in};
 pub use model_file::{ProjectConfigError, load_project_config, write_project_config};
+pub use network::{Proxy, settings_file, tool_proxy, variable_proxy};
 pub use options::BuildTool as BuildSystemOverride;
 pub use options::{
     BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions, SyncStart,
 };
 pub use refinement::ModelViolation;
 
+use detect::{
+    build_tool_display, detect_build_system, resolve_build_system, selected_build_system,
+};
 use flight::{BuildInFlight, InFlight};
 use inputs::BuildFiles;
 use run::{
@@ -496,43 +507,12 @@ fn sync_locked(
     let build_system = select(published.as_ref());
     let configured = options.configured(root)?;
     let request = SyncRequest::of(build_system, &configured);
-    if let Some(outcome) = ended_while_waiting(root, seen.as_ref(), &request, published.as_ref()) {
+    if let Some(outcome) =
+        run::ended_while_waiting(root, seen.as_ref(), &request, published.as_ref())
+    {
         return outcome;
     }
     run_sync(&sync_lock, root, options, build_system, published)
-}
-
-/// The result of a sync that ended at `root` while this one waited for the
-/// lock, when it stands for this one: it made the request `request`, and the
-/// build files are still the ones its result is for. `seen` is the last run
-/// this sync found on arrival and `published` the model on disk now.
-///
-/// A sync that arrives after the last run ended waited for none, so it runs
-/// its own build: asking again is how a user refreshes a model whose build
-/// files didn't change.
-fn ended_while_waiting(
-    root: &Path,
-    seen: Option<&RunRecord>,
-    request: &SyncRequest,
-    published: Option<&ProjectConfig>,
-) -> Option<Result<ProjectConfig, SyncError>> {
-    let last = run::load_run(root)?;
-    let ended_since_arrival =
-        last.ended() && seen.is_none_or(|seen| seen.run != last.run || !seen.ended());
-    if !ended_since_arrival || last.request != *request {
-        return None;
-    }
-    let current = hashes::collect_build_file_hashes(root, published);
-    match last.state {
-        RunState::Running => None,
-        RunState::Published => published
-            .filter(|model| model.build_files.as_ref() == Some(&current))
-            .cloned()
-            .map(Ok),
-        RunState::Failed { error } => {
-            (last.build_files == current).then_some(Err(SyncError::Repeated(error)))
-        }
-    }
 }
 
 /// One sync of the build at `root` with `build_system`'s tool, from the
@@ -599,6 +579,7 @@ fn run_sync(
                             module.unresolved_dependencies.join(", ")
                         ),
                         unresolved_only: false,
+                        downloads: Vec::new(),
                     });
                 }
             }
@@ -775,97 +756,4 @@ pub(super) fn build_nested_model(
     let lock = Some(acquire_sync_lock(root)?);
     ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
     build_model(root, options, build_system, None, lock, flight)
-}
-
-/// The tool that syncs the build at `root`: the one `named` on the command
-/// line, else the one the model `published` was synced with while `root`
-/// still holds a build of that tool, else the one the files at `root` name.
-/// A root that holds both tools' files so keeps the tool the user chose
-/// for it (REQ-0678).
-fn selected_build_system(
-    root: &Path,
-    named: Option<BuildSystemOverride>,
-    published: Option<&ProjectConfig>,
-) -> BuildSystem {
-    if named.is_some() {
-        return resolve_build_system(root, named);
-    }
-    match published.and_then(|model| model.build_system.as_deref()) {
-        Some("maven") if root.join("pom.xml").exists() || has_maven_wrapper(root) => {
-            BuildSystem::Maven
-        }
-        Some("gradle")
-            if detect_build_system(root) == BuildSystem::Gradle || has_gradle_wrapper(root) =>
-        {
-            BuildSystem::Gradle
-        }
-        Some("bazel") if has_bazel_workspace(root) => BuildSystem::Bazel,
-        _ => detect_build_system_or_wrapper(root),
-    }
-}
-
-fn resolve_build_system(root: &Path, named: Option<BuildSystemOverride>) -> BuildSystem {
-    named
-        .map(|bs| match bs {
-            BuildSystemOverride::Gradle => BuildSystem::Gradle,
-            BuildSystemOverride::Maven => BuildSystem::Maven,
-            BuildSystemOverride::Bazel => BuildSystem::Bazel,
-        })
-        .unwrap_or_else(|| detect_build_system_or_wrapper(root))
-}
-
-fn detect_build_system_or_wrapper(root: &Path) -> BuildSystem {
-    match detect_build_system(root) {
-        BuildSystem::Unknown => {
-            if has_gradle_wrapper(root) {
-                BuildSystem::Gradle
-            } else if has_maven_wrapper(root) {
-                BuildSystem::Maven
-            } else {
-                BuildSystem::Unknown
-            }
-        }
-        other => other,
-    }
-}
-
-fn build_tool_display(detected: BuildSystem, recorded_build_system: Option<&str>) -> &'static str {
-    match detected {
-        BuildSystem::Gradle => "Gradle",
-        BuildSystem::Maven => "Maven",
-        BuildSystem::Bazel => "Bazel",
-        BuildSystem::Unknown => match recorded_build_system {
-            Some("maven") => "Maven",
-            Some("bazel") => "Bazel",
-            _ => "Gradle",
-        },
-    }
-}
-
-fn detect_build_system(root: &Path) -> BuildSystem {
-    if root.join("build.gradle.kts").exists()
-        || root.join("build.gradle").exists()
-        || root.join("settings.gradle.kts").exists()
-        || root.join("settings.gradle").exists()
-    {
-        BuildSystem::Gradle
-    } else if root.join("pom.xml").exists() {
-        BuildSystem::Maven
-    } else if has_bazel_workspace(root) {
-        BuildSystem::Bazel
-    } else {
-        BuildSystem::Unknown
-    }
-}
-
-pub(super) fn has_bazel_workspace(root: &Path) -> bool {
-    crate::detector::has_bazel_workspace_marker(root)
-}
-
-fn has_gradle_wrapper(root: &Path) -> bool {
-    root.join("gradlew").exists() || root.join("gradlew.bat").exists()
-}
-
-fn has_maven_wrapper(root: &Path) -> bool {
-    root.join("mvnw").exists() || root.join("mvnw.cmd").exists()
 }

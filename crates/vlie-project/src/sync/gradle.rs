@@ -11,6 +11,7 @@ use rustc_hash::FxHashSet;
 use vlie_common::jdk_feature_version;
 
 mod generation;
+mod report;
 mod retry;
 
 pub(crate) use generation::remove_raw_files;
@@ -19,8 +20,10 @@ use generation::{
     save_outcome,
 };
 
+use super::DownloadFailure;
 use super::Extracted;
-use super::config::{FailedBuild, ProjectConfig};
+use super::config::ProjectConfig;
+use super::environment::SyncEnvironment;
 use super::model_file::ModelError;
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::refinement::ExtractionScope;
@@ -50,7 +53,7 @@ const INTERRUPTED: &str = "an earlier sync was interrupted after Gradle wrote th
 /// that ran past [`SyncOptions::timeout`], or one that wrote no model.
 #[cfg(test)]
 fn sync_gradle(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncError> {
-    sync_gradle_on(root, options, &Jvms::of_host())
+    sync_gradle_on(root, options, &Jvms::of_host(options.sync_environment()))
 }
 
 /// The JVMs a Gradle sync can run Gradle on.
@@ -64,10 +67,14 @@ struct Jvms {
 
 impl Jvms {
     /// The JVMs of the host the sync runs on.
-    fn of_host() -> Self {
+    fn of_host(environment: &SyncEnvironment) -> Self {
         Self {
-            default: std::env::var("JAVA_HOME").ok().unwrap_or_default(),
-            installed: discover_java_installations(),
+            default: environment
+                .var("JAVA_HOME")
+                .and_then(|home| home.to_str())
+                .unwrap_or_default()
+                .to_owned(),
+            installed: discover_java_installations(environment),
         }
     }
 }
@@ -99,7 +106,12 @@ pub(super) fn extract(
     options: &SyncOptions,
     scope: ExtractionScope,
 ) -> Result<Extracted, SyncError> {
-    extract_on(root, options, &Jvms::of_host(), scope)
+    extract_on(
+        root,
+        options,
+        &Jvms::of_host(options.sync_environment()),
+        scope,
+    )
 }
 
 pub(super) fn raw_output_path(root: &Path) -> PathBuf {
@@ -126,7 +138,7 @@ fn extract_on(
     {
         return result;
     }
-    let installed = retry::discover_gradle_installations();
+    let installed = retry::discover_gradle_installations(options.sync_environment());
     if let Some(selected) = retry::newest_gradle_8(&installed)
         && !retry::same_binary(&gradle, &selected.binary)
     {
@@ -178,38 +190,48 @@ fn extract_model(
     // contributed, so the root build's entry in `failed_builds` says so and
     // the model is never reported as complete (REQ-8698). Both go through
     // the same post-processing as a model from a clean run.
-    let (mut raw, failure, generation_outcome) = match recover_interrupted(&output_path, options)? {
-        Some((recovered, outcome)) => {
-            tracing::warn!(
-                root = %root.display(),
-                modules = recovered.modules.len(),
-                "recovered the model an interrupted sync left, recorded as incomplete; run \
-                 `vlie sync --resync` to rebuild it"
-            );
-            (recovered, Some(INTERRUPTED.to_string()), outcome)
-        }
-        None => {
-            let ctx = ModelRunContext {
-                gradle,
-                script,
-                root,
-                output_path: &output_path,
-                jvms,
-                options,
-                scope,
-            };
-            let run = run_model(&ctx, java_home)?;
-            (run.raw, run.failure, run.generation_outcome)
-        }
-    };
+    let (mut raw, failure, downloads, generation_outcome) =
+        match recover_interrupted(&output_path, options)? {
+            Some((recovered, outcome)) => {
+                tracing::warn!(
+                    root = %root.display(),
+                    modules = recovered.modules.len(),
+                    "recovered the model an interrupted sync left, recorded as incomplete; run \
+                     `vlie sync --resync` to rebuild it"
+                );
+                (
+                    recovered,
+                    Some(INTERRUPTED.to_string()),
+                    Vec::new(),
+                    outcome,
+                )
+            }
+            None => {
+                let ctx = ModelRunContext {
+                    gradle,
+                    script,
+                    root,
+                    output_path: &output_path,
+                    jvms,
+                    options,
+                    scope,
+                };
+                let run = run_model(&ctx, java_home);
+                // Also of a run that ends the sync, whose file stays.
+                report::sanitize_raw_model(&output_path, options)?;
+                let run = run?;
+                (run.raw, run.failure, run.downloads, run.generation_outcome)
+            }
+        };
     apply_generation_outcome(&mut raw, &generation_outcome);
     sync_and_merge_buildsrc(root, gradle, script, java_home, options, &mut raw)?;
     drop_kotlin_dsl_roots(&mut raw);
     drop_javac_operands(&mut raw);
     pin_legacy_source_platform(&mut raw, java_home, &jvms.installed);
     if let Some(error) = failure {
-        record_root_failure(&mut raw, error);
+        report::record_root_failure(&mut raw, error);
     }
+    report::record_downloads(&mut raw, downloads);
     // The raw output is removed only once the model is written, which is
     // what makes its presence mean "an earlier sync didn't finish", which
     // `recover_interrupted` relies on.
@@ -217,31 +239,6 @@ fn extract_model(
         config: raw,
         raw_output: Some(output_path),
     })
-}
-
-/// Records why the root build did not finish in `raw`'s entry for it. The
-/// init script's own entry, which names what lenient resolution left out,
-/// is the same build's, so both causes share one entry: the exit or
-/// interruption first, then the unresolved dependencies.
-fn record_root_failure(raw: &mut ProjectConfig, error: String) {
-    match raw
-        .failed_builds
-        .iter_mut()
-        .find(|failed| failed.path == ".")
-    {
-        Some(root) => {
-            root.error = format!("{error}\n{}", root.error);
-            root.unresolved_only = false;
-        }
-        None => raw.failed_builds.insert(
-            0,
-            FailedBuild {
-                path: ".".into(),
-                error,
-                unresolved_only: false,
-            },
-        ),
-    }
 }
 
 /// The model an interrupted earlier run left at `output_path`, which the
@@ -271,6 +268,7 @@ fn recover_interrupted(
         remove()?;
         return Ok(None);
     }
+    report::sanitize_raw_model(output_path, options)?;
     let file = match std::fs::File::open(output_path) {
         Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -304,6 +302,8 @@ struct ModelRun {
     /// The first relevant lines Gradle reported, when it failed after
     /// writing the model.
     failure: Option<String>,
+    /// The downloads the run couldn't make.
+    downloads: Vec<DownloadFailure>,
     /// Source-generation failures or skipped native codegen plugins attributed
     /// during `vlieGenerate`.
     generation_outcome: GenerationOutcome,
@@ -517,6 +517,7 @@ fn run_model(
     // doesn't parse, the exit code is the only evidence there is and the
     // failure stands. A model that parses and breaks a rule is the failure,
     // whatever the exit code, so the sync names the rule and module (REQ-1127).
+    report::sanitize_raw_model(output_path, options)?;
     let parsed = std::fs::File::open(output_path)
         .ok()
         .map(|file| super::model_file::read_model_with_scope(std::io::BufReader::new(file), scope));
@@ -532,8 +533,7 @@ fn run_model(
             if output.status.success() {
                 return Err(SyncError::ParseError(parse_error.to_string()));
             }
-            return Err(tool::network_failure(&output, options.offline)
-                .unwrap_or_else(|| SyncError::GradleFailed(model_error_lines(&output))));
+            return Err(report::no_model(&output, root, options));
         }
         None => {
             if output.status.success() {
@@ -541,8 +541,7 @@ fn run_model(
                     "Gradle did not produce sync output".into(),
                 ));
             }
-            return Err(tool::network_failure(&output, options.offline)
-                .unwrap_or_else(|| SyncError::GradleFailed(model_error_lines(&output))));
+            return Err(report::no_model(&output, root, options));
         }
     };
     let failure = (!output.status.success()).then(|| {
@@ -553,15 +552,9 @@ fn run_model(
             root = %root.display(),
             "Gradle exited with a failure but produced a model; using it, recorded as incomplete"
         );
-        if let Some(network) = tool::network_failure(&output, options.offline) {
-            tracing::warn!(
-                root = %root.display(),
-                error = %network,
-                "the build needed the network"
-            );
-        }
         tool::error_lines(BuildTool::Gradle, &output)
     });
+    let downloads = report::downloads(&output, root, options);
 
     for warning in build_warnings(&String::from_utf8_lossy(&output.stderr)) {
         options.report_warn(&format!("Warning: {warning}"));
@@ -570,20 +563,9 @@ fn run_model(
     Ok(ModelRun {
         raw,
         failure,
+        downloads,
         generation_outcome: gen_state.outcome,
     })
-}
-
-fn model_error_lines(output: &std::process::Output) -> String {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    if let Some(start) = stderr.find("Dependency verification failed") {
-        return stderr[start..]
-            .lines()
-            .take(20)
-            .collect::<Vec<_>>()
-            .join("\n");
-    }
-    tool::error_lines(BuildTool::Gradle, output)
 }
 
 /// The options every model run passes Gradle `release`, a release the
@@ -821,6 +803,7 @@ fn sync_and_merge_buildsrc(
         Err(e) if e.ends_sync() => return Err(e),
         Err(_) => return Ok(()),
     }
+    report::sanitize_raw_model(&output_path, options)?;
     let Ok(file) = std::fs::File::open(&output_path) else {
         if options.verbose {
             options.report_warn("buildSrc produced no model; leaving its classpath unresolved");
@@ -1031,7 +1014,7 @@ fn invoke_gradle(
     {
         kit.apply(&mut cmd);
     }
-    if let Some(home) = super::process::fallback_gradle_user_home() {
+    if let Some(home) = super::process::fallback_gradle_user_home(options.sync_environment()) {
         cmd.env("GRADLE_USER_HOME", home);
     }
     // Parallel fixtures must not contend for the user's Gradle journal or
@@ -1177,19 +1160,19 @@ fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
 }
 
 /// Every distinct local JDK home available to Gradle's retry and toolchains.
-fn discover_java_installations() -> Vec<PathBuf> {
+/// The home directory and the variables are the sync environment's.
+fn discover_java_installations(environment: &SyncEnvironment) -> Vec<PathBuf> {
     use vlie_common::jdk;
 
     let mut roots = jdk::system_install_roots(&jdk::unix_install_roots(), &jdk::program_files());
-    roots.extend(managed_java_roots(dirs::home_dir().as_deref(), |name| {
-        std::env::var_os(name)
+    roots.extend(managed_java_roots(environment.home().as_deref(), |name| {
+        environment.var(name).map(std::ffi::OsString::from)
     }));
-    let explicit = std::env::var_os("JAVA_HOME")
+    let explicit = environment
+        .var("JAVA_HOME")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
-    let on_path = std::env::var_os("PATH")
-        .as_deref()
-        .and_then(jdk::java_home_on_path);
+    let on_path = environment.var("PATH").and_then(jdk::java_home_on_path);
     discover_java_installations_under(&roots, explicit.into_iter().chain(on_path))
 }
 
@@ -1277,7 +1260,12 @@ fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError>
             }
         }
     }
-    tool::find_system_tool(crate::BuildSystem::Gradle).ok_or(SyncError::NoGradle)
+    tool::find_system_tool(
+        crate::BuildSystem::Gradle,
+        options.sync_environment(),
+        &root,
+    )
+    .ok_or(SyncError::NoGradle)
 }
 
 /// The Gradle wrapper in `dir`, if it has one, made executable where it
@@ -3981,7 +3969,8 @@ mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json
                 .join(".sdkman/candidates/java/25.0.2-tem")
                 .canonicalize()
                 .unwrap();
-            let found = discover_java_installations();
+            let found =
+                discover_java_installations(&super::super::environment::SyncEnvironment::of_process());
             assert!(
                 found.contains(&jdk),
                 "SDKMAN JDK {jdk:?} missing from {found:?}"
@@ -4017,6 +4006,25 @@ mkdir -p .vlie && printf '%s' '{model}' > .vlie/sync-output.json
 
     /// System and managed installations supply the same retry candidates on
     /// every host, including bundle layouts and Windows launchers.
+    #[test]
+    fn discover_java_installations_follows_the_sync_environment() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let jdk = tmp.path().join("sdkman/candidates/java/25.0.2-tem");
+        write_discovery_jdk(&jdk, "25.0.2", JAVA);
+        let environment: super::super::environment::SyncEnvironment = [
+            ("HOME", tmp.path().to_path_buf()),
+            ("SDKMAN_DIR", tmp.path().join("sdkman")),
+        ]
+        .into_iter()
+        .collect();
+
+        let found = discover_java_installations(&environment);
+        assert!(
+            found.contains(&jdk.canonicalize().unwrap()),
+            "SDKMAN JDK {jdk:?} missing from {found:?}"
+        );
+    }
+
     #[test]
     fn discover_java_installations_covers_host_layouts_in_version_order() {
         let tmp = tempfile::TempDir::new().unwrap();
