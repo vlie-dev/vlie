@@ -122,11 +122,11 @@ and nullable-declaration fixes (REQ-7709).
   arguments builtin declarations cannot compare; (2) in
   `walk/kotlin_call/diagnostics.rs::diagnose_kt_nullability_arg_errors`
   (reached from direct-receiver calls, constructor calls, and
-  scope-resolved calls when no candidate applies and a single mapped
-  candidate rejects an argument), a `Nullable` argument flows into a
-  `NotNull` effective formal parameter (including explicit-witness
-  generic calls and strict `@NullMarked` Java declarations) whose
-  non-null forms are assignable. (REQ-6151)
+  scope-resolved Java calls when no candidate applies and a single
+  mapped candidate rejects an argument), a `Nullable` argument flows
+  into a `NotNull` effective formal parameter (including
+  explicit-witness generic calls and strict `@NullMarked` Java
+  declarations) whose non-null forms are assignable. (REQ-6151)
 - **Message:**
   `"Null cannot be a value of the non-null type '{1}'. Declare the type as nullable ('{1}?'), or handle null with '?:' or '!!'."`
 - **Compiler reference:**
@@ -138,10 +138,10 @@ and nullable-declaration fixes (REQ-7709).
 - **Trigger:** At a `val`/local initializer (`let_binding_type`), an
   explicit `return null`, a `= null` expression body, or a Kotlin call
   argument (`diagnose_kt_nullability_arg_errors`, covering
-  direct-receiver, constructor, scope-resolved, and explicit-witness
-  generic calls with a single mapped candidate), the expected or
-  effective formal parameter type resolves to `NotNull` and the
-  expression is a `null` literal, checked independently of
+  direct-receiver, constructor, scope-resolved Java, and
+  explicit-witness generic calls with a single mapped candidate), the
+  expected or effective formal parameter type resolves to `NotNull` and
+  the expression is a `null` literal, checked independently of
   `is_assignable` because `Nothing?` is bottom and gated by
   configuration (`ctx.check_enabled`). A declared type or unsubstituted
   type parameter that does not resolve to a concrete `NotNull` type is

@@ -196,10 +196,13 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
         )
     });
     if let Some(first) = mapped.next() {
-        // When a sole mapped candidate fails strictly due to a null literal
-        // or nullable argument passed to a non-null formal parameter, report
-        // `K12002` / `K12001` directly instead of a generic `K11003`.
+        // When a sole mapped Java candidate fails strictly due to a null
+        // literal or nullable argument passed to a non-null formal parameter
+        // (such as `@NullMarked` or `@NonNull`), report `K12002` / `K12001`
+        // directly instead of a generic `K11003`. Kotlin scope-resolved
+        // functions keep reporting `K11003` at call sites.
         if mapped.next().is_none()
+            && candidate_is_java(ctx, &first.signature.name)
             && diagnose_kt_nullability_arg_errors(ctx, selection, args, arg_tys)
         {
             return true;

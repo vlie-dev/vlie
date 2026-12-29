@@ -235,8 +235,15 @@ impl<'db> super::SubtypeChecker<'db> {
             }
             lub
         };
-        if has_nullable_bottom && lub.nullability(db) != Nullability::Nullable {
-            make_nullable_canonical(db, self.view, lub)
+        // Preserve an untyped `IntegerLiteral` so the constraint solver's
+        // `KotlinPolicy::approximate` can settle it against upper bounds (e.g.
+        // `val x: Long? = pick(1, null)`) before applying lower-bound
+        // nullability.
+        if has_nullable_bottom
+            && lub.nullability(db) != Nullability::Nullable
+            && !matches!(lub.kind(db), TypeKind::IntegerLiteral(_))
+        {
+            Type::new(db, lub.kind(db).clone(), Nullability::Nullable)
         } else {
             lub
         }

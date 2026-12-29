@@ -3981,7 +3981,9 @@ pub(super) fn lub_infer<'db>(
                 if let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &b) {
                     return InferTy::Resolved(boxed);
                 }
-            } else if let Some(tb) = super::integer_literal::operand_type(ctx, &b) {
+            } else if let Some(tb) = super::integer_literal::operand_type(ctx, &b)
+                && !matches!(tb.kind(ctx.db), TypeKind::Error)
+            {
                 let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
                 return InferTy::Resolved(checker.common_supertype(*ta, tb));
             }
@@ -3992,7 +3994,9 @@ pub(super) fn lub_infer<'db>(
                 if let Some(boxed) = box_for_java_reference_lub(ctx.db, ctx.view, &a) {
                     return InferTy::Resolved(boxed);
                 }
-            } else if let Some(ta) = super::integer_literal::operand_type(ctx, &a) {
+            } else if let Some(ta) = super::integer_literal::operand_type(ctx, &a)
+                && !matches!(ta.kind(ctx.db), TypeKind::Error)
+            {
                 let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
                 return InferTy::Resolved(checker.common_supertype(ta, *tb));
             }
@@ -4019,6 +4023,13 @@ pub(super) fn lub_infer<'db>(
             .zip(super::integer_literal::operand_type(ctx, &b))
     };
     if let Some((ta, tb)) = resolved_pair {
+        // An unresolved branch makes the joined expression's type `Error`
+        // symmetrically so overload selection and downstream checks do not
+        // invent a concrete type from the surviving branch alone.
+        if matches!(ta.kind(ctx.db), TypeKind::Error) || matches!(tb.kind(ctx.db), TypeKind::Error)
+        {
+            return InferTy::Resolved(Type::new_error(ctx.db));
+        }
         // Unannotated lambda literals among a Kotlin expression's branches carry
         // unresolved (`Error`) parameter/return types until an expected type
         // gives them shape; resolved function values join via `common_supertype`.

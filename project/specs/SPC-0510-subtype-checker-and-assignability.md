@@ -594,8 +594,12 @@ recursion bounding keeping probe-set latency regression below 10%):
   supertypes, merges each parameterization via
   `merge_parameterizations`, and returns either a single type or a
   deterministically sorted `TypeKind::Intersection` (class before
-  interfaces, sorted by FQN). Class kinds come from the active
-  `ClassViewKey` via `vlie_def::type_decl_in`.
+  interfaces, sorted by FQN). Nullable bottom operands (`Nothing?` /
+  `null`) mark the result `Nullable` except when the LUB remains an
+  untyped `IntegerLiteral`, so the constraint solver can approximate the
+  literal against upper bounds before applying lower-bound nullability.
+  Class kinds come from the active `ClassViewKey` via
+  `vlie_def::type_decl_in`.
 - **A common supertype among the operands**: An operand that every other
   one is a subtype of is the LUB (`supertype_of_all`). The check is
   `strict` with all type variables treated as distinct rigid variables
