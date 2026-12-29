@@ -364,15 +364,17 @@ with a run on the next.
 
 - class: functional
 - status: approved
-- revised: 2026-11-02
+- revised: 2026-12-29
 - verification: evaluation
 
 Before differential fuzzing becomes a standing way to find defects, a
 pilot with a fixed budget MUST record the defects it found and the hours
 it took.
 
-No yield figure exists for fuzzing a Java or Kotlin compiler, so ranking
-it against the other sources needs one.
+A timed Java pilot against `javac` 25.0.5 established a Java yield
+figure within a 16-hour budget, while Kotlin differential fuzzing has no
+measured yield figure yet; ranking differential fuzzing against other
+defect sources requires measured pilot data before standing adoption.
 
 ## REQ-9714
 

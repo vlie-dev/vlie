@@ -70,7 +70,12 @@ diagnostic codes, and severity levels.
 
 It does not own gold fixtures or `cargo xtask verdict` (`SPC-0790`),
 parser conformance corpora (`SPC-0800`), or the `check-corpus` baseline
-gate (`SPC-0820`).
+gate (`SPC-0820`). Standing differential testing over generated or
+mutated programs is not part of the oracle or its CI workflows
+(`REQ-9712`): the standing compiler-parity sources are
+`--javac-examples`, `--kotlin-testdata`, `--project`, and `check-corpus`
+(`SPC-0820`), while differential campaigns over mutated fixtures run on
+demand locally.
 
 ## Boundary
 
@@ -187,9 +192,7 @@ compare diagnostics through `oracle::report::compare`
   paired entries affect line pairing only, never file acceptance. In
   `--project` mode, `relatedInformation` file paths are normalized to
   absolute project paths alongside primary diagnostic paths before
-  calling `report::compare`. If Vlie emits location steps as standalone
-  primary diagnostics, related-location expansion in `report::compare`
-  becomes unnecessary.
+  calling `report::compare`.
 - **Runtime `KeyMap` (`REQ-9429`, `REQ-9724`, `SPC-0230`).** Strictly
   derived at runtime from `vlie_common::DiagnosticKind::ALL` with no
   hand-maintained key-map file so it cannot drift from descriptors:
@@ -406,18 +409,16 @@ keeps compiler diagnostics cleanly separated from build output:
   `file:line:col: key` when the raw formatter returns `null`.
   `oracle::parse::parse_javac_line` splits on `": compiler."` and parses
   `(line, column)` from the right (`rsplitn(3, ':')`) so full paths
-  containing `:` (such as Windows drive letters) remain intact.
-  `FullPathJavac.java` can be removed if `javac` adds a native option
-  that prints raw diagnostics with full file paths. Full output is saved
-  under `javac/<run>.log`. Any run exiting outside `0`/`1` (`CMDERR`,
-  `SYSERR`, `ABNORMAL`) is recorded in `failed_runs` (extracting plain
-  `error:` and `- compiler.err.` lines, falling back to exit code or
-  signal, and printing the `failed` run count in the console summary),
-  because those exits print plain `error:` text even under
-  `-XDrawDiagnostics` and compile nothing — which would otherwise read
-  as zero compiler diagnostics and turn every Vlie finding into a false
-  Vlie-only line; exit code `4` (`ABNORMAL`) re-runs with `-XDdev` to
-  capture the compiler exception trace.
+  containing `:` (such as Windows drive letters) remain intact. Full
+  output is saved under `javac/<run>.log`. Any run exiting outside
+  `0`/`1` (`CMDERR`, `SYSERR`, `ABNORMAL`) is recorded in `failed_runs`
+  (extracting plain `error:` and `- compiler.err.` lines, falling back
+  to exit code or signal, and printing the `failed` run count in the
+  console summary), because those exits print plain `error:` text even
+  under `-XDrawDiagnostics` and compile nothing — which would otherwise
+  read as zero compiler diagnostics and turn every Vlie finding into a
+  false Vlie-only line; exit code `4` (`ABNORMAL`) re-runs with `-XDdev`
+  to capture the compiler exception trace.
 - **Lombok and captured processor diagnostics (`REQ-7069`).** Runs
   default to `-proc:none`. When a compilation's `-processorpath`
   contains an archive declaring
@@ -438,9 +439,7 @@ keeps compiler diagnostics cleanly separated from build output:
   `ERROR`/`WARNING`/`MANDATORY_WARNING` diagnostics into the compiler
   side so they pair with Vlie's replayed processor diagnostics. A Lombok
   release that renames its processor class requires updating the
-  constant, and once bundled Lombok support (`SPC-0331`) closes
-  Lombok-generated-member gaps, `lombok_vlie_only_lines` reaches zero
-  and can be retired.
+  constant.
 - **Compilation-level diagnostics, `-Werror`, and failed builds
   (`REQ-7066`, `REQ-7067`, `REQ-7071`).** Unattributed javac diagnostics
   from a run that compiled become line-0 diagnostics on `<module <id>>`
