@@ -1439,10 +1439,7 @@ impl<'db> CallDiagnosis<'db> {
 
 /// Whether an argument is missing from the source. The parser reports it, and
 /// neither the list's count nor its types say which method was meant.
-pub(super) fn has_missing_argument<'db>(
-    ctx: &InferenceContext<'db>,
-    args: &[ExprId<'db>],
-) -> bool {
+pub(super) fn has_missing_argument<'db>(ctx: &InferenceContext<'db>, args: &[ExprId<'db>]) -> bool {
     args.iter()
         .any(|&arg| matches!(ctx.bwsm.body.exprs[arg], vlie_hir::Expr::Missing))
 }

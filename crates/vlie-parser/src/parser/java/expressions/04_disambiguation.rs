@@ -522,9 +522,9 @@ pub(crate) fn is_cast_continuation(p: &mut Parser) -> bool {
     // `(Object) long[].class`, which byte-buddy writes all three of, or an
     // array constructor reference's, `(IntFunction<int[]>) int[]::new`.
     //
-    // The shape is what qualifies, not the keyword: a bare `(Object) int` is
-    // still not a cast, and accepting the keyword alone would swallow that
-    // real syntax error. This is the same predicate the primary-expression
+    // The shape is what qualifies this lookahead, not the keyword. A bare
+    // `(Object) int` still becomes a cast, through `analyze_parens`, and the
+    // cast's operand reports the syntax error. This is the same predicate the primary-expression
     // parser uses to decide the very same question, so the two cannot drift.
     if (is_primitive_type_kw(p.current()) || p.at(SyntaxKind::VOID_KW))
         && primitive_starts_type_operand(p)

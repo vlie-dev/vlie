@@ -344,7 +344,7 @@ diagnostics! {
     JExpectedType = "J01007" => javac["expected", "illegal.start.of.expr", "illegal.start.of.type"], "A type name is required here (e.g. a class or interface name). Provide a valid type.";
     JExpectedExpr = "J01008" => javac["illegal.start.of.expr", "premature.eof"], "An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.";
     JExpectedColon = "J01009" => javac["expected"], "A colon ':' is required here (e.g. in a ternary expression or enhanced-for loop). Add ':'.";
-    JExpectedArrow = "J01010" => javac["expected2", "not.stmt"], "An arrow '->' is required here (e.g. in a lambda or switch rule). Add '->'.";
+    JExpectedArrow = "J01010" => javac["expected", "expected2", "not.stmt"], "An arrow '->' is required here (e.g. in a lambda or switch rule). Add '->'.";
     JExpectedExtendsImplements = "J01011" => javac["illegal.start.of.type"], "The keyword 'extends' or 'implements' is required here after the class/interface name. Add the appropriate keyword and a type.";
     JExpectedIn = "J01012" => javac["expected"], "A colon ':' is required between the variable and the iterable in a for-each loop. Add ':'.";
     JExpectedDot = "J01015" => javac["expected"], "A dot '.' is required here to continue a qualified name or member access. Add '.'.";

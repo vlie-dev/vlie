@@ -91,9 +91,14 @@ pub(crate) fn parse_annotation(p: &mut Parser) {
 pub(crate) fn parse_annotation_elements(p: &mut Parser) {
     // A single value (`@Foo(42)`) or key-value pairs (`@Foo(a = 1, b = 2)`);
     // a list that mixes them is read for error tolerance.
-    parse_annotation_field(p);
+    let list = if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
+        ElementList::Named
+    } else {
+        ElementList::Value
+    };
+    parse_annotation_field(p, list);
     while p.eat(SyntaxKind::COMMA) {
-        parse_annotation_field(p);
+        parse_annotation_field(p, list);
     }
     // Recovery: unexpected tokens before ) that aren't commas (J01035)
     // javac reports the `)` it expected at the end of the value.
@@ -104,14 +109,33 @@ pub(crate) fn parse_annotation_elements(p: &mut Parser) {
     }
 }
 
+/// How an annotation's argument list starts.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum ElementList {
+    /// With `name =`.
+    Named,
+    /// With a value.
+    Value,
+}
+
+/// Whether a second value follows the current token, which in a named list
+/// only a missing `=` explains. A token that may instead continue the value,
+/// as `.`, `(` or an operator, doesn't count.
+fn value_follows(p: &Parser) -> bool {
+    let next = p.nth(1);
+    matches!(next, SyntaxKind::L_BRACE | SyntaxKind::AT)
+        || (expressions::is_expr_start(next)
+            && !expressions::is_infix_op(next)
+            && next != SyntaxKind::L_PAREN)
+}
+
 /// Parse one `name = value` pair or value of an annotation's argument list.
-fn parse_annotation_field(p: &mut Parser) {
-    if p.at(SyntaxKind::IDENT) && p.nth(1) == SyntaxKind::EQ {
-        parse_annotation_elem(p);
-    } else if p.at(SyntaxKind::AT)
-        || p.at(SyntaxKind::L_BRACE)
-        || is_annotation_value_start(p)
+fn parse_annotation_field(p: &mut Parser, list: ElementList) {
+    if p.at(SyntaxKind::IDENT)
+        && (p.nth(1) == SyntaxKind::EQ || (list == ElementList::Named && value_follows(p)))
     {
+        parse_annotation_elem(p);
+    } else if p.at(SyntaxKind::AT) || p.at(SyntaxKind::L_BRACE) || is_annotation_value_start(p) {
         let m = p.start();
         parse_annotation_value(p);
         m.complete(p, SyntaxKind::ANNOTATION_ELEM);

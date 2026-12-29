@@ -111,7 +111,7 @@ that cannot start a type, the parser MUST report J01007 ExpectedType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/01-syntax/ArrayCreationDimensionAndInitializer_syntax_error_in_initializer.java,
@@ -144,14 +144,15 @@ other than `:`, the parser MUST report J01009 ExpectedColon.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedArrow.java,
   tests/diagnostics/java/01-syntax/ExpectedArrow_empty_parentheses.java,
   tests/diagnostics/java/01-syntax/ExpectedArrow_003.java]
 
 When a `case` value list in a switch label is followed by neither `->`
-nor `:`, the parser MUST report J01010 ExpectedArrow.
+nor `:`, or `()` in expression position has no `->` after it, the parser
+MUST report J01010 ExpectedArrow.
 
 ## REQ-4111
 
@@ -308,7 +309,8 @@ cannot begin an annotation, the parser MUST report J01024 ExpectedAt.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ExpectedEq.java]
+- tests: [tests/diagnostics/java/01-syntax/ExpectedEq_string_value.java,
+  tests/diagnostics/java/01-syntax/ExpectedEq.java]
 
 When a declarator or for-init clause that requires `=` before its
 initializer holds a different token, the parser MUST report J01025
