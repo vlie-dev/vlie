@@ -1,0 +1,8 @@
+## Source
+fun f() {
+    val v = object {}
+}
+
+## Inference: f
+  21..31      " object {}"          NewAnonymous        <empty>
+  7..33       " {"                  Block               Unit

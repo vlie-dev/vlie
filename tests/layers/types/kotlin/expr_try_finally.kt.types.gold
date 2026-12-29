@@ -1,0 +1,12 @@
+## Source
+fun f() {
+    val v = try { a } finally { b }
+}
+
+## Inference: f
+  27..29      " a"                  Path                <error>
+  25..31      " { a }"              Block               <error>
+  41..43      " b"                  Path                <error>
+  39..45      " { b }"              Block               <error>
+  21..45      " try { a } finally { b }"  Try                 <error>
+  7..47       " {"                  Block               Unit

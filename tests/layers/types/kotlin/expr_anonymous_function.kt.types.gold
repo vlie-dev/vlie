@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    val v = fun(x: Int): Int { return x }
+}
+
+## Inference: f
+  47..49      " x"                  Path                Int
+  40..49      " return x"           Return              Nothing
+  38..51      " { return x }"       Block               Nothing
+  21..51      " fun(x: Int): Int { return x }"  Lambda              (Int) -> Int
+  7..53       " {"                  Block               Unit

@@ -1,0 +1,18 @@
+## Source
+fun f() {
+    val v = fun f() {
+    if (x != null) @Ann() { Unit }
+}
+}
+
+## Inference: f
+  40..41      "x"                   Path                <error>
+  44..49      " null"               Literal             Nothing?
+  40..49      "x != null"           BinaryOp            Boolean
+  59..64      " Unit"               Path                Unit
+  57..66      " { Unit }"           Block               Unit
+  50..66      " @Ann() { Unit }"    Annotated           Unit
+  31..66      ""                    If                  Unit
+  29..68      " {"                  Block               Unit
+  21..68      " fun f() {"          Lambda              () -> Unit
+  7..70       " {"                  Block               Unit

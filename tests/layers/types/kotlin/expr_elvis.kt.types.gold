@@ -1,0 +1,10 @@
+## Source
+fun f() {
+    val v = a ?: b
+}
+
+## Inference: f
+  21..23      " a"                  Path                <error>
+  26..28      " b"                  Path                <error>
+  21..28      " a ?: b"             Elvis               <error>
+  7..30       " {"                  Block               Unit

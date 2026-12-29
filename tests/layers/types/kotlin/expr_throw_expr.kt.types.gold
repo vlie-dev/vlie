@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val v = throw Exception()
+}
+
+## Inference: f
+  27..39      " Exception()"        Call                Exception
+  21..39      " throw Exception()"  Throw               Nothing
+  7..41       " {"                  Block               Unit

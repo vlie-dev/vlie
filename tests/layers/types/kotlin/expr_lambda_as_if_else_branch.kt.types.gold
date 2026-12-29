@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    val v = if (flag) null else { s -> s + s }
+}
+
+## Inference: f
+  26..30      "flag"                Path                <error>
+  31..36      " null"               Literal             Nothing?
+  41..56      " { s -> s + s }"     Lambda              <error>
+  21..56      " if (flag) null else { s -> s + s }"  If                  <error>
+  7..58       " {"                  Block               Unit

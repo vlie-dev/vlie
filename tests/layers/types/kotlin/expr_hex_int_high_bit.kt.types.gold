@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    val v = val a = 0x80000000
+val b = 0xFFFFFFFF
+}
+
+## Inference: f
+  21..21      ""                    Missing             <error>
+  29..40      " 0x80000000"         Literal             Long
+  48..59      " 0xFFFFFFFF"         Literal             Long
+  7..61       " {"                  Block               Unit

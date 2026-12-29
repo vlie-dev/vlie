@@ -1,0 +1,40 @@
+## Source
+fun f() {
+    val v = if (true) ;
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_IF_EXPR
+          WHITESPACE " "
+          KT_IF_KW "if"
+          WHITESPACE " "
+          L_PAREN "("
+          KT_LITERAL_EXPR
+            KT_TRUE_KW "true"
+          R_PAREN ")"
+      WHITESPACE " "
+      SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

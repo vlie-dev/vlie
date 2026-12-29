@@ -1,0 +1,10 @@
+## Source
+fun f() {
+    val v = { 42 }
+}
+
+## Inference: f
+  23..26      " 42"                 Literal             Int
+  23..26      " 42"                 Block               Int
+  21..28      " { 42 }"             Lambda              () -> Int
+  7..30       " {"                  Block               Unit

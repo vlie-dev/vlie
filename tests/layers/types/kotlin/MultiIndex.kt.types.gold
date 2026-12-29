@@ -1,0 +1,13 @@
+## Source
+fun cell(grid: Map<Pair<Int, Int>, String>, r: Int, c: Int): String? {
+    return grid[r to c]
+}
+
+## Inference: cell
+  81..86      " grid"               Path                Map<Pair<Int, Int>, String>
+  87..88      "r"                   Path                Int
+  91..93      " c"                  Path                Int
+  87..93      "r to c"              Call                Pair<Int, Int>
+  81..94      " grid[r to c]"       Index               String?
+  70..94      ""                    Return              Nothing
+  68..96      " {"                  Block               Nothing

@@ -1,0 +1,39 @@
+## Source
+fun f() {
+    val v = { x, y -> x + y }
+}
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 23..25, kind: KT_LAMBDA_PARAM })
+    Idx::<Binding<'_>>(1) = "y" @Some(CstPtr { range: 26..28, kind: KT_LAMBDA_PARAM })
+    Idx::<Binding<'_>>(2) = "v" @Some(CstPtr { range: 9..39, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 23..25, kind: KT_LAMBDA_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 26..28, kind: KT_LAMBDA_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 9..39, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(2), init: Some(Idx::<Expr<'_>>(4)), mut: false) @Some(CstPtr { range: 9..39, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["x"] }) @Some(CstPtr { range: 31..33, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["y"] }) @Some(CstPtr { range: 35..37, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::BinaryOp(Idx::<Expr<'_>>(0), Add, Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 31..37, kind: KT_BINARY_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Block(stmts: [], tail: Some(Idx::<Expr<'_>>(2)), ) @Some(CstPtr { range: 31..37, kind: KT_BLOCK })
+    Idx::<Expr<'_>>(4) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)], param_types: [None, None], return_type: None, body: Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 21..39, kind: KT_LAMBDA_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..41, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(5))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(2) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(2)])
+}

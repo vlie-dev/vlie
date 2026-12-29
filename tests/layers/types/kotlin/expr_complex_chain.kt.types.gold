@@ -1,0 +1,20 @@
+## Source
+fun f() {
+    val v = list.filter { it > 0 }.map { it * 2 }
+}
+
+## Inference: f
+  21..26      " list"               Path                <error>
+  35..38      " it"                 Path                <error>
+  40..42      " 0"                  Literal             Int
+  35..42      " it > 0"             BinaryOp            Boolean
+  35..42      " it > 0"             Block               Boolean
+  33..44      " { it > 0 }"         Lambda              () -> Boolean
+  21..44      " list.filter { it > 0 }"  Call                List<<error>>
+  50..53      " it"                 Path                <error>
+  55..57      " 2"                  Literal             Int
+  50..57      " it * 2"             BinaryOp            <error>
+  50..57      " it * 2"             Block               <error>
+  48..59      " { it * 2 }"         Lambda              () -> <error>
+  21..59      " list.filter { it > 0 }.map { it * 2 }"  Call                List<<error>>
+  7..61       " {"                  Block               Unit

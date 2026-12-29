@@ -1,0 +1,13 @@
+## Source
+fun f() {
+    val v = val a = 0.0
+val b = 0.0f
+val c = 0F
+}
+
+## Inference: f
+  21..21      ""                    Missing             <error>
+  29..33      " 0.0"                Literal             Double
+  41..46      " 0.0f"               Literal             Float
+  54..57      " 0F"                 Literal             Float
+  7..59       " {"                  Block               Unit

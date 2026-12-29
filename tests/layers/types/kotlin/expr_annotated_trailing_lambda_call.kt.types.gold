@@ -1,0 +1,11 @@
+## Source
+fun f() {
+    val v = foo @Ann { }
+}
+
+## Inference: f
+  32..32      ""                    Block               Unit
+  30..34      " { }"                Lambda              () -> Unit
+  25..34      " @Ann { }"           Annotated           () -> Unit
+  21..34      " foo @Ann { }"       Call                <error>
+  7..36       " {"                  Block               Unit

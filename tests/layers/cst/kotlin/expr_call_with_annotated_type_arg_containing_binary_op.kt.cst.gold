@@ -1,0 +1,71 @@
+## Source
+fun f() {
+    val v = bar<@Ann("a" + "b") Float>(1.0f)
+}
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "f"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    KT_BLOCK
+      WHITESPACE " "
+      L_BRACE "{"
+      KT_PROPERTY_DECL
+        NEWLINE "\n"
+        WHITESPACE "    "
+        KT_VAL_KW "val"
+        KT_NAME
+          WHITESPACE " "
+          IDENT "v"
+        WHITESPACE " "
+        EQ "="
+        KT_CALL_EXPR
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                WHITESPACE " "
+                IDENT "bar"
+            KT_TYPE_ARG_LIST
+              LT "<"
+              KT_TYPE_PROJECTION
+                KT_ANNOTATION
+                  AT "@"
+                  KT_ANNOTATION_ENTRY
+                    KT_NAME_REF
+                      IDENT "Ann"
+                    KT_VALUE_ARG_LIST
+                      L_PAREN "("
+                      KT_VALUE_ARG
+                        KT_BINARY_EXPR
+                          KT_STRING_TEMPLATE_EXPR
+                            STRING_TEMPLATE_START "\""
+                            STRING_TEMPLATE_PART "a"
+                            STRING_TEMPLATE_END "\""
+                          WHITESPACE " "
+                          PLUS "+"
+                          KT_STRING_TEMPLATE_EXPR
+                            WHITESPACE " "
+                            STRING_TEMPLATE_START "\""
+                            STRING_TEMPLATE_PART "b"
+                            STRING_TEMPLATE_END "\""
+                      R_PAREN ")"
+                KT_USER_TYPE
+                  KT_NAME_REF
+                    WHITESPACE " "
+                    IDENT "Float"
+              GT ">"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_LITERAL_EXPR
+                FLOAT_LITERAL "1.0f"
+            R_PAREN ")"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

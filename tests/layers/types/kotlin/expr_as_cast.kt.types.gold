@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val v = x as String
+}
+
+## Inference: f
+  21..23      " x"                  Path                <error>
+  21..33      " x as String"        Cast                String
+  7..35       " {"                  Block               Unit

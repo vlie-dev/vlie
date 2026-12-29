@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val v = suspend fun() {}
+}
+
+## Inference: f
+  35..38      " {}"                 Block               Unit
+  21..38      " suspend fun() {}"   Lambda              () -> Unit
+  7..40       " {"                  Block               Unit

@@ -1,0 +1,18 @@
+## Source
+fun f() {
+    val v = fun f(i: Int) {
+    @Suppress("x")
+    i += 1
+}
+}
+
+## Inference: f
+  56..62      ""                    Path                Int
+  65..67      " 1"                  Literal             Int
+  56..67      ""                    CompoundAssign      Int
+  <no range>  <?>                   Literal             String
+  52..55      "\"x\""               StringConcat        String
+  37..67      ""                    Annotated           Int
+  35..69      " {"                  Block               Int
+  21..69      " fun f(i: Int) {"    Lambda              (Int) -> Unit
+  7..71       " {"                  Block               Unit

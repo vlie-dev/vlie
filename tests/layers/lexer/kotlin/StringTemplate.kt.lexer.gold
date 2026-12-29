@@ -1,0 +1,32 @@
+## Source
+fun greet(name: String): String {
+    return "Hello, $name!"
+}
+
+## Lexer
+KT_FUN_KW                    3  "fun"
+WHITESPACE                   1  " "
+IDENT                        5  "greet"
+L_PAREN                      1  "("
+IDENT                        4  "name"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+R_PAREN                      1  ")"
+COLON                        1  ":"
+WHITESPACE                   1  " "
+IDENT                        6  "String"
+WHITESPACE                   1  " "
+L_BRACE                      1  "{"
+NEWLINE                      1  "\n"
+WHITESPACE                   4  "    "
+KT_RETURN_KW                 6  "return"
+WHITESPACE                   1  " "
+STRING_TEMPLATE_START        1  """
+STRING_TEMPLATE_PART         7  "Hello, "
+STRING_REF                   5  "$name"
+STRING_TEMPLATE_PART         1  "!"
+STRING_TEMPLATE_END          1  """
+NEWLINE                      1  "\n"
+R_BRACE                      1  "}"
+NEWLINE                      1  "\n"

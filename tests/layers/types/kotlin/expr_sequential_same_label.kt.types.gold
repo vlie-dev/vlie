@@ -1,0 +1,35 @@
+## Source
+fun f() {
+    val v = fun f() {
+    loop@ while (true) { break@loop }
+    loop@ for (x in 1..10) {}
+}
+}
+
+## Inference: f
+  49..53      "true"                Literal             Boolean
+  56..67      " break@loop"         Break               Nothing
+  54..69      " { break@loop }"     Block               Nothing
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   Block               Unit
+  41..69      " while (true) { break@loop }"  Loop                Unit
+  89..91      " 1"                  Literal             Int
+  93..95      "10"                  Literal             Int
+  89..95      " 1..10"              Call                IntRange
+  <no range>  <?>                   Call                IntIterator
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Boolean
+  <no range>  <?>                   Break               Nothing
+  <no range>  <?>                   UnaryOp             Boolean
+  <no range>  <?>                   If                  Unit
+  <no range>  <?>                   LocalRef            IntIterator
+  <no range>  <?>                   Call                Int
+  96..99      " {}"                 Block               Unit
+  <no range>  <?>                   Block               Unit
+  <no range>  <?>                   Loop                Unit
+  79..99      " for (x in 1..10) {}"  Block               Unit
+  29..101     " {"                  Block               Unit
+  21..101     " fun f() {"          Lambda              () -> Unit
+  7..103      " {"                  Block               Unit

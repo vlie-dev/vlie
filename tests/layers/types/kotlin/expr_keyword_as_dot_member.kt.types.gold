@@ -1,0 +1,28 @@
+## Source
+fun f() {
+    val v = package test
+
+fun test() {
+    val s = System.`in`
+    val stream = System.in
+    val x = foo?.`is`
+    val y = bar?.`as`
+}
+}
+
+## Inference: f
+  21..21      ""                    Missing             <error>
+  21..34      " package test"       Missing             <error>
+  60..67      " System"             Path                System
+  60..72      " System.`in`"        FieldAccess         InputStream!
+  89..96      " System"             Path                System
+  89..99      " System.in"          FieldAccess         InputStream!
+  111..115    " foo"                Path                <error>
+  <no range>  <?>                   FieldAccess         <error>
+  111..121    " foo?.`is`"          SafeCall            <error>
+  133..137    " bar"                Path                <error>
+  <no range>  <?>                   FieldAccess         <error>
+  133..143    " bar?.`as`"          SafeCall            <error>
+  46..145     " {"                  Block               Unit
+  34..145     ""                    Lambda              () -> Unit
+  7..147      " {"                  Block               Unit

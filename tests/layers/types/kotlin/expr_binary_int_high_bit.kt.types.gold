@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val v = val a = 0b10000000000000000000000000000000
+}
+
+## Inference: f
+  21..21      ""                    Missing             <error>
+  29..64      " 0b10000000000000000000000000000000"  Literal             Long
+  7..66       " {"                  Block               Unit

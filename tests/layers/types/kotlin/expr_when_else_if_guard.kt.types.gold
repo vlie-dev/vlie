@@ -1,0 +1,17 @@
+## Source
+fun f() {
+    val v = fun f(a: Any, b: Any) = when (a) {
+    else if b is Int -> true
+    else -> false
+}
+}
+
+## Inference: f
+  52..53      "a"                   Path                Any
+  68..70      " b"                  Path                Any
+  68..77      " b is Int"           TypeCheck           Boolean
+  80..85      " true"               Literal             Boolean
+  97..103     " false"              Literal             Boolean
+  45..105     " when (a) {"         Match               Boolean
+  21..105     " fun f(a: Any, b: Any) = when (a) {"  Lambda              (Any, Any) -> Boolean
+  7..107      " {"                  Block               Unit

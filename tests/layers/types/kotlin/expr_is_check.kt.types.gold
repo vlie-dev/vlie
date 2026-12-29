@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val v = x is String
+}
+
+## Inference: f
+  21..23      " x"                  Path                <error>
+  21..33      " x is String"        TypeCheck           Boolean
+  7..35       " {"                  Block               Unit

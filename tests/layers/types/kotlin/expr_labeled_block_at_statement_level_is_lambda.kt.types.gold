@@ -1,0 +1,14 @@
+## Source
+fun f() {
+    val v = fun f() {
+    a@ { return }
+}
+}
+
+## Inference: f
+  40..47      " return"             Return              Nothing
+  40..47      " return"             Block               Nothing
+  38..49      " { return }"         Lambda              () -> Nothing
+  29..51      " {"                  Block               () -> Nothing
+  21..51      " fun f() {"          Lambda              () -> Unit
+  7..53       " {"                  Block               Unit

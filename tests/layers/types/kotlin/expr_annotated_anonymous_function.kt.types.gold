@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val v = @Ann fun() {}
+}
+
+## Inference: f
+  32..35      " {}"                 Block               Unit
+  21..35      " @Ann fun() {}"      Lambda              () -> Unit
+  7..37       " {"                  Block               Unit

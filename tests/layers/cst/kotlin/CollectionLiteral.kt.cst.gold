@@ -1,0 +1,82 @@
+## Source
+// LANGUAGE: +CollectionLiterals
+fun intArray(): IntArray = [1, 2, 3]
+fun empty(): IntArray = []
+fun single(): IntArray = [42]
+
+## CST
+KT_SOURCE_FILE
+  KT_FUN_DECL
+    LINE_COMMENT "// LANGUAGE: +CollectionLiterals"
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "intArray"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "IntArray"
+    WHITESPACE " "
+    EQ "="
+    KT_COLLECTION_LITERAL_EXPR
+      WHITESPACE " "
+      L_BRACKET "["
+      KT_LITERAL_EXPR
+        INT_LITERAL "1"
+      COMMA ","
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "2"
+      COMMA ","
+      KT_LITERAL_EXPR
+        WHITESPACE " "
+        INT_LITERAL "3"
+      R_BRACKET "]"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "empty"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "IntArray"
+    WHITESPACE " "
+    EQ "="
+    KT_COLLECTION_LITERAL_EXPR
+      WHITESPACE " "
+      L_BRACKET "["
+      R_BRACKET "]"
+  KT_FUN_DECL
+    NEWLINE "\n"
+    KT_FUN_KW "fun"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "single"
+    KT_PARAM_LIST
+      L_PAREN "("
+      R_PAREN ")"
+    COLON ":"
+    KT_USER_TYPE
+      KT_NAME_REF
+        WHITESPACE " "
+        IDENT "IntArray"
+    WHITESPACE " "
+    EQ "="
+    KT_COLLECTION_LITERAL_EXPR
+      WHITESPACE " "
+      L_BRACKET "["
+      KT_LITERAL_EXPR
+        INT_LITERAL "42"
+      R_BRACKET "]"
+  NEWLINE "\n"

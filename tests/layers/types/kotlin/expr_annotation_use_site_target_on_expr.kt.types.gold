@@ -1,0 +1,13 @@
+## Source
+fun f() {
+    val v = fun f(x: Int) {
+    @all:Default x
+}
+}
+
+## Inference: f
+  54..56      " x"                  Path                Int
+  37..56      ""                    Annotated           Int
+  35..58      " {"                  Block               Int
+  21..58      " fun f(x: Int) {"    Lambda              (Int) -> Unit
+  7..60       " {"                  Block               Unit

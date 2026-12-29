@@ -1,0 +1,13 @@
+## Source
+fun f() {
+    val v = fun f() {
+    val g = fun Any?.() = this
+}
+}
+
+## Inference: f
+  57..62      " this"               This                Any
+  43..62      " fun Any?.() = this"  Lambda              () -> Any
+  29..64      " {"                  Block               Unit
+  21..64      " fun f() {"          Lambda              () -> Unit
+  7..66       " {"                  Block               Unit

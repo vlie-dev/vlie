@@ -1,0 +1,8 @@
+## Source
+fun f() {
+    val v = { x, y -> x + y }
+}
+
+## Inference: f
+  21..39      " { x, y -> x + y }"  Lambda              <error>
+  7..41       " {"                  Block               Unit

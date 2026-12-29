@@ -1,0 +1,9 @@
+## Source
+fun f() {
+    val v = return 5
+}
+
+## Inference: f
+  28..30      " 5"                  Literal             Int
+  21..30      " return 5"           Return              Nothing
+  7..32       " {"                  Block               Unit

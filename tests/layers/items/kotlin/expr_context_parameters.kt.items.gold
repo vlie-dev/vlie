@@ -1,0 +1,60 @@
+## Source
+fun f() {
+    val v = // Context anonymous function in expression position
+fun testAnonymousFun(): String {
+    val f = context(a: String) fun () = a
+    return f("OK")
+}
+
+// Context local function declaration
+context(a: String)
+fun topLevel(): String = a
+
+fun testLocalFun(): String {
+    context(b: Int, c: String)
+    fun local(): String = c + b
+    return with(1) { local() }
+}
+
+// Context lambda (block body)
+fun testContextLambda(): String {
+    val f = context(a: String) { a }
+    return "OK"
+}
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Function(
+            FunctionItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "f",
+                ),
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                params: [],
+                return_type: None,
+                receiver_type: None,
+                context_params: [],
+                annotations: [],
+                has_body: true,
+                has_expression_body: false,
+                has_default_value: false,
+                throws: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

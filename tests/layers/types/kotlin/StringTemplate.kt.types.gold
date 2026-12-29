@@ -1,0 +1,12 @@
+## Source
+fun greet(name: String): String {
+    return "Hello, $name!"
+}
+
+## Inference: greet
+  <no range>  <?>                   Literal             String
+  54..58      "name"                Path                String
+  <no range>  <?>                   Literal             String
+  44..60      " \"Hello, $name!\""  StringConcat        String
+  33..60      ""                    Return              Nothing
+  31..62      " {"                  Block               Nothing

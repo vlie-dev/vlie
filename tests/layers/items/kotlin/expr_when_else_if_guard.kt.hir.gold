@@ -1,0 +1,47 @@
+## Source
+fun f() {
+    val v = fun f(a: Any, b: Any) = when (a) {
+    else if b is Int -> true
+    else -> false
+}
+}
+
+## HIR (f)
+Body {
+  params: []
+  bindings: [
+    Idx::<Binding<'_>>(0) = "a" @Some(CstPtr { range: 28..34, kind: KT_PARAM })
+    Idx::<Binding<'_>>(1) = "b" @Some(CstPtr { range: 35..42, kind: KT_PARAM })
+    Idx::<Binding<'_>>(2) = "v" @Some(CstPtr { range: 9..105, kind: KT_PROPERTY_DECL })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 28..34, kind: KT_PARAM })
+    Idx::<Pat<'_>>(1) = Pat::Bind(Idx::<Binding<'_>>(1)) @Some(CstPtr { range: 35..42, kind: KT_PARAM })
+    Idx::<Pat<'_>>(2) = Pat::Wild @None
+    Idx::<Pat<'_>>(3) = Pat::Wild @None
+    Idx::<Pat<'_>>(4) = Pat::Bind(Idx::<Binding<'_>>(2)) @Some(CstPtr { range: 9..105, kind: KT_PROPERTY_DECL })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(4), init: Some(Idx::<Expr<'_>>(6)), mut: false) @Some(CstPtr { range: 9..105, kind: KT_PROPERTY_DECL })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["a"] }) @Some(CstPtr { range: 52..53, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Path(Path { segments: ["b"] }) @Some(CstPtr { range: 68..70, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::TypeCheck(Idx::<Expr<'_>>(1), Named { qualifier: [], name: Name("Int"), type_args: [], qualifier_args: [], nullable: NotNull }, negated: false, binding: None) @Some(CstPtr { range: 68..77, kind: KT_IS_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Literal(Literal { kind: Bool(true) }) @Some(CstPtr { range: 80..85, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::Literal(Literal { kind: Bool(false) }) @Some(CstPtr { range: 97..103, kind: KT_LITERAL_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Match(Idx::<Expr<'_>>(0), [MatchArm { pat: Idx::<Pat<'_>>(2), guard: Some(Idx::<Expr<'_>>(2)), body: Idx::<Expr<'_>>(3), falls_through: false }, MatchArm { pat: Idx::<Pat<'_>>(3), guard: None, body: Idx::<Expr<'_>>(4), falls_through: false }]) @Some(CstPtr { range: 45..105, kind: KT_WHEN_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Lambda(params: [Idx::<Pat<'_>>(0), Idx::<Pat<'_>>(1)], param_types: [Some(Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull }), Some(Named { qualifier: [], name: Name("Any"), type_args: [], qualifier_args: [], nullable: NotNull })], return_type: None, body: Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 21..105, kind: KT_FUN_DECL })
+    Idx::<Expr<'_>>(7) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 7..107, kind: KT_BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(7))
+}
+
+## Scopes (f)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Lambda (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(0), Idx::<Binding<'_>>(1)])
+  Idx::<ScopeData<'_>>(2) = When (parent: Idx::<ScopeData<'_>>(1), bindings: [])
+  Idx::<ScopeData<'_>>(3) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [Idx::<Binding<'_>>(2)])
+}
