@@ -28,9 +28,9 @@ use vlie_workspace::{
 fn write_bytes(root: &Path, rel: &str, bytes: &[u8]) -> PathBuf {
     let path = root.join(rel);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).unwrap();
+        std::fs::create_dir_all(parent).expect("create test fixture parent directory");
     }
-    std::fs::write(&path, bytes).unwrap();
+    std::fs::write(&path, bytes).expect("write test fixture file");
     Vfs::canonical_path(&path)
 }
 
@@ -66,12 +66,12 @@ fn build_lazy_mirror(
         let lang = eager_vfs.language(eager_id);
         let hash = eager_db
             .lookup_file(eager_id)
-            .unwrap()
+            .expect("eager workspace file must exist in db")
             .content_hash(eager_db);
         let lazy_id = pipeline
             .vfs_mut()
             .intern_lazy(&path, lang, hash, None)
-            .unwrap();
+            .expect("eager file hash must be known");
         intern_lazy_into_db(
             &mut lazy_db,
             pipeline.vfs_mut(),
@@ -79,7 +79,7 @@ fn build_lazy_mirror(
             hash,
             senders.disk.clone(),
         )
-        .unwrap();
+        .expect("lazy mirror registration must succeed");
         lazy_ids.push(lazy_id);
     }
     let ws = Workspace::new(&lazy_db, Arc::from(lazy_ids.as_slice()));
@@ -259,14 +259,7 @@ fn hash_mismatch_between_creation_and_first_load_routes_through_pipeline() {
         senders.disk.clone(),
     )
     .unwrap();
-    intern_lazy_into_db(
-        &mut db,
-        pipeline.vfs_mut(),
-        id_b,
-        hash_b,
-        senders.disk.clone(),
-    )
-    .unwrap();
+    intern_lazy_into_db(&mut db, pipeline.vfs_mut(), id_b, hash_b, senders.disk).unwrap();
     let ws = Workspace::new(&db, Arc::from([id_a, id_b]));
     db.set_workspace(ws);
     db.set_availability(AvailabilityLevel::FullSemantic);
@@ -337,7 +330,7 @@ fn same_hash_encoding_edits_on_lazy_file_update_and_clear_j00033() {
             pipeline.vfs_mut(),
             primary,
             shared_hash,
-            senders.disk.clone(),
+            senders.disk,
         )
         .unwrap();
         let ws = Workspace::new(&db, Arc::from([primary, view]));
@@ -410,7 +403,7 @@ fn same_hash_encoding_edits_on_lazy_file_update_and_clear_j00033() {
             pipeline.vfs_mut(),
             primary,
             shared_hash,
-            senders.disk.clone(),
+            senders.disk,
         )
         .unwrap();
         let ws = Workspace::new(&db, Arc::from([primary, view]));
@@ -484,14 +477,7 @@ fn missing_and_too_large_lazy_files_map_onto_pipeline_deleted_and_too_large_stat
         senders.disk.clone(),
     )
     .unwrap();
-    intern_lazy_into_db(
-        &mut db,
-        pipeline.vfs_mut(),
-        big_id,
-        big_hash,
-        senders.disk.clone(),
-    )
-    .unwrap();
+    intern_lazy_into_db(&mut db, pipeline.vfs_mut(), big_id, big_hash, senders.disk).unwrap();
     let ws = Workspace::new(&db, Arc::from([gone_id, big_id]));
     db.set_workspace(ws);
     db.set_availability(AvailabilityLevel::FullSemantic);
@@ -560,7 +546,7 @@ fn multi_compilation_views_share_lazy_slot_and_update_together_on_mismatch() {
         pipeline.vfs_mut(),
         stale_primary,
         stale_hash,
-        senders.disk.clone(),
+        senders.disk,
     )
     .unwrap();
     let ws = Workspace::new(
@@ -614,7 +600,7 @@ fn unreadable_lazy_file_cancels_without_deleting_entry() {
     let (mut pipeline, senders) = pipeline_for(&root, vfs);
 
     let mut db = VlieDatabase::new();
-    intern_lazy_into_db(&mut db, pipeline.vfs_mut(), id, hash, senders.disk.clone()).unwrap();
+    intern_lazy_into_db(&mut db, pipeline.vfs_mut(), id, hash, senders.disk).unwrap();
     let ws = Workspace::new(&db, Arc::from([id]));
     db.set_workspace(ws);
 
@@ -751,7 +737,7 @@ fn intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration(
             pipeline.vfs_mut(),
             primary,
             disk_hash,
-            dead_senders.disk.clone(),
+            dead_senders.disk,
         ),
         Err(LazyTextError::DisconnectedPipeline)
     );
@@ -781,7 +767,7 @@ fn intern_lazy_into_db_handles_active_overlays_and_rejects_invalid_registration(
         pipeline.vfs_mut(),
         primary,
         disk_hash,
-        senders.disk.clone(),
+        senders.disk,
     )
     .unwrap();
     for id in [primary, view] {
@@ -820,14 +806,7 @@ fn temporary_sources_preserve_lazy_file_without_loading_from_disk() {
         senders.disk.clone(),
     )
     .unwrap();
-    intern_lazy_into_db(
-        &mut db,
-        pipeline.vfs_mut(),
-        id_b,
-        hash_b,
-        senders.disk.clone(),
-    )
-    .unwrap();
+    intern_lazy_into_db(&mut db, pipeline.vfs_mut(), id_b, hash_b, senders.disk).unwrap();
     let ws = Workspace::new(&db, Arc::from([id_a, id_b]));
     db.set_workspace(ws);
 
