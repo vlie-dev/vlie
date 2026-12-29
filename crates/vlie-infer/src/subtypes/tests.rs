@@ -289,7 +289,11 @@ fn a_sealed_library_class_without_a_permitted_list_is_open() {
     );
     let decl = vlie_def::type_decl_in(db.db(), ClassViewKey::POOL, scope);
     assert_eq!(decl.kind(db.db()), DeclKind::Class);
-    assert_eq!(decl.modifiers(db.db()), Modifiers::ABSTRACT);
+    // The metadata records `sealed`; with no list, the class stays open.
+    assert_eq!(
+        decl.modifiers(db.db()),
+        Modifiers::ABSTRACT | Modifiers::SEALED
+    );
     assert!(decl.permitted_subtypes(db.db()).is_none());
     assert!(!known_subtypes(db.db(), scope).closed);
 }

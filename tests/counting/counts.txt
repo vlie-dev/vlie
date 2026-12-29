@@ -31,9 +31,9 @@ flow basic_blocks 68
 flow flow_block_visits 196
 flow flow_state_words 626
 semantic-checks syntax_check_files 2
-semantic-checks syntax_check_visits 662
+semantic-checks syntax_check_visits 658
 semantic-checks semantic_files 2
-semantic-checks semantic_visits 834
+semantic-checks semantic_visits 841
 semantic-checks hir_check_bodies 7
 semantic-checks type_param_owners 371
 collection files_collected 2
@@ -322,7 +322,7 @@ check K16010 3
 check K16011 3
 check K16012 3
 check K16013 3
-check K16004 3
+check K16004 6
 check K16006 7
 check K16014 7
 check K16015 7
