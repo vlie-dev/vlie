@@ -1,0 +1,16 @@
+## Source
+class NewObject {
+    Object make() { return new Object(); }
+    int hash() { return new Object().hashCode(); }
+}
+
+## Inference: NewObject.make
+  44..57      " new Object()"       New                 Object
+  37..58      " return new Object();"  Return              Nothing
+  35..60      " { return new Object(); }"  Block               Unit
+
+## Inference: NewObject.hash
+  84..97      " new Object()"       New                 Object
+  84..108     " new Object().hashCode()"  Call                Int
+  77..109     " return new Object().hashCode();"  Return              Nothing
+  75..111     " { return new Object().hashCode(); }"  Block               Unit

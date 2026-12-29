@@ -1,0 +1,47 @@
+## Source
+enum Planet {
+    MERCURY(3.303e+23, 2.4397e6),
+    VENUS(4.869e+24, 6.0518e6),
+    EARTH(5.976e+24, 6.37814e6);
+
+    private final double mass;
+    private final double radius;
+
+    Planet(double mass, double radius) {
+        this.mass = mass;
+        this.radius = radius;
+    }
+
+    double surfaceGravity() {
+        return 6.67300E-11 * mass / (radius * radius);
+    }
+}
+
+## Inference: Planet.<init>
+  219..232    ""                    This                Planet
+  219..237    ""                    FieldAccess         Double
+  239..244    " mass"               Path                Double
+  219..244    ""                    Assign              Double
+  245..258    ""                    This                Planet
+  245..265    ""                    FieldAccess         Double
+  267..274    " radius"             Path                Double
+  245..274    ""                    Assign              Double
+  217..281    " {"                  Block               Unit
+  <no range>  <?>                   Call                Unit
+
+## Inference: Planet.surfaceGravity
+  327..339    " 6.67300E-11"        Literal             Double
+  341..346    " mass"               Path                Double
+  327..346    " 6.67300E-11 * mass"  BinaryOp            Double
+  350..356    "radius"              Path                Double
+  358..365    " radius"             Path                Double
+  350..365    "radius * radius"     BinaryOp            Double
+  327..366    " 6.67300E-11 * mass / (radius * radius)"  BinaryOp            Double
+  312..367    ""                    Return              Nothing
+  310..373    " {"                  Block               Unit
+
+## Inference: Planet.values
+  (no expressions)
+
+## Inference: Planet.valueOf
+  (no expressions)

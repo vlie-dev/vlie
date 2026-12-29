@@ -1,0 +1,297 @@
+## Source
+enum Planet {
+    MERCURY(3.303e+23, 2.4397e6),
+    VENUS(4.869e+24, 6.0518e6),
+    EARTH(5.976e+24, 6.37814e6);
+
+    private final double mass;
+    private final double radius;
+
+    Planet(double mass, double radius) {
+        this.mass = mass;
+        this.radius = radius;
+    }
+
+    double surfaceGravity() {
+        return 6.67300E-11 * mass / (radius * radius);
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Planet",
+                    ),
+                ),
+                kind: Enum,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "MERCURY",
+                            ),
+                            annotations: [],
+                            body_members: [],
+                            has_body: false,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "VENUS",
+                            ),
+                            annotations: [],
+                            body_members: [],
+                            has_body: false,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    EnumConstant(
+                        EnumConstantItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "EARTH",
+                            ),
+                            annotations: [],
+                            body_members: [],
+                            has_body: false,
+                            deprecated_by_doc: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                4,
+                            ),
+                            name: Name(
+                                "mass",
+                            ),
+                            visibility: Private,
+                            modifiers: Modifiers(
+                                2,
+                            ),
+                            type_ref: Primitive(
+                                Double,
+                            ),
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Field(
+                        FieldItem {
+                            ast_id: FileAstId(
+                                5,
+                            ),
+                            name: Name(
+                                "radius",
+                            ),
+                            visibility: Private,
+                            modifiers: Modifiers(
+                                2,
+                            ),
+                            type_ref: Primitive(
+                                Double,
+                            ),
+                            annotations: [],
+                            has_initializer: false,
+                        },
+                    ),
+                    Constructor(
+                        ConstructorItem {
+                            ast_id: FileAstId(
+                                6,
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "mass",
+                                    ),
+                                    type_ref: Primitive(
+                                        Double,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                                ParamItem {
+                                    name: Name(
+                                        "radius",
+                                    ),
+                                    type_ref: Primitive(
+                                        Double,
+                                    ),
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            annotations: [],
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                7,
+                            ),
+                            name: Name(
+                                "surfaceGravity",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Primitive(
+                                    Double,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "values",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                4,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Array {
+                                    element: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "Planet",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                0,
+                            ),
+                            name: Name(
+                                "valueOf",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                4,
+                            ),
+                            type_params: [],
+                            params: [
+                                ParamItem {
+                                    name: Name(
+                                        "name",
+                                    ),
+                                    type_ref: Named {
+                                        qualifier: [],
+                                        name: Name(
+                                            "String",
+                                        ),
+                                        type_args: [],
+                                        qualifier_args: [],
+                                        nullable: NotNull,
+                                    },
+                                    has_default: false,
+                                    annotations: [],
+                                    modifiers: Modifiers(
+                                        0,
+                                    ),
+                                },
+                            ],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Planet",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

@@ -1,0 +1,134 @@
+## Source
+record Point(int x, int y) implements Comparable<Point> {
+    public int compareTo(Point other) {
+        return Integer.compare(x + y, other.x() + other.y());
+    }
+}
+
+## CST
+SOURCE_FILE
+  RECORD_DECL
+    MODIFIER_LIST
+    IDENT "record"
+    NAME
+      WHITESPACE " "
+      IDENT "Point"
+    PARAM_LIST
+      L_PAREN "("
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "x"
+      COMMA ","
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "y"
+      R_PAREN ")"
+    WHITESPACE " "
+    IMPLEMENTS_KW "implements"
+    IMPLEMENTS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Comparable"
+        TYPE_ARG_LIST
+          LT "<"
+          TYPE_ARG
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Point"
+          GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "compareTo"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "Point"
+            NAME
+              WHITESPACE " "
+              IDENT "other"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            CALL_EXPR
+              FIELD_ACCESS_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "Integer"
+                DOT "."
+                NAME_REF
+                  IDENT "compare"
+              ARG_LIST
+                L_PAREN "("
+                BINARY_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "x"
+                  WHITESPACE " "
+                  PLUS "+"
+                  NAME_EXPR
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "y"
+                COMMA ","
+                BINARY_EXPR
+                  CALL_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "other"
+                      DOT "."
+                      NAME_REF
+                        IDENT "x"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                  WHITESPACE " "
+                  PLUS "+"
+                  CALL_EXPR
+                    FIELD_ACCESS_EXPR
+                      NAME_EXPR
+                        NAME_REF
+                          WHITESPACE " "
+                          IDENT "other"
+                      DOT "."
+                      NAME_REF
+                        IDENT "y"
+                    ARG_LIST
+                      L_PAREN "("
+                      R_PAREN ")"
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

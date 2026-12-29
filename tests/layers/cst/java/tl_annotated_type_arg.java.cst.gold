@@ -1,0 +1,121 @@
+## Source
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+import java.util.List;
+
+@Target(ElementType.TYPE_USE)
+@interface Nullable {}
+
+class F { List<@Nullable Boolean> f; }
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "ElementType"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    NAME_REF
+      IDENT "Target"
+    SEMICOLON ";"
+  IMPORT_DECL
+    NEWLINE "\n"
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "util"
+    DOT "."
+    NAME_REF
+      IDENT "List"
+    SEMICOLON ";"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_USE"
+        R_PAREN ")"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Nullable"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "F"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "List"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                ANNOTATION
+                  AT "@"
+                  NAME_REF
+                    IDENT "Nullable"
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Boolean"
+            GT ">"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "f"
+        SEMICOLON ";"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

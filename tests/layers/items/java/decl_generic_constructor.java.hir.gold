@@ -1,0 +1,55 @@
+## Source
+class GenericConstructor {
+    <T> GenericConstructor() {
+        <Object>super();
+    }
+    <T> GenericConstructor(T arg) {
+        <String>this();
+    }
+}
+
+## HIR (GenericConstructor.GenericConstructor)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 57..82, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "super", args: [], type_args: [Named { qualifier: [], name: Name("Object"), type_args: [], qualifier_args: [], nullable: Unknown }]) @Some(CstPtr { range: 57..81, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 55..88, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+}
+
+## Scopes (GenericConstructor.GenericConstructor)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (GenericConstructor.GenericConstructor)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "arg" @Some(CstPtr { range: 116..121, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 116..121, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(0)) @Some(CstPtr { range: 124..148, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Call(method: "this", args: [], type_args: [Named { qualifier: [], name: Name("String"), type_args: [], qualifier_args: [], nullable: Unknown }]) @Some(CstPtr { range: 124..147, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 122..154, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(1))
+}
+
+## Scopes (GenericConstructor.GenericConstructor)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

@@ -1,0 +1,29 @@
+## Source
+record Point(int x, int y) {
+    Point {
+        if (x < 0 || y < 0) {
+            throw new IllegalArgumentException();
+        }
+    }
+}
+
+## Inference: Point.<init>
+  53..54      "x"                   Path                Int
+  56..58      " 0"                  Literal             Int
+  53..58      "x < 0"               BinaryOp            Boolean
+  61..63      " y"                  Path                Int
+  65..67      " 0"                  Literal             Int
+  61..67      " y < 0"              BinaryOp            Boolean
+  53..67      "x < 0 || y < 0"      BinaryOp            Boolean
+  88..119     " new IllegalArgumentException()"  New                 IllegalArgumentException
+  70..120     ""                    Throw               Nothing
+  68..130     " {"                  Block               Unit
+  40..130     ""                    If                  Unit
+  38..136     " {"                  Block               Unit
+  <no range>  <?>                   Call                Unit
+
+## Inference: Point.x
+  (no expressions)
+
+## Inference: Point.y
+  (no expressions)

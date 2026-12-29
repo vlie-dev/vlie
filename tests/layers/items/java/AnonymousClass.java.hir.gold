@@ -1,0 +1,62 @@
+## Source
+class AnonymousClass {
+    Runnable makeRunner(int n) {
+        return new Runnable() {
+            public void run() {
+                System.out.println("count=" + n);
+            }
+        };
+    }
+}
+
+## HIR (AnonymousClass.makeRunner::anon[0].run)
+Body {
+  params: []
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(5)) @Some(CstPtr { range: 119..169, kind: EXPR_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["System"] }) @Some(CstPtr { range: 119..142, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::FieldAccess(Idx::<Expr<'_>>(0), "out") @Some(CstPtr { range: 119..146, kind: FIELD_ACCESS_EXPR })
+    Idx::<Expr<'_>>(2) = Expr::Literal(Literal { kind: String("count=") }) @Some(CstPtr { range: 155..163, kind: LITERAL_EXPR })
+    Idx::<Expr<'_>>(3) = Expr::Path(Path { segments: ["n"] }) @Some(CstPtr { range: 165..167, kind: NAME_EXPR })
+    Idx::<Expr<'_>>(4) = Expr::BinaryOp(Idx::<Expr<'_>>(2), Add, Idx::<Expr<'_>>(3)) @Some(CstPtr { range: 155..167, kind: BINARY_EXPR })
+    Idx::<Expr<'_>>(5) = Expr::Call(recv: Idx::<Expr<'_>>(1), method: "println", args: [Idx::<Expr<'_>>(4)], type_args: []) @Some(CstPtr { range: 119..168, kind: CALL_EXPR })
+    Idx::<Expr<'_>>(6) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 117..183, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(6))
+}
+
+## Scopes (AnonymousClass.makeRunner::anon[0].run)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}
+
+## HIR (AnonymousClass.makeRunner)
+Body {
+  params: [Idx::<Pat<'_>>(0)]
+  bindings: [
+    Idx::<Binding<'_>>(0) = "n" @Some(CstPtr { range: 47..52, kind: PARAM })
+  ]
+  pats: [
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 47..52, kind: PARAM })
+  ]
+  stmts: [
+    Idx::<Stmt<'_>>(0) = Stmt::Expr(Idx::<Expr<'_>>(1)) @Some(CstPtr { range: 55..194, kind: RETURN_STMT })
+  ]
+  exprs: [
+    Idx::<Expr<'_>>(0) = Expr::NewAnonymous(Named { qualifier: [], name: Name("Runnable"), type_args: [], qualifier_args: [], nullable: Unknown }, []) @Some(CstPtr { range: 70..193, kind: NEW_EXPR })
+    Idx::<Expr<'_>>(1) = Expr::Return(value: Idx::<Expr<'_>>(0), target: None) @Some(CstPtr { range: 55..194, kind: RETURN_STMT })
+    Idx::<Expr<'_>>(2) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 53..200, kind: BLOCK })
+  ]
+  body_expr: Some(Idx::<Expr<'_>>(2))
+}
+
+## Scopes (AnonymousClass.makeRunner)
+Scopes {
+  root: Idx::<ScopeData<'_>>(0)
+  Idx::<ScopeData<'_>>(0) = Function (parent: none, bindings: [Idx::<Binding<'_>>(0)])
+  Idx::<ScopeData<'_>>(1) = Block (parent: Idx::<ScopeData<'_>>(0), bindings: [])
+}

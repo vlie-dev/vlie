@@ -1,0 +1,102 @@
+## Source
+record Point(int x, int y) {
+    Point {
+        if (x < 0 || y < 0) {
+            throw new IllegalArgumentException();
+        }
+    }
+}
+
+## CST
+SOURCE_FILE
+  RECORD_DECL
+    MODIFIER_LIST
+    IDENT "record"
+    NAME
+      WHITESPACE " "
+      IDENT "Point"
+    PARAM_LIST
+      L_PAREN "("
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "x"
+      COMMA ","
+      RECORD_COMPONENT
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "y"
+      R_PAREN ")"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "Point"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          IF_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            IF_KW "if"
+            WHITESPACE " "
+            L_PAREN "("
+            BINARY_EXPR
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    IDENT "x"
+                WHITESPACE " "
+                LT "<"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+              WHITESPACE " "
+              PIPE_PIPE "||"
+              BINARY_EXPR
+                NAME_EXPR
+                  NAME_REF
+                    WHITESPACE " "
+                    IDENT "y"
+                WHITESPACE " "
+                LT "<"
+                LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "0"
+            R_PAREN ")"
+            BLOCK
+              WHITESPACE " "
+              L_BRACE "{"
+              THROW_STMT
+                NEWLINE "\n"
+                WHITESPACE "            "
+                THROW_KW "throw"
+                NEW_EXPR
+                  WHITESPACE " "
+                  NEW_KW "new"
+                  CLASS_TYPE
+                    NAME_REF
+                      WHITESPACE " "
+                      IDENT "IllegalArgumentException"
+                  ARG_LIST
+                    L_PAREN "("
+                    R_PAREN ")"
+                SEMICOLON ";"
+              NEWLINE "\n"
+              WHITESPACE "        "
+              R_BRACE "}"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

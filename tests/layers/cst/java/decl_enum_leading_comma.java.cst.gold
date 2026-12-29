@@ -1,0 +1,69 @@
+## Source
+enum EnumLeadingComma {
+    , A, B, C
+}
+
+enum EnumTrailingComma {
+    A, B, C,
+}
+
+## CST
+SOURCE_FILE
+  ENUM_DECL
+    MODIFIER_LIST
+    ENUM_KW "enum"
+    NAME
+      WHITESPACE " "
+      IDENT "EnumLeadingComma"
+    ENUM_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      NEWLINE "\n"
+      WHITESPACE "    "
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "A"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "B"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "C"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ENUM_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    ENUM_KW "enum"
+    NAME
+      WHITESPACE " "
+      IDENT "EnumTrailingComma"
+    ENUM_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      ENUM_CONSTANT
+        NAME
+          NEWLINE "\n"
+          WHITESPACE "    "
+          IDENT "A"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "B"
+      COMMA ","
+      ENUM_CONSTANT
+        NAME
+          WHITESPACE " "
+          IDENT "C"
+      COMMA ","
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

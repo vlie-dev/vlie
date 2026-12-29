@@ -1,0 +1,129 @@
+## Source
+// ===== file: m/com/example/internal/Internal.java =====
+package com.example.internal;
+
+public class Internal {}
+// ===== file: m/module-info.java =====
+module m { exports com.example.internal to com.example.impl, com.example.test; }
+
+## ItemTree [m/com/example/internal/Internal.java]
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Internal",
+                    ),
+                ),
+                kind: Class,
+                visibility: Public,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+                Name(
+                    "internal",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}
+
+## ItemTree [m/module-info.java]
+ItemTree {
+    file: FileId(
+        1,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "m",
+                ),
+                requires: [],
+                exports: [
+                    ModuleExports {
+                        package: PackageName(
+                            [
+                                Name(
+                                    "com",
+                                ),
+                                Name(
+                                    "example",
+                                ),
+                                Name(
+                                    "internal",
+                                ),
+                            ],
+                        ),
+                        to: [
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "impl",
+                                    ),
+                                ],
+                            ),
+                            PackageName(
+                                [
+                                    Name(
+                                        "com",
+                                    ),
+                                    Name(
+                                        "example",
+                                    ),
+                                    Name(
+                                        "test",
+                                    ),
+                                ],
+                            ),
+                        ],
+                    },
+                ],
+                opens: [],
+                uses: [],
+                provides: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

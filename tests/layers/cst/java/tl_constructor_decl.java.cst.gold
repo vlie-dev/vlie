@@ -1,0 +1,35 @@
+## Source
+class Foo { Foo(int x) {} }
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        NAME
+          WHITESPACE " "
+          IDENT "Foo"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "x"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

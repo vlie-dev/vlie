@@ -1,0 +1,107 @@
+## Source
+class GenericConstructor {
+    <T> GenericConstructor() {
+        <Object>super();
+    }
+    <T> GenericConstructor(T arg) {
+        <String>this();
+    }
+}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "GenericConstructor"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "GenericConstructor"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              TYPE_ARG_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "Object"
+                GT ">"
+              SUPER_KW "super"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "T"
+          GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "GenericConstructor"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "T"
+            NAME
+              WHITESPACE " "
+              IDENT "arg"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            CALL_EXPR
+              TYPE_ARG_LIST
+                NEWLINE "\n"
+                WHITESPACE "        "
+                LT "<"
+                TYPE_ARG
+                  CLASS_TYPE
+                    NAME_REF
+                      IDENT "String"
+                GT ">"
+              THIS_KW "this"
+              ARG_LIST
+                L_PAREN "("
+                R_PAREN ")"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

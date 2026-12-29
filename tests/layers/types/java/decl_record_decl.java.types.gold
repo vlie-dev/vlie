@@ -1,0 +1,29 @@
+## Source
+record Point(int x, int y) implements Comparable<Point> {
+    public int compareTo(Point other) {
+        return Integer.compare(x + y, other.x() + other.y());
+    }
+}
+
+## Inference: Point.compareTo
+  112..120    " Integer"            Path                Integer
+  129..130    "x"                   Path                Int
+  132..134    " y"                  Path                Int
+  129..134    "x + y"               BinaryOp            Int
+  135..141    " other"              Path                Point!
+  135..145    " other.x()"          Call                Int
+  147..153    " other"              Path                Point!
+  147..157    " other.y()"          Call                Int
+  135..157    " other.x() + other.y()"  BinaryOp            Int
+  112..158    " Integer.compare(x + y, other.x() + other.y())"  Call                Int
+  97..159     ""                    Return              Nothing
+  95..165     " {"                  Block               Unit
+
+## Inference: Point.<init>
+  (no expressions)
+
+## Inference: Point.x
+  (no expressions)
+
+## Inference: Point.y
+  (no expressions)

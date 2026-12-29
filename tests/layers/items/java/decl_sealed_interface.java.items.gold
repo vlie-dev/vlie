@@ -1,0 +1,311 @@
+## Source
+// ===== file: com/example/app/Shape.java =====
+package com.example.app;
+
+import java.util.List;
+import java.util.Map;
+import static java.util.Collections.*;
+
+@SuppressWarnings("unchecked")
+public sealed interface Shape permits Circle, Rectangle {
+    double area();
+}
+
+final class Circle implements Shape {
+    public double area() { return 3.14; }
+}
+
+final class Rectangle implements Shape {
+    public double area() { return 1.0; }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Shape",
+                    ),
+                ),
+                kind: Interface,
+                visibility: Public,
+                modifiers: Modifiers(
+                    8,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Circle",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Rectangle",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "area",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Primitive(
+                                    Double,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "SuppressWarnings",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: Some(
+                                    "unchecked",
+                                ),
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    2,
+                ),
+                name: Some(
+                    Name(
+                        "Circle",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    2,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Shape",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "area",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Primitive(
+                                    Double,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Some(
+                    Name(
+                        "Rectangle",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    2,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [
+                    Named {
+                        qualifier: [],
+                        name: Name(
+                            "Shape",
+                        ),
+                        type_args: [],
+                        qualifier_args: [],
+                        nullable: Unknown,
+                    },
+                ],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                5,
+                            ),
+                            name: Name(
+                                "area",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Primitive(
+                                    Double,
+                                ),
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "util",
+                ),
+                Name(
+                    "List",
+                ),
+            ],
+            alias: None,
+        },
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "util",
+                ),
+                Name(
+                    "Map",
+                ),
+            ],
+            alias: None,
+        },
+        StaticStar {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "util",
+                ),
+                Name(
+                    "Collections",
+                ),
+            ],
+        },
+    ],
+    package: Some(
+        PackageName(
+            [
+                Name(
+                    "com",
+                ),
+                Name(
+                    "example",
+                ),
+                Name(
+                    "app",
+                ),
+            ],
+        ),
+    ),
+    file_annotations: [],
+}

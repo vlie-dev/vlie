@@ -1,0 +1,15 @@
+## Source
+class AnonymousClass {
+    Runnable makeRunner(int n) {
+        return new Runnable() {
+            public void run() {
+                System.out.println("count=" + n);
+            }
+        };
+    }
+}
+
+## Inference: AnonymousClass.makeRunner
+  70..193     " new Runnable() {"   NewAnonymous        <empty>
+  55..194     ""                    Return              Nothing
+  53..200     " {"                  Block               Unit

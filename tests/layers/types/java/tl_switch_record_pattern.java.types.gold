@@ -1,0 +1,14 @@
+## Source
+class T { void f(Object o) { switch (o) { case Point(int x, int y) -> use(x, y); default -> {} } } record Point(int x, int y) {} void use(int x, int y) {} }
+
+## Inference: T.f
+  37..38      "o"                   Path                Object!
+  74..75      "x"                   Path                Int
+  76..78      " y"                  Path                Int
+  69..79      " use(x, y)"          Call                Unit
+  91..94      " {}"                 Block               Unit
+  28..96      " switch (o) { case Point(int x, int y) -> use(x, y); default -> {} }"  Match               Unit
+  26..98      " { switch (o) { case Point(int x, int y) -> use(x, y); default -> {} } }"  Block               Unit
+
+## Inference: T.use
+  151..154    " {}"                 Block               Unit

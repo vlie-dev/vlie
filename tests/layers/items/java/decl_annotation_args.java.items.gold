@@ -1,0 +1,274 @@
+## Source
+import java.lang.annotation.*;
+@Target({ElementType.METHOD, ElementType.TYPE})
+@interface Multi {}
+
+@interface Named {
+    String name() default "anon";
+    String address() default "here";
+}
+@Named(name = "fred", address = "there")
+class AnnotationArgs {}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Multi",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Target",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: None,
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: None,
+                                elements: Some(
+                                    [
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: Some(
+                                                Name(
+                                                    "METHOD",
+                                                ),
+                                            ),
+                                            boolean: None,
+                                            number: None,
+                                            string_value: None,
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                        AnnotationArgument {
+                                            name: None,
+                                            class_literal: None,
+                                            enum_constant: Some(
+                                                Name(
+                                                    "TYPE",
+                                                ),
+                                            ),
+                                            boolean: None,
+                                            number: None,
+                                            string_value: None,
+                                            elements: None,
+                                            annotation: None,
+                                        },
+                                    ],
+                                ),
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    1,
+                ),
+                name: Some(
+                    Name(
+                        "Named",
+                    ),
+                ),
+                kind: AnnotationDecl,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "name",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: true,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                3,
+                            ),
+                            name: Name(
+                                "address",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                1,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "String",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: false,
+                            has_expression_body: false,
+                            has_default_value: true,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    4,
+                ),
+                name: Some(
+                    Name(
+                        "AnnotationArgs",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [],
+                annotations: [
+                    Annotation {
+                        name: Name(
+                            "Named",
+                        ),
+                        qualifier: None,
+                        arguments: [
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "name",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: Some(
+                                    "fred",
+                                ),
+                                elements: None,
+                                annotation: None,
+                            },
+                            AnnotationArgument {
+                                name: Some(
+                                    Name(
+                                        "address",
+                                    ),
+                                ),
+                                class_literal: None,
+                                enum_constant: None,
+                                boolean: None,
+                                number: None,
+                                string_value: Some(
+                                    "there",
+                                ),
+                                elements: None,
+                                annotation: None,
+                            },
+                        ],
+                        use_site: None,
+                    },
+                ],
+            },
+        ),
+    ],
+    imports: [
+        Star {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "lang",
+                ),
+                Name(
+                    "annotation",
+                ),
+            ],
+        },
+    ],
+    package: None,
+    file_annotations: [],
+}

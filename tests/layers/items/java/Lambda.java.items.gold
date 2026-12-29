@@ -1,0 +1,176 @@
+## Source
+import java.util.function.Function;
+
+class Lambda {
+    Function<Integer, Integer> increment() {
+        return x -> x + 1;
+    }
+
+    Function<Integer, Integer> incrementBlock() {
+        return (Integer x) -> {
+            return x + 1;
+        };
+    }
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "Lambda",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "increment",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Function",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Integer",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Integer",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "incrementBlock",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "Function",
+                                    ),
+                                    type_args: [
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Integer",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "Integer",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: Unknown,
+                                        },
+                                    ],
+                                    qualifier_args: [],
+                                    nullable: Unknown,
+                                },
+                            ),
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [
+        Named {
+            path: [
+                Name(
+                    "java",
+                ),
+                Name(
+                    "util",
+                ),
+                Name(
+                    "function",
+                ),
+                Name(
+                    "Function",
+                ),
+            ],
+            alias: None,
+        },
+    ],
+    package: None,
+    file_annotations: [],
+}

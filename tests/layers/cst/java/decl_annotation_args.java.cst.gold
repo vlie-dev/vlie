@@ -1,0 +1,155 @@
+## Source
+import java.lang.annotation.*;
+@Target({ElementType.METHOD, ElementType.TYPE})
+@interface Multi {}
+
+@interface Named {
+    String name() default "anon";
+    String address() default "here";
+}
+@Named(name = "fred", address = "there")
+class AnnotationArgs {}
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "lang"
+    DOT "."
+    NAME_REF
+      IDENT "annotation"
+    DOT "."
+    STAR "*"
+    SEMICOLON ";"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          L_BRACE "{"
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "METHOD"
+          COMMA ","
+          FIELD_ACCESS_EXPR
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE"
+          R_BRACE "}"
+        R_PAREN ")"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Multi"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Named"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "name"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        LITERAL_EXPR
+          WHITESPACE " "
+          STRING_LITERAL "\"anon\""
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+        CLASS_TYPE
+          NAME_REF
+            NEWLINE "\n"
+            WHITESPACE "    "
+            IDENT "String"
+        NAME
+          WHITESPACE " "
+          IDENT "address"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        WHITESPACE " "
+        DEFAULT_KW "default"
+        LITERAL_EXPR
+          WHITESPACE " "
+          STRING_LITERAL "\"here\""
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "Named"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          NAME_REF
+            IDENT "name"
+          WHITESPACE " "
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            STRING_LITERAL "\"fred\""
+        COMMA ","
+        ANNOTATION_ELEM
+          NAME_REF
+            WHITESPACE " "
+            IDENT "address"
+          WHITESPACE " "
+          EQ "="
+          LITERAL_EXPR
+            WHITESPACE " "
+            STRING_LITERAL "\"there\""
+        R_PAREN ")"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "AnnotationArgs"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

@@ -1,0 +1,1 @@
+class F { void f() { try { x(); } catch (IOException | SQLException e) { y(); } } void x() throws IOException, SQLException {} void y() {} static class IOException extends Exception {} static class SQLException extends Exception {} }

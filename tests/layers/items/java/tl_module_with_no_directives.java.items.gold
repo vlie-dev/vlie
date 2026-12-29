@@ -1,0 +1,30 @@
+## Source
+// ===== file: com.example/module-info.java =====
+module com.example { }
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Module(
+            ModuleItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Name(
+                    "com.example",
+                ),
+                requires: [],
+                exports: [],
+                opens: [],
+                uses: [],
+                provides: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

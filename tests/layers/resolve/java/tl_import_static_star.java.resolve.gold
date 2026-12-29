@@ -1,0 +1,12 @@
+## Source
+import static java.lang.Math.*; class Foo {}
+
+## FileImportMap
+language: Java
+package: <none>
+
+explicit:
+
+on_demand:
+  Static(<resolved>)
+  Package(java.lang)

@@ -1,0 +1,14 @@
+## Source
+// ===== file: com/example/package-info.java =====
+@Deprecated
+@SuppressWarnings("all")
+package com.example;
+
+## FileImportMap
+language: Java
+package: com.example
+
+explicit:
+
+on_demand:
+  Package(java.lang)

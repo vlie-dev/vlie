@@ -1,0 +1,69 @@
+## Source
+class Foo { int add(int a, int b) throws Exception { return a + b; } }
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        PRIMITIVE_TYPE
+          WHITESPACE " "
+          INT_KW "int"
+        NAME
+          WHITESPACE " "
+          IDENT "add"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            PRIMITIVE_TYPE
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "a"
+          COMMA ","
+          PARAM
+            PRIMITIVE_TYPE
+              WHITESPACE " "
+              INT_KW "int"
+            NAME
+              WHITESPACE " "
+              IDENT "b"
+          R_PAREN ")"
+        WHITESPACE " "
+        THROWS_KW "throws"
+        THROWS_LIST
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Exception"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            WHITESPACE " "
+            RETURN_KW "return"
+            BINARY_EXPR
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "a"
+              WHITESPACE " "
+              PLUS "+"
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "b"
+            SEMICOLON ";"
+          WHITESPACE " "
+          R_BRACE "}"
+      WHITESPACE " "
+      R_BRACE "}"
+  NEWLINE "\n"

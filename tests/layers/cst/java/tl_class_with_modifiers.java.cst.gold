@@ -1,0 +1,21 @@
+## Source
+// ===== file: Foo.java =====
+public abstract class Foo {}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+      PUBLIC_KW "public"
+      WHITESPACE " "
+      ABSTRACT_KW "abstract"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

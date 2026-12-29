@@ -1,0 +1,28 @@
+## Source
+// ===== file: GenericClass.java =====
+import java.io.Serializable;
+
+public class GenericClass<T extends Comparable<T>> implements Serializable {
+    private final T value;
+
+    public GenericClass(T value) {
+        this.value = value;
+    }
+
+    public T getValue() {
+        return value;
+    }
+}
+
+## Inference: GenericClass.<init>
+  169..182    ""                    This                GenericClass<T0!>
+  169..188    ""                    FieldAccess         T0!
+  190..196    " value"              Path                T0!
+  169..196    ""                    Assign              T0!
+  167..203    " {"                  Block               Unit
+  <no range>  <?>                   Call                Unit
+
+## Inference: GenericClass.getValue
+  245..251    " value"              Path                T0!
+  230..252    ""                    Return              Nothing
+  228..258    " {"                  Block               Unit

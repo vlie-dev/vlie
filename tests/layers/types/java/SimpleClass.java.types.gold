@@ -1,0 +1,13 @@
+## Source
+class SimpleClass {
+    int add(int a, int b) {
+        return a + b;
+    }
+}
+
+## Inference: SimpleClass.add
+  62..64      " a"                  Path                Int
+  66..68      " b"                  Path                Int
+  62..68      " a + b"              BinaryOp            Int
+  47..69      ""                    Return              Nothing
+  45..75      " {"                  Block               Unit

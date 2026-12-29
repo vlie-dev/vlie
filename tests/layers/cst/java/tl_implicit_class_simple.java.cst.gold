@@ -1,0 +1,33 @@
+## Source
+public static void main(String... args) {}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    CLASS_BODY
+      METHOD_DECL
+        MODIFIER_LIST
+          PUBLIC_KW "public"
+          WHITESPACE " "
+          STATIC_KW "static"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "main"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "String"
+            ELLIPSIS "..."
+            NAME
+              WHITESPACE " "
+              IDENT "args"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+  NEWLINE "\n"

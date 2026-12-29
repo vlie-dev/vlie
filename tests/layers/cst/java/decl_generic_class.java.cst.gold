@@ -1,0 +1,162 @@
+## Source
+// ===== file: GenericClass.java =====
+import java.io.Serializable;
+
+public class GenericClass<T extends Comparable<T>> implements Serializable {
+    private final T value;
+
+    public GenericClass(T value) {
+        this.value = value;
+    }
+
+    public T getValue() {
+        return value;
+    }
+}
+
+## CST
+SOURCE_FILE
+  IMPORT_DECL
+    IMPORT_KW "import"
+    NAME_REF
+      WHITESPACE " "
+      IDENT "java"
+    DOT "."
+    NAME_REF
+      IDENT "io"
+    DOT "."
+    NAME_REF
+      IDENT "Serializable"
+    SEMICOLON ";"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      PUBLIC_KW "public"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "GenericClass"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "T"
+        TYPE_BOUND
+          WHITESPACE " "
+          EXTENDS_KW "extends"
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Comparable"
+            TYPE_ARG_LIST
+              LT "<"
+              TYPE_ARG
+                CLASS_TYPE
+                  NAME_REF
+                    IDENT "T"
+              GT ">"
+      GT ">"
+    WHITESPACE " "
+    IMPLEMENTS_KW "implements"
+    IMPLEMENTS_LIST
+      CLASS_TYPE
+        NAME_REF
+          WHITESPACE " "
+          IDENT "Serializable"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      FIELD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PRIVATE_KW "private"
+          WHITESPACE " "
+          FINAL_KW "final"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "T"
+        DECLARATOR
+          NAME
+            WHITESPACE " "
+            IDENT "value"
+        SEMICOLON ";"
+      CONSTRUCTOR_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        NAME
+          WHITESPACE " "
+          IDENT "GenericClass"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "T"
+            NAME
+              WHITESPACE " "
+              IDENT "value"
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          EXPR_STMT
+            ASSIGN_EXPR
+              FIELD_ACCESS_EXPR
+                THIS_EXPR
+                  NEWLINE "\n"
+                  WHITESPACE "        "
+                  THIS_KW "this"
+                DOT "."
+                NAME_REF
+                  IDENT "value"
+              WHITESPACE " "
+              EQ "="
+              NAME_EXPR
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "value"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PUBLIC_KW "public"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "T"
+        NAME
+          WHITESPACE " "
+          IDENT "getValue"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          RETURN_STMT
+            NEWLINE "\n"
+            WHITESPACE "        "
+            RETURN_KW "return"
+            NAME_EXPR
+              NAME_REF
+                WHITESPACE " "
+                IDENT "value"
+            SEMICOLON ";"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  NEWLINE "\n"

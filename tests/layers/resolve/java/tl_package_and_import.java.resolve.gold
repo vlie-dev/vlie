@@ -1,0 +1,12 @@
+## Source
+package com.foo; import java.util.List; class Foo {}
+
+## FileImportMap
+language: Java
+package: com.foo
+
+explicit:
+  List -> Type(<resolved>)
+
+on_demand:
+  Package(java.lang)

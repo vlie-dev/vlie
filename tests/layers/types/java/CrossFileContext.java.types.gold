@@ -1,0 +1,32 @@
+## Source
+// ===== file: lib/Value.kt =====
+package com.example.lib
+
+class Value(val n: Int)
+
+// ===== file: app/Main.java =====
+package com.example.app;
+
+class Main {
+    int sum(int a, int b) {
+        return a + b;
+    }
+
+    boolean isPositive(int n) {
+        return n > 0;
+    }
+}
+
+## Inference: Main.sum
+  81..83      " a"                  Path                Int
+  85..87      " b"                  Path                Int
+  81..87      " a + b"              BinaryOp            Int
+  66..88      ""                    Return              Nothing
+  64..94      " {"                  Block               Unit
+
+## Inference: Main.isPositive
+  142..144    " n"                  Path                Int
+  146..148    " 0"                  Literal             Int
+  142..148    " n > 0"              BinaryOp            Boolean
+  127..149    ""                    Return              Nothing
+  125..155    " {"                  Block               Unit

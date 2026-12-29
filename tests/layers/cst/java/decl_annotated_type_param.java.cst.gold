@@ -1,0 +1,287 @@
+## Source
+class AnnotatedTypeParam<@A T, @B @C U extends Number> {
+    <@D V> void method() {}
+}
+
+@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_PARAMETER)
+@interface A {}
+
+@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_PARAMETER)
+@interface B {}
+
+@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_PARAMETER)
+@interface C {}
+
+@java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE_PARAMETER)
+@interface D {}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "AnnotatedTypeParam"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        ANNOTATION
+          AT "@"
+          NAME_REF
+            IDENT "A"
+        NAME
+          WHITESPACE " "
+          IDENT "T"
+      COMMA ","
+      TYPE_PARAM
+        ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          NAME_REF
+            IDENT "B"
+        ANNOTATION
+          WHITESPACE " "
+          AT "@"
+          NAME_REF
+            IDENT "C"
+        NAME
+          WHITESPACE " "
+          IDENT "U"
+        TYPE_BOUND
+          WHITESPACE " "
+          EXTENDS_KW "extends"
+          CLASS_TYPE
+            NAME_REF
+              WHITESPACE " "
+              IDENT "Number"
+      GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+        TYPE_PARAM_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          LT "<"
+          TYPE_PARAM
+            ANNOTATION
+              AT "@"
+              NAME_REF
+                IDENT "D"
+            NAME
+              WHITESPACE " "
+              IDENT "V"
+          GT ">"
+        WHITESPACE " "
+        VOID_KW "void"
+        NAME
+          WHITESPACE " "
+          IDENT "method"
+        PARAM_LIST
+          L_PAREN "("
+          R_PAREN ")"
+        BLOCK
+          WHITESPACE " "
+          L_BRACE "{"
+          R_BRACE "}"
+      NEWLINE "\n"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "lang"
+        DOT "."
+        NAME_REF
+          IDENT "annotation"
+        DOT "."
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            FIELD_ACCESS_EXPR
+              FIELD_ACCESS_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "java"
+                  DOT "."
+                  NAME_REF
+                    IDENT "lang"
+                DOT "."
+                NAME_REF
+                  IDENT "annotation"
+              DOT "."
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_PARAMETER"
+        R_PAREN ")"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "A"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "lang"
+        DOT "."
+        NAME_REF
+          IDENT "annotation"
+        DOT "."
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            FIELD_ACCESS_EXPR
+              FIELD_ACCESS_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "java"
+                  DOT "."
+                  NAME_REF
+                    IDENT "lang"
+                DOT "."
+                NAME_REF
+                  IDENT "annotation"
+              DOT "."
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_PARAMETER"
+        R_PAREN ")"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "B"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "lang"
+        DOT "."
+        NAME_REF
+          IDENT "annotation"
+        DOT "."
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            FIELD_ACCESS_EXPR
+              FIELD_ACCESS_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "java"
+                  DOT "."
+                  NAME_REF
+                    IDENT "lang"
+                DOT "."
+                NAME_REF
+                  IDENT "annotation"
+              DOT "."
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_PARAMETER"
+        R_PAREN ")"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "C"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  ANNOTATION_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        NEWLINE "\n"
+        NEWLINE "\n"
+        AT "@"
+        NAME_REF
+          IDENT "java"
+        DOT "."
+        NAME_REF
+          IDENT "lang"
+        DOT "."
+        NAME_REF
+          IDENT "annotation"
+        DOT "."
+        NAME_REF
+          IDENT "Target"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          FIELD_ACCESS_EXPR
+            FIELD_ACCESS_EXPR
+              FIELD_ACCESS_EXPR
+                FIELD_ACCESS_EXPR
+                  NAME_EXPR
+                    NAME_REF
+                      IDENT "java"
+                  DOT "."
+                  NAME_REF
+                    IDENT "lang"
+                DOT "."
+                NAME_REF
+                  IDENT "annotation"
+              DOT "."
+              NAME_REF
+                IDENT "ElementType"
+            DOT "."
+            NAME_REF
+              IDENT "TYPE_PARAMETER"
+        R_PAREN ")"
+    NEWLINE "\n"
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "D"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

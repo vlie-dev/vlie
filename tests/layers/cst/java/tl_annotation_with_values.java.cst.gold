@@ -1,0 +1,26 @@
+## Source
+@SuppressWarnings("unchecked") class Foo {}
+
+## CST
+SOURCE_FILE
+  CLASS_DECL
+    MODIFIER_LIST
+      ANNOTATION
+        AT "@"
+        NAME_REF
+          IDENT "SuppressWarnings"
+        L_PAREN "("
+        ANNOTATION_ELEM
+          LITERAL_EXPR
+            STRING_LITERAL "\"unchecked\""
+        R_PAREN ")"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Foo"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"

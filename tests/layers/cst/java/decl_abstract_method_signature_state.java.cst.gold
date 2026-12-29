@@ -1,0 +1,236 @@
+## Source
+@interface Ann {}
+
+abstract class GenericAbstractMethods<T> {
+    protected abstract Table<String, Integer, T> create(@Ann Object... data);
+
+    abstract <A> GenericAbstractMethods<A> m1(A head, A... tail);
+
+    @Ann
+    abstract <A> GenericAbstractMethods<A> m2(A head, @Ann A... tail);
+}
+
+class Table<R, C, V> {}
+
+## CST
+SOURCE_FILE
+  ANNOTATION_DECL
+    MODIFIER_LIST
+    AT "@"
+    INTERFACE_KW "interface"
+    NAME
+      WHITESPACE " "
+      IDENT "Ann"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+      NEWLINE "\n"
+      NEWLINE "\n"
+      ABSTRACT_KW "abstract"
+    WHITESPACE " "
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "GenericAbstractMethods"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "T"
+      GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          WHITESPACE "    "
+          PROTECTED_KW "protected"
+          WHITESPACE " "
+          ABSTRACT_KW "abstract"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "Table"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "String"
+            COMMA ","
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "Integer"
+            COMMA ","
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  WHITESPACE " "
+                  IDENT "T"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "create"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            MODIFIER_LIST
+              ANNOTATION
+                AT "@"
+                NAME_REF
+                  IDENT "Ann"
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "Object"
+            ELLIPSIS "..."
+            NAME
+              WHITESPACE " "
+              IDENT "data"
+          R_PAREN ")"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+          NEWLINE "\n"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          ABSTRACT_KW "abstract"
+        TYPE_PARAM_LIST
+          WHITESPACE " "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "A"
+          GT ">"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "GenericAbstractMethods"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "A"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "m1"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "A"
+            NAME
+              WHITESPACE " "
+              IDENT "head"
+          COMMA ","
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "A"
+            ELLIPSIS "..."
+            NAME
+              WHITESPACE " "
+              IDENT "tail"
+          R_PAREN ")"
+        SEMICOLON ";"
+      METHOD_DECL
+        MODIFIER_LIST
+          ANNOTATION
+            NEWLINE "\n"
+            NEWLINE "\n"
+            WHITESPACE "    "
+            AT "@"
+            NAME_REF
+              IDENT "Ann"
+          NEWLINE "\n"
+          WHITESPACE "    "
+          ABSTRACT_KW "abstract"
+        TYPE_PARAM_LIST
+          WHITESPACE " "
+          LT "<"
+          TYPE_PARAM
+            NAME
+              IDENT "A"
+          GT ">"
+        CLASS_TYPE
+          NAME_REF
+            WHITESPACE " "
+            IDENT "GenericAbstractMethods"
+          TYPE_ARG_LIST
+            LT "<"
+            TYPE_ARG
+              CLASS_TYPE
+                NAME_REF
+                  IDENT "A"
+            GT ">"
+        NAME
+          WHITESPACE " "
+          IDENT "m2"
+        PARAM_LIST
+          L_PAREN "("
+          PARAM
+            CLASS_TYPE
+              NAME_REF
+                IDENT "A"
+            NAME
+              WHITESPACE " "
+              IDENT "head"
+          COMMA ","
+          PARAM
+            MODIFIER_LIST
+              ANNOTATION
+                WHITESPACE " "
+                AT "@"
+                NAME_REF
+                  IDENT "Ann"
+            CLASS_TYPE
+              NAME_REF
+                WHITESPACE " "
+                IDENT "A"
+            ELLIPSIS "..."
+            NAME
+              WHITESPACE " "
+              IDENT "tail"
+          R_PAREN ")"
+        SEMICOLON ";"
+      NEWLINE "\n"
+      R_BRACE "}"
+  CLASS_DECL
+    MODIFIER_LIST
+    NEWLINE "\n"
+    NEWLINE "\n"
+    CLASS_KW "class"
+    NAME
+      WHITESPACE " "
+      IDENT "Table"
+    TYPE_PARAM_LIST
+      LT "<"
+      TYPE_PARAM
+        NAME
+          IDENT "R"
+      COMMA ","
+      TYPE_PARAM
+        NAME
+          WHITESPACE " "
+          IDENT "C"
+      COMMA ","
+      TYPE_PARAM
+        NAME
+          WHITESPACE " "
+          IDENT "V"
+      GT ">"
+    CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      R_BRACE "}"
+  NEWLINE "\n"
