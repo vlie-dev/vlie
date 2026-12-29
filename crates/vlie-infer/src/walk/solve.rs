@@ -2582,12 +2582,11 @@ fn close<'db>(
                         stack.push(CloseFrame::Enter(elem));
                     }
                     TypeKind::Intersection(parts) => {
-                        let parts_vec: Vec<Type<'db>> = parts.iter().copied().collect();
                         stack.push(CloseFrame::FinishIntersection {
                             orig: t,
-                            count: parts_vec.len(),
+                            count: parts.len(),
                         });
-                        for p in parts_vec.into_iter().rev() {
+                        for &p in parts.iter().rev() {
                             stack.push(CloseFrame::Enter(p));
                         }
                     }
@@ -2598,17 +2597,16 @@ fn close<'db>(
                         suspend,
                     } => {
                         let receiver = *receiver;
-                        let params_vec: Vec<Type<'db>> = params.iter().copied().collect();
                         let ret = *ret;
                         let suspend = *suspend;
                         stack.push(CloseFrame::FinishFunction {
                             orig: t,
                             has_receiver: receiver.is_some(),
-                            param_count: params_vec.len(),
+                            param_count: params.len(),
                             suspend,
                         });
                         stack.push(CloseFrame::Enter(ret));
-                        for p in params_vec.into_iter().rev() {
+                        for &p in params.iter().rev() {
                             stack.push(CloseFrame::Enter(p));
                         }
                         if let Some(r) = receiver {
