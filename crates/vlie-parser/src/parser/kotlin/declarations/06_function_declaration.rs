@@ -195,7 +195,7 @@ pub(crate) fn parse_fun_name_and_receiver(p: &mut Parser) -> bool {
     }
 
     if !p.at(SyntaxKind::IDENT) && !p.at(SyntaxKind::L_PAREN) {
-        return false;
+        return parse_fun_name(p);
     }
 
     // Simple case: just a function name (IDENT followed by `(`)
@@ -215,11 +215,7 @@ pub(crate) fn parse_fun_name_and_receiver(p: &mut Parser) -> bool {
         // A parenthesized receiver type ends at its own `)`: `(FnType).name(...)`.
         if p.at(SyntaxKind::L_PAREN) && looks_like_paren_receiver(p) {
             parse_extension_receiver(p);
-            if p.at(SyntaxKind::IDENT) {
-                kt_parse_name(p); // function name
-                return true;
-            }
-            return false;
+            return parse_fun_name(p);
         } else {
             // Speculate: try to find receiver boundary
             let cp = p.checkpoint();
@@ -229,11 +225,7 @@ pub(crate) fn parse_fun_name_and_receiver(p: &mut Parser) -> bool {
                 p.rollback(cp);
                 parse_extension_receiver(p);
                 // For anonymous functions the name may be absent (e.g. `fun T.()`)
-                if p.at(SyntaxKind::IDENT) {
-                    kt_parse_name(p); // function name
-                    return true;
-                }
-                return false;
+                return parse_fun_name(p);
             } else {
                 p.rollback(cp);
                 if p.at(SyntaxKind::IDENT) {
@@ -247,6 +239,22 @@ pub(crate) fn parse_fun_name_and_receiver(p: &mut Parser) -> bool {
         return true;
     }
     false
+}
+
+/// Parse a function's name, or nothing where an anonymous function goes on
+/// after `fun`. Returns `true` if there is a name.
+fn parse_fun_name(p: &mut Parser) -> bool {
+    const FOLLOW: &[SyntaxKind] = &[
+        SyntaxKind::LT,
+        SyntaxKind::L_PAREN,
+        SyntaxKind::R_PAREN,
+        SyntaxKind::COLON,
+        SyntaxKind::EQ,
+    ];
+    if FOLLOW.contains(&p.current()) {
+        return false;
+    }
+    kt_parse_declared_name(p, DiagnosticKind::KExpectedIdentifier, FOLLOW)
 }
 
 /// Speculatively find receiver boundary: consume tokens until we find

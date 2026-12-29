@@ -194,7 +194,8 @@ Kotlin, or both, and analyze them as one project.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
+- tests:
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs,
   crates/vlie-parser/tests/it/kotlin_lexer_errors.rs,
   crates/vlie-parser/tests/it/lexer_properties.rs]
 

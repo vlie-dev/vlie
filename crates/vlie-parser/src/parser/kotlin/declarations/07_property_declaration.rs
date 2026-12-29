@@ -175,7 +175,7 @@ pub(crate) fn parse_property_name_and_receiver(p: &mut Parser) {
     // Parenthesized receiver type: `(Type & Any).name` or `(Type?).name`
     if p.at(SyntaxKind::L_PAREN) && looks_like_paren_receiver(p) {
         parse_extension_receiver(p);
-        kt_parse_name(p);
+        parse_property_name(p);
         p.context_error_code = saved_ctx;
         return;
     }
@@ -190,16 +190,30 @@ pub(crate) fn parse_property_name_and_receiver(p: &mut Parser) {
         if speculate_property_receiver_boundary(p) {
             p.rollback(cp);
             parse_extension_receiver(p);
-            kt_parse_name(p);
+            parse_property_name(p);
         } else {
             p.rollback(cp);
-            kt_parse_name(p);
+            parse_property_name(p);
         }
     } else {
-        kt_parse_name(p);
+        parse_property_name(p);
     }
 
     p.context_error_code = saved_ctx;
+}
+
+/// Parse a property's name. A token on the next line is left to the statement
+/// or declaration it starts.
+fn parse_property_name(p: &mut Parser) {
+    if p.has_newline_before_nth(0) {
+        kt_parse_name(p);
+        return;
+    }
+    kt_parse_declared_name(
+        p,
+        DiagnosticKind::KExpectedIdentifier,
+        &[SyntaxKind::COLON, SyntaxKind::EQ, SyntaxKind::SEMICOLON],
+    );
 }
 
 /// Speculatively find receiver boundary for properties.

@@ -589,7 +589,14 @@ fn parse_kotlin_from(
 ) -> Parse<KtSourceFile> {
     let tokens = token_source::TokenSource::from_lexed(lexed, source);
     let p = core::Parser::new(tokens, mode);
-    run(p, source, lexed, KOTLIN_FILE_KIND, entry, KOTLIN_PARSER_CODES)
+    run(
+        p,
+        source,
+        lexed,
+        KOTLIN_FILE_KIND,
+        entry,
+        KOTLIN_PARSER_CODES,
+    )
 }
 
 #[cfg(test)]
@@ -940,6 +947,37 @@ mod tests {
                     ..
                 }]
             ));
+        }
+    }
+
+    #[test]
+    fn bump_at_the_end_asserts_in_debug_and_consumes_nothing_in_release() {
+        let bumps: [(fn(&mut Parser), &str); 2] = [
+            (|p| p.bump(), "bump() called at EOF"),
+            (
+                |p| p.bump_remap(SyntaxKind::ERROR),
+                "bump_remap() called at EOF",
+            ),
+        ];
+        for (bump, expected) in bumps {
+            let result = std::panic::catch_unwind(|| {
+                let lex = lexer::java::token_stream("x");
+                let mut parser = Parser::new(TokenSource::new(&lex.tokens, "x"), ParseMode::Full);
+                parser.bump();
+                bump(&mut parser);
+                (parser.current_pos(), parser.finish().len())
+            });
+            if cfg!(debug_assertions) {
+                let panic = result.expect_err("a bump at the end must trip the debug assertion");
+                let message = panic
+                    .downcast_ref::<&str>()
+                    .map(|text| (*text).to_owned())
+                    .or_else(|| panic.downcast_ref::<String>().cloned())
+                    .unwrap();
+                assert!(message.contains(expected), "{message}");
+            } else {
+                assert_eq!(result.unwrap(), (1, 1));
+            }
         }
     }
 

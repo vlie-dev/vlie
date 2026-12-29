@@ -324,6 +324,30 @@ Conditions and exclusions for codes with explicit condition lists
 
 | Code     | Condition                        | What the fixture shows / exclusion reason                                                                                                                                   |
 | -------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K01009` | `unexpected-token`               | fires and recovery: a number as a property, function or object name; the initializer, body and next declaration still parse (`ExpectedIdentifier_unexpected_token.kt`)      |
+| `K01009` | `name-left-out`                  | fires: `val`, `object` or `fun` with no name before `=` or `{` (`ExpectedIdentifier_name_left_out.kt`)                                                                      |
+| `K01009` | `name-not-required`              | near miss: a companion object, an object literal and an anonymous function (`ExpectedIdentifier_name_not_required_negative.kt`)                                             |
+| `K01009` | -                                | unknown: parser rule reads tokens only; no name, type, or constant resolution                                                                                               |
+| `K01009` | -                                | gate: unconditional across all Kotlin language versions                                                                                                                     |
+| `K01009` | -                                | binary: parser rule reads source tokens only, never class files                                                                                                             |
+| `K01009` | -                                | configured: fixed `Error` severity; non-configurable                                                                                                                        |
+| `K01009` | -                                | suppressed: fixed `Error` severity; non-suppressible                                                                                                                        |
+| `K01013` | `unexpected-token`               | fires and recovery: a number in place of a class or interface name; the body and next declaration still parse (`ExpectedClassName_unexpected_token.kt`)                     |
+| `K01013` | `name-left-out`                  | fires and recovery: `class` before `{` or before a declaration on the next line, which still parses (`ExpectedClassName_name_left_out.kt`)                                  |
+| `K01013` | `soft-keyword-name`              | near miss: a soft keyword or a quoted keyword names a class or interface (`ExpectedClassName_soft_keyword_name_negative.kt`)                                                |
+| `K01013` | -                                | unknown: parser rule reads tokens only; no name, type, or constant resolution                                                                                               |
+| `K01013` | -                                | gate: unconditional across all Kotlin language versions                                                                                                                     |
+| `K01013` | -                                | binary: parser rule reads source tokens only, never class files                                                                                                             |
+| `K01013` | -                                | configured: fixed `Error` severity; non-configurable                                                                                                                        |
+| `K01013` | -                                | suppressed: fixed `Error` severity; non-suppressible                                                                                                                        |
+| `K01014` | `unexpected-token`               | fires and recovery: a number in place of an alias name; the aliased type still parses (`ExpectedTypeAliasName_unexpected_token.kt`)                                         |
+| `K01014` | `name-left-out`                  | fires: `typealias` before `=` (`ExpectedTypeAliasName_name_left_out.kt`)                                                                                                    |
+| `K01014` | `soft-keyword-name`              | near miss: a soft keyword or a quoted keyword names an alias (`ExpectedClassName_soft_keyword_name_negative.kt`)                                                            |
+| `K01014` | -                                | unknown: parser rule reads tokens only; no name, type, or constant resolution                                                                                               |
+| `K01014` | -                                | gate: unconditional across all Kotlin language versions                                                                                                                     |
+| `K01014` | -                                | binary: parser rule reads source tokens only, never class files                                                                                                             |
+| `K01014` | -                                | configured: fixed `Error` severity; non-configurable                                                                                                                        |
+| `K01014` | -                                | suppressed: fixed `Error` severity; non-suppressible                                                                                                                        |
 | `K01068` | `missing-expression-at-brace`    | fires: `throw` followed by a line break and `}` (`ThrowMissingExpression.kt`)                                                                                               |
 | `K01068` | `missing-expression-before-val`  | fires and recovery: `throw` followed by a line break and a local `val` declaration; the `val` and following statement still parse and analyze (`ThrowMissingExpression.kt`) |
 | `K01068` | `missing-expression-before-else` | fires: `throw` as an `if` branch followed by a line break and `else` (`ThrowMissingExpression.kt`)                                                                          |
@@ -540,9 +564,18 @@ Expected-token codes:
 - `K01004`, `K01060`: recorded without skipping; receiver parsing
   continues with the name or treats the preceding type as the
   function-type receiver.
-- `K01006`, `K01007`, `K01009`, `K01012`–`K01019`, `K01050`: the
+- `K01006`, `K01007`, `K01012`, `K01015`–`K01019`, `K01050`: the
   offending token is wrapped in an `ERROR` node and skipped so the
   construct continues (an absent body parses as empty).
+- `K01009`, `K01013`, `K01014`: where a class, interface, object,
+  function, property or type alias has no name, the one token in its
+  place is wrapped in an `ERROR` node and skipped, so `val 5 = 3` keeps
+  its initializer. An unclosed backtick before that token is stepped
+  over. A token that continues the declaration, a brace, the first token
+  of another declaration, and a token on the line after a property
+  keyword stay, and the diagnostic is a point. A companion object and an
+  anonymous function need no name. Other name positions report a point
+  and skip nothing.
 - `K01010`, `K01023`: `parse_type` returns `None` and leaves the type
   slot empty. `K01022`, `K01045`: the Pratt parser stops when no
   expression starts at the current token. The required-expression entry

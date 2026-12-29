@@ -288,7 +288,9 @@ fn place_of(error: &Diagnostic, body: TextRange) -> Option<Place> {
     let context = error.context.as_deref();
     let at = context.and_then(|c| c.reported_at);
     let suppressed = context.and_then(|c| c.suppression_at);
-    let replaced = context.and_then(|c| c.replacement.as_ref()).map(|r| r.range);
+    let replaced = context
+        .and_then(|c| c.replacement.as_ref())
+        .map(|r| r.range);
     let covered = [at, suppressed]
         .into_iter()
         .flatten()

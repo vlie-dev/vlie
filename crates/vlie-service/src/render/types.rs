@@ -286,8 +286,8 @@ pub(crate) fn kotlin_identifier(name: &str) -> String {
         "when",
         "while",
     ];
-    let plain = name.starts_with(is_kotlin_identifier_start)
-        && name.chars().all(is_kotlin_identifier_part);
+    let plain =
+        name.starts_with(is_kotlin_identifier_start) && name.chars().all(is_kotlin_identifier_part);
     if HARD.contains(&name) || !plain {
         format!("`{name}`")
     } else {

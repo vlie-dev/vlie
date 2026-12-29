@@ -291,9 +291,9 @@ The `lexing` phase counts full-file and standalone lex runs in
 token-cache windows) in `tokens_lexed`. In the `parsing` phase,
 `rollbacks` counts the speculative parses `Parser::rollback` takes back
 and `events_discarded` the events they had emitted; `parse_events`
-counts the events of finished parses alone. The
-`collection` phase counts each full-stage diagnostic composition. The
-composer runs outside Salsa and reads the stage memos.
+counts the events of finished parses alone. The `collection` phase
+counts each full-stage diagnostic composition. The composer runs outside
+Salsa and reads the stage memos.
 
 `vlie-common::counters` maintains one `AtomicU64` execution counter per
 diagnostic descriptor in `CHECK_EXECUTIONS`, indexed by `DiagnosticKind`

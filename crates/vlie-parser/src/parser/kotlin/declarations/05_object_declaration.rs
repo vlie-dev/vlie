@@ -5,21 +5,26 @@ pub(super) use super::*;
 
 // === Object Declaration ===
 
-/// Parse object declaration: `object Name : Super { }` or `companion object { }`
+/// Parse object declaration: `object Name : Super { }` or `companion object { }`.
+/// Only a companion may leave its name out. `no_body` marks an `expect` or
+/// `external` object, whose members omit bodies.
 pub(crate) fn parse_object_decl(
     p: &mut Parser,
     m: crate::parser::marker::Marker,
-    is_expect: bool,
-    is_external: bool,
+    is_companion: bool,
+    no_body: bool,
 ) {
-    if is_expect || is_external {
+    if no_body {
         p.implicit_no_body_depth += 1;
     }
     p.bump(); // object keyword
 
-    // Optional name
-    if p.at(SyntaxKind::IDENT) && p.current_text() != ":" {
-        kt_parse_name(p);
+    if p.at(SyntaxKind::IDENT) || !is_companion {
+        kt_parse_declared_name(
+            p,
+            DiagnosticKind::KExpectedIdentifier,
+            &[SyntaxKind::LT, SyntaxKind::L_PAREN, SyntaxKind::COLON],
+        );
     }
 
     // Optional type parameters (invalid but PSI parses them for diagnostics)
@@ -42,7 +47,7 @@ pub(crate) fn parse_object_decl(
         parse_class_body(p);
     }
 
-    if is_expect || is_external {
+    if no_body {
         p.implicit_no_body_depth -= 1;
     }
     m.complete(p, SyntaxKind::KT_OBJECT_DECL);

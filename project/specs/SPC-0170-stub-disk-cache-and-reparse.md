@@ -73,7 +73,7 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
 | `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157).                                                                           |
-| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from_base`, over the tokens of `lexed`; fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                  |
+| `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from_base`, over the tokens of `lexed`; fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                              |
 
 ## Behaviour
 
@@ -218,11 +218,11 @@ of 200 timed edits per file and mode (SPC-0830).
    never lexes the body on its own: a comment, a text block or a string
    that runs into the body or out of it is seen as the token it is.
    Takes one level of the recursion budget for each enclosing node,
-   checks `delimiters_pair_within_body` (starts with `{`,
-   every `{`, `(`, `[` pairs cleanly, and the opening `{` closes only at
-   the final significant token), parses with the matching grammar entry
-   (Java `statements::parse_body` in either mode, Kotlin `parse_block`
-   or `diet_skip_block`), and verifies `p.at_end`, expected root
+   checks `delimiters_pair_within_body` (starts with `{`, every `{`,
+   `(`, `[` pairs cleanly, and the opening `{` closes only at the final
+   significant token), parses with the matching grammar entry (Java
+   `statements::parse_body` in either mode, Kotlin `parse_block` or
+   `diet_skip_block`), and verifies `p.at_end`, expected root
    `SyntaxKind`, and exact byte length. A Java member-body parse that
    stops at the following member’s access modifier or its annotation and
    modifier prefix leaves input unconsumed and triggers a whole-file
@@ -263,5 +263,5 @@ whenever equivalence to a fresh parse is uncertain (REQ-1157):
 | The body reaches the recursion budget with the enclosing nodes counted in      | `parse_body` reports `JInternalLimit` or `KInternalLimit`, or the budget is spent before it starts.                                                                               |
 | As many errors as the parser reports, before or after the edit                 | `incremental_reparse` compares both counts with `MAX_ERRORS_PER_FILE`.                                                                                                            |
 | An error stands on both sides of the body’s end, or javac reports it there     | `place_of` returns `None`.                                                                                                                                                        |
-| `ReparseBase` does not match the current `SourceFile` content                  | `reparse_from_base` prefix/infix/suffix check returns `None`.                                                                                                                          |
+| `ReparseBase` does not match the current `SourceFile` content                  | `reparse_from_base` prefix/infix/suffix check returns `None`.                                                                                                                     |
 | Stub cache I/O, encoding, or checksum error                                    | Logged at `debug` level; `lookup_class_stub` falls through to parsing `.class` bytes from the archive and `Store` marks corrupt environments for rebuild on next open (REQ-8628). |

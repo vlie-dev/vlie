@@ -42,6 +42,49 @@ pub(crate) fn kt_parse_name(p: &mut Parser) -> bool {
     }
 }
 
+/// Parse the name a declaration must have. Where it is missing, report
+/// `missing` and skip the one token that stands in its place, so what follows
+/// is read as the rest of the declaration: `val 5 = 3` keeps its initializer.
+///
+/// A token stays when it is in `follow`, is a brace, or starts a declaration,
+/// as in kotlinc's `errorWithRecovery`. A backtick with no other to close it
+/// is stepped over first.
+pub(crate) fn kt_parse_declared_name(
+    p: &mut Parser,
+    missing: DiagnosticKind,
+    follow: &[SyntaxKind],
+) -> bool {
+    if p.at(SyntaxKind::IDENT) {
+        return kt_parse_name(p);
+    }
+    if p.current_text() == "`" {
+        // An unclosed name: its text is the token that stands in its place.
+        p.bump();
+    }
+    let found = p.current();
+    let stays = follow.contains(&found)
+        || matches!(
+            found,
+            SyntaxKind::EOF
+                | SyntaxKind::L_BRACE
+                | SyntaxKind::R_BRACE
+                | SyntaxKind::KT_TYPEALIAS_KW
+                | SyntaxKind::KT_INTERFACE_KW
+                | SyntaxKind::KT_CLASS_KW
+                | SyntaxKind::KT_OBJECT_KW
+                | SyntaxKind::KT_FUN_KW
+                | SyntaxKind::KT_VAL_KW
+                | SyntaxKind::KT_VAR_KW
+                | SyntaxKind::KT_PACKAGE_KW
+        );
+    if stays {
+        p.kt_expect_in(SyntaxKind::IDENT, missing);
+    } else {
+        p.error_and_bump_diagnostic(missing);
+    }
+    false
+}
+
 /// Parse a reference-site name: the current IDENT wrapped in a KT_NAME_REF node.
 ///
 /// Mirrors `kt_expect(IDENT)` recovery — when the identifier is absent it emits the

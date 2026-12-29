@@ -8,11 +8,11 @@ pub(super) use super::*;
 /// Parse typealias: `typealias Name<T> = Type`
 pub(crate) fn parse_typealias_decl(p: &mut Parser, m: crate::parser::marker::Marker) {
     p.bump(); // typealias
-    let saved = p
-        .context_error_code
-        .replace(DiagnosticKind::KExpectedTypeAliasName);
-    kt_parse_name(p); // name
-    p.context_error_code = saved;
+    kt_parse_declared_name(
+        p,
+        DiagnosticKind::KExpectedTypeAliasName,
+        &[SyntaxKind::LT, SyntaxKind::EQ, SyntaxKind::SEMICOLON],
+    );
     // Optional type parameters
     if p.at(SyntaxKind::LT) {
         types::parse_type_param_list(p);

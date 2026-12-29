@@ -107,11 +107,11 @@ validation. When all checks pass, `lexed` reconstructs and returns the
 absent, stale, or mismatched, `lexed` lexes `content` from scratch via
 `TokenSnapshot::lex`. The query reads `content`, `content_hash`,
 `language`, and `reparse_base`, so the `J00033` `undecodable` overlay
-remains outside its value and is applied by `lexer_diagnostics`. A
-body reparse (`SPC-0430`, `SPC-0170`) always slices the edited body's
-tokens and rebased Java lexer diagnostics from this query's
-`TokenSnapshot`, and declines when a token crosses an end of the body.
-Completion in `vlie-service` reads the same snapshot.
+remains outside its value and is applied by `lexer_diagnostics`. A body
+reparse (`SPC-0430`, `SPC-0170`) always slices the edited body's tokens
+and rebased Java lexer diagnostics from this query's `TokenSnapshot`,
+and declines when a token crosses an end of the body. Completion in
+`vlie-service` reads the same snapshot.
 
 `parse_java`, `parse_java_at`, `parse_java_module`, `parse_kotlin`,
 `parse_kotlin_script` and `parse_text` take a string: each lexes it and
@@ -207,17 +207,17 @@ On the next query evaluation:
 1. Both `full_cst` and `diet_cst` check `file.reparse_base(db)` via
    `reparse_from_base`, verifying that applying `base.edit_range` and
    `base.inserted` to `base.old_text` matches the current `content`.
-2. `reparse_from_base` declines for a Java file named `module-info.java`,
-   whose tree is the module entry point's and has no bodies to splice,
-   and otherwise gives `incremental_reparse` the tokens of the shared
-   `lexed` query (`SPC-0430`, `SPC-0170`):
+2. `reparse_from_base` declines for a Java file named
+   `module-info.java`, whose tree is the module entry point's and has no
+   bodies to splice, and otherwise gives `incremental_reparse` the
+   tokens of the shared `lexed` query (`SPC-0430`, `SPC-0170`):
 
 - In `full_cst`, an edit strictly inside a method, constructor, or
   function body reparses only that body (`REQ-9883`, target under 5 ms
   on a 5,000-line file).
 - In `diet_cst`, an edit strictly inside a `BLOCK_STUB` (or an `inline`
-  Kotlin `KT_BLOCK`) reparses only that body (`REQ-9912`,
-  target under 5 ms), leaving the extracted `ItemTree` unchanged.
+  Kotlin `KT_BLOCK`) reparses only that body (`REQ-9912`, target under 5
+  ms), leaving the extracted `ItemTree` unchanged.
 
 1. Any edit outside a reparse boundary, any failed delimiter or splice
    guard, or any reload or batch edit without a matching `ReparseBase`

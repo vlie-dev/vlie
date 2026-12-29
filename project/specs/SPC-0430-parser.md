@@ -176,8 +176,8 @@ past the last token from the final token's start and length. It makes
 one pass over the tokens to record the raw indices of non-trivia tokens
 (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
 `LINE_COMMENT`, `BLOCK_COMMENT`, and `DOC_COMMENT`. `SHEBANG` and `BOM`
-are meaningful tokens, which the source-file grammars consume.
-Raw tokens remain accessible for trivia attachment by `TreeSink`.
+are meaningful tokens, which the source-file grammars consume. Raw
+tokens remain accessible for trivia attachment by `TreeSink`.
 
 | Method                                                   | Result                                                                 |
 | -------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -252,13 +252,13 @@ until most of the shared API becomes language-specific.
 
 `Event` (`crates/vlie-parser/src/parser/event.rs`):
 
-| Variant       | Fields                                                                                                      | Meaning                                                                                                                 |
-| ------------- | ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `Start`       | `kind`, `forward_parent: Option<u32>`                                                                       | Open a composite node; `forward_parent` points to a later wrapping `Start`                                              |
-| `Token`       | `kind`, `n_raw_tokens: u8`                                                                                  | Consume a token (`1` normally; `0` for the first half of a `bump_split` token)                                          |
-| `Finish`      | none                                                                                                        | Close the innermost open node                                                                                           |
-| `Placeholder` | none                                                                                                        | Reserved slot pushed by `p.start`, overwritten by `complete` or skipped on `abandon`                                    |
-| `Error`       | `offset: u32`, `kind`, `expected: Box<[SyntaxKind]>`, `span: ErrorSpan`, `reported_at: Option<u32>`         | Typed diagnostic with optional expected tokens, span shape (`NextToken`, `Over(end)`, `Point`), and javac report offset |
+| Variant       | Fields                                                                                              | Meaning                                                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `Start`       | `kind`, `forward_parent: Option<u32>`                                                               | Open a composite node; `forward_parent` points to a later wrapping `Start`                                              |
+| `Token`       | `kind`, `n_raw_tokens: u8`                                                                          | Consume a token (`1` normally; `0` for the first half of a `bump_split` token)                                          |
+| `Finish`      | none                                                                                                | Close the innermost open node                                                                                           |
+| `Placeholder` | none                                                                                                | Reserved slot pushed by `p.start`, overwritten by `complete` or skipped on `abandon`                                    |
+| `Error`       | `offset: u32`, `kind`, `expected: Box<[SyntaxKind]>`, `span: ErrorSpan`, `reported_at: Option<u32>` | Typed diagnostic with optional expected tokens, span shape (`NextToken`, `Over(end)`, `Point`), and javac report offset |
 
 `Marker` and `CompletedMarker`
 (`crates/vlie-parser/src/parser/marker.rs`):

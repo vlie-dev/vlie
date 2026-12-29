@@ -21,17 +21,11 @@ pub(crate) fn parse_class_or_interface(
     p.bump(); // class or interface keyword
 
     // Name
-    if p.at(SyntaxKind::IDENT) {
-        kt_parse_name(p);
-    } else {
-        // Restore the enclosing context afterwards, because a class nested
-        // in a class body would otherwise leave that body with none.
-        let saved = p
-            .context_error_code
-            .replace(DiagnosticKind::KExpectedClassName);
-        p.kt_expect(SyntaxKind::IDENT);
-        p.context_error_code = saved;
-    }
+    kt_parse_declared_name(
+        p,
+        DiagnosticKind::KExpectedClassName,
+        &[SyntaxKind::LT, SyntaxKind::L_PAREN, SyntaxKind::COLON],
+    );
 
     // Optional type parameters
     if p.at(SyntaxKind::LT) {

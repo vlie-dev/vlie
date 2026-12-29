@@ -9,10 +9,10 @@
 use vlie_common::SyntaxKind;
 
 use crate::parser::core::Parser;
-use vlie_common::DiagnosticKind;
 use crate::parser::java::declarations;
 use crate::parser::java::types;
 use crate::parser::marker::{CompletedMarker, Marker};
+use vlie_common::DiagnosticKind;
 
 /// Parse a pattern. Dispatches based on what follows.
 ///

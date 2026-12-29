@@ -17,6 +17,11 @@ use vlie_parser::{
 
 type Parsed = (GreenNode, Vec<Diagnostic>);
 
+/// Edits that open, close or break a literal, a comment or a list.
+const LITERAL_EDITS: &[&str] = &[
+    "", "\"", "\"\"\"", "'", "\\", "/*", "*/", "$", "`", "\n", "{}", "é", ")", "@",
+];
+
 /// The `mode` parse of `text` as a green tree and sorted errors.
 fn fresh_in(text: &str, language: Language, mode: ParseMode) -> Parsed {
     let (green, mut errors) = match language {
@@ -69,6 +74,15 @@ fn every_edit_inside_bodies_matches_a_fresh_parse_or_declines() {
     }
 }
 
+/// A parameter list left open ends the class at the first `}`, so the tree
+/// holds no body to reparse. An edit may decline, but a splice that is wrong
+/// in this recovery context fails.
+#[test]
+fn every_edit_of_a_class_without_a_parsed_body_matches_or_declines() {
+    let old = "class A { void e( { }\n  void f() { char c = 'x'; }\n  void g() { \"u\n } }\n";
+    every_edit(old, Language::Java, LITERAL_EDITS);
+}
+
 /// Edits at every position of files whose bodies hold templates, text
 /// blocks and comments, and of files with faults before, inside and after
 /// a body, either decline or equal a fresh parse, errors and the offsets
@@ -92,11 +106,7 @@ fn every_edit_of_literals_comments_and_broken_files_matches_or_declines() {
         .map(|text| (*text, Language::Java))
         .chain(kotlin.iter().map(|text| (*text, Language::Kotlin)));
     for (old, language) in cases {
-        assert_every_edit_matches_or_declines(
-            old,
-            language,
-            &["", "\"", "\"\"\"", "'", "\\", "/*", "*/", "$", "`", "\n", "{}", "é", ")", "@"],
-        );
+        assert_every_edit_matches_or_declines(old, language, LITERAL_EDITS);
     }
 }
 
@@ -124,13 +134,16 @@ fn edits_around_the_error_cap_match_or_decline() {
     }
 }
 
+/// [`every_edit`], for a sample that a reparse can be spliced into.
+fn assert_every_edit_matches_or_declines(old: &str, language: Language, replacements: &[&str]) {
+    let reparses = every_edit(old, language, replacements);
+    assert!(reparses > 0, "every edit of {old:?} declines");
+}
+
 /// Insert each replacement before every character of `old`, and replace the
-/// character with it.
-fn assert_every_edit_matches_or_declines(
-    old: &str,
-    language: Language,
-    replacements: &[&str],
-) {
+/// character with it. Each edit matches a fresh parse or declines. Return how
+/// many did not decline.
+fn every_edit(old: &str, language: Language, replacements: &[&str]) -> usize {
     let modes = both_modes(old, language);
     let mut reparses = 0;
     for (offset, c) in old.char_indices() {
@@ -141,7 +154,7 @@ fn assert_every_edit_matches_or_declines(
             }
         }
     }
-    assert!(reparses > 0, "every edit of {old:?} declines");
+    reparses
 }
 
 fn edit_of(range: std::ops::Range<usize>, replacement: &str) -> TextEdit {
@@ -205,9 +218,44 @@ fn edits_around_the_recursion_budget_match_or_decline() {
 
 /// Text that opens, closes or fills the constructs a body holds.
 const FRAGMENTS: &[&str] = &[
-    "x", " ", "\n", "1", ";", ",", "=", "(", ")", "{", "}", "{ x }", "\"", "\"s\"", "\"\"\"", "\"\"\"\n",
-    "'c'", "'", "\\", "/*", "*/", "/* c */", "// d\n", "$", "${", "\"$x\"", "`", "@", "é", "class ",
-    "val ", "int ", "fun f() ", "void g() ", "return ", "if (x) ", "else ", "public ",
+    "x",
+    " ",
+    "\n",
+    "1",
+    ";",
+    ",",
+    "=",
+    "(",
+    ")",
+    "{",
+    "}",
+    "{ x }",
+    "\"",
+    "\"s\"",
+    "\"\"\"",
+    "\"\"\"\n",
+    "'c'",
+    "'",
+    "\\",
+    "/*",
+    "*/",
+    "/* c */",
+    "// d\n",
+    "$",
+    "${",
+    "\"$x\"",
+    "`",
+    "@",
+    "é",
+    "class ",
+    "val ",
+    "int ",
+    "fun f() ",
+    "void g() ",
+    "return ",
+    "if (x) ",
+    "else ",
+    "public ",
 ];
 
 fn fragments(most: usize) -> impl Strategy<Value = String> {

@@ -36,7 +36,8 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
             return true;
         }
         SyntaxKind::KT_OBJECT_KW => {
-            parse_object_decl(p, m, has_expect_mod, has_external_mod);
+            let no_body = has_expect_mod || has_external_mod;
+            parse_object_decl(p, m, modifiers.is_companion, no_body);
             return true;
         }
         SyntaxKind::KT_TYPEALIAS_KW => {
@@ -76,7 +77,8 @@ pub(crate) fn parse_declaration(p: &mut Parser) -> bool {
                 }
                 "companion" if p.nth(1) == SyntaxKind::KT_OBJECT_KW => {
                     p.bump();
-                    parse_object_decl(p, m, has_expect_mod, has_external_mod);
+                    let no_body = has_expect_mod || has_external_mod;
+                    parse_object_decl(p, m, true, no_body);
                     return true;
                 }
                 "constructor" if p.in_class_body() => {

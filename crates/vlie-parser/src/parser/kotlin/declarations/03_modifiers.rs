@@ -19,6 +19,8 @@ pub(crate) struct ConsumedModifiers {
     pub(crate) is_const: bool,
     /// `inline`
     pub(crate) is_inline: bool,
+    /// `companion`
+    pub(crate) is_companion: bool,
 }
 
 impl ConsumedModifiers {
@@ -27,6 +29,7 @@ impl ConsumedModifiers {
         Self {
             is_const: self.is_const || other.is_const,
             is_inline: self.is_inline || other.is_inline,
+            is_companion: self.is_companion || other.is_companion,
         }
     }
 }
@@ -60,6 +63,7 @@ pub(crate) fn parse_modifiers_flags(p: &mut Parser) -> ConsumedModifiers {
             }
             consumed.is_const |= text == "const";
             consumed.is_inline |= text == "inline";
+            consumed.is_companion |= text == "companion";
             p.bump();
         } else if p.at(SyntaxKind::KT_FUN_KW) {
             // `fun` as modifier before `interface` (fun interface)
