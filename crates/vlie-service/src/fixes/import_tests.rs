@@ -5,7 +5,6 @@
 //! extension, and typealias `AddImport` quick fixes (`REQ-8411`, `REQ-9807`).
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use salsa::Setter;
 use vlie_common::{Diagnostic, DiagnosticKind, Severity};

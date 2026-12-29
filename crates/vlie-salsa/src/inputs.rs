@@ -71,7 +71,7 @@ impl SourceFile {
     /// against [`Self::content_hash`], and caches the verified result. On a
     /// hash mismatch or load failure, reports the change through the VFS
     /// pipeline and unwinds with [`salsa::Cancelled::Local`].
-    pub fn content<'db>(self, db: &'db dyn crate::Db) -> &'db Arc<str> {
+    pub fn content(self, db: &dyn crate::Db) -> &Arc<str> {
         match self.text(db) {
             crate::SourceText::Loaded(content) => content,
             crate::SourceText::Lazy(lazy) => {

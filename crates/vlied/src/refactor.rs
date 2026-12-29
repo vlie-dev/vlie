@@ -615,7 +615,6 @@ fn write_to_disk(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use vlie_common::{ContentHash, Language};
     use vlie_salsa::{SourceFile, VlieDatabase};
     use vlie_vfs::FileLanguage;

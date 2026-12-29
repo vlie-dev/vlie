@@ -30,7 +30,7 @@ pub enum VfsChange {
         /// Shared on-demand text handle carrying its known expected hash.
         lazy: LazyText,
         language: Language,
-        /// Logical workspace path (see [`inputs::SourceFile::path`]).
+        /// Logical workspace path (see [`crate::SourceFile::path`]).
         path: SmolStr,
         durability: Durability,
     },
