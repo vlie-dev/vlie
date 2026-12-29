@@ -43,10 +43,12 @@ pub(super) fn visible_package_class<'db>(
     include_inaccessible: bool,
 ) -> Option<TypeId<'db>> {
     let candidates = ScopedTypeIndex::new(db, from).lookup(package, name);
-    if let Some(&own) = candidates
-        .iter()
-        .find(|&&tid| tid.origin(db) == DeclOrigin::Source(from))
-    {
+    if let Some(&own) = candidates.iter().find(|&&tid| {
+        matches!(
+            tid.origin(db),
+            DeclOrigin::Source(file) if vlie_salsa::same_declaring_file(db, from, file)
+        )
+    }) {
         return Some(own);
     }
     if let Some(&visible) = candidates
@@ -70,7 +72,9 @@ fn top_level_class_visible<'db>(
     package: &str,
     tid: TypeId<'db>,
 ) -> bool {
-    if tid.origin(db) == DeclOrigin::Source(from) {
+    if let DeclOrigin::Source(file) = tid.origin(db)
+        && vlie_salsa::same_declaring_file(db, from, file)
+    {
         return true;
     }
     match type_decl_in(db, view, tid).visibility(db) {

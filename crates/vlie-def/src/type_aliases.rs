@@ -133,6 +133,12 @@ pub fn package_type_alias<'db>(
         .find(|alias| alias.file == from)
         .or_else(|| {
             source_package_aliases(db, package, name).find(|alias| {
+                vlie_salsa::same_declaring_file(db, from, alias.file)
+                    && crate::compilation_sees(db, from, alias.file)
+            })
+        })
+        .or_else(|| {
+            source_package_aliases(db, package, name).find(|alias| {
                 alias.visibility != Visibility::Private
                     && (alias.visibility != Visibility::Internal
                         || vlie_salsa::can_read_internal(db, from, alias.file))
