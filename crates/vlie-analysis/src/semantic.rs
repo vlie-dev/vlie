@@ -336,6 +336,7 @@ impl<'db> SemanticContext<'db> {
         if let TypeRef::Named {
             qualifier, name, ..
         } = type_ref
+            && !self.language.is_kotlin()
         {
             let head = qualifier.first().map_or(name.as_str(), |s| s.as_str());
             if let TypeNameAt::TypeVar(var) = type_name_at(self.db, &self.import_map(), node, head)
