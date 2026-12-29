@@ -1,0 +1,1429 @@
+{
+  "entries": [
+    {
+      "file": "detektive/src/test/kotlin/cash/detektive/javacompat/AnnotatePublicApisWithJvmOverloadsTest.kt",
+      "line": 45,
+      "code": "K10006"
+    },
+    {
+      "file": "misk-action-scopes/src/main/kotlin/misk/scope/executor/ActionScopedExecutorService.kt",
+      "line": 18,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-action-scopes/src/test/kotlin/misk/scope/ActionScopePropagationTest.kt",
+      "line": 35,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-action-scopes/src/test/kotlin/misk/scope/ActionScopePropagationTest.kt",
+      "line": 54,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-action-scopes/src/test/kotlin/misk/scope/ActionScopePropagationTest.kt",
+      "line": 73,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-action-scopes/src/test/kotlin/misk/scope/ActionScopePropagationTest.kt",
+      "line": 94,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-aws-dynamodb/src/main/kotlin/misk/dynamodb/RealDynamoDbModule.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-aws-dynamodb/src/testFixtures/kotlin/misk/aws/dynamodb/testing/DynamoDbTable.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-aws2-sqs/src/main/kotlin/misk/aws2/sqs/jobqueue/SqsJobConsumer.kt",
+      "line": 112,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-aws2-sqs/src/test/kotlin/misk/aws2/sqs/jobqueue/coordinated/SqsJobConsumerShutdownTest.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-aws2-sqs/src/test/kotlin/misk/aws2/sqs/jobqueue/coordinated/SqsJobConsumerShutdownTest.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-core/src/test/kotlin/misk/retries/RetriesKtTest.kt",
+      "line": 24,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-core/src/test/kotlin/misk/retries/RetriesKtTest.kt",
+      "line": 48,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-feature/src/test/java/misk/feature/testing/FakeFeatureFlagsJavaTest.java",
+      "line": 20,
+      "code": "J11001"
+    },
+    {
+      "file": "misk-feature/src/test/java/misk/feature/testing/FakeFeatureFlagsJavaTest.java",
+      "line": 90,
+      "code": "J11002"
+    },
+    {
+      "file": "misk-feature/src/test/java/misk/feature/testing/FakeFeatureFlagsJavaTest.java",
+      "line": 95,
+      "code": "J11002"
+    },
+    {
+      "file": "misk-feature/src/test/java/misk/feature/testing/FakeFeatureFlagsJavaTest.java",
+      "line": 100,
+      "code": "J11002"
+    },
+    {
+      "file": "misk-feature/src/test/java/misk/feature/testing/FakeFeatureFlagsJavaTest.java",
+      "line": 105,
+      "code": "J11002"
+    },
+    {
+      "file": "misk-feature/src/test/java/misk/feature/testing/FakeFeatureFlagsJavaTest.java",
+      "line": 110,
+      "code": "J11002"
+    },
+    {
+      "file": "misk-feature/src/test/java/misk/feature/testing/FakeFeatureFlagsJavaTest.java",
+      "line": 115,
+      "code": "J11002"
+    },
+    {
+      "file": "misk-feature/src/test/kotlin/misk/feature/testing/FakeFeatureFlagsTest.kt",
+      "line": 301,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-gcp/src/testFixtures/kotlin/misk/cloud/gcp/spanner/GoogleSpannerEmulator.kt",
+      "line": 213,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-gcp/src/testFixtures/kotlin/misk/cloud/gcp/storage/InMemoryStorageRpc.kt",
+      "line": 42,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-gcp/src/testFixtures/kotlin/misk/cloud/gcp/storage/InMemoryStorageRpc.kt",
+      "line": 43,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientMiskServerTest.kt",
+      "line": 68,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientMiskServerTest.kt",
+      "line": 89,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientMiskServerTest.kt",
+      "line": 116,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientMiskServerTest.kt",
+      "line": 127,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientMiskServerTest.kt",
+      "line": 155,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientMiskServerTest.kt",
+      "line": 202,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientProtocServerTest.kt",
+      "line": 40,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-grpc-tests/src/test/kotlin/misk/grpc/MiskClientProtocServerTest.kt",
+      "line": 48,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/HibernateEntityModule.kt",
+      "line": 40,
+      "code": "K10005"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/HibernateEntityModule.kt",
+      "line": 45,
+      "code": "K10005"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/HibernateEntityModule.kt",
+      "line": 82,
+      "code": "K10005"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/RealTransacter.kt",
+      "line": 190,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/ReflectionQueryFactory.kt",
+      "line": 133,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/ReflectionQueryFactory.kt",
+      "line": 137,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/ReflectionQueryFactory.kt",
+      "line": 775,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/ReflectionQueryFactory.kt",
+      "line": 797,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/SessionFactoryService.kt",
+      "line": 208,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/SessionFactoryService.kt",
+      "line": 211,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/actions/HibernateDatabaseQueryDynamicAction.kt",
+      "line": 98,
+      "code": "K10005"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/actions/HibernateDatabaseQueryMetadataFactory.kt",
+      "line": 100,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/migrate/BulkShardMigrator.kt",
+      "line": 116,
+      "code": "K18002"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/migrate/BulkShardMigrator.kt",
+      "line": 273,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/migrate/BulkShardMigrator.kt",
+      "line": 309,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-hibernate/src/main/kotlin/misk/hibernate/migrate/BulkShardMigrator.kt",
+      "line": 325,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-hibernate/src/test/kotlin/misk/hibernate/TransformedColumnTest.kt",
+      "line": 261,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-jdbc/src/main/kotlin/misk/jdbc/SpanInjector.kt",
+      "line": 46,
+      "code": "K10006"
+    },
+    {
+      "file": "misk-jdbc/src/main/kotlin/misk/jdbc/Transacter.kt",
+      "line": 81,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 82,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 86,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 94,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 103,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 117,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 123,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 132,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 147,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 155,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 197,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 211,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 222,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 233,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 247,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 253,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 261,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 264,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 274,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 293,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 308,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 322,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 336,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 349,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/test/kotlin/misk/jdbc/RealTransacterTest.kt",
+      "line": 362,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/testFixtures/kotlin/misk/jdbc/Explanation.kt",
+      "line": 156,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jdbc/src/testFixtures/kotlin/misk/jdbc/TestDatabasePool.kt",
+      "line": 237,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-jobqueue/src/testFixtures/kotlin/misk/jobqueue/v2/FakeJobEnqueuer.kt",
+      "line": 289,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jooq/src/main/kotlin/misk/jooq/JooqTransacter.kt",
+      "line": 83,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-jooq/src/main/kotlin/misk/jooq/JooqTransacter.kt",
+      "line": 84,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-jooq/src/main/kotlin/misk/jooq/JooqTransacter.kt",
+      "line": 84,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/Jooq.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/Jooq.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/keys/Keys.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/keys/Keys.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/keys/Keys.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/keys/Keys.kt",
+      "line": 9,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/Movie.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/Movie.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/RecordSignatureTest.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/RecordSignatureTest.kt",
+      "line": 10,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/records/MovieRecord.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/records/RecordSignatureTestRecord.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/references/Tables.kt",
+      "line": 6,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/generated/kotlin/misk/jooq/testgen/tables/references/Tables.kt",
+      "line": 7,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/kotlin/misk/jooq/JooqTransacterTest.kt",
+      "line": 15,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/kotlin/misk/jooq/listeners/RecordSignatureListenerTest.kt",
+      "line": 8,
+      "code": "K03007"
+    },
+    {
+      "file": "misk-jooq/src/test/kotlin/misk/jooq/transacter/UnifiedTransacterTest.kt",
+      "line": 80,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-jooq/src/test/kotlin/misk/jooq/transacter/UnifiedTransacterTest.kt",
+      "line": 81,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-launchdarkly-core/src/main/kotlin/misk/feature/launchdarkly/LaunchDarklyFeatureFlags.kt",
+      "line": 107,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-launchdarkly-core/src/main/kotlin/misk/feature/launchdarkly/LaunchDarklyFeatureFlags.kt",
+      "line": 116,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-lease-mysql/build/generated/sqldelight/code/LeaseDatabase/main/misk/lease/LeaseQueries.kt",
+      "line": 63,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-lease-mysql/build/generated/sqldelight/code/LeaseDatabase/main/misk/lease/LeaseQueries.kt",
+      "line": 90,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/main/kotlin/misk/logging/SampledLogger.kt",
+      "line": 155,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/LoggingTest.kt",
+      "line": 64,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/LoggingTest.kt",
+      "line": 71,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/LoggingTest.kt",
+      "line": 91,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/LoggingTest.kt",
+      "line": 98,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/SampledLoggerTest.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/SampledLoggerTest.kt",
+      "line": 50,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/SampledLoggerTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/SampledLoggerTest.kt",
+      "line": 74,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/SampledLoggerTest.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-logging/src/test/kotlin/misk/logging/SampledLoggerTest.kt",
+      "line": 96,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-mcp/src/main/kotlin/misk/mcp/McpTool.kt",
+      "line": 266,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-mcp/src/main/kotlin/misk/mcp/McpTool.kt",
+      "line": 278,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-mcp/src/main/kotlin/misk/mcp/McpTool.kt",
+      "line": 517,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-mcp/src/main/kotlin/misk/mcp/action/McpStreamManager.kt",
+      "line": 231,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/main/kotlin/misk/mcp/action/McpStreamManager.kt",
+      "line": 248,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/main/kotlin/misk/mcp/action/McpStreamManager.kt",
+      "line": 254,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 104,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 142,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 147,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 162,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 173,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 213,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 221,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 305,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 318,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 331,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 344,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 378,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 404,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 430,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 461,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 491,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 522,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 539,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 558,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 576,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerActionTest.kt",
+      "line": 586,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerIconTest.kt",
+      "line": 64,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpServerIconTest.kt",
+      "line": 74,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpStatefulServerActionTest.kt",
+      "line": 99,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpStatefulServerActionTest.kt",
+      "line": 129,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpStatefulServerActionTest.kt",
+      "line": 158,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpStatefulServerActionTest.kt",
+      "line": 188,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpToolAccessControlActionTest.kt",
+      "line": 68,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpToolAccessControlActionTest.kt",
+      "line": 75,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-mcp/src/test/kotlin/misk/mcp/McpToolAccessControlActionTest.kt",
+      "line": 110,
+      "code": "K10006"
+    },
+    {
+      "file": "misk-moshi/src/main/kotlin/misk/moshi/wire/WireMessageAdapter.kt",
+      "line": 30,
+      "code": "K08001"
+    },
+    {
+      "file": "misk-opentelemetry/src/main/kotlin/misk/opentelemetry/InFlightMetricExports.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-opentelemetry/src/main/kotlin/misk/opentelemetry/InFlightMetricExports.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-opentelemetry/src/main/kotlin/misk/opentelemetry/RunningApplications.kt",
+      "line": 21,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-opentelemetry/src/main/kotlin/misk/opentelemetry/RunningApplications.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-rate-limiting-bucket4j-dynamodb-v1/src/main/kotlin/misk/ratelimiting/bucket4j/dynamodb/v1/proxymanager/LongDynamoDBProxyManager.kt",
+      "line": 25,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-rate-limiting-bucket4j-dynamodb-v2/src/main/kotlin/misk/ratelimiting/bucket4j/dynamodb/v2/proxymanager/LongDynamoDBProxyManager.kt",
+      "line": 23,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-redis-lettuce/src/main/kotlin/misk/redis/lettuce/RedisService.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-redis-lettuce/src/main/kotlin/misk/redis/lettuce/RedisService.kt",
+      "line": 99,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-redis-lettuce/src/main/kotlin/misk/redis/lettuce/RedisService.kt",
+      "line": 102,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-redis-lettuce/src/main/kotlin/misk/redis/lettuce/RedisService.kt",
+      "line": 102,
+      "code": "K10003"
+    },
+    {
+      "file": "misk-redis-lettuce/src/main/kotlin/misk/redis/lettuce/metrics/RedisClientMetricsCommandLatencyRecorder.kt",
+      "line": 41,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-redis-lettuce/src/main/kotlin/misk/redis/lettuce/metrics/RedisClientMetricsCommandLatencyRecorder.kt",
+      "line": 47,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-redis-lettuce/src/test/kotlin/misk/redis/lettuce/RetryUntilSuccessTest.kt",
+      "line": 57,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-redis-lettuce/src/test/kotlin/misk/redis/lettuce/cluster/NonEssentialRedisClusterModuleTest.kt",
+      "line": 75,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-redis-lettuce/src/test/kotlin/misk/redis/lettuce/standalone/NonEssentialRedisStandaloneModuleTest.kt",
+      "line": 82,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-redis-lettuce/src/test/kotlin/misk/redis/lettuce/standalone/NonEssentialRedisStandaloneModuleTest.kt",
+      "line": 100,
+      "code": "K06008"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/CoordinatedService.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 86,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 87,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 89,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 89,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 89,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 94,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 94,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 99,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/main/kotlin/misk/ServiceManagerModule.kt",
+      "line": 99,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/test/kotlin/misk/CoordinatedServiceToStringTest.kt",
+      "line": 45,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/test/kotlin/misk/CoordinatedServiceToStringTest.kt",
+      "line": 49,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/test/kotlin/misk/CoordinatedServiceToStringTest.kt",
+      "line": 58,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/test/kotlin/misk/CoordinatedServiceToStringTest.kt",
+      "line": 59,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/test/kotlin/misk/CoordinatedServiceToStringTest.kt",
+      "line": 64,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/test/kotlin/misk/CoordinatedServiceToStringTest.kt",
+      "line": 65,
+      "code": "K12004"
+    },
+    {
+      "file": "misk-service/src/test/kotlin/misk/ServiceGraphBuilderTest.kt",
+      "line": 546,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-sqldelight-testing/build/generated/sqldelight/code/MoviesDatabase/main/misk/sqldelight/testing/MoviesQueries.kt",
+      "line": 62,
+      "code": "K01068"
+    },
+    {
+      "file": "misk-testing/src/main/kotlin/org/assertj/core/api/AssertExtensions.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-testing/src/main/kotlin/org/assertj/core/api/AssertExtensions.kt",
+      "line": 52,
+      "code": "K06004"
+    },
+    {
+      "file": "misk-vitess/src/main/kotlin/misk/vitess/ShardsLoader.kt",
+      "line": 55,
+      "code": "K10005"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
+      "line": 176,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
+      "line": 179,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
+      "line": 182,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
+      "line": 189,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
+      "line": 287,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/CustomArgsTest.kt",
+      "line": 290,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/VitessTestDbTest.kt",
+      "line": 117,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/VitessTestDbTest.kt",
+      "line": 120,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/VitessTestDbTest.kt",
+      "line": 123,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/internal/VschemaParserTest.kt",
+      "line": 137,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/internal/VschemaParserTest.kt",
+      "line": 145,
+      "code": "K11003"
+    },
+    {
+      "file": "misk-vitess/src/test/kotlin/misk/vitess/testing/internal/VschemaParserTest.kt",
+      "line": 157,
+      "code": "K11003"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/client/ClientInvocationHandler.kt",
+      "line": 104,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/queuing/TimedBlockingQueue.kt",
+      "line": 152,
+      "code": "K11003"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/BoundAction.kt",
+      "line": 241,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 99,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 100,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 101,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 102,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 103,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 104,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 105,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActionFactory.kt",
+      "line": 106,
+      "code": "K06011"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/actions/WebActions.kt",
+      "line": 53,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/extractors/PathParamFeatureBinding.kt",
+      "line": 39,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/extractors/QueryParamFeatureBinding.kt",
+      "line": 67,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/extractors/RequestCookieFeatureBinding.kt",
+      "line": 71,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/extractors/RequestHeaderFeatureBinding.kt",
+      "line": 66,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/interceptors/RequestDeadlineInterceptor.kt",
+      "line": 136,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/jetty/JettyWebSocket.kt",
+      "line": 168,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/jetty/WebActionsServlet.kt",
+      "line": 157,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/metadata/guice/GuiceMetadata.kt",
+      "line": 81,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/metadata/guice/GuiceMetadata.kt",
+      "line": 81,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/metadata/webaction/WebActionMetadata.kt",
+      "line": 67,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/metadata/webaction/WebActionMetadata.kt",
+      "line": 77,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/metadata/webaction/WebActionMetadata.kt",
+      "line": 79,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/main/kotlin/misk/web/shutdown/GracefulShutdownService.kt",
+      "line": 38,
+      "code": "K08001"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/ClientMetricsInterceptorNoSummaryTest.kt",
+      "line": 193,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/ClientMetricsInterceptorNoSummaryTest.kt",
+      "line": 197,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/ClientMetricsInterceptorNoSummaryTest.kt",
+      "line": 207,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/ClientMetricsInterceptorTest.kt",
+      "line": 207,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/ClientMetricsInterceptorTest.kt",
+      "line": 211,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/ClientMetricsInterceptorTest.kt",
+      "line": 221,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/PropagatingScopeActionInInterceptorsTest.kt",
+      "line": 76,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/PropagatingScopeActionInInterceptorsTest.kt",
+      "line": 94,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/client/TypedHttpClientTest.kt",
+      "line": 117,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/queuing/TimedBlockingQueueTest.kt",
+      "line": 37,
+      "code": "K06007"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/queuing/TimedBlockingQueueTest.kt",
+      "line": 65,
+      "code": "K06007"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/queuing/TimedBlockingQueueTest.kt",
+      "line": 88,
+      "code": "K06007"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/ContentBasedDispatchTest.kt",
+      "line": 211,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/JettyServiceMetricsTest.kt",
+      "line": 106,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/JettyServiceMetricsTest.kt",
+      "line": 107,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/DisabledNotFoundActionTest.kt",
+      "line": 42,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/NotFoundActionTest.kt",
+      "line": 168,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/NotFoundActionTest.kt",
+      "line": 176,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/ResponseContentTypeTest.kt",
+      "line": 102,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/SseActionTest.kt",
+      "line": 59,
+      "code": "K10006"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/SseActionTest.kt",
+      "line": 105,
+      "code": "K10006"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/SseActionTest.kt",
+      "line": 162,
+      "code": "K10006"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/actions/SseActionTest.kt",
+      "line": 211,
+      "code": "K10006"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 309,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 311,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 313,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 315,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 317,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 319,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 321,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 323,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 325,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 327,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 329,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 331,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 333,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 335,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 337,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 339,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 341,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/extractors/QueryParamFeatureBindingTest.kt",
+      "line": 343,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/interceptors/RequestLogContextInterceptorTest.kt",
+      "line": 47,
+      "code": "K06004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 115,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 142,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 191,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 216,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 236,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 272,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 334,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 364,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 394,
+      "code": "K06008"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 405,
+      "code": "K12004"
+    },
+    {
+      "file": "misk/src/test/kotlin/misk/web/proxy/WebProxyActionTest.kt",
+      "line": 418,
+      "code": "K12004"
+    },
+    {
+      "file": "wisp/wisp-feature-testing/src/test/kotlin/wisp/feature/testing/FlagTestScenario.kt",
+      "line": 143,
+      "code": "K10005"
+    },
+    {
+      "file": "wisp/wisp-logging/src/test/kotlin/wisp/logging/LoggingTest.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "wisp/wisp-logging/src/test/kotlin/wisp/logging/LoggingTest.kt",
+      "line": 72,
+      "code": "K06004"
+    },
+    {
+      "file": "wisp/wisp-logging/src/test/kotlin/wisp/logging/LoggingTest.kt",
+      "line": 92,
+      "code": "K06004"
+    },
+    {
+      "file": "wisp/wisp-logging/src/test/kotlin/wisp/logging/LoggingTest.kt",
+      "line": 99,
+      "code": "K06004"
+    },
+    {
+      "file": "wisp/wisp-task/src/main/kotlin/wisp/task/RepeatedTask.kt",
+      "line": 74,
+      "code": "K06004"
+    }
+  ],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
