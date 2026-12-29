@@ -698,6 +698,8 @@ impl TwoModules {
         };
         let model = json!({
             "version": 4,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
             "build_system": "gradle",
             "working_set": working_set,
             "modules": [
@@ -918,14 +920,19 @@ async fn a_reload_applies_the_new_working_set_to_pulls() {
     }
 }
 
-/// The next publish of `uri`.
-async fn publish_of(client: &mut TestClient, uri: &str) -> Value {
-    let until = deadline();
+/// The next publish of `uri`, preserving messages for other awaits.
+async fn publish_of(client: &mut TestClient, uri: &str, until: tokio::time::Instant) -> Value {
+    let matches = |message: &Value| message["method"] == PUBLISH && message["params"]["uri"] == uri;
+    if let Some(index) = client.skipped.iter().position(matches) {
+        return client.skipped.remove(index)["params"].clone();
+    }
+    let awaited = format!("diagnostics for {uri}");
     loop {
-        let published = client.notification_by(PUBLISH, until).await;
-        if published["params"]["uri"] == uri {
-            return published["params"].clone();
+        let message = client.receive_by(until, &awaited).await;
+        if matches(&message) {
+            return message["params"].clone();
         }
+        client.skipped.push(message);
     }
 }
 
@@ -945,17 +952,37 @@ async fn push_forgets_an_excluded_file_on_close() {
         let (mut client, _server) = modules.start(json!({})).await;
         modules.open(&mut client, other).await;
         modules.open(&mut client, modules.core).await;
-        publish_of(&mut client, &core).await;
+        let until = deadline();
+        let initial = loop {
+            let report = publish_of(&mut client, &core, until).await;
+            if report["diagnostics"] != json!([]) {
+                break report;
+            }
+        };
+        assert_eq!(initial["version"], 1, "{initial}");
+        assert_eq!(
+            initial["diagnostics"].as_array().unwrap().len(),
+            1,
+            "{initial}"
+        );
         modules.close(&mut client, modules.core.0).await;
         modules.open(&mut client, modules.web).await;
-        let shown = publish_of(&mut client, &web).await;
+        let until = deadline();
+        let shown = publish_of(&mut client, &web, until).await;
         assert_eq!(shown["diagnostics"].as_array().unwrap().len(), 1, "{shown}");
-        // Opening a file rechecks the included closed one, which an edit
-        // would otherwise drop before it ran.
-        while publish_of(&mut client, &core).await["diagnostics"] == json!([]) {}
+        // The included closed file can be rechecked before or after the
+        // web report, depending on which outstanding publish finishes first.
+        let rechecked = loop {
+            let report = publish_of(&mut client, &core, until).await;
+            if report["diagnostics"] != json!([]) {
+                break report;
+            }
+        };
+        assert!(rechecked["version"].is_null(), "{rechecked}");
+        assert_eq!(rechecked["diagnostics"], initial["diagnostics"]);
 
         modules.close(&mut client, modules.web.0).await;
-        let cleared = publish_of(&mut client, &web).await;
+        let cleared = publish_of(&mut client, &web, deadline()).await;
         assert_eq!(cleared["diagnostics"], json!([]), "{cleared}");
         client.skipped.clear();
 
