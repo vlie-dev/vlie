@@ -132,12 +132,15 @@ implemented.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatchIsFlagged.kt,
+  [crates/vlie-analysis/tests/common_override_returns.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnTypeMismatchIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideReturnUnitVsIntIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClasspathGenericSupertype.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/AnyReturnTypeIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryReturnArgumentsAreFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
@@ -150,12 +153,14 @@ MUST report K13007 OverrideReturnTypeMismatch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridePropertyTypeMismatchIsFlagged.kt,
+  [crates/vlie-analysis/tests/common_override_returns.rs,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverridePropertyTypeMismatchIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/VarNarrowedIsFlagged.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ConstructorOverrideProperty.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/ClassAndInterfaceImplementationsConflict.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/BinaryInheritanceRulesAreFlagged.kt]
 

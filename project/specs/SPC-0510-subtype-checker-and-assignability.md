@@ -2,7 +2,7 @@
 id: SPC-0510
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2050,
@@ -311,6 +311,10 @@ and `unify` return `bool` and never panic (REQ-2013).
   (`contains_platform_nullability`), including platform nullability
   within intersection components, captured or flexible bounds, and alias
   expansions. Pure-Kotlin comparisons retain their nullability.
+  `star_within_upper_bound` uses the type parameter's declared bounds
+  from the reader's declaration provider, including modeled Kotlin
+  builtins. An unbounded parameter does not establish containment in a
+  narrower classifier.
 - **Strict mode**: Under `strict`, rejects raw-to-parameterized
   unchecked conversion (`raw_subtype`) and enforces JLS §4.5.1/§5.1.10
   capture-first containment (`strictly_contained`), so
@@ -414,7 +418,9 @@ type argument (`substitute_owner_type_params`).
 
 `parameterized_supertypes` (`crates/vlie-infer/src/supertypes.rs`) walks
 the superclass and interfaces of an applied type depth first,
-substituting declared supertype arguments and enclosing types. An
+substituting declared supertype arguments and enclosing types. Kotlin
+source interface delegation contributes the declared interface with its
+substituted type arguments, just as ordinary inheritance does. An
 intersection contributes each applied component followed by its
 ancestors. Other type forms return an empty slice.
 

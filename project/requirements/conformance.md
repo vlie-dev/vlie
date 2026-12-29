@@ -466,9 +466,10 @@ compiler-internal diagnostics are out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+- tests: [crates/vlie-analysis/tests/common_override_returns.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ImplicitReturnTypeExpressionBody.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/LocalPropertyReturnBeforeFeatureIsClean.kt,
@@ -529,6 +530,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/10-type-inference/QualifiedGenericConstructorLambdaIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/CompanionInvokeConstructorLambdaTargets.kt,
   tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/NamedAfterDefaultAndTrailingLambdaIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/NonTrailingVarargAndSpreadIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/JavaBytecodeNamedArgFallsBackToKotlinExtensionIsClean.kt,

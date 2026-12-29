@@ -683,9 +683,10 @@ chains.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
+- tests: [crates/vlie-analysis/tests/common_override_returns.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
   crates/vlie-infer/src/infer/constraints/tests.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentAgainstVarianceIsFlagged.kt,
@@ -697,6 +698,7 @@ chains.
   tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfMappedCollectionsInfersCommonSupertypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceOfJavaListResultsInfersCommonSupertypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/ProjectedArgumentAtDeclaredVarianceInfersItsArgument.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/DelegatedGenericOverrideReturnInPlatformView.kt,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance.java,
   tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_kotlin_declared_variance_negative.java]
 

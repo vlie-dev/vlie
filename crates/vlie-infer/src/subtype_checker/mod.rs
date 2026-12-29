@@ -1075,8 +1075,9 @@ impl<'db> SubtypeChecker<'db> {
     /// Bound arguments are not compared, only whether a bound's class
     /// reaches `sup`'s class, so the check rejects only a pair no
     /// parameterization could relate. A bound naming a type variable, one
-    /// that does not resolve, and a declaration whose provider records no
-    /// bounds (the synthetic Kotlin builtins) are accepted.
+    /// that does not resolve, and an unavailable declaration are accepted.
+    /// A modeled Kotlin builtin supplies its own parameter declarations,
+    /// including the implicit upper bound of an unbounded parameter.
     pub(crate) fn star_within_upper_bound(
         &mut self,
         base: TypeId<'db>,
@@ -1092,12 +1093,6 @@ impl<'db> SubtypeChecker<'db> {
         {
             return true;
         }
-        if !matches!(
-            base.origin(self.db),
-            vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode
-        ) {
-            return true;
-        }
         let decl = vlie_def::type_decl_in(self.db, self.view, base);
         let Some(declared) = decl.type_params(self.db).get(index).cloned() else {
             return true;
@@ -1107,8 +1102,8 @@ impl<'db> SubtypeChecker<'db> {
         }
         let bounds = decl.type_param_bounds(self.db, index);
         if bounds.is_empty() {
-            // No declared bound means `Object`, which reaches no class but
-            // itself; a declared bound that did not resolve proves nothing.
+            // No declared bound means `Object` or `Any?`, neither of which
+            // reaches a narrower class. An unresolved bound proves nothing.
             return !declared.bounds.is_empty();
         }
         bounds
