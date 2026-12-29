@@ -222,7 +222,8 @@ pub(crate) fn diagnose(
             loader
                 .class_stub(db, name)
                 .filter(|stub| {
-                    is_processor(stub, |name| loader.class_stub(db, name)) == Some(true) && instantiable(stub)
+                    is_processor(stub, |name| loader.class_stub(db, name)) == Some(true)
+                        && instantiable(stub)
                 })
                 .map(|stub| supported(db, &loader, &stub))
         }))
@@ -659,10 +660,7 @@ fn class_file(
 /// `None` when `load` doesn't have a supertype. The first supertype in
 /// declaration order that decides does so, and each is read once, since
 /// interfaces can share supertypes at every level.
-fn is_processor(
-    stub: &ClassStub,
-    load: impl Fn(&str) -> Option<Arc<ClassStub>>,
-) -> Option<bool> {
+fn is_processor(stub: &ClassStub, load: impl Fn(&str) -> Option<Arc<ClassStub>>) -> Option<bool> {
     let supertypes = |class: &ClassStub| -> Vec<SmolStr> {
         let named = class.superclass.iter().chain(&class.interfaces);
         named.filter_map(type_name).collect()
@@ -740,7 +738,10 @@ mod tests {
             hash[15] = std::process::id() as u8;
             vlie_salsa::JarEntry::new(dir, hash)
         };
-        let (shared, tests_only) = (archive("shared", "a.Shared"), archive("tests", "b.Test\na.Shared"));
+        let (shared, tests_only) = (
+            archive("shared", "a.Shared"),
+            archive("tests", "b.Test\na.Shared"),
+        );
         let (shared_path, tests_path) = (shared.path.clone(), tests_only.path.clone());
         let mut db = vlie_salsa::TestDb::new();
         let jars: Arc<[vlie_salsa::JarEntry]> = Arc::from(vec![shared, tests_only]);
@@ -763,7 +764,10 @@ mod tests {
         let by_file = BTreeMap::from([(main_file, id("main")), (test_file, id("test"))]);
         let compilations = BTreeMap::from([
             (id("main"), compilation(vec![shared_path.clone()])),
-            (id("test"), compilation(vec![tests_path.clone(), shared_path])),
+            (
+                id("test"),
+                compilation(vec![tests_path.clone(), shared_path]),
+            ),
         ]);
         let input = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
         db.db_mut().set_file_compilations(input);
@@ -782,9 +786,10 @@ mod tests {
         assert_eq!(providers(&db, None), strings(&["a.Shared", "b.Test"]));
 
         // A model that lists the other archive for `main` gives its providers.
-        input
-            .set_compilations(db.db_mut())
-            .to(BTreeMap::from([(id("main"), compilation(vec![tests_path]))]));
+        input.set_compilations(db.db_mut()).to(BTreeMap::from([(
+            id("main"),
+            compilation(vec![tests_path]),
+        )]));
         assert_eq!(
             providers(&db, Some("main")),
             strings(&["b.Test", "a.Shared"])

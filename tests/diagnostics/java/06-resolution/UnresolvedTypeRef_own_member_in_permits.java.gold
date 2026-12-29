@@ -1,0 +1,13 @@
+## Source
+//! tests: J06007 own-member-in-permits
+//! verdict: javac 25.0.5 reject h=5d8915563e507aa7 compiler.err.cant.resolve(-,kindname.class)@3:32
+sealed interface Shape permits Circle, Shape.Square {
+//                             ^^^^^^ J06007 own-member-in-permits
+    final class Circle {}
+
+    record Square() implements Shape {}
+}
+
+## Diagnostics
+  (count: 1)
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Circle'. Import it, add the dependency, or correct the name.  3:32..3:38    "Circle"

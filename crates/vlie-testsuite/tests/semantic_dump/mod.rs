@@ -50,7 +50,6 @@ fn section(out: &mut String, heading: &str, label: &str, body: &str) {
 fn references(writer: &GoldWriter, index: usize) -> String {
     let db = writer.test_db().db();
     let file = writer.source_file(index);
-    let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
     let content = &writer.files()[index].content;
     let text = FileText {
         content,
@@ -68,7 +67,8 @@ fn references(writer: &GoldWriter, index: usize) -> String {
         ));
     };
     for symbol in index.symbols() {
-        let name = def_name(db, view, symbol).unwrap_or_else(|| "<unnamed>".into());
+        let name = def_name(db, vlie_def::ClassViewKey::POOL, symbol)
+            .unwrap_or_else(|| "<unnamed>".into());
         let declared = def_location(db, symbol)
             .and_then(|location| db.lookup_file(location.file))
             .map(|declaring| format!(" in {}", declaring.path(db)))

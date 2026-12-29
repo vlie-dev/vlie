@@ -1,0 +1,22 @@
+## Source
+//! tests: J25020 member-type-shadows-type-variable
+//! xlint: exports
+//! verdict: javac 25.0.5 accept h=3fed2e80e6f617ee compiler.warn.leaks.not.accessible(-,kindname.class)@14:12
+// ===== file: m/module-info.java =====
+module m {
+    exports m.api;
+}
+// ===== file: m/m/api/Own.java =====
+package m.api;
+
+public class Own<T> {
+    static class T {}
+
+    public T shadowed() { return null; }
+    //~^ J25020 member-type-shadows-type-variable
+    public <T> T own() { return null; }
+}
+
+## Diagnostics
+  (count: 1)
+J25020    ExportedApiTypeNotAccessible         class 'm.api.Own.T' in module 'm' is not accessible to clients that require this module, but this exported declaration uses it. Make it public, or keep it out of the exported API.  14:12..14:13  "T"

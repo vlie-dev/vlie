@@ -26,7 +26,7 @@ use super::module_path::{ModulePath, path_modules};
 use super::{
     Descriptor, ModuleGraph, file_package, placement, visible_outside_package, warning_runs,
 };
-use crate::semantic::{SemanticContext, enclosing_class_path};
+use crate::semantic::{SemanticContext, TypeNameAt, enclosing_class_path, type_name_at};
 
 /// The four warnings, one per javac key.
 const LEAK_CODES: [DiagnosticKind; 4] = [
@@ -446,7 +446,10 @@ impl<'db> LeakCheck<'_, 'db> {
         let Some((_, first)) = segments.first() else {
             return;
         };
-        if is_type_variable(at, first.text()) {
+        if matches!(
+            type_name_at(self.db, &self.import_map, at, first.text()),
+            TypeNameAt::TypeVar(_)
+        ) {
             return;
         }
         let path = enclosing_class_path(self.db, self.import_map.file, at);
@@ -865,21 +868,6 @@ fn exposed(member: &SyntaxNode, interface: bool) -> bool {
         return true;
     }
     interface && !modifiers.contains(&SyntaxKind::PRIVATE_KW)
-}
-
-/// Whether `name` is a type parameter in scope at `node`.
-fn is_type_variable(node: &SyntaxNode, name: &str) -> bool {
-    node.ancestors()
-        .flat_map(|a| a.children())
-        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-        .flat_map(|list| list.children())
-        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-        .filter_map(|param| param.children().find(|c| c.kind() == SyntaxKind::NAME))
-        .any(|n| {
-            n.children_with_tokens()
-                .filter_map(|t| t.into_token())
-                .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
-        })
 }
 
 /// One segment of a written name: its identifier and the dot before it.

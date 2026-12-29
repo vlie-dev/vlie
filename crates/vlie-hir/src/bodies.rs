@@ -6,7 +6,8 @@
 
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::{ClassItem, FileAstId, Item, ItemLoc, MemberItem, PropertyItem, queries::item_tree};
-use vlie_parser::SyntaxNode;
+use vlie_parser::ast::java::modifier_annotations;
+use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::FileId;
 
 use crate::lower::annotations::{kotlin_gives_values, on_kotlin};
@@ -349,6 +350,16 @@ impl<'a, 'db> AnnotationWalk<'a, 'db> {
         if let Some(package) = package {
             self.body(None, Annotated::Package, Some(package));
         }
+        // The item tree keeps no annotation of a module.
+        let module_values = root
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::MODULE_DECL)
+            .flat_map(|module| modifier_annotations(&module))
+            .any(|a| {
+                a.syntax()
+                    .children()
+                    .any(|c| c.kind() == SyntaxKind::ANNOTATION_ELEM)
+            });
         for (index, item) in item_tree(self.db, self.file).items.iter().enumerate() {
             let annotated = Annotated::Member(index as u32);
             let (id, java_values) = match item {
@@ -356,7 +367,7 @@ impl<'a, 'db> AnnotationWalk<'a, 'db> {
                 Item::Function(function) => (function.ast_id, false),
                 Item::Property(property) => (property.ast_id, false),
                 Item::TypeAlias(alias) => (alias.ast_id, false),
-                _ => continue,
+                Item::Module(module) => (module.ast_id, module_values),
             };
             self.declaration(None, annotated, id, java_values);
             if let Item::Class(class) = item {

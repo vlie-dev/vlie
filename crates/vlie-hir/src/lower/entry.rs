@@ -300,10 +300,12 @@ fn lower_annotation_body<'db>(
             written.extend(annotations::on_java(&package));
         }
         crate::Annotated::Member(index) if func.in_file_scope(db) => {
-            let Some(Item::Class(class)) = tree.items.get(index as usize) else {
-                return None;
+            let ast_id = match tree.items.get(index as usize)? {
+                Item::Class(class) => class.ast_id,
+                Item::Module(module) => module.ast_id,
+                _ => return None,
             };
-            written.extend(annotations::on_java(&node_of(class.ast_id)?));
+            written.extend(annotations::on_java(&node_of(ast_id)?));
         }
         crate::Annotated::Member(index) => {
             let class = vlie_def::navigate_class_item(tree, func.item_loc(db)?)?;

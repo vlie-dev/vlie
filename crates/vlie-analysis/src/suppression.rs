@@ -194,11 +194,11 @@ mod tests {
     /// edit of that constant, in both languages.
     #[test]
     fn a_constant_edited_in_another_file_changes_what_an_annotation_names() {
-        let (mut warm, java) = TestDb::single_java(
-            "class Use { @SuppressWarnings(Names.NAME) java.util.List raw; }",
-        );
+        let (mut warm, java) =
+            TestDb::single_java("class Use { @SuppressWarnings(Names.NAME) java.util.List raw; }");
         let (kotlin, _) = warm.add_kotlin("@Suppress(Names.NAME)\nval x = 1");
-        let names = |value: &str| format!("class Names {{ static final String NAME = \"{value}\"; }}");
+        let names =
+            |value: &str| format!("class Names {{ static final String NAME = \"{value}\"; }}");
         let (constants, _) = warm.add_java(&names("rawtypes"));
         // A constant's type is `String`, which a database without a JDK lacks.
         warm.add_java("package java.lang; public final class String {}");

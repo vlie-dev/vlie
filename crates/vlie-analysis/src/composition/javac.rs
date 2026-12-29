@@ -39,7 +39,10 @@ pub(super) fn keep_one_error_per_position(out: &mut Vec<Diagnostic>) {
 /// checks only once it has read their whole construct, such as
 /// `var a = 1, ;`, whose `restricted.type.not.allowed.compound` at `var`
 /// follows the missing name after the comma.
-pub(super) fn drop_syntax_errors_javac_drops(out: &mut Vec<Diagnostic>, syntax_len: usize) -> usize {
+pub(super) fn drop_syntax_errors_javac_drops(
+    out: &mut Vec<Diagnostic>,
+    syntax_len: usize,
+) -> usize {
     let is_error = |d: &Diagnostic| d.kind.default_severity() == Severity::Error;
     let stage = |d: &Diagnostic| d.javac_stage().unwrap_or(JavacStage::Attribution);
     // javac's report order: by the offset it reports at, and at one offset
@@ -102,8 +105,7 @@ pub(super) fn keep_first_use_of_each_feature(out: &mut Vec<Diagnostic>, syntax_l
             && !every_use(d)
     };
     let key = |d: &Diagnostic| (d.code(), d.args.first().cloned());
-    let mut first: FxHashMap<_, (bool, TextSize, usize)> =
-        FxHashMap::default();
+    let mut first: FxHashMap<_, (bool, TextSize, usize)> = FxHashMap::default();
     for (index, d) in out.iter().enumerate().filter(|(_, d)| is_gate(d)) {
         let rank = (index >= syntax_len, d.range.start(), index);
         let best = first.entry(key(d)).or_insert(rank);
@@ -124,7 +126,12 @@ pub(super) fn keep_first_use_of_each_feature(out: &mut Vec<Diagnostic>, syntax_l
 /// it, so the names inside it get their own errors. At the expression's start
 /// the syntax error would take that position, and the one-Error-per-position
 /// rule would drop the name's error.
-pub(super) fn place_not_a_statement(db: &dyn Db, file: SourceFile, out: &mut [Diagnostic], syntax_len: usize) {
+pub(super) fn place_not_a_statement(
+    db: &dyn Db,
+    file: SourceFile,
+    out: &mut [Diagnostic],
+    syntax_len: usize,
+) {
     use vlie_common::DiagnosticKind::JNotAStatement;
     if !out[..syntax_len].iter().any(|d| d.kind == JNotAStatement) {
         return;
@@ -191,7 +198,11 @@ pub fn has_source_path_miss(db: &dyn Db, file: SourceFile) -> bool {
 /// completes before `Attr` reaches any body, and otherwise the first in a
 /// body; across files it is the first file of the compilation, in the order
 /// the build hands them to javac, that refers to the class.
-pub(super) fn keep_first_source_path_miss(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
+pub(super) fn keep_first_source_path_miss(
+    db: &dyn Db,
+    file: SourceFile,
+    out: &mut Vec<Diagnostic>,
+) {
     use vlie_common::DiagnosticKind::SourceFileWithoutClass;
     if !out.iter().any(|d| d.kind == SourceFileWithoutClass) {
         return;
@@ -215,8 +226,7 @@ pub(super) fn keep_first_source_path_miss(db: &dyn Db, file: SourceFile, out: &m
                     .any(|e| e.kind() == SyntaxKind::EQ))
         })
     };
-    let mut first: FxHashMap<SmolStr, (bool, TextSize, usize)> =
-        FxHashMap::default();
+    let mut first: FxHashMap<SmolStr, (bool, TextSize, usize)> = FxHashMap::default();
     for (index, d) in out.iter().enumerate() {
         if d.kind != SourceFileWithoutClass {
             continue;

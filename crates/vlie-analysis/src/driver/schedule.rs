@@ -141,11 +141,7 @@ pub fn resolve_jobs(flag: Option<usize>, config: Option<usize>) -> (Jobs, JobsSo
 }
 
 /// [`resolve_jobs`] with the text `VLIE_JOBS` holds as an argument.
-fn jobs_from(
-    flag: Option<usize>,
-    env: Option<&str>,
-    config: Option<usize>,
-) -> (Jobs, JobsSource) {
+fn jobs_from(flag: Option<usize>, env: Option<&str>, config: Option<usize>) -> (Jobs, JobsSource) {
     let env = env.and_then(|value| value.trim().parse::<usize>().ok());
     let (requested, source) = match (flag, env, config) {
         (Some(n), _, _) => (n, JobsSource::Flag),
@@ -216,7 +212,10 @@ mod tests {
     fn the_first_surface_that_names_a_job_count_decides_it() {
         let auto = Jobs::auto();
         let cases = [
-            ((Some(2), Some("3"), Some(4)), (Jobs::pool(2), JobsSource::Flag)),
+            (
+                (Some(2), Some("3"), Some(4)),
+                (Jobs::pool(2), JobsSource::Flag),
+            ),
             ((None, Some("3"), Some(4)), (Jobs::pool(3), JobsSource::Env)),
             ((None, Some(" 3 "), None), (Jobs::pool(3), JobsSource::Env)),
             ((None, None, Some(4)), (Jobs::pool(4), JobsSource::Config)),
@@ -224,7 +223,10 @@ mod tests {
             ((Some(0), Some("3"), Some(4)), (auto, JobsSource::Flag)),
             ((None, Some("0"), Some(4)), (auto, JobsSource::Env)),
             ((None, None, Some(0)), (auto, JobsSource::Config)),
-            ((None, Some("many"), Some(4)), (Jobs::pool(4), JobsSource::Config)),
+            (
+                (None, Some("many"), Some(4)),
+                (Jobs::pool(4), JobsSource::Config),
+            ),
             ((None, Some("-1"), None), (auto, JobsSource::Auto)),
             ((Some(1), None, None), (Jobs::Serial, JobsSource::Flag)),
         ];

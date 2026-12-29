@@ -683,9 +683,9 @@ shared `Arc<Zalsa>` state. Internal synchronization locks across
 `vlie-salsa` and all workspace crates use `parking_lot::{Mutex, RwLock}`
 (enforced via `clippy.toml` `disallowed-types`) so Salsa cancellation
 unwinds never poison locks (`REQ-1013`). Parallel APIs bound the
-database on `D: Db + Clone + Send` and never `+ Sync` (`REQ-1042`).
-Callers clone one handle per worker on the spawning thread before
-entering the worker scope and move each clone onto its worker
+database on `D: Db + Clone + Send + 'static` and never `+ Sync`
+(`REQ-1042`). Callers clone one handle per worker on the spawning thread
+before entering the worker scope and move each clone onto its worker
 (`REQ-1043`), as `fan_out` in `crates/vlie-analysis/src/driver.rs` does
 (`SPC-0130`). Rayon's `map_init(|| db.clone, ...)` cannot compile
 because its closure captures `&D` across threads (requiring `D: Sync`),

@@ -26,7 +26,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
 
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, type_name_at};
 
 const KIND: DiagnosticKind = DiagnosticKind::ValueBasedWhereIdentityExpected;
 
@@ -357,7 +357,7 @@ fn class_type(
     ty: &SyntaxNode,
     seen: &mut FxHashSet<SyntaxNode>,
 ) -> Option<SmolStr> {
-    if let Some(param) = type_variable(ty) {
+    if let Some(param) = type_variable(cx, ty) {
         // javac reads a type variable's upper bound: its one bound, as an
         // intersection of several has no arguments of its own.
         if !seen.insert(param.clone()) {
@@ -429,7 +429,7 @@ fn class_type(
 /// The written type argument `arg` when it names a value-based class, as
 /// written; never a wildcard, an array or a type variable.
 fn value_based_argument(cx: &SemanticContext<'_>, arg: &SyntaxNode) -> Option<SmolStr> {
-    if arg.kind() != SyntaxKind::CLASS_TYPE || type_variable(arg).is_some() {
+    if arg.kind() != SyntaxKind::CLASS_TYPE || type_variable(cx, arg).is_some() {
         return None;
     }
     let class = cx.resolve_type_ref_at(arg, &vlie_def::java_type_ref(arg))?;
@@ -441,35 +441,23 @@ fn value_based_argument(cx: &SemanticContext<'_>, arg: &SyntaxNode) -> Option<Sm
 }
 
 /// The type parameter declaration the class type `ty` names, when it is a
-/// simple name with no arguments that a type parameter of an enclosing
-/// class, method or constructor declares.
-fn type_variable(ty: &SyntaxNode) -> Option<SyntaxNode> {
-    if ty.children().any(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST) {
+/// simple name with no arguments that denotes a type variable.
+fn type_variable(cx: &SemanticContext<'_>, ty: &SyntaxNode) -> Option<SyntaxNode> {
+    let type_ref = vlie_def::java_type_ref(ty);
+    let vlie_def::TypeRef::Named {
+        qualifier,
+        name,
+        type_args,
+        ..
+    } = type_ref.unannotated()
+    else {
+        return None;
+    };
+    if !qualifier.is_empty() || !type_args.is_empty() {
         return None;
     }
-    let mut names = ty.children().filter(|c| c.kind() == SyntaxKind::NAME_REF);
-    let name = names.next()?;
-    if names.next().is_some() {
-        return None;
+    match type_name_at(cx.db(), &cx.import_map(), ty, name.as_str()) {
+        TypeNameAt::TypeVar(var) => Some(var.declaration),
+        TypeNameAt::LocalType | TypeNameAt::Other => None,
     }
-    let name = name
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| t.kind() == SyntaxKind::IDENT)?;
-    crate::semantic::type_param_owners(ty).find_map(|(a, _)| {
-        a.children()
-            .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)?
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM)
-            .find(|p| {
-                p.children()
-                    .find(|c| c.kind() == SyntaxKind::NAME)
-                    .and_then(|n| {
-                        n.descendants_with_tokens()
-                            .filter_map(|e| e.into_token())
-                            .find(|t| t.kind() == SyntaxKind::IDENT)
-                    })
-                    .is_some_and(|t| t.text() == name.text())
-            })
-    })
 }

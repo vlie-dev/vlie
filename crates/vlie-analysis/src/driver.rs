@@ -825,7 +825,10 @@ mod tests {
         let pool = pool::analysis_pool(4).unwrap();
         drop(entered);
         assert_eq!(pool.broadcast(|_| here()), [Some(7); 4]);
-        assert_eq!(pool::analysis_pool(2).unwrap().broadcast(|_| here()), [None; 2]);
+        assert_eq!(
+            pool::analysis_pool(2).unwrap().broadcast(|_| here()),
+            [None; 2]
+        );
     }
 
     /// REQ-3120: the analysis of a classpath is the same with no prefetch,
@@ -1171,8 +1174,7 @@ mod tests {
         let mut bound = db.db().clone();
         bound.set_call(Some(cancellation));
 
-        let result =
-            diagnostics_for_costed(&bound, &units, Jobs::Serial, &MemoryCosts::default());
+        let result = diagnostics_for_costed(&bound, &units, Jobs::Serial, &MemoryCosts::default());
 
         assert!(matches!(result, Err(DriverError::Cancelled)));
     }

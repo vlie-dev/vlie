@@ -136,18 +136,18 @@ pub struct Resumed<D> {
   snapshot that round ran on. `DriverEvent` names a unit by its index in
   the batch.
 - The batch, streaming, costed and resuming entry points are generic
-  over `D: Db + Clone + Send + 'static` — never `&dyn Db` (a trait object cannot
-  be cloned per worker) and never `+ Sync` (`REQ-1042`, `REQ-7391`) —
-  keeping the concrete `VlieDatabase` out of `vlie-analysis` and
-  honoring Salsa's thread-local `ZalsaLocal` model (`SPC-0110`).
-  Parameterizing over `<D>` monomorphizes the scheduling code once per
-  concrete database type, requires `vlie-analysis` to keep
-  `D: Db + Clone + Send + 'static` satisfiable by every caller's database, and
-  requires callers to hold a concrete clonable handle (preventing
-  invocation from inside a tracked query holding only `&dyn Db`); this
-  constraint would only reverse if Salsa made `dyn Db` clonable per
-  worker or made its storage `Sync` so workers could share one `&dyn Db`
-  safely.
+  over `D: Db + Clone + Send + 'static` — never `&dyn Db` (a trait
+  object cannot be cloned per worker) and never `+ Sync` (`REQ-1042`,
+  `REQ-7391`) — keeping the concrete `VlieDatabase` out of
+  `vlie-analysis` and honoring Salsa's thread-local `ZalsaLocal` model
+  (`SPC-0110`). Parameterizing over `<D>` monomorphizes the scheduling
+  code once per concrete database type, requires `vlie-analysis` to keep
+  `D: Db + Clone + Send + 'static` satisfiable by every caller's
+  database, and requires callers to hold a concrete clonable handle
+  (preventing invocation from inside a tracked query holding only
+  `&dyn Db`); this constraint would only reverse if Salsa made `dyn Db`
+  clonable per worker or made its storage `Sync` so workers could share
+  one `&dyn Db` safely.
 - `vlie check` calls `diagnostics_for_costed` when the workspace store
   is available and `diagnostics_for` otherwise; `Session::diagnostics`
   calls `diagnostics_for`. The script semantic gate calls
@@ -287,11 +287,12 @@ between forcing and collection:
   already warm), so the three warmed queries are never charged to the
   body that happened to force one first. A write during that warm-up
   ends the batch as `DriverError::Cancelled`; a panic in it is logged,
-  and the unit that needs the query reports it. A body whose inference an
-  earlier body already forced on demand (a Kotlin expression body with
-  no declared return type is inferred by its first caller) is recorded
-  at its memo-hit time, so a recorded cost can understate it; the next
-  run's order tolerates that because the cost only ranks bodies.
+  and the unit that needs the query reports it. A body whose inference
+  an earlier body already forced on demand (a Kotlin expression body
+  with no declared return type is inferred by its first caller) is
+  recorded at its memo-hit time, so a recorded cost can understate it;
+  the next run's order tolerates that because the cost only ranks
+  bodies.
 - **Cost-ordered waves**: `vlie check` orders its files across waves
   with `order_by_cost` (recalled file cost, else byte length at the
   recalled rate, ties in caller order) and runs the waves in that order,

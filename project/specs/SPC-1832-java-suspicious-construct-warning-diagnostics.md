@@ -2,7 +2,7 @@
 id: SPC-1832
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-5711,
@@ -295,6 +295,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J32006` | `argument-to-identity-parameter`           | a value-based argument to `WeakReference`'s constructor, `WeakHashMap.put` and `Cleaner.register`, parenthesized, conditional, call, field access and cast arguments, `super(i)`, and an anonymous class's implicit `super` call                                                                                                    |
 | `J32006` | `suppressed-outside-declaration`           | a field's, method's, parameter's and local's own `@SuppressWarnings("identity")` and a `var`'s `"synchronization"` don't silence it; a class's `"synchronization"` and `"identity"` silence its header and members                                                                                                                  |
 | `J32006` | `identity-not-required-or-not-value-based` | near miss: `WeakReference<String>`, a wildcard and a type variable bounded by `Integer`, a value-based class only as `WeakHashMap`'s value, `Optional<Integer>`, an intersection, and primitive, type variable, `Number` and `Object` arguments                                                                                     |
+| `J32006` | `shadowed-type-variable`                   | near miss: `WeakReference<T>` where the member type `T` shadows a type variable bounded by `Integer`                                                                                                                                                                                                                                |
 
 ### Parameter annotation alignment for `@RequiresIdentity`
 

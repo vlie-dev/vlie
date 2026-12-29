@@ -2,7 +2,7 @@
 id: SPC-1160
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states:
   [
     REQ-4450,
@@ -40,7 +40,7 @@ both in javac lint category `static`, off by default), matching
 
 | Code     | Variant                                     | Level   | Lint     | Fixtures | Emitting crates               |
 | -------- | ------------------------------------------- | ------- | -------- | -------- | ----------------------------- |
-| `J07001` | `NonStaticReferenceFromStaticContext`       | Error   | —        | 21       | `vlie-analysis`, `vlie-infer` |
+| `J07001` | `NonStaticReferenceFromStaticContext`       | Error   | —        | 23       | `vlie-analysis`, `vlie-infer` |
 | `J07002` | `EnclosingInstanceRequired`                 | Error   | —        | 8        | `vlie-analysis`               |
 | `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 7        | `vlie-analysis`, `vlie-infer` |
 | `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 6        | `vlie-infer`                  |
@@ -495,6 +495,8 @@ it with `//! tests:` and expects nothing.
 | `J07001` | `type-variable-in-static-body-class-signature`                      | a class's type variable in the signature of a local class and an anonymous class in a static method, and of a local record, enum and interface, and a method's type variable in a local record's, enum's and interface's; near miss: a local and an anonymous class in an instance method read both (JLS 8.1.3) |
 | `J07001` | `inner-superclass-across-static-method`                             | a local class in a static method of a subclass of `O` extends an inner class of `O`                                                                                                                                                                                                                             |
 | `J07001` | `lombok-utility-class-members-are-static`                           | near miss: `@UtilityClass` makes its members static, so `Util.twice(2)` names a static method (REQ-1470)                                                                                                                                                                                                        |
+| `J07001` | `type-variable-before-member`                                       | a static method of a class that inherits a member type of its type variable's name, and the `permits` clause of an interface two classes inside the one that declares both, name the type variable                                                                                                              |
+| `J07001` | `member-type-shadows-type-variable`                                 | near miss: static members, a nested class and a nested interface name the member type a class declares with its type variable's name                                                                                                                                                                            |
 | `J07001` | `doubly-nested-anonymous-class-in-static-method`                    | near miss: an anonymous class nested in an anonymous subclass of `Promise` created in a static method calls `Promise`'s instance method `channel()` through the enclosing instance                                                                                                                              |
 | `J07002` | `inner-superclass-without-enclosing-instance`                       | a top-level class with no constructor extends an inner class                                                                                                                                                                                                                                                    |
 | `J07002` | `inner-superclass-explicit-constructor`                             | a top-level class's constructor that calls no other extends an inner class                                                                                                                                                                                                                                      |

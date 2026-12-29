@@ -15,14 +15,6 @@ pub(crate) fn parse_type_declaration_stmt(p: &mut Parser) {
 
 /// Parse a type declaration (class, interface, enum, record, annotation type).
 pub(crate) fn parse_type_declaration(p: &mut Parser) {
-    // javac 25 accepts a compilation unit that ends in annotations with no
-    // declaration after them, so they parse as a modifier list with nothing
-    // to modify and no error (BUG-0820).
-    if only_annotations_remain(p) {
-        parse_modifiers(p);
-        return;
-    }
-
     // A module declaration outside a descriptor is parsed as one, for the
     // check that reports it.
     if module_info::at_misplaced_module_decl(p) {
@@ -75,7 +67,7 @@ fn parse_type_decl_after_modifiers(p: &mut Parser, modifiers: CompletedMarker) {
 /// Whether everything from the current token to the end of input is a run of
 /// annotations, `@Name`, `@a.b.Name` or `@Name(...)` with balanced
 /// parentheses, and at least one.
-fn only_annotations_remain(p: &mut Parser) -> bool {
+pub(super) fn only_annotations_remain(p: &Parser) -> bool {
     let mut idx = 0;
     let mut seen = false;
     loop {

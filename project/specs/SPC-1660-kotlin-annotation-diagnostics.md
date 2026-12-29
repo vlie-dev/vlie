@@ -83,34 +83,34 @@ opting in.
 
 ### Conditions
 
-| Code     | Condition                         | Kind      | What the fixture shows                                                               |
-| -------- | --------------------------------- | --------- | ------------------------------------------------------------------------------------ |
-| `K15001` | `top-level-call`                  | fires     | A resolved top-level function requires opt-in.                                       |
-| `K15001` | `implicit-member-call`            | fires     | An implicit-receiver member call requires opt-in.                                    |
-| `K15001` | `constructor-call`                | fires     | A call constructs a marked class.                                                    |
-| `K15001` | `bare-property`                   | fires     | A bare property read requires opt-in.                                                |
-| `K15001` | `explicit-receiver-call`          | fires     | A member call with an explicit receiver requires opt-in.                             |
-| `K15001` | `safe-receiver-call`              | fires     | A safe-navigation call requires opt-in.                                              |
-| `K15001` | `default-error-level`             | fires     | The marker omits its level.                                                          |
-| `K15001` | `default-level-constant-message`  | fires     | A positional constant message leaves the level at ERROR.                             |
-| `K15001` | `constant-level-property`         | fires     | A qualified property read reaches a marker whose level is an imported enum constant. |
-| `K15001` | `marked-class-member`             | fires     | A member of a marked class is called.                                                |
-| `K15001` | `classpath-marker`                | binary    | A classpath member carries an error-level marker from a JAR.                         |
-| `K15001` | `nested-classpath-marker`         | binary    | A nested marker in a JAR requires opt-in.                                            |
-| `K15001` | `nested-classpath-opt-in`         | near-miss | A qualified class literal or propagation opts into a nested binary marker.           |
-| `K15001` | `binary-property-and-constructor` | binary    | A classpath property, field or constructor requires opt-in.                          |
-| `K15001` | `warning-level`                   | near-miss | The source marker has warning severity.                                              |
+| Code     | Condition                         | Kind      | What the fixture shows                                                                      |
+| -------- | --------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `K15001` | `top-level-call`                  | fires     | A resolved top-level function requires opt-in.                                              |
+| `K15001` | `implicit-member-call`            | fires     | An implicit-receiver member call requires opt-in.                                           |
+| `K15001` | `constructor-call`                | fires     | A call constructs a marked class.                                                           |
+| `K15001` | `bare-property`                   | fires     | A bare property read requires opt-in.                                                       |
+| `K15001` | `explicit-receiver-call`          | fires     | A member call with an explicit receiver requires opt-in.                                    |
+| `K15001` | `safe-receiver-call`              | fires     | A safe-navigation call requires opt-in.                                                     |
+| `K15001` | `default-error-level`             | fires     | The marker omits its level.                                                                 |
+| `K15001` | `default-level-constant-message`  | fires     | A positional constant message leaves the level at ERROR.                                    |
+| `K15001` | `constant-level-property`         | fires     | A qualified property read reaches a marker whose level is an imported enum constant.        |
+| `K15001` | `marked-class-member`             | fires     | A member of a marked class is called.                                                       |
+| `K15001` | `classpath-marker`                | binary    | A classpath member carries an error-level marker from a JAR.                                |
+| `K15001` | `nested-classpath-marker`         | binary    | A nested marker in a JAR requires opt-in.                                                   |
+| `K15001` | `nested-classpath-opt-in`         | near-miss | A qualified class literal or propagation opts into a nested binary marker.                  |
+| `K15001` | `binary-property-and-constructor` | binary    | A classpath property, field or constructor requires opt-in.                                 |
+| `K15001` | `warning-level`                   | near-miss | The source marker has warning severity.                                                     |
 | `K15001` | `level-of-another-enum`           | fires     | The marker's level is an `ERROR` entry of another enum; its `WARNING` entry isn't reported. |
-| `K15001` | `classpath-warning-level`         | near-miss | The binary marker has warning severity.                                              |
-| `K15001` | `function-opt-in`                 | near-miss | The enclosing function opts in.                                                      |
-| `K15001` | `explicit-receiver-opt-in`        | near-miss | The explicit-receiver caller opts in.                                                |
-| `K15001` | `aliased-opt-in`                  | near-miss | An opt-in annotation names the binary marker through an import alias.                |
-| `K15001` | `file-opt-in`                     | near-miss | The file opts in.                                                                    |
-| `K15001` | `propagated-marker`               | near-miss | The caller propagates the marker.                                                    |
-| `K15001` | `class-opt-in`                    | near-miss | The enclosing class opts in.                                                         |
-| `K15001` | `unresolved-call`                 | unknown   | An unresolved call cannot establish a marker requirement.                            |
-| `K15001` | `recovery`                        | recovery  | A reported call leaves a subsequent opted-in caller clean.                           |
-| `K15001` | -                                 | gate      | no language feature changes the result                                               |
+| `K15001` | `classpath-warning-level`         | near-miss | The binary marker has warning severity.                                                     |
+| `K15001` | `function-opt-in`                 | near-miss | The enclosing function opts in.                                                             |
+| `K15001` | `explicit-receiver-opt-in`        | near-miss | The explicit-receiver caller opts in.                                                       |
+| `K15001` | `aliased-opt-in`                  | near-miss | An opt-in annotation names the binary marker through an import alias.                       |
+| `K15001` | `file-opt-in`                     | near-miss | The file opts in.                                                                           |
+| `K15001` | `propagated-marker`               | near-miss | The caller propagates the marker.                                                           |
+| `K15001` | `class-opt-in`                    | near-miss | The enclosing class opts in.                                                                |
+| `K15001` | `unresolved-call`                 | unknown   | An unresolved call cannot establish a marker requirement.                                   |
+| `K15001` | `recovery`                        | recovery  | A reported call leaves a subsequent opted-in caller clean.                                  |
+| `K15001` | -                                 | gate      | no language feature changes the result                                                      |
 
 Choosing local opt-in or propagation changes the caller's experimental
 API obligations. No automatic quick fix is offered because that choice

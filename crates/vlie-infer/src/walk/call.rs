@@ -2398,8 +2398,9 @@ fn infer_call<'db>(
             // `Enum`'s one constructor takes, so `super()` in a class that
             // extends `Enum` (J14021) selects it.
             explicit_superclass_type(ctx, own).filter(|target| {
-                !is_anonymous_class(ctx, *target) && !(args.is_empty()
-                    && matches!(target.kind(ctx.db), TypeKind::Applied { base, .. }
+                !is_anonymous_class(ctx, *target)
+                    && !(args.is_empty()
+                        && matches!(target.kind(ctx.db), TypeKind::Applied { base, .. }
                         if vlie_def::resolve_type_id_from(ctx.db, ctx.file, "java.lang", "Enum")
                             == Some(*base)))
             })

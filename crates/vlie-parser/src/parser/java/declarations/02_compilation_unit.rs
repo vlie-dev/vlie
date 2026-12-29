@@ -9,6 +9,15 @@ use crate::parser::diagnostic::DiagnosticKind;
 
 /// Parse a full Java compilation unit (SOURCE_FILE).
 pub(crate) fn parse_compilation_unit(p: &mut Parser) {
+    // javac reads the annotations that start a file ahead of the package
+    // declaration they may belong to, and accepts a file that ends after
+    // them. They parse as a modifier list with nothing to modify. After a
+    // package, an import or a type they start a type declaration, whose
+    // missing keyword is an error.
+    if only_annotations_remain(p) {
+        parse_modifiers(p);
+        return;
+    }
     parse_unit_prologue(p);
     parse_unit_body(p);
 }

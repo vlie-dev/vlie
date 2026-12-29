@@ -155,32 +155,27 @@ impl<'db> Annotations<'db> {
             return None;
         }
         let enclosing = enclosing_class_path(segments.last()?);
-        let resolved = match qualified_symbol(
-            self.db,
-            self.file,
-            node.kind(),
-            &segments,
-            &enclosing,
-        ) {
-            Some(DefKind::Type(tid)) => Some(tid),
-            Some(DefKind::TypeAlias(alias)) => alias_class(self.db, self.file, alias),
-            _ => None,
-        };
-        if let Some(tid) = resolved {
-            let name = tid.fqn(self.db);
-            return candidates
-                .iter()
-                .copied()
-                .find(|&candidate| name.is_annotation(candidate));
-        }
-        candidates.iter().copied().find(|candidate| {
-            candidate.simple_name() == *last
-                && (qualifier.is_empty() || qualifier.join(".") == candidate.package())
-        })
+        let resolved =
+            match qualified_symbol(self.db, self.file, node.kind(), &segments, &enclosing) {
+                Some(DefKind::Type(tid)) => tid,
+                // An alias of no class names no annotation, whatever its name.
+                Some(DefKind::TypeAlias(alias)) => alias_class(self.db, self.file, alias)?,
+                _ => {
+                    return candidates.iter().copied().find(|candidate| {
+                        candidate.simple_name() == *last
+                            && (qualifier.is_empty() || qualifier.join(".") == candidate.package())
+                    });
+                }
+            };
+        let name = resolved.fqn(self.db);
+        candidates
+            .iter()
+            .copied()
+            .find(|&candidate| name.is_annotation(candidate))
     }
 
     /// `@SuppressWarnings("a")` / `@SuppressLint("a")` (or array forms) on a
-    /// Java declaration covers the declaration it modifies.
+    /// Java declaration covers the declaration it annotates.
     fn java(&mut self, annotation: &SyntaxNode) {
         let source = match self.identify(
             annotation,
@@ -194,7 +189,7 @@ impl<'db> Annotations<'db> {
             _ => return,
         };
         let Some(target) = vlie_parser::ast::java::Annotation::cast(annotation.clone())
-            .and_then(|a| a.modified_declaration())
+            .and_then(|a| a.annotated_declaration())
         else {
             return;
         };
@@ -300,16 +295,12 @@ fn kotlin_arguments(entry: &SyntaxNode) -> Vec<Argument> {
             SyntaxKind::KT_PAREN_EXPR
             | SyntaxKind::KT_SPREAD_EXPR
             | SyntaxKind::KT_COLLECTION_LITERAL_EXPR => value.children().collect(),
-            SyntaxKind::KT_CALL_EXPR
-                if value.first_child().is_some_and(|callee| callee.text() == "arrayOf") =>
-            {
-                value_arguments(&value).collect()
-            }
+            SyntaxKind::KT_CALL_EXPR if calls_array_of(&value) => value_arguments(&value).collect(),
             SyntaxKind::KT_STRING_TEMPLATE_EXPR => {
-                names.push(kotlin_literal(&value).map_or_else(
-                    || Argument::Computed(value.text_range()),
-                    Argument::Text,
-                ));
+                names.push(
+                    kotlin_literal(&value)
+                        .map_or_else(|| Argument::Computed(value.text_range()), Argument::Text),
+                );
                 continue;
             }
             _ => {
@@ -320,6 +311,37 @@ fn kotlin_arguments(entry: &SyntaxNode) -> Vec<Argument> {
         pending.extend(nested.into_iter().rev());
     }
     names
+}
+
+/// Whether the Kotlin call `call` is one of `kotlin.arrayOf`, by its simple or
+/// its qualified name. A call of another function is no constant, so kotlinc
+/// rejects it as an annotation argument.
+fn calls_array_of(call: &SyntaxNode) -> bool {
+    let has_arguments = |call: &SyntaxNode| {
+        call.children()
+            .any(|c| c.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
+    };
+    // `arrayOf<String>(…)` keeps its type arguments in a call of their own.
+    let callee = call.first_child().and_then(|callee| {
+        if callee.kind() == SyntaxKind::KT_CALL_EXPR && !has_arguments(&callee) {
+            callee.first_child()
+        } else {
+            Some(callee)
+        }
+    });
+    let names: Vec<SyntaxToken> = callee
+        .iter()
+        .flat_map(SyntaxNode::descendants)
+        .filter(|n| n.kind() == SyntaxKind::KT_NAME_REF)
+        .flat_map(|name| name.children_with_tokens())
+        .filter_map(|e| e.into_token())
+        .filter(|t| t.kind() == SyntaxKind::IDENT)
+        .collect();
+    let names: Vec<&str> = names
+        .iter()
+        .map(|name| vlie_parser::identifier_name(name.text()))
+        .collect();
+    matches!(names[..], ["arrayOf"] | ["kotlin", "arrayOf"])
 }
 
 /// The value of each argument of `node`'s value argument list.

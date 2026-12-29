@@ -2,7 +2,7 @@
 id: SPC-1140
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-5826,
@@ -65,7 +65,7 @@ including negative cases.
 | `J06004` | `UnresolvedName`                   | Error | 51       | `vlie-infer`, `vlie-analysis`                 |
 | `J06005` | `UnresolvedMethod`                 | Error | 93       | `vlie-infer` (aggregated in `vlie-analysis`)  |
 | `J06006` | `UnresolvedField`                  | Error | 10       | `vlie-infer`, `vlie-analysis`                 |
-| `J06007` | `UnresolvedTypeRef`                | Error | 110      | `vlie-infer`, `vlie-analysis`                 |
+| `J06007` | `UnresolvedTypeRef`                | Error | 113      | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
 | `J06009` | `ClassFileUnreadable`              | Error | 10       | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
 | `J06010` | `SourceFileWithoutClass`           | Error | 9        | `vlie-analysis`, `vlie-infer`                 |
@@ -520,14 +520,14 @@ declaration signatures, and the inference walk
 
 Because javac's `JavaCompiler.complete` reads the file and reports
 `cant.access` only once, `keep_first_source_path_miss` in
-`vlie-analysis/src/composition/javac.rs` retains only the first occurrence per
-compilation: a signature occurrence before any body occurrence within a
-file (matching `MemberEnter` running before `Attr`), and only the first
-file in workspace order that references the class and remains eligible
-for full semantic analysis (`SPC-0240`). A static member access through
-such a name (`A.foo`) still fires `J06004`. A source-path directory
-containing any `.java` file counts as an existing package, so a
-qualified name `p.Nope` there reports `J06007`.
+`vlie-analysis/src/composition/javac.rs` retains only the first
+occurrence per compilation: a signature occurrence before any body
+occurrence within a file (matching `MemberEnter` running before `Attr`),
+and only the first file in workspace order that references the class and
+remains eligible for full semantic analysis (`SPC-0240`). A static
+member access through such a name (`A.foo`) still fires `J06004`. A
+source-path directory containing any `.java` file counts as an existing
+package, so a qualified name `p.Nope` there reports `J06007`.
 
 ### Conditions
 
@@ -653,6 +653,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06006` | `missing-field-on-source-type`                                  | a source receiver type has no field of that name                                                                                                                                                                                                                                                                                                                  |
 | `J06006` | `missing-field-through-source-supertype`                        | neither a source receiver type nor its source supertype has the field                                                                                                                                                                                                                                                                                             |
 | `J06007` | `unknown-type-in-cast`                                          | a cast names a type that doesn't exist                                                                                                                                                                                                                                                                                                                            |
+| `J06007` | `own-member-in-permits`                                         | a sealed interface's `permits` clause names a member type of the interface by its simple name; near miss: it names one through the interface                                                                                                                                                                                                                      |
+| `J06007` | `member-of-shadowed-type-variable`                              | `T.Missing` where `T` is a member type that shadows the class's type variable; near miss: `T.Known`                                                                                                                                                                                                                                                               |
+| `J06007` | `missing-member-type-in-declaration`                            | a field, return and parameter type names a member its qualifier's type and supertypes don't have, reported at the first missing name                                                                                                                                                                                                                              |
 | `J06007` | `unknown-type-in-new`                                           | a `new` expression names a type that doesn't exist                                                                                                                                                                                                                                                                                                                |
 | `J06007` | `unknown-type-in-instanceof`                                    | an `instanceof` names a type that doesn't exist                                                                                                                                                                                                                                                                                                                   |
 | `J06007` | `type-parameter-after-comment`                                  | near miss: a class's and a constructor's type parameters with a line comment or a documentation comment before their names, named in an earlier parameter's bound, a field and a parameter; a name's comments are not part of its identifier                                                                                                                      |
@@ -803,8 +806,11 @@ uniformly for named and body classes (`J06003` for ambiguous
 inherited/on-demand names, `J06010` for missing source-path classes,
 `J06007` for missing simple names or types in existing packages, and
 `J06001` at the `.` before the last segment for missing package
-qualifiers). A class's own type-parameter bounds sit in its header where
-member types are not in scope (JLS §6.3, §8.1.2).
+qualifiers). A class's own type-parameter bounds and `permits` clause
+sit in its header where member types are not in scope (JLS §6.3,
+§8.1.2). In a declaration, a qualified name whose prefix names a type
+reports `J06007` at the first segment that isn't a member type of it,
+unless a supertype of that type doesn't resolve.
 
 For Java local and anonymous classes,
 `vlie_hir::java_body_class_signatures` extracts all signature type

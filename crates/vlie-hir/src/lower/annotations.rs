@@ -7,6 +7,7 @@
 //! ([`crate::Body::annotation_values`]), whose scopes they resolve in.
 
 use vlie_common::SyntaxKind;
+use vlie_parser::ast::java::modifier_annotations;
 use vlie_parser::ast::kotlin::KtExpr;
 use vlie_parser::{AstNode, SyntaxNode};
 
@@ -60,21 +61,16 @@ pub(crate) fn kotlin_gives_values(annotations: &[SyntaxNode]) -> bool {
         .any(|n| n.kind() == SyntaxKind::KT_VALUE_ARG)
 }
 
-/// The annotations the Java declaration `node` writes, directly or in its
-/// modifier list, in source order. An annotation after `default` is an
-/// element's default value, which isn't written on the element.
+/// The annotations the Java declaration `node` writes, directly, in its
+/// modifier list or between a method's type parameters and its result, in
+/// source order. An annotation after `default` is an element's default value,
+/// which isn't written on the element.
 pub(super) fn on_java(node: &SyntaxNode) -> Vec<SyntaxNode> {
     node.children_with_tokens()
         .take_while(|e| e.kind() != SyntaxKind::DEFAULT_KW)
         .filter_map(|e| e.into_node())
-        .flat_map(|c| match c.kind() {
-            SyntaxKind::ANNOTATION => vec![c],
-            SyntaxKind::MODIFIER_LIST => c
-                .children()
-                .filter(|a| a.kind() == SyntaxKind::ANNOTATION)
-                .collect(),
-            _ => Vec::new(),
-        })
+        .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
+        .chain(modifier_annotations(node).map(|a| a.syntax().clone()))
         .collect()
 }
 

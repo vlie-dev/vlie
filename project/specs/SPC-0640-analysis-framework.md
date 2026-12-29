@@ -2,7 +2,7 @@
 id: SPC-0640
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-2900,
@@ -26,12 +26,12 @@ states:
 
 ## Status
 
-| Aspect                                                                                                      | State                                                                                                             | Owning crates / modules                                                                                       |
-| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                                           | Implemented                                                                                                       | `crates/vlie-parser/src/analysis/`                                                                            |
-| Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                                 | Implemented                                                                                                       | `crates/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                             |
-| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/vlie-analysis/src/hir.rs`, `crates/vlie-hir/src/walk.rs`                                              |
-| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/vlie-analysis/src/{lib,driver,suppression,compilation,class_files,external}.rs`, `driver/schedule.rs` |
+| Aspect                                                                                                      | State                                                                                                             | Owning crates / modules                                                                                               |
+| ----------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Syntax analysis (`SyntaxCheck` / `SyntaxContext`)                                                           | Implemented                                                                                                       | `crates/vlie-parser/src/analysis/`                                                                                    |
+| Semantic analysis (`SemanticCheck` / `SemanticVisitor` / `SemanticContext`)                                 | Implemented                                                                                                       | `crates/vlie-analysis/src/semantic.rs`, `semantic/{java,kotlin}/`                                                     |
+| HIR analysis infrastructure (`HirCheck` / `HirVisitor` / `HirContext` / `HirFileCheck` / `hir_diagnostics`) | Implemented (`builtin_hir_checks` holds the Java division check, `builtin_hir_file_checks` the file-level checks) | `crates/vlie-analysis/src/hir.rs`, `crates/vlie-hir/src/walk.rs`                                                      |
+| Diagnostic aggregation (`all_diagnostics`), suppressions, and parallel batch `driver`                       | Implemented                                                                                                       | `crates/vlie-analysis/src/{composition,driver,suppression,compilation,class_files,external}.rs`, `driver/schedule.rs` |
 
 ## Scope
 
@@ -283,23 +283,24 @@ flowchart LR
  ALL --> DRV["driver: diagnostics_for / diagnostics_for_streaming / diagnostics_resuming (Serial / Pool)"]
 ```
 
-- **`all_diagnostics(db, file)` (`crates/vlie-analysis/src/composition.rs`)**:
-  Composes the independently memoized stage queries outside Salsa. It
-  combines all seven stage diagnostic streams plus
-  `external::file_diagnostics`, skips source-path-only files, trims
-  ranges, applies javac parser-error parity filtering for Java
-  (`drop_syntax_errors_javac_drops`, `keep_first_use_of_each_feature`,
-  `keep_first_source_path_miss`), drops unresolved-symbol and
-  missing-import-target diagnostics for files and compilation views with
-  incomplete classpaths (catch-all files, convention-detected Maven or
-  Gradle sources in workspaces with no loadable synced model, and synced
-  compilation views whose model is incomplete, while preserving full
-  diagnostics on complete sibling compilation views of the same file,
-  `SPC-0150`), applies file-local source suppressions
-  (`suppression::suppressions`: `@SuppressWarnings`, `@Suppress`,
-  `@file:Suppress`, `@SuppressLint`, `@Deprecated`/`@deprecated`,
-  `// noinspection`, same-line markers, Checkstyle ranges, and XML
-  `tools:ignore`), and sorts results by source range.
+- **`all_diagnostics(db, file)`
+  (`crates/vlie-analysis/src/composition.rs`)**: Composes the
+  independently memoized stage queries outside Salsa. It combines all
+  seven stage diagnostic streams plus `external::file_diagnostics`,
+  skips source-path-only files, trims ranges, applies javac parser-error
+  parity filtering for Java (`drop_syntax_errors_javac_drops`,
+  `keep_first_use_of_each_feature`, `keep_first_source_path_miss`),
+  drops unresolved-symbol and missing-import-target diagnostics for
+  files and compilation views with incomplete classpaths (catch-all
+  files, convention-detected Maven or Gradle sources in workspaces with
+  no loadable synced model, and synced compilation views whose model is
+  incomplete, while preserving full diagnostics on complete sibling
+  compilation views of the same file, `SPC-0150`), applies file-local
+  source suppressions (`suppression::suppressions`: `@SuppressWarnings`,
+  `@Suppress`, `@file:Suppress`, `@SuppressLint`,
+  `@Deprecated`/`@deprecated`, `// noinspection`, same-line markers,
+  Checkstyle ranges, and XML `tools:ignore`), and sorts results by
+  source range.
 - **Batch driver (`crates/vlie-analysis/src/driver.rs`,
   `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three
   kinds of entry point: `diagnostics_for` (used by `vlie check` and

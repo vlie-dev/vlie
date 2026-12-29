@@ -207,11 +207,10 @@ Kotlin's `dollar_count` and comment-nesting stack).
   `U+007F..=U+009F`, and category Cf). Both live in
   `crates/vlie-common/src/java_identifier.rs`, beside
   `is_java_identifier`, which every other crate that checks a Java name
-  uses. Between tokens, `is_illegal_char`
-  rejects NUL, `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and
-  `U+007F` as `ERROR` (`J00002`); form feed (`U+000C`) is whitespace,
-  and a trailing `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE`
-  per JLS §3.5.
+  uses. Between tokens, `is_illegal_char` rejects NUL,
+  `U+0001..=U+0008`, `U+000B`, `U+000E..=U+001F`, and `U+007F` as
+  `ERROR` (`J00002`); form feed (`U+000C`) is whitespace, and a trailing
+  `Ctrl-Z` (`U+001A`) at EOF is ignored as `WHITESPACE` per JLS §3.5.
 - **Whitespace, BOM, and comments**: `U+FEFF` becomes `BOM`; spaces,
   tabs, and `U+000C` become `WHITESPACE`; `\n`, `\r`, and `\r\n` become
   `NEWLINE`. `//` produces `LINE_COMMENT`; `/*` produces `BLOCK_COMMENT`

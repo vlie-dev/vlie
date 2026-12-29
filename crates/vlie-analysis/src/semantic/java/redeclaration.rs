@@ -1212,21 +1212,6 @@ mod tests {
         assert_eq!(duplicates(&db, third), 1);
     }
 
-    /// javac reads a Kotlin source's class as the class file kotlinc writes,
-    /// which a Java source class of the same name shadows without error.
-    #[test]
-    fn kotlin_class_of_the_same_name_is_no_duplicate() {
-        let mut db = TestDb::new();
-        db.add_file_at(
-            "/w/p/Config.kt",
-            "package p\nclass Config\n",
-            vlie_salsa::Language::Kotlin,
-        );
-        let (java, _) = db.add_java("package p; public class Config {}");
-        db.seal_workspace();
-        assert_eq!(duplicates(&db, java), 0);
-    }
-
     /// A file in a recorded compilation never shares a javac run with a file
     /// outside any recorded compilation, whether or not both share a build
     /// module assignment, and regardless of workspace file order.

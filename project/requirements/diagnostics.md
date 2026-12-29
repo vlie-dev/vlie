@@ -603,11 +603,11 @@ match the name against the descriptor's kotlinc names ignoring ASCII
 case and suppress each match in that scope whose per-file base level is
 configurable. The names `"warnings"` and `"infos"`, in lower case, MUST
 suppress every configurable diagnostic that has a kotlinc name and that
-per-file base level. A kotlinc name of an invisible reference, setter, or type
-(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) MUST also suppress Vlie's
-error for it, which its Vlie code and `"all"` MUST NOT suppress. Vlie
-diagnostic codes MUST match case-sensitively. A use-site annotation MUST
-apply only within the scope of its target, including the primary
+per-file base level. A kotlinc name of an invisible reference, setter,
+or type (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) MUST also suppress
+Vlie's error for it, which its Vlie code and `"all"` MUST NOT suppress.
+Vlie diagnostic codes MUST match case-sensitively. A use-site annotation
+MUST apply only within the scope of its target, including the primary
 constructor parameter for `@param:Suppress` and the explicit setter
 parameter for `@setparam:Suppress`.
 

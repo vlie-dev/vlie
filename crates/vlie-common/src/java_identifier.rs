@@ -113,7 +113,14 @@ mod tests {
     /// Rust's predicates and Java's differ outside ASCII in both directions.
     #[test]
     fn an_identifier_follows_the_java_character_classes() {
-        for name in ["a", "$a_1", "class", "\u{20ac}uro", "\u{2160}x", "a\u{0301}"] {
+        for name in [
+            "a",
+            "$a_1",
+            "class",
+            "\u{20ac}uro",
+            "\u{2160}x",
+            "a\u{0301}",
+        ] {
             assert!(is_java_identifier(name), "{name:?}");
         }
         // A circled letter is alphabetic to Rust and a symbol to Java, and a

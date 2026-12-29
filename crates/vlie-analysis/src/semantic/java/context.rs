@@ -14,7 +14,10 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
 
 use crate::semantic::common::{significant_text, source_text};
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+use crate::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, TypeNameAt, TypeVarAt, is_class_header_part,
+    type_name_at,
+};
 
 /// The Java type-declaration syntax kinds.
 const TYPE_DECL_KINDS: &[SyntaxKind] = &[
@@ -327,20 +330,24 @@ impl SemanticVisitor for StaticContextTypeVisitor {
             return;
         };
         let name = source_text(&name_ref);
+        match type_name_at(cx.db(), &cx.import_map(), node, &name) {
+            TypeNameAt::TypeVar(var) => {
+                if is_cut_off(node, &var) {
+                    out.push(Diagnostic::with_args(
+                        DiagnosticKind::NonStaticReferenceFromStaticContext,
+                        name_ref.text_range(),
+                        [SmolStr::new(&name)],
+                    ));
+                }
+                return;
+            }
+            TypeNameAt::LocalType => return,
+            TypeNameAt::Other => {}
+        }
         let mut crossed_static = false;
         let mut child = node.clone();
         for scope in node.ancestors().skip(1) {
-            if TYPE_DECL_KINDS.contains(&scope.kind()) {
-                if declares_type_param(&scope, &name) {
-                    if crossed_static {
-                        out.push(Diagnostic::with_args(
-                            DiagnosticKind::NonStaticReferenceFromStaticContext,
-                            name_ref.text_range(),
-                            [SmolStr::new(&name)],
-                        ));
-                    }
-                    return;
-                }
+            if TYPE_DECL_KINDS.contains(&scope.kind()) && !is_class_header_part(child.kind()) {
                 if let Some(member) = member_type(&scope, &name) {
                     let inner_of_generic = !is_implicitly_static_type(&member)
                         && !has_static_modifier(&member)
@@ -366,58 +373,56 @@ impl SemanticVisitor for StaticContextTypeVisitor {
                 if inherits_member_type(cx, &scope, &name) {
                     return;
                 }
-                // The class's own header is outside its static members, and a
-                // static nested type cuts every enclosing instance off.
-                if is_implicitly_static_type(&scope)
-                    || has_static_modifier(&scope)
-                    || scope
-                        .parent()
-                        .and_then(|b| b.parent())
-                        .is_some_and(|p| is_interface_like(&p))
-                {
-                    crossed_static = true;
-                }
-            } else if matches!(
-                scope.kind(),
-                SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL
-            ) {
-                // A method's type variable is as much an instance entity
-                // to a local record, enum or interface declared in its body,
-                // which is implicitly static (JLS 8.1.3).
-                if declares_type_param(&scope, &name) {
-                    if crossed_static {
-                        out.push(Diagnostic::with_args(
-                            DiagnosticKind::NonStaticReferenceFromStaticContext,
-                            name_ref.text_range(),
-                            [SmolStr::new(&name)],
-                        ));
-                    }
-                    return;
-                }
-                if has_static_modifier(&scope) {
-                    crossed_static = true;
-                }
-            } else if matches!(
-                scope.kind(),
-                SyntaxKind::FIELD_DECL | SyntaxKind::INITIALIZER_BLOCK
-            ) {
-                let in_interface = scope
-                    .parent()
-                    .and_then(|b| b.parent())
-                    .is_some_and(|p| is_interface_like(&p));
-                if has_static_modifier(&scope)
-                    || (in_interface && scope.kind() == SyntaxKind::FIELD_DECL)
-                {
-                    crossed_static = true;
-                }
             } else if scope.kind() == SyntaxKind::BLOCK
                 && cx.block_declares_type_before(&scope, &name, &child)
             {
                 // A local class declared before the reference shadows it.
                 return;
             }
+            crossed_static |= is_static_scope(&scope);
             child = scope;
         }
+    }
+}
+
+/// Whether a static context lies between `node` and the declaration of the
+/// type variable `var` it names, which it can't be named across (JLS
+/// 6.5.5.1, 8.1.3). A method's type variable is as much an instance entity
+/// to a local record, enum or interface declared in its body, which is
+/// implicitly static.
+pub(super) fn is_cut_off(node: &SyntaxNode, var: &TypeVarAt) -> bool {
+    node.ancestors()
+        .skip(1)
+        .take_while(|scope| {
+            !(scope.kind().owns_type_param_list()
+                && scope
+                    .text_range()
+                    .contains_range(var.declaration.text_range()))
+        })
+        .any(|scope| is_static_scope(&scope))
+}
+
+/// Whether what the declaration `scope` encloses has no instance of what is
+/// around `scope`: a static member or initializer, and a type that is
+/// static, as written or as every enum, record, interface and member of an
+/// interface is. A class's own header is outside its static members, and a
+/// static nested type cuts every enclosing instance off.
+fn is_static_scope(scope: &SyntaxNode) -> bool {
+    let in_interface = || {
+        scope
+            .parent()
+            .and_then(|b| b.parent())
+            .is_some_and(|p| is_interface_like(&p))
+    };
+    match scope.kind() {
+        kind if TYPE_DECL_KINDS.contains(&kind) => {
+            is_implicitly_static_type(scope) || has_static_modifier(scope) || in_interface()
+        }
+        SyntaxKind::METHOD_DECL | SyntaxKind::CONSTRUCTOR_DECL | SyntaxKind::INITIALIZER_BLOCK => {
+            has_static_modifier(scope)
+        }
+        SyntaxKind::FIELD_DECL => has_static_modifier(scope) || in_interface(),
+        _ => false,
     }
 }
 
@@ -468,14 +473,6 @@ fn decl_name(decl: &SyntaxNode) -> Option<String> {
     decl.children()
         .find(|c| c.kind() == SyntaxKind::NAME)
         .map(|n| source_text(&n))
-}
-
-fn declares_type_param(decl: &SyntaxNode, name: &str) -> bool {
-    decl.children()
-        .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
-        .flat_map(|list| list.children())
-        .filter(|p| p.kind() == SyntaxKind::TYPE_PARAM)
-        .any(|p| decl_name(&p).as_deref() == Some(name))
 }
 
 /// The member type `name` declared directly in `decl`'s body.

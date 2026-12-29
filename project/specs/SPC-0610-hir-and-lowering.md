@@ -194,14 +194,16 @@ pub struct FunctionLoc {
 - **Annotation element-value bodies** use `FunctionLoc::annotations` and
   `BodyOwner::Annotations(Annotated::{Member, RecordComponents, Package})`
   to resolve the values in the scope of the annotated declaration (JLS
-  6.3). `Annotated::Package` holds a Java package declaration's
-  annotations and a Kotlin file's `@file:` annotations. Top-level types,
-  Kotlin top-level functions, properties and typealiases, and
-  `Annotated::Package` use the file scope (`item_loc: None`, tested by
-  `FunctionLoc::in_file_scope`). A member type's annotations use its
-  enclosing class's scope. Annotations on members, method and
-  constructor parameters, and record components use the declaring
-  class's scope, as do annotation-interface element `default` values.
+  6.3), an annotation between a Java method's type parameters and its
+  result included. `Annotated::Package` holds a Java package
+  declaration's annotations and a Kotlin file's `@file:` annotations.
+  Top-level types, Java module declarations, Kotlin top-level functions,
+  properties and typealiases, and `Annotated::Package` use the file
+  scope (`item_loc: None`, tested by `FunctionLoc::in_file_scope`). A
+  member type's annotations use its enclosing class's scope. Annotations
+  on members, method and constructor parameters, and record components
+  use the declaring class's scope, as do annotation-interface element
+  `default` values.
 - **Inner bodies** (`inner_path: Some(...)`): Each
   `InnerStep { class: InnerClass, member: InnerMember }` descends into
   an anonymous class (`InnerClass::Anonymous(i)`) or local class
@@ -247,11 +249,12 @@ pub struct FunctionLoc {
   anonymous and local class fields (empty for Kotlin).
 - `file_annotation_bodies(db, file)`: Enumerates the annotation
   element-value bodies of a Java or Kotlin file's package or file
-  annotations, types, members, and record components.
-  `annotation_sites(db, file, root)` pairs each of them with the syntax
-  node that carries the annotations. Excluded from `file_functions` and
-  `vlie_infer::type_diagnostics` so inference does not duplicate or
-  conflict with semantic annotation element-value checks.
+  annotations, types, module declarations, members, and record
+  components. `annotation_sites(db, file, root)` pairs each of them with
+  the syntax node that carries the annotations. Excluded from
+  `file_functions` and `vlie_infer::type_diagnostics` so inference does
+  not duplicate or conflict with semantic annotation element-value
+  checks.
 
 No HIR structure retains a Rowan `SyntaxNode` (`REQ-2600`), and lowered
 `Body` values are immutable across revisions (`REQ-2622`).

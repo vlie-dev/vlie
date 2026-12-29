@@ -14,6 +14,7 @@ revised: 2026-12-19
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_kotlin_class_negative.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/DuplicateClass_mixed_scope_negative.java,
   crates/vlie-analysis/src/semantic/java/redeclaration.rs,
   tests/it/smoke.rs]

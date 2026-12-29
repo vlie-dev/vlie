@@ -594,6 +594,39 @@ fn kotlin_annotation_values_are_in_a_body() {
     assert_eq!(inside, [14, 15, 16, 17, 18, 22, 23, 24]);
 }
 
+/// REQ-6891: an annotation after a Java method's type parameters gives its
+/// values to the method's annotation body, and one on a module declaration to
+/// the body of the module's annotations.
+#[test]
+fn java_module_and_result_annotation_values_are_in_a_body() {
+    use vlie_salsa::TestDb;
+    let count = |source: &str| -> Vec<(bool, Annotated, usize)> {
+        let (mut db, sf) = TestDb::single_java(source);
+        db.seal_workspace();
+        let db = db.db();
+        file_annotation_bodies(db, sf)
+            .into_iter()
+            .map(|func| {
+                let body = &function_body(db, func).body;
+                let values = match body.body_expr.map(|e| &body.exprs[e]) {
+                    Some(Expr::Block { stmts, .. }) => stmts.len(),
+                    _ => 0,
+                };
+                (func.in_file_scope(db), func.annotated(db).unwrap(), values)
+            })
+            .collect()
+    };
+    assert_eq!(
+        count("class C { @A(1) <T> @A(2) String[] m() { return null; } }"),
+        [(false, Annotated::Member(0), 2)]
+    );
+    assert_eq!(
+        count("@A(1) @A(2) module m {}"),
+        [(true, Annotated::Member(0), 2)]
+    );
+    assert_eq!(count("@A module m {}"), []);
+}
+
 /// The annotations on what a Java body declares give their values to it,
 /// and an inner class member's to the member's body.
 #[test]

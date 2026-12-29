@@ -67,11 +67,11 @@ pub mod documentation;
 pub mod driver;
 pub mod external;
 pub mod hir;
+#[cfg(test)]
+mod incremental_property;
 pub mod kotlin_stdlib;
 pub mod module_graph;
 pub mod navigation;
-#[cfg(test)]
-mod incremental_property;
 mod processing;
 pub mod reference_types;
 pub mod references;

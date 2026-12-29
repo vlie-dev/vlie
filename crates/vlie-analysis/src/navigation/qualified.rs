@@ -11,7 +11,7 @@ use vlie_salsa::{Db, SourceFile, TypeId};
 
 use crate::callables::{CallableLookup, CallableTarget};
 
-use super::{header_name, is_type_declaration, same_name, type_decl, type_parameters, view_of};
+use super::{header_name, same_name, type_decl, type_parameters, view_of};
 
 /// The declaration a name in an annotation names that isn't an expression
 /// (ADR-0762): a segment of the annotation's own name names a package or a
@@ -455,11 +455,14 @@ pub fn resolve_segments<'db>(
     vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, &type_ref, enclosing)
 }
 
-/// The names of the classes around `token`, outermost first.
+/// The names of the classes whose members are in scope at `token`, outermost
+/// first. A class isn't one of them in its own header: its modifiers, type
+/// parameters and `extends`, `implements` and `permits` clauses.
 pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
     let mut path: Vec<smol_str::SmolStr> = token
-        .parent_ancestors()
-        .filter(|n| is_type_declaration(n.kind()))
+        .parent()
+        .iter()
+        .flat_map(crate::semantic::classes_in_scope)
         .filter_map(|n| header_name(&n).map(|t| t.text().into()))
         .collect();
     path.reverse();

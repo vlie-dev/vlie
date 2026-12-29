@@ -442,20 +442,21 @@ compiled root:
   workspace roots and is recomputed on re-index, so files claimed by a
   complete synced compilation, including a merged nested build
   (REQ-9762), regain full classpath diagnostics. At the shared
-  diagnostic emission boundary in
-  `vlie_analysis::all_diagnostics_inner`, only the 12 unresolved-symbol
-  and import diagnostics (`UnresolvedImport`, `PackageDoesNotExist`,
-  `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,
-  `UnresolvedName`, `UnresolvedMethod`, `UnresolvedField`,
-  `UnresolvedTypeRef`, `KUnresolvedImport`, `KUnresolvedTypeRef`,
-  `KUnresolvedReference`, `KUnresolvedReferenceWrongReceiver`) are
-  suppressed identically across `vlie check` and `vlie lsp` (REQ-1113,
-  REQ-1115), while syntax, structural, and intra-file semantic
-  diagnostics plus navigation and outline remain active (REQ-1114).
-  Keeping catch-all and incomplete synced views rather than excluding
-  them preserves navigation and local checks for partial syncs and
-  unrecognized layouts (REQ-1110), accepting the trade-off that genuine
-  unresolved references in classpath-incomplete views go unreported.
+  diagnostic emission boundary, `process_diagnostics` in
+  `crates/vlie-analysis/src/composition.rs`, only the 12
+  unresolved-symbol and import diagnostics (`UnresolvedImport`,
+  `PackageDoesNotExist`, `StaticImportNotFromClassOrInterface`,
+  `UnresolvedQualifierSegment`, `UnresolvedName`, `UnresolvedMethod`,
+  `UnresolvedField`, `UnresolvedTypeRef`, `KUnresolvedImport`,
+  `KUnresolvedTypeRef`, `KUnresolvedReference`,
+  `KUnresolvedReferenceWrongReceiver`) are suppressed identically across
+  `vlie check` and `vlie lsp` (REQ-1113, REQ-1115), while syntax,
+  structural, and intra-file semantic diagnostics plus navigation and
+  outline remain active (REQ-1114). Keeping catch-all and incomplete
+  synced views rather than excluding them preserves navigation and local
+  checks for partial syncs and unrecognized layouts (REQ-1110),
+  accepting the trade-off that genuine unresolved references in
+  classpath-incomplete views go unreported.
 - **Configuration advisories:** `J33061` reports the number of
   classpath-incomplete source files per workspace root. `J33062` reports
   missing JVM JDK or Kotlin stdlib libraries once per workspace,
@@ -467,10 +468,11 @@ compiled root:
 - **`DefaultBuild` interaction**: When a workspace has a synced project
   model, files not claimed by any synced module (including
   catch-all-only files) are also placed in `DefaultBuild::unbuilt`
-  (REQ-9760). In `vlie_analysis::all_diagnostics_inner`,
-  `ClasspathCompleteness` filters the unresolved-symbol and
-  missing-import-target kinds first, and `DefaultBuild` then drops
-  remaining default-`Error` diagnostics (retaining warnings only). In an
+  (REQ-9760). In `process_diagnostics`, `ClasspathCompleteness` filters
+  the unresolved-symbol and missing-import-target kinds first, and
+  `DefaultBuild` then drops the remaining diagnostics whose level in the
+  file (`vlie_salsa::diagnostic_level`) is `Error`, a warning that a
+  language feature makes an error included, and keeps the others. In an
   unsynced workspace, only `ClasspathCompleteness` applies, so syntax,
   structural, and non-classpath semantic errors remain active alongside
   warnings.

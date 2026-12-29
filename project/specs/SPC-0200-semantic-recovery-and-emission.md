@@ -2,7 +2,7 @@
 id: SPC-0200
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1200,
@@ -38,10 +38,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Implemented** — core recovery, emission stages, recursion guard, and `all_diagnostics` aggregation are live                                                                                                                                                                                                                                                                                                                                    |
-| Owning crates / modules | `vlie-common` (`depth.rs`), `vlie-hir` (`lower/ctx.rs`, `expr.rs`), `vlie-resolve` (`import_map.rs`, `resolve/`, `types.rs`, `constant.rs`), `vlie-types` (`kind.rs`), `vlie-infer` (`lib.rs`, `table.rs`, `context.rs`, `supertypes.rs`, `subtype_checker/`, `walk/`), `vlie-cfg` (`builder.rs`, `dataflow.rs`, `flow_diagnostics.rs`), `vlie-analysis` (`lib.rs`, `semantic.rs`, `hir.rs`, `module_graph.rs`, `external.rs`, `suppression.rs`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — core recovery, emission stages, recursion guard, and `all_diagnostics` aggregation are live                                                                                                                                                                                                                                                                                                                                            |
+| Owning crates / modules | `vlie-common` (`depth.rs`), `vlie-hir` (`lower/ctx.rs`, `expr.rs`), `vlie-resolve` (`import_map.rs`, `resolve/`, `types.rs`, `constant.rs`), `vlie-types` (`kind.rs`), `vlie-infer` (`lib.rs`, `table.rs`, `context.rs`, `supertypes.rs`, `subtype_checker/`, `walk/`), `vlie-cfg` (`builder.rs`, `dataflow.rs`, `flow_diagnostics.rs`), `vlie-analysis` (`composition.rs`, `semantic.rs`, `hir.rs`, `module_graph.rs`, `external.rs`, `suppression.rs`) |
 
 ## Scope
 

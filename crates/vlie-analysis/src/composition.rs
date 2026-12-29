@@ -890,8 +890,11 @@ mod tests {
         let mut db = TestDb::new();
         let (first, first_id) = db.add_java("class First { p.A a; }");
         let (second, _) = db.add_java("class Second { p.A a; }");
-        let (_, source) =
-            db.add_file_at("sourcepath/p/A.java", "package q; class A {}", Language::Java);
+        let (_, source) = db.add_file_at(
+            "sourcepath/p/A.java",
+            "package q; class A {}",
+            Language::Java,
+        );
         db.seal_workspace();
         let paths = vlie_salsa::SourcePaths::new(
             db.db(),
@@ -915,7 +918,6 @@ mod tests {
         db.db_mut().set_default_build(default_build);
         assert_eq!(misses(&db), [0, 1]);
     }
-
 
     /// A sealed type that permits a subtype patched into another named module
     /// is J14041, javac's `class.in.module.cant.extend.sealed.in.diff.module`.

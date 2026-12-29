@@ -56,7 +56,8 @@ where
         db,
         units,
         |unit| {
-            let level = crate::composition::file_availability(db, unit, AvailabilityLevel::FullSemantic);
+            let level =
+                crate::composition::file_availability(db, unit, AvailabilityLevel::FullSemantic);
             if level == AvailabilityLevel::FullSemantic {
                 file_bodies(db, unit)
             } else {
@@ -67,38 +68,37 @@ where
     )?);
     let meter = Arc::new(Meter::new(&plan));
     let started = Instant::now();
-    let reports =
-        if let Some(pass) = SharedPass::current(jobs.threads().min(plan.steps())) {
-            let work = Work::new(
-                plan.clone(),
-                meter.clone(),
-                |db: &D, _: SourceFile, func: FunctionLoc<'_>| {
-                    vlie_infer::inference(db, func);
-                },
-                run_unit,
-            );
-            let mut delivery = Delivery::new(&plan);
-            let mut on_report = on_report;
-            pass.run(
-                db,
-                plan.steps(),
-                move |db, step| work.plan.task(step).and_then(|task| work.run(db, task)),
-                |(slot, report)| delivery.complete(slot, report, &mut on_report),
-            )
-            .map(|()| delivery.finish())
-        } else {
-            run(
-                db,
-                &plan,
-                &meter,
-                jobs,
-                |db, _, func| {
-                    vlie_infer::inference(db, func);
-                },
-                run_unit,
-                on_report,
-            )
-        };
+    let reports = if let Some(pass) = SharedPass::current(jobs.threads().min(plan.steps())) {
+        let work = Work::new(
+            plan.clone(),
+            meter.clone(),
+            |db: &D, _: SourceFile, func: FunctionLoc<'_>| {
+                vlie_infer::inference(db, func);
+            },
+            run_unit,
+        );
+        let mut delivery = Delivery::new(&plan);
+        let mut on_report = on_report;
+        pass.run(
+            db,
+            plan.steps(),
+            move |db, step| work.plan.task(step).and_then(|task| work.run(db, task)),
+            |(slot, report)| delivery.complete(slot, report, &mut on_report),
+        )
+        .map(|()| delivery.finish())
+    } else {
+        run(
+            db,
+            &plan,
+            &meter,
+            jobs,
+            |db, _, func| {
+                vlie_infer::inference(db, func);
+            },
+            run_unit,
+            on_report,
+        )
+    };
     let reports = reports?;
     Phase::Force.record(started.elapsed(), 1);
     if let Some(ledger) = ledger {

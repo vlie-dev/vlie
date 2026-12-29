@@ -1276,6 +1276,18 @@ arms.
   `java.lang.String` at use sites (while a single-type import,
   own-package type, or enclosing member type shadows both) and never
   errors at the import declaration (JLS 7.5.2).
+- **Names in a class header (JLS 6.3)**: The members a class declares or
+  inherits aren't in scope in its modifiers, type parameters and
+  `extends`, `implements` and `permits` clauses, nor are those of a
+  Kotlin class in its annotations (`is_class_header_part` in
+  `crates/vlie-analysis/src/semantic.rs`). Checks, navigation and
+  suppression share this rule. Whether a simple name denotes a type
+  variable is decided by `type_name_at` there, in the order of javac's
+  `Resolve.findType`: in a class body a declared member type, the
+  class's type parameter, then an inherited member type; in a class
+  header the class's type parameter, the member types of the class
+  around it, then the type parameters of the methods and classes around
+  it, each before the members of its class.
 - **`resolve_type_ref_to_id(db, file_import_map, type_ref)`**: Handles
   `TypeRef::Named` (simple or qualified) and lives in `type_imports.rs`.
   A qualified name resolves its first segment as a type and walks

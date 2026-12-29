@@ -359,8 +359,11 @@ impl CompletedClassFiles {
     pub fn record_file(&mut self, db: &dyn Db, file: SourceFile) {
         let file_id = file.file_id(db);
         if file.language(db) != Language::Java
-            || crate::composition::file_availability(db, file, vlie_salsa::AvailabilityLevel::FullSemantic)
-                < vlie_salsa::AvailabilityLevel::FullSemantic
+            || crate::composition::file_availability(
+                db,
+                file,
+                vlie_salsa::AvailabilityLevel::FullSemantic,
+            ) < vlie_salsa::AvailabilityLevel::FullSemantic
         {
             self.forget_file(file_id);
             return;

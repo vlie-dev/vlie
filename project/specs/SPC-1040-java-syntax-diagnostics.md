@@ -2,7 +2,7 @@
 id: SPC-1040
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-29
 states:
   [
     REQ-6873,
@@ -616,7 +616,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J01027` | `statement-in-class-body`                              | a `return` or `break` statement directly in a class body                                                                                                                                                                                                    |
 | `J01027` | `statement-at-top-level`                               | a `return` statement at the top level of a file                                                                                                                                                                                                             |
 | `J01027` | `misspelled-class-keyword`                             | `clas Checks { }`, reported once, at `clas`, the rest of the declaration being the same fault                                                                                                                                                               |
-| `J01027` | `annotations-at-end-of-input`                          | near miss: a file ends in annotations with no declaration, which javac 25 accepts                                                                                                                                                                           |
+| `J01027` | `annotations-at-end-of-input`                          | near miss: a file holds annotations and no declaration, which javac accepts                                                                                                                                                                                 |
+| `J01027` | `annotations-after-declaration`                        | annotations end a file after an import and a class                                                                                                                                                                                                          |
 | `J01027` | `annotations-before-semicolon`                         | annotations at the top level are followed by `;`, so they modify no declaration; javac attributes none of them                                                                                                                                              |
 | `J01028` | `bare-at-sign`                                         | a statement that starts with `@` and no annotation name                                                                                                                                                                                                     |
 | `J01028` | `shift-operator`                                       | a statement that starts with `>>` or `>>>`                                                                                                                                                                                                                  |
@@ -973,8 +974,9 @@ over the whole tree (`REQ-1273`).
   missing-name fault more specifically. A dedicated code is justified
   only if a parser path produces a well-formed annotation with no
   following construct that context-specific rules do not already cover:
-  top-level trailing annotations at EOF are accepted per `javac` 25
-  (`J01027` near miss), top-level annotations before `;` report
+  annotations that are all a file holds are accepted per `javac`
+  (`J01027` near miss), annotations at EOF after a package, an import or
+  a declaration report `J01027`, top-level annotations before `;` report
   `J01027`, record-body dangling annotations report `J01041`, and
   `try`/`if`/`while`/`for` dangling annotations report
   `J01047`/`J01050`/`J01051`/`J01052`.

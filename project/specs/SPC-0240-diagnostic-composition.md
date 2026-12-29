@@ -32,9 +32,9 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Owning crates / modules | `crates/vlie-analysis/src/composition.rs` (`all_diagnostics`), `composition/javac.rs` (javac's passes), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-salsa/src/baseline.rs` (`Baseline`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-service/src/diagnostics.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
@@ -287,14 +287,20 @@ An annotation suppresses by the class it names and not by its text: the
 name is resolved in the scope it stands in, through imports, import
 aliases and type aliases, to `java.lang.SuppressWarnings`,
 `kotlin.Suppress`, `java.lang.Deprecated`, or
-`android.annotation.SuppressLint`. A project class of the same simple
-name suppresses nothing. A name that resolves to no class counts by its
-text when it is written unqualified or with the annotation's own
-package, so that a file without a classpath keeps its suppressions. The
-names are the argument's constant values: a literal, a constant, a
-concatenation, an array, and Kotlin's spread, named and vararg forms.
-The query therefore depends on the declarations and bodies that hold
-those constants, and an edit there computes it again.
+`android.annotation.SuppressLint`. A class's members aren't in scope in
+its own annotations (`SPC-0600`), so an annotation class it declares
+doesn't change what they name. A project class of the same simple name
+suppresses nothing, and neither does a type alias of one or of no class.
+Any other name that resolves to no class counts by its text when it is
+written unqualified or with the annotation's own package, so that a file
+without a classpath keeps its suppressions. A Java annotation covers the
+declaration it annotates: a record component's and a parameter's own
+covers that component or parameter, one after a method's type parameters
+covers the method, and one that ends a file covers nothing. The names
+are the argument's constant values: a literal, a constant, a
+concatenation, an array, and Kotlin's spread, named, vararg and
+`arrayOf` forms. The query therefore depends on the declarations and
+bodies that hold those constants, and an edit there computes it again.
 
 | Mechanism                                   | Scope                                                           | Matched names                                                                                                                                                                                                 |
 | ------------------------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -351,16 +357,17 @@ Kotlin annotations compare names in `Counterpart::Kotlinc` ignoring
 ASCII case. `"warnings"` and `"infos"`, in lower case, silence each
 diagnostic with a kotlinc counterpart whose per-file base level is
 `Warning` or `Information`. Vlie codes, `"all"`, and all declared Vlie
-and foreign-tool suppression names match case-sensitively. A missing accessor, missing
-setter parameter, or unsupported use-site target gives the annotation no
-suppression scope.
+and foreign-tool suppression names match case-sensitively. A missing
+accessor, missing setter parameter, or unsupported use-site target gives
+the annotation no suppression scope.
 
 `is_suppressed(suppressions, diagnostic, base)` tests whether a matching
 scope contains `diagnostic.suppression_offset()`. A scope excludes its
-end offset, so the declaration right after it isn't covered. This offset defaults to the range start. Emitters can
-override it with `Diagnostic::with_suppression_at`. For example,
-`J13018` on an interface or abstract method override uses the enclosing
-class so a class-level suppression applies (REQ-3434).
+end offset, so the declaration right after it isn't covered. This offset
+defaults to the range start. Emitters can override it with
+`Diagnostic::with_suppression_at`. For example, `J13018` on an interface
+or abstract method override uses the enclosing class so a class-level
+suppression applies (REQ-3434).
 
 A diagnostic configurable at the file's base level can be suppressed. A
 Kotlin `@Suppress` also silences the invisible-access errors `K04002`,

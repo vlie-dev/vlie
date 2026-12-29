@@ -168,7 +168,11 @@ impl Line {
             };
         };
         let end = offset + length;
-        let terminator = if text[end..].starts_with("\r\n") { 2 } else { 1 };
+        let terminator = if text[end..].starts_with("\r\n") {
+            2
+        } else {
+            1
+        };
         Self {
             start,
             end,
