@@ -37,8 +37,8 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (305 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 138 firing `K06*` across 14
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (307 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 140 firing `K06*` across 14
   codes, 149 clean negatives and 18 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).

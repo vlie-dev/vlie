@@ -379,7 +379,12 @@ applicability (`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, leaving `Open` and `Unresolved` receivers unrestricted for
-recovery. Extension-function values and local extension functions
+recovery. For a generic extension (`walk/delegate.rs::solve_receiver`),
+a declared receiver type that names none of the extension's type
+parameters is checked by subtyping, as for a non-generic extension,
+because the solver bounds type variables only. So
+`fun <R> Box<Boolean>.map()` takes no `Box<String>`. Extension-function
+values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
