@@ -1,8 +1,9 @@
 ## Source
-//! tests: K06008 low-priority-implicit-receiver, K06008 low-priority-callback
+//! tests: K06008 low-priority-implicit-receiver
+//! tests: K06008 low-priority-callback
 //! varies: the low-priority function is a member of an implicit receiver, takes a callback, or is an extension.
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=85bf52ecd0b596cc ERROR_SUPPRESSION@5:36
+//! verdict: kotlinc 2.4.20 accept h=85bf52ecd0b596cc ERROR_SUPPRESSION@6:36
 @file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
 
 import kotlin.internal.LowPriorityInOverloadResolution

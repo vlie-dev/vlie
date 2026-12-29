@@ -676,20 +676,114 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 ### Conditions
 
-Each condition that a fixture names for a rule on callable references,
-low-priority declarations and type parameter bounds.
+Each condition that a fixture of any theme names for `K06004`, `K06008`
+and `K06011`.
 
-| Code     | Condition                        | What the fixture shows                                                                                 |
-| -------- | -------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| `K06004` | `member-reference-on-receiver`   | a reference to a member or a property, called on a receiver as an extension                            |
-| `K06004` | `reflection-member`              | near miss: a member of the reflection class of a callable reference                                    |
-| `K06004` | `stored-extension-reference`     | near miss: a stored extension reference with its reflection members and called on a receiver           |
-| `K06008` | `low-priority-constructor`       | near miss: a constructor beside a low-priority function of its name                                    |
-| `K06008` | `low-priority-farther-scope`     | near miss: a low-priority member beside an applicable extension or top-level function                  |
-| `K06008` | `low-priority-implicit-receiver` | near miss: a low-priority member of an implicit receiver beside an outer scope's function              |
-| `K06008` | `low-priority-callback`          | near miss: the same choice for a call whose lambda has no written parameter type                       |
-| `K06008` | `low-priority-operator`          | near miss: an indexed assignment of `null` beside a low-priority `set`                                 |
-| `K06011` | `bound-names-type-parameter`     | near miss: an extension whose receiver's bound names another type parameter, on a star-projected value |
+| Code     | Condition                                      | What the fixture shows                                                                                 |
+| -------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `K06004` | `call-on-unresolved-receiver`                  | a call on a value whose own name is unresolved, where only that name reports                           |
+| `K06004` | `cast-on-one-path-only`                        | a member of a class that `this` is cast to on one of two paths                                         |
+| `K06004` | `check-on-inner-label-only`                    | a member read through an outer label after a check on the inner receiver                               |
+| `K06004` | `check-on-inner-receiver-only`                 | a bare member call on the outer receiver after a check on the inner one                                |
+| `K06004` | `companion-nested-class`                       | a class nested in a companion object, named through the outer class                                    |
+| `K06004` | `compare-to`                                   | `a < b` on a class without `compareTo`                                                                 |
+| `K06004` | `default-import-of-another-receiver`           | a call of a name that only default imports for other receivers have                                    |
+| `K06004` | `disjunction-proves-nothing`                   | a member of the checked class after a check on `this` in a disjunction                                 |
+| `K06004` | `div`                                          | `a / b` on a class without `div`                                                                       |
+| `K06004` | `do-while-condition-reads-body-local`          | near miss: a `do`-`while` condition that reads a local of the loop's body                              |
+| `K06004` | `entry-without-companion`                      | a call of an enum entry of a class without a companion object                                          |
+| `K06004` | `enum-constructor-property`                    | a constructor property of an enum class, read through the class's name                                 |
+| `K06004` | `enum-instance-property`                       | `name`, read through an enum class's name                                                              |
+| `K06004` | `excluded-subclass-member`                     | a subclass's member in the `else` of a check for that subclass                                         |
+| `K06004` | `extension-on-any`                             | an extension on `Any`, called on a class's name                                                        |
+| `K06004` | `extension-on-instance`                        | an extension on a class, called on the class's name                                                    |
+| `K06004` | `for-loop-iterator-without-steps`              | a `for` loop over an iterator that has neither `hasNext` nor `next`                                    |
+| `K06004` | `get`                                          | `a[1]` on a class without `get`                                                                        |
+| `K06004` | `get-of-two-indices`                           | `a[1, 2]` on a class without `get`                                                                     |
+| `K06004` | `implicit-receiver-outside-type-check`         | a bare member read in the branch where the check on `this` fails                                       |
+| `K06004` | `instance-function`                            | an instance function, called on the class's name                                                       |
+| `K06004` | `instance-function-beside-companion`           | the same for a class that has a companion object                                                       |
+| `K06004` | `instance-property`                            | an instance property, read through the class's name                                                    |
+| `K06004` | `instance-property-beside-companion`           | the same for a class that has a companion object                                                       |
+| `K06004` | `java-instance-field`                          | an instance field of a Java class, read through the class's name                                       |
+| `K06004` | `java-instance-method`                         | an instance method of a Java class, called on the class's name                                         |
+| `K06004` | `member-reference-on-receiver`                 | a reference to a member or a property, called on a receiver as an extension                            |
+| `K06004` | `minus`                                        | `a - b` on a class without `minus`                                                                     |
+| `K06004` | `missing-in-receiver-tower`                    | a bare name that no receiver of nested scope functions has                                             |
+| `K06004` | `missing-interface-static`                     | a static method that a Java interface lacks                                                            |
+| `K06004` | `missing-on-it`                                | a missing member of `it`                                                                               |
+| `K06004` | `missing-on-labeled-outer-in-inner-class`      | a missing member of a labeled receiver around an object expression                                     |
+| `K06004` | `missing-on-labeled-receiver`                  | a missing member of a labeled lambda receiver                                                          |
+| `K06004` | `not`                                          | `!a` on a class without `not`                                                                          |
+| `K06004` | `nullable-bool-when-false-failed`              | `else` after `false` of a `Boolean?` call whose contract speaks of `true`                              |
+| `K06004` | `nullable-bool-when-true-failed`               | `else` after `true` of a `Boolean?` call whose contract speaks of `false`                              |
+| `K06004` | `one-branch`                                   | an operator on a local that only one path assigns a value of a narrower type                           |
+| `K06004` | `outside-the-class`                            | a member of the explicit backing field's type, read outside the class                                  |
+| `K06004` | `outside-the-local-class`                      | the same for a local class                                                                             |
+| `K06004` | `platform-only-function`                       | a function of a platform source set, called from the common one                                        |
+| `K06004` | `plus`                                         | `a + b` on a class without `plus`                                                                      |
+| `K06004` | `plus-assign-and-plus`                         | `v += b` on a class with neither `plusAssign` nor `plus`                                               |
+| `K06004` | `postfix-inc`                                  | `v++` on a class without `inc`                                                                         |
+| `K06004` | `prefix-dec`                                   | `--v` on a class without `dec`                                                                         |
+| `K06004` | `reflection-member`                            | near miss: a member of the reflection class of a callable reference                                    |
+| `K06004` | `reified-nullable-bound-type-test`             | a check for a reified `T : Foo?`, which a null result passes too                                       |
+| `K06004` | `reified-nullable-type-test`                   | a check for a reified `T`, which a null result passes too                                              |
+| `K06004` | `rem`                                          | `a % b` on a class without `rem`                                                                       |
+| `K06004` | `safe-cast-proves-nothing`                     | a member of the checked class after a lone `this as? Binary`                                           |
+| `K06004` | `set`                                          | `a[1] = b` on a class without `get` and `set`                                                          |
+| `K06004` | `set-beside-get`                               | `r[1] = b` on a class that has `get` alone                                                             |
+| `K06004` | `set-of-two-indices`                           | `a[1, 2] = b` on a class without `set`                                                                 |
+| `K06004` | `stated-type`                                  | `c++` on a local declared `Any` and initialized with a `Char`                                          |
+| `K06004` | `static-field-without-companion`               | a call of a Java static field through the class's name                                                 |
+| `K06004` | `stored-extension-reference`                   | near miss: a stored extension reference with its reflection members and called on a receiver           |
+| `K06004` | `superclass-companion-function`                | a function of a superclass's companion, called on the subclass's name                                  |
+| `K06004` | `superclass-companion-property`                | a property of a superclass's companion, read through the subclass's name                               |
+| `K06004` | `times`                                        | `a * b` on a class without `times`                                                                     |
+| `K06004` | `unary-minus`                                  | `-a` on a class without `unaryMinus`                                                                   |
+| `K06004` | `unary-plus`                                   | `+a` on a class without `unaryPlus`                                                                    |
+| `K06004` | `unknown-property`                             | an assignment to a property that the receiver lacks                                                    |
+| `K06004` | `unknown-receiver`                             | an assignment to a property of an unresolved name                                                      |
+| `K06004` | `unresolved-in-default-import-lambda`          | an unresolved call in the lambda of a default import's extension                                       |
+| `K06004` | `unresolved-member`                            | a missing member of a value whose type is an alias, from source or a library                           |
+| `K06004` | `unresolved-member-on-entry-property`          | a missing member of an entry's property that a companion property shares its name with                 |
+| `K06004` | `unresolved-receiver`                          | an unresolved call beside a private extension of the name called on it                                 |
+| `K06004` | `value`                                        | an unresolved operand, where the operator doesn't report                                               |
+| `K06004` | `value-written-back-without-set`               | `c[1] += 1` on a class that has `get` alone                                                            |
+| `K06004` | `when-reified-nullable-type-test`              | the check for a reified `T` as a `when` branch                                                         |
+| `K06004` | `wrong-branch-returns-false`                   | the branch where a `returns(false)` contract doesn't hold                                              |
+| `K06004` | `wrong-branch-returns-not-null`                | the branch where a `returnsNotNull()` contract doesn't hold                                            |
+| `K06004` | `wrong-branch-returns-null`                    | the branch where a `returns(null)` contract doesn't hold                                               |
+| `K06004` | `wrong-branch-returns-true`                    | the branch where a `returns(true)` contract doesn't hold                                               |
+| `K06008` | `array-element`                                | `array[1] += b` where both `plusAssign` and `plus` apply                                               |
+| `K06008` | `comparison`                                   | `a < b` with two equally specific `compareTo`                                                          |
+| `K06008` | `contains`                                     | `b in a` with two equally specific `contains`                                                          |
+| `K06008` | `equally-specific-extensions`                  | two extensions that differ in an omitted default parameter                                             |
+| `K06008` | `extension-receivers`                          | `-k` with extensions on two unrelated supertypes of `k`                                                |
+| `K06008` | `extensions`                                   | `e * b` with two equally specific extension `times`                                                    |
+| `K06008` | `get`                                          | `a[b]` with two equally specific `get`                                                                 |
+| `K06008` | `get-of-two-indices`                           | `a[b, 1]` with two equally specific `get`                                                              |
+| `K06008` | `low-priority-callback`                        | near miss: a low-priority function passed over for a call whose lambda has no written parameter type   |
+| `K06008` | `low-priority-constructor`                     | near miss: a constructor beside a low-priority function of its name                                    |
+| `K06008` | `low-priority-farther-scope`                   | near miss: a low-priority member beside an applicable extension or top-level function                  |
+| `K06008` | `low-priority-implicit-receiver`               | near miss: a low-priority member of an implicit receiver beside an outer scope's function              |
+| `K06008` | `low-priority-operator`                        | near miss: an indexed assignment of `null` beside a low-priority `set`                                 |
+| `K06008` | `members-hide-the-exact-extension`             | `a + b` with two equally specific members beside an extension that fits exactly                        |
+| `K06008` | `minus-assign`                                 | `a -= b` with two equally specific `minusAssign`                                                       |
+| `K06008` | `property`                                     | `h.open += b` where both `plusAssign` and `plus` apply                                                 |
+| `K06008` | `range`                                        | `a..b` with two equally specific `rangeTo`                                                             |
+| `K06008` | `set`                                          | `a[b] = a` with two equally specific `set`                                                             |
+| `K06008` | `stored-through-set`                           | `s[1] += b` where `plusAssign` and `plus` with `set` apply                                             |
+| `K06008` | `variable`                                     | `v += b` on a `var` where both `plusAssign` and `plus` apply                                           |
+| `K06011` | `actual-of-another-receiver`                   | an `actual` extension of the name on another receiver, reported once beside its `expect`               |
+| `K06011` | `bound-names-type-parameter`                   | near miss: an extension whose receiver's bound names another type parameter, on a star-projected value |
+| `K06011` | `explicit-this-outside-type-check`             | an extension on the checked class, read through `this` after the check failed                          |
+| `K06011` | `extension-of-another-receiver`                | the only extension of the name takes another receiver, for each call form                              |
+| `K06011` | `extension-on-instance-of-builtin`             | an extension property on `String`, read through the name `String`                                      |
+| `K06011` | `object-own-method-beside-inherited-extension` | an inherited member extension on another receiver beside the object's own function                     |
+| `K06011` | `range-to`                                     | `a..b` where every `rangeTo` in scope takes another receiver                                           |
+| `K06011` | `range-until`                                  | `a..<b` where every `rangeUntil` in scope takes another receiver                                       |
+| `K06011` | `receiver`                                     | `e - e` where the only `minus` extension takes another receiver                                        |
+| `K06011` | `receiver-type-argument`                       | an extension on `Box<Int>`, called on a `Box<String>`                                                  |
 
 ## Failure paths
 

@@ -1,6 +1,7 @@
-//! tests: K13006 beside-delegate, K13006 two-delegates
+//! tests: K13006 beside-delegate
+//! tests: K13006 two-delegates
 //! varies: the conflict is between other interfaces, or between two delegates.
-//! verdict: kotlinc 2.4.20 reject h=c0e4819571f95249 MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED@28:1 MANY_IMPL_MEMBER_NOT_IMPLEMENTED@31:1
+//! verdict: kotlinc 2.4.20 reject h=c0e4819571f95249 MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED@29:1 MANY_IMPL_MEMBER_NOT_IMPLEMENTED@32:1
 interface Named {
     fun name()
 }

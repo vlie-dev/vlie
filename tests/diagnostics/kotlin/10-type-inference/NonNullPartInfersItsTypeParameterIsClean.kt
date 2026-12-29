@@ -1,4 +1,5 @@
-//! tests: K10005 non-null-part-of-parameter, K10003 non-null-part-of-parameter
+//! tests: K10005 non-null-part-of-parameter
+//! tests: K10003 non-null-part-of-parameter
 //! expect: none
 //! verdict: kotlinc 2.4.20 accept h=ed70b8793e80e061
 interface Source<T>
