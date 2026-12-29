@@ -52,6 +52,10 @@
 //! | Class output directory containment normalizes dot/parent segments and roots and enforces path boundaries. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::path_under_dir_normalizes_dot_parent_and_root_paths` |
 //! | A compilation's class output directory exempts only files in that compilation from J25047. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::file_not_on_source_path_isolates_class_output_dir_across_compilations` |
 //! | Mutating a compilation's class output directory recomputes J25047. | incremental recomputation | REQ-6836 | `module_graph::tests::file_not_on_source_path_recomputes_when_class_output_dir_changes` |
+//! | Each Kotlin semantic diagnostic code has a single registry owner. | pure data structure or algorithm | REQ-7752 | `semantic::kotlin::tests::kotlin_semantic_codes_have_unique_owners` |
+//! | Constructor graph traversal marks all chains reaching a cycle and handles long chains. | property over generated input | REQ-6752 | `semantic::kotlin::construction::tests::constructor_delegation_long_chains_and_cycles` |
+//! | Indexed package collision results equal the pairwise visibility and modifier rules. | property over generated input | REQ-5801, REQ-5802 | `semantic::kotlin::redeclaration::package::tests::package_collision_counts_match_pairwise_visibility_and_modifiers` |
+//! | Package collision slices have deterministic order. | pure data structure or algorithm | REQ-5802 | `semantic::kotlin::redeclaration::package::tests::package_collision_order_is_independent_of_bucket_iteration` |
 //! | Package-level Kotlin top-level redeclarations recompute on top-level edits and backdate on body edits. | incremental recomputation | REQ-5802 | `semantic::kotlin::redeclaration::package::tests::package_redeclarations_recompute_on_top_level_edit_and_backdate_on_body_edit` |
 //! | Nested Kotlin class primary constructor parameters shadow outer instance members in property delegate expressions and recompute on parameter edits. | incremental recomputation | REQ-5904 | `hir::kotlin::outer_receivers::tests::nested_constructor_param_in_delegate_recomputes_on_param_edit` |
 

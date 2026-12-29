@@ -2,7 +2,7 @@
 id: SPC-0710
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-29
 states:
   [
     REQ-1371,
@@ -313,9 +313,12 @@ later declarations keep their IDs (`REQ-9103`).
   named one it stands on: 1 for `@A` in `@A Outer.@B Inner`, 0 for `@B`.
   An annotation among a Java declaration's modifiers stays on the
   declaration, as its `@Target` decides what it applies to (JLS 9.7.4).
-  Readers of a type's shape go through `TypeRef::unannotated`. Object
-  and primitive array factories in annotation arguments contribute their
-  elements.
+  Readers of a type's shape go through `TypeRef::unannotated`. A Kotlin
+  `?` marks the underlying named or function type nullable through any
+  parenthesized type-use annotation wrappers, preserving the annotations
+  themselves. Typealias expansion uses the same nullability operation,
+  `TypeRef::or_nullable`. Object and primitive array factories in
+  annotation arguments contribute their elements.
 
 Additional invariants and boundaries for synthesized members:
 

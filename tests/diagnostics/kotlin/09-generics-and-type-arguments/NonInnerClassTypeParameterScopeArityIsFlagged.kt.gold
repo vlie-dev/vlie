@@ -1,0 +1,12 @@
+## Source
+//! tests: K09002 non-capturing-member-scope
+class Box<A>
+class Outer<Box> {
+    class Nested { fun f(x: Box<Int, String>) {} } //~ K09002
+    companion object { fun g(x: Box<Int, String>) {} } //~ K09002
+}
+
+## Diagnostics
+  (count: 2)
+K09002    KWrongNumberOfTypeArguments          1 type argument(s) expected for 'Box'. Supply the correct number of type arguments.  4:32..4:45    "<Int, String>"
+K09002    KWrongNumberOfTypeArguments          1 type argument(s) expected for 'Box'. Supply the correct number of type arguments.  5:36..5:49    "<Int, String>"

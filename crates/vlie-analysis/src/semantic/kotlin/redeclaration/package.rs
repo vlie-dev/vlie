@@ -282,9 +282,8 @@ fn colliding_properties(
         counts.record(decl.is_expect, decl.is_actual);
     }
     entries.iter().filter(move |(file, decl)| {
-        let compatible = |counts: &DeclarationCounts| {
-            counts.compatible(decl.is_expect, decl.is_actual)
-        };
+        let compatible =
+            |counts: &DeclarationCounts| counts.compatible(decl.is_expect, decl.is_actual);
         let visible = compatible(&shared) + private_by_file.get(file).map_or(0, compatible);
         let self_count = usize::from(!(decl.is_expect && decl.is_actual));
         visible > self_count
@@ -356,15 +355,23 @@ pub(super) fn package_top_level_redeclarations<'db>(
     }
 
     Arc::new(PackageRedeclarations {
-        properties: properties
-            .into_iter()
-            .map(|(f, v)| (f, Arc::from(v)))
-            .collect(),
-        classifiers: classifiers
-            .into_iter()
-            .map(|(f, v)| (f, Arc::from(v)))
-            .collect(),
+        properties: ordered_collisions(properties),
+        classifiers: ordered_collisions(classifiers),
     })
+}
+
+/// Keep query equality independent of the order in which name buckets
+/// were visited, including after an unrelated declaration changes.
+fn ordered_collisions(
+    collisions: FxHashMap<FileId, Vec<TopLevelCollision>>,
+) -> FxHashMap<FileId, Arc<[TopLevelCollision]>> {
+    collisions
+        .into_iter()
+        .map(|(file, mut entries)| {
+            entries.sort_unstable_by(|a, b| (a.ast_id.0, &a.name).cmp(&(b.ast_id.0, &b.name)));
+            (file, Arc::from(entries))
+        })
+        .collect()
 }
 
 /// Build the receiver-and-context canonical key for a top-level `PropertyItem`,
@@ -475,6 +482,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn package_collision_order_is_independent_of_bucket_iteration() {
+        let file = FileId::new(1);
+        let collision = |ast_id, name: &str| TopLevelCollision {
+            ast_id: FileAstId(ast_id),
+            name: SmolStr::new(name),
+        };
+        let entries = vec![collision(4, "Z"), collision(1, "A"), collision(2, "B")];
+        let reversed = entries.iter().rev().cloned().collect();
+        let first = ordered_collisions(FxHashMap::from_iter([(file, entries)]));
+        let second = ordered_collisions(FxHashMap::from_iter([(file, reversed)]));
+        assert_eq!(first, second);
+        assert!(
+            first[&file]
+                .windows(2)
+                .all(|pair| pair[0].ast_id.0 < pair[1].ast_id.0)
+        );
     }
 
     /// Package-level redeclarations recompute when a top-level declaration in

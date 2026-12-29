@@ -3,37 +3,29 @@
 
 //! Kotlin resolution semantic checks (theme `EK06`) — the structural subset.
 //!
-//! The full resolution theme is a by-product of the Kotlin `inference` walk,
-//! which does not yet resolve references. But one card has a **sound structural
-//! subset** detectable today without expression inference: a *type reference in a
-//! type position* — a declaration (parameter, return/receiver, property type,
-//! supertype, type-parameter bound) or the type operand of a cast / `is` /
-//! `when`-`is` — that binds to no declaration. In every case the resolution of the
-//! type needs only the import map plus the classpath, never the type of an
-//! expression.
+//! This module checks type references in declaration and type-test positions
+//! without expression inference. The use-site rules whose decision depends on
+//! expression types live in the inference walk. A dotted package spelling in
+//! value position is also checked here.
 //!
-//! Resolution of a declared type needs only the file's import map plus the
-//! classpath (both already available here) — not the type of any expression. The
-//! real `kotlin-stdlib.jar` on the gold classpath means built-in types such as
-//! `Int`/`String`/`List` resolve, so a `None` from the resolver on a *named* type
-//! is a genuine unresolved reference, not a missing-stdlib artifact.
+//! Type references read the lexical declaration scopes, import map and
+//! classpath. The gold classpath contains the Kotlin standard library so
+//! its types resolve through the same declaration lookup as other types.
 //!
-//! Soundness — the check fires only when every one of these holds, so it never
-//! flags valid code:
+//! An unresolved type reference is reported only when each of these holds:
 //!
 //! - the type node is a `KT_USER_TYPE` (a *named* reference); nullable/function/
 //!   parenthesized wrappers are unwrapped and their inner named heads checked,
 //!   never the wrapper itself;
 //! - the simple name is non-empty (error nodes are skipped);
 //! - a bare (unqualified) name is **not** an in-scope type parameter (`T`, `R`, …)
-//!   gathered from every enclosing function/class/type-alias type-parameter list;
+//!   according to the semantic type-parameter scope lookup;
 //! - a bare name is **not** a type declared anywhere in the same file (top-level
 //!   or nested class, or `typealias`) — these can resolve by simple name even when
 //!   the classpath-first resolver does not reach a nested declaration;
-//! - `resolve_type_ref_to_id` returns `None` (source + classpath both miss).
+//! - the semantic resolver cannot resolve the name in its scope.
 
 use rustc_hash::FxHashSet;
-
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{DeclKind, Item, MemberDeclKind, Name, TypeRef};
@@ -84,6 +76,61 @@ fn is_type_node(kind: SyntaxKind) -> bool {
             | SyntaxKind::KT_PAREN_TYPE
             | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
     )
+}
+
+/// Whether nested parameter and receiver positions are visited independently.
+#[derive(Copy, Clone)]
+pub(super) enum TypePositions {
+    Separate,
+    Nested,
+}
+
+/// Iterate the named heads in a type's syntax, including its type arguments.
+/// Qualifier prefixes contribute type arguments but no separate head. Only
+/// grammar type containers are traversed: annotations and parameter defaults
+/// are expressions and cannot leak a declaration's visibility.
+pub(super) fn type_heads(
+    root: &SyntaxNode,
+    positions: TypePositions,
+) -> impl Iterator<Item = SyntaxNode> {
+    let mut pending = vec![root.clone()];
+    std::iter::from_fn(move || {
+        while let Some(node) = pending.pop() {
+            let kind = node.kind();
+            pending.extend(node.children().filter(|child| {
+                let child_kind = child.kind();
+                if matches!(positions, TypePositions::Separate)
+                    && TYPE_POSITION_KINDS.contains(&child_kind)
+                {
+                    return false;
+                }
+                if kind == SyntaxKind::KT_USER_TYPE {
+                    return matches!(
+                        child_kind,
+                        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_TYPE_ARG_LIST
+                    );
+                }
+                is_type_node(child_kind)
+                    || matches!(
+                        child_kind,
+                        SyntaxKind::KT_TYPE_ARG_LIST
+                            | SyntaxKind::KT_TYPE_PROJECTION
+                            | SyntaxKind::KT_PARAM_LIST
+                            | SyntaxKind::KT_PARAM
+                            | SyntaxKind::KT_RECEIVER_TYPE
+                            | SyntaxKind::KT_CONTEXT_RECEIVER_LIST
+                    )
+            }));
+            if kind == SyntaxKind::KT_USER_TYPE
+                && !node
+                    .parent()
+                    .is_some_and(|p| p.kind() == SyntaxKind::KT_USER_TYPE)
+            {
+                return Some(node);
+            }
+        }
+        None
+    })
 }
 
 /// K06010 — a bare **package name** stands in expression (value) position, e.g.
@@ -137,23 +184,9 @@ impl SemanticVisitor for KotlinExpressionExpectedPackageVisitor {
             return;
         }
 
-        // Reconstruct the dotted path segments in source order.
-        let mut segments: Vec<SmolStr> = Vec::new();
-        for nr in node
-            .descendants()
-            .filter(|d| d.kind() == SyntaxKind::KT_NAME_REF)
-        {
-            if let Some(id) = nr
-                .children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-            {
-                segments.push(SmolStr::new(vlie_parser::identifier_name(id.text())));
-            }
-        }
-        if segments.len() < 2 {
+        let Some(segments) = dotted_name_segments(node) else {
             return;
-        }
+        };
         let joined = segments
             .iter()
             .map(|s| s.as_str())
@@ -164,16 +197,16 @@ impl SemanticVisitor for KotlinExpressionExpectedPackageVisitor {
         if !vlie_def::package_exists(cx.db(), &joined) {
             return;
         }
-        let type_ref = TypeRef::Named {
-            qualifier: segments[..segments.len() - 1]
-                .iter()
-                .map(|s| vlie_def::Name::new(s.as_str()))
-                .collect(),
-            name: vlie_def::Name::new(segments[segments.len() - 1].as_str()),
-            type_args: Box::new([]),
-            qualifier_args: Box::default(),
-            nullable: vlie_types::Nullability::NotNull,
+        let Some((name, qualifier)) = segments.split_last() else {
+            return;
         };
+        let type_ref = TypeRef::named(
+            qualifier
+                .iter()
+                .map(|s| Name::new(s.as_str()))
+                .collect::<Box<[_]>>(),
+            Name::new(name.as_str()),
+        );
         if cx.resolve_type_ref_at(node, &type_ref).is_some() {
             return;
         }
@@ -183,6 +216,34 @@ impl SemanticVisitor for KotlinExpressionExpectedPackageVisitor {
             [SmolStr::new(joined)],
         ));
     }
+}
+
+/// Extract a dotted path consisting exclusively of name references. A call,
+/// parenthesized expression or other computed receiver is never a package path.
+fn dotted_name_segments(node: &SyntaxNode) -> Option<Vec<SmolStr>> {
+    fn name(node: &SyntaxNode) -> Option<SmolStr> {
+        if node.kind() != SyntaxKind::KT_NAME_REF {
+            return None;
+        }
+        node.children_with_tokens()
+            .filter_map(|child| child.into_token())
+            .find(|token| token.kind() == SyntaxKind::IDENT)
+            .map(|token| SmolStr::new(vlie_parser::identifier_name(token.text())))
+    }
+    let mut reversed = Vec::new();
+    let mut current = node.clone();
+    while current.kind() == SyntaxKind::KT_DOT_EXPR {
+        let mut children = current.children();
+        let receiver = children.next()?;
+        reversed.push(name(&children.next()?)?);
+        if children.next().is_some() {
+            return None;
+        }
+        current = receiver;
+    }
+    reversed.push(name(&current)?);
+    reversed.reverse();
+    Some(reversed)
 }
 
 /// K06001 — a named type reference in a declaration position resolves to no
@@ -231,51 +292,10 @@ impl SemanticVisitor for KotlinUnresolvedTypeRefVisitor {
 }
 
 impl KotlinUnresolvedTypeRefVisitor {
-    /// Recursively check a type subtree. For a `KT_USER_TYPE`, resolve its named
-    /// head and then descend into its type arguments only (never its qualifier
-    /// prefix). For wrapper kinds, descend into their child type nodes.
-    fn check_type(
-        &self,
-        node: &SyntaxNode,
-        cx: &SemanticContext<'_>,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        match node.kind() {
-            SyntaxKind::KT_USER_TYPE => {
-                self.check_named_head(node, cx, out);
-                // Recurse into type arguments (`List<Foo>` → check `Foo`), but not
-                // into the qualifier prefix (a nested `KT_USER_TYPE`), which the
-                // head already accounts for.
-                for arg_list in node
-                    .children()
-                    .filter(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
-                {
-                    self.descend(&arg_list, cx, out);
-                }
-            }
-            _ => self.descend(node, cx, out),
-        }
-    }
-
-    /// Descend into every child of a wrapper/container node, checking each type
-    /// node found. Used for nullable/function/paren/definitely-non-null wrappers
-    /// and for type-argument lists (whose children are projections or types).
-    fn descend(
-        &self,
-        node: &SyntaxNode,
-        cx: &SemanticContext<'_>,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        for child in node.children() {
-            if is_type_node(child.kind()) {
-                self.check_type(&child, cx, out);
-            } else if !TYPE_POSITION_KINDS.contains(&child.kind()) {
-                // Projections (`KT_TYPE_PROJECTION`), function-type parameter
-                // lists, etc. wrap the type node one level deeper. A position
-                // of its own, as a function type's parameter is, gets its own
-                // visit.
-                self.descend(&child, cx, out);
-            }
+    /// Each named type in this position, excluding positions visited on their own.
+    fn check_type(&self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        for head in type_heads(node, TypePositions::Separate) {
+            self.check_named_head(&head, cx, out);
         }
     }
 
@@ -289,7 +309,7 @@ impl KotlinUnresolvedTypeRefVisitor {
         let type_ref = vlie_def::kotlin_type_ref(user_type);
         let TypeRef::Named {
             qualifier, name, ..
-        } = &type_ref
+        } = type_ref.unannotated()
         else {
             return;
         };
@@ -380,7 +400,7 @@ fn enum_entry_as_type(
 /// The name identifier token of a `KT_USER_TYPE`'s own head: the last direct
 /// `KT_NAME_REF` child's `IDENT`, or a direct `IDENT` token when the name has no
 /// wrapper (`fun T.ext()` lowers the receiver name to a bare token).
-fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
+pub(super) fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
     if let Some(name_ref) = user_type
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_NAME_REF)
@@ -452,26 +472,26 @@ fn class_in_enclosing_body(cx: &SemanticContext<'_>, node: &SyntaxNode, name: &s
 fn collect_file_type_names(cx: &SemanticContext<'_>) -> FxHashSet<String> {
     use vlie_def::queries::item_tree;
 
-    fn add_class(cls: &vlie_def::ClassItem, out: &mut FxHashSet<String>) {
-        if let Some(name) = &cls.name {
-            out.insert(name.as_str().to_string());
-        }
-        for member in cls.members.iter() {
-            if let vlie_def::MemberItem::Nested(nested) = member {
-                add_class(nested, out);
-            }
-        }
-    }
-
     let mut names = FxHashSet::default();
     let tree = item_tree(cx.db(), cx.file());
+    let mut classes = Vec::new();
     for item in tree.items.iter() {
         match item {
-            Item::Class(cls) => add_class(cls, &mut names),
+            Item::Class(cls) => classes.push(cls.as_ref()),
             Item::TypeAlias(alias) => {
                 names.insert(alias.name.as_str().to_string());
             }
             _ => {}
+        }
+    }
+    while let Some(cls) = classes.pop() {
+        if let Some(name) = &cls.name {
+            names.insert(name.as_str().to_string());
+        }
+        for member in cls.members.iter() {
+            if let vlie_def::MemberItem::Nested(nested) = member {
+                classes.push(nested.as_ref());
+            }
         }
     }
     names

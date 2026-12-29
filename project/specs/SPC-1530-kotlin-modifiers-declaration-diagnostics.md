@@ -2,7 +2,7 @@
 id: SPC-1530
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [
     REQ-5651,
@@ -176,7 +176,8 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `"A 'val' property is read-only and cannot have a 'set' accessor. Change 'val' to 'var', or remove the setter."`;
   `kotlinc` `VAL_WITH_SETTER`.
 - **`K02013` `ConstWithoutInitializer`** (`REQ-5663`): `has_const`
-  without a direct `EQ` child. Message:
+  without a direct `EQ` child or a delegate. A delegated `const`
+  declaration reports `K16011` (SPC-1670). Message:
   `"A 'const val' must have an initializer. Add '= <constant expression>'."`;
   `kotlinc` `CONST_VAL_WITHOUT_INITIALIZER`.
 - **`K02014` `ConstInWrongScope`** (`REQ-5664`): `has_const` while
@@ -186,11 +187,12 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   `"'const val' is only allowed at the top level, in an 'object', or in a 'companion object'. Move the declaration, or use plain 'val'."`;
   `kotlinc` `CONST_VAL_NOT_TOP_LEVEL_OR_OBJECT`.
 - **`K02015` `AbstractPropertyWithInitializer`** (`REQ-5665`,
-  `REQ-8450`): `has_abstract` with any of `has_initializer`,
-  `has_delegate` (`KT_PROPERTY_DELEGATE`), `has_getter_body`, or
-  `has_setter_body`. It reports zero false positives on the Kotlin
-  compiler's `codegen/box` test data (`REQ-8450`). Message:
-  `"An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'."`;
+  `REQ-8450`): `has_abstract` without a delegate, and with any of
+  `has_initializer`, `has_getter_body`, or `has_setter_body`. An
+  abstract delegated property is reported by `K16008` and its custom
+  accessors by `K16010` (SPC-1670). It reports zero false positives on
+  the Kotlin compiler's `codegen/box` test data (`REQ-8450`). Message:
+  `"An 'abstract' property cannot have an initializer or accessor bodies. Remove them, or drop 'abstract'."`;
   `kotlinc` `ABSTRACT_PROPERTY_WITH_INITIALIZER`,
   `ABSTRACT_PROPERTY_WITH_GETTER`, `ABSTRACT_PROPERTY_WITH_SETTER`.
 - **`K02016` `LateinitOnVal`** (`REQ-5666`): `has_lateinit` and

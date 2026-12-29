@@ -2,7 +2,7 @@
 id: SPC-1580
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ---
 
@@ -11,8 +11,8 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ## Status
 
 - **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all
-  emitted, all with `Counterpart::Kotlinc`, with 61 gold fixtures under
-  `tests/diagnostics/kotlin/07-context-and-receivers/`, 23 of which fire
+  emitted, all with `Counterpart::Kotlinc`, with 63 gold fixtures under
+  `tests/diagnostics/kotlin/07-context-and-receivers/`, 24 of which fire
   a `K07*` code.
 - **Reserved cards:** 0.
 - **Emitting crates:**
@@ -88,11 +88,12 @@ Every descriptor in this theme has severity `Error` and carries
 
 - Trigger: `KotlinSuperNotAvailableCheck` flags a `super.member`
   expression (`KT_SUPER_EXPR` acting as the receiver of a `KT_DOT_EXPR`)
-  whose ancestor chain contains no enclosing class, object, or anonymous
-  object literal. Inside any class or object, `super` is available
-  through the implicit `Any` supertype; a bare `super` value is owned by
-  `K01064`, as is a `super.` with no member after it, so the two never
-  double-report. (REQ-5902)
+  whose ancestor chain enters no class, object, or anonymous object
+  literal through its body. A supertype-list expression runs in the
+  enclosing receiver scope. Inside a class or object body, `super` is
+  available through the implicit `Any` supertype; a bare `super` value
+  is owned by `K01064`, as is a `super.` with no member after it, so the
+  two never double-report. (REQ-5902)
 - Message:
   `"No supertypes are accessible in this context. 'super' is only valid inside a class member that has a supertype."`
 - Emission: semantic analysis
@@ -104,8 +105,9 @@ Every descriptor in this theme has severity `Error` and carries
 - Trigger: `KotlinAmbiguousSuperCheck` flags an unqualified `super.m`
   (no `<Type>` qualifier child on `KT_SUPER_EXPR`) inside a
   `KT_CLASS_DECL`, `KT_OBJECT_DECL`, or `KT_OBJECT_LITERAL` when two or
-  more resolved direct supertypes of the innermost classifier are
-  candidates for it.
+  more resolved direct supertypes of the selected classifier are
+  candidates for it. The classifier is the innermost one entered through
+  its body, or the named enclosing classifier selected by `super@Label`.
   Qualified `super<Type>.m` and unresolved supertypes are skipped.
   (REQ-5903)
 - Candidates: `vlie_infer::kotlin_super_candidates`, which follows FIR's

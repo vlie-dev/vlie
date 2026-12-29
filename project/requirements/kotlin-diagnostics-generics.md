@@ -28,6 +28,7 @@ ReifiedWithoutInline.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/09-generics-and-type-arguments/ForbiddenOuterArgumentsReportOnce.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NonInnerClassTypeParameterScopeArityIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnMapIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnUserTypeIsFlagged.kt]
 
@@ -35,8 +36,8 @@ When a written Kotlin type whose base resolves supplies a number of type
 arguments different from the base's declared type parameters, the
 semantic analysis MUST report K09002 WrongNumberOfTypeArguments when
 those arguments are permitted. An outer class's forbidden arguments
-before a non-`inner` nested class are diagnosed by K09003 alone for
-the arity condition.
+before a non-`inner` nested class are diagnosed by K09003 alone for the
+arity condition.
 
 ## REQ-6003
 
@@ -47,6 +48,7 @@ the arity condition.
 - tests:
   [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/ForbiddenOuterArgumentsReportOnce.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NonInnerClassTypeParameterScopeIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/QuotedTypeParameterArity.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
@@ -232,9 +234,9 @@ TypeParameterInCatchClause.
 
 When an extension function or property in a Kotlin companion object has
 the outer class's type parameter as its receiver type, the semantic
-analysis MUST report K09015 CompanionExtensionReceiverIsTypeParameter.
-A nearer type parameter in scope with the same name shadows the outer
-parameter and does not trigger this diagnostic.
+analysis MUST report K09015 CompanionExtensionReceiverIsTypeParameter. A
+nearer type parameter, classifier, or typealias in scope with the same
+name shadows the outer parameter and does not trigger this diagnostic.
 
 ## REQ-6016
 
@@ -260,10 +262,13 @@ a `reified` type parameter MUST NOT be reported.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaInterfaceIsFlagged.kt,
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/AnnotatedDirectSelfSupertypeReportsCycleOnly.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaInterfaceIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaSuperclassIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/FunctionSupertypeExpansionIsFlagged.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/QualifiedNamesakeIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/QualifiedSelfReferenceIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TransparentTypeArgumentsDoNotGrow.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/TripleNestedSelfReferenceIsFlagged.kt]
 
 When a Kotlin class's supertype clause references the class itself with
@@ -271,7 +276,10 @@ one of its type parameters wrapped in a further type application, the
 semantic analysis MUST report K09017 ExpansiveInheritance. The analyzer
 MUST NOT report K09017 for the curiously recurring generic pattern where
 the type parameter is passed without further wrapping, such as
-`abstract class Node<T>: Comparable<Node<T>>`.
+`abstract class Node<T>: Comparable<Node<T>>`. Annotations, projections,
+and definitely-non-null wrappers alone do not add a type application. A
+classifier qualifier that binds an inner class's captured parameters is
+part of the inner class application.
 
 ## REQ-6041
 

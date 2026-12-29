@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (355 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 156 firing `K06*` across 14
-  codes, 173 clean negatives and 22 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (357 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 157 firing `K06*` across 14
+  codes, 175 clean negatives and 25 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -158,18 +158,22 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   property type, `typealias` expansion, supertype including anonymous
   `object : T`, type-parameter bound, and the operand of `as`, `as?`,
   `is`, and `when` `is` conditions) with
-  `SemanticContext::resolve_type_ref_at`, recursing into type arguments.
-  It fires only for a named `KT_USER_TYPE` head (with nullable,
-  function, parenthesized, and definitely-non-null wrappers unwrapped)
-  with a non-empty name that is not an in-scope type parameter, not a
-  same-file type or `typealias`, not a class that a body around it
-  declares or that a class declared in one inherits, not the bare name
-  of a `typealias` a block around it declares before it, and for which
+  `SemanticContext::resolve_type_ref_at`, walking type arguments with an
+  explicit worklist, including qualifier arguments and excluding
+  annotation and default-value expressions. It fires only for a named
+  `KT_USER_TYPE` head (with nullable, function, parenthesized,
+  definitely-non-null and annotation wrappers unwrapped) with a
+  non-empty name that is not an in-scope type parameter, not a same-file
+  type or `typealias`, not a class that a body around it declares or
+  that a class declared in one inherits, not the bare name of a
+  `typealias` a block around it declares before it, and for which
   resolution returns `None`. A `typealias` gives no access to the
   classes nested in the type it names, so `Alias.Nested` is reported at
-  its last name. (REQ-5851)
-  Type-parameter lookup uses the same lexical query as the semantic
-  resolver, comparing identifiers without quoting backticks.
+  its last name. (REQ-5851) Type-parameter lookup uses the same lexical
+  query as the semantic resolver, comparing identifiers without quoting
+  backticks and stopping at non-inner member classifiers, including
+  companion objects. Class modifier annotations exclude their own type
+  parameters; callable modifier annotations include theirs.
 - Message:
   `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
 - Emission: semantic analysis
@@ -507,7 +511,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 - Trigger: `KotlinExpressionExpectedPackageCheck` finds an outermost
   `KT_DOT_EXPR` in value position (not a receiver of a further access,
-  not a call callee, and not under an import or package directive) whose
+  not a call callee, and not under an import or package directive). The
+  path must consist entirely of name references connected by dots. A
+  call, parenthesized or computed receiver is not a package path. The
   whole path is a real package (`package_exists`) and does not resolve
   to a type. (REQ-5860)
 - Message:

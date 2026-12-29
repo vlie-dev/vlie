@@ -488,42 +488,11 @@ fn is_kt_type_kind(kind: SyntaxKind) -> bool {
 }
 
 fn kotlin_nullable_type(node: &SyntaxNode) -> TypeRef {
-    // Inner type is the first child that is a type node
-    if let Some(inner) = node.children().find(|c| is_kt_type_kind(c.kind())) {
-        match kotlin_type_ref(&inner) {
-            TypeRef::Named {
-                qualifier,
-                name,
-                type_args,
-                qualifier_args,
-                ..
-            } => TypeRef::Named {
-                qualifier,
-                name,
-                type_args,
-                qualifier_args,
-                nullable: Nullability::Nullable,
-            },
-            TypeRef::Function {
-                context,
-                receiver,
-                params,
-                ret,
-                suspend,
-                ..
-            } => TypeRef::Function {
-                context,
-                receiver,
-                params,
-                ret,
-                suspend,
-                nullable: Nullability::Nullable,
-            },
-            other => other,
-        }
-    } else {
-        TypeRef::Error
-    }
+    node.children()
+        .find(|c| is_kt_type_kind(c.kind()))
+        .map_or(TypeRef::Error, |inner| {
+            kotlin_type_ref(&inner).or_nullable(Nullability::Nullable)
+        })
 }
 
 /// Extract `KT_USER_TYPE`: `com.example.List<T>`.

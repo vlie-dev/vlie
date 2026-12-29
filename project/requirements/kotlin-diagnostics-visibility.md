@@ -13,12 +13,14 @@ revised: 2026-12-19
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/04-visibility-and-access/ExposedInTypeArgument.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeVisibilityInLocalClass.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedInTypeArgument.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedPropertyAndParam.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedReturnType.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedByConstructor.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedSupertypeKind.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedProtectedType.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/OverrideVisibilityIndexIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ProtectedExposureIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ProtectedOverloadExposureIsClean.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposureInNamesakeNestIsClean.kt,
@@ -101,7 +103,8 @@ there, the type inference MUST report K04003 InvisibleSetter.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeBareReference.kt,
+  [tests/diagnostics/kotlin/04-visibility-and-access/AnnotatedTypeVisibilityInLocalClass.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeBareReference.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeRecoveryContinues.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.kt,
   tests/it/multiplatform.rs]

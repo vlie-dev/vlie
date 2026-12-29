@@ -1292,9 +1292,12 @@ arms.
   declared and inherited member types along `enclosing_class_path`
   innermost-first (`enclosing_member_types`, `REQ-9727`), supporting
   qualified starts (`Ingredient.Item`) before falling back to
-  `resolve_type_ref_to_id`. `enclosing_member_type_is_ambiguous` detects
-  a simple member-type name inherited from two distinct supertypes (JLS
-  8.5, `J06003`).
+  `resolve_type_ref_to_id`. Kotlin class-scope lookup retains outer
+  member types but stops considering outer type parameters across a
+  non-`inner` member classifier. An unnamed companion contributes the
+  `Companion` segment of its declaration path.
+  `enclosing_member_type_is_ambiguous` detects a simple member-type name
+  inherited from two distinct supertypes (JLS 8.5, `J06003`).
 - **`resolve_supertype_ref(db, owner, type_ref)`** and
   **`SemanticContext::enclosing_class_path`**
   (`crates/vlie-analysis/src/semantic.rs`): Strip `owner` itself from

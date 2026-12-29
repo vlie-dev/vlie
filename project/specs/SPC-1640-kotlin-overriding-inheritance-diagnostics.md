@@ -326,11 +326,13 @@ Every descriptor in theme `13` has severity `Error`.
   exactly that many; an incomplete table or a `vararg` silences it. The
   type `super` names in an unqualified call is the one candidate
   supertype `K07003` selects (`SPC-1580`), including the anonymous
-  object's own supertypes when it is the innermost classifier. With
-  none or several, nothing is reported here. Trailing lambdas fill the
-  last parameters; a named
-  argument can fill any parameter, so a call that uses one is reported
-  when it leaves no more parameters out than have defaults.
+  object's own supertypes when its body is the innermost receiver scope.
+  A labeled access selects its named enclosing classifier; an access in
+  a supertype list uses the enclosing receiver scope. With none or
+  several candidates, nothing is reported here. Trailing lambdas fill
+  the last parameters; a named argument can fill any parameter, so a
+  call that uses one is reported when it leaves no more parameters out
+  than have defaults.
 - **Message template**:
   `"The 'super' call to '{0}' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly."`
 - **Counterpart**: `kotlinc["SUPER_CALL_WITH_DEFAULT_PARAMETERS"]` in

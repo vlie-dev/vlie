@@ -1,0 +1,18 @@
+## Source
+//! tests: K18002 annotated-parameter-arity
+//! tests: K18004 annotated-parameter-arity
+annotation class Mark(val vararg: Int)
+
+class C {
+    operator fun plus(@Mark(vararg = 1) a: Int, b: Int): C = this //~ K18002
+    operator fun not(vararg: Int): C = this //~ K18002
+    infix fun two(@Mark(vararg = 1) a: Int, b: Int): C = this //~ K18004
+    operator fun minus(@Mark(vararg = 1) a: Int): C = this
+    infix fun one(vararg: Int): C = this
+}
+
+## Diagnostics
+  (count: 3)
+K18002    KInapplicableOperatorModifier        'operator' function 'plus' must declare 1 value parameter(s), but has 2. Match the operator's arity, or remove 'operator'.  6:22..6:56    "(@Mark(vararg = 1) a: Int, b: Int)"
+K18002    KInapplicableOperatorModifier        'operator' function 'not' must declare 0 value parameter(s), but has 1. Match the operator's arity, or remove 'operator'.  7:21..7:34    "(vararg: Int)"
+K18004    KInapplicableInfixModifier           'infix' function 'two' must be a member or extension function that takes a single value parameter.  8:18..8:52    "(@Mark(vararg = 1) a: Int, b: Int)"

@@ -16,9 +16,9 @@ mod signature;
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile, TypeId};
 use vlie_stubs::kotlin_model::{
     KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinValueParameter,
 };
@@ -111,39 +111,80 @@ pub(crate) fn inherited_visibility(
     widest_overridden(db, file, tree, owner, overriding)
 }
 
-/// The Kotlin visibility of `declaration`, an override that writes none, in
-/// the source class `owner`: that of `widest_overridden`, and `public` when
-/// the class doesn't declare such a member.
-pub fn overridden_visibility(
-    db: &dyn Db,
-    owner: TypeId<'_>,
-    declaration: &SyntaxNode,
-) -> Visibility {
-    let DeclOrigin::Source(file) = owner.origin(db) else {
-        return Visibility::Public;
-    };
-    let Some(source) = db.lookup_file(file) else {
-        return Visibility::Public;
-    };
-    let tree = crate::queries::item_tree(db, source);
-    let Some(class) = crate::class_item_for_fqn(tree, &owner.fqn(db)) else {
-        return Visibility::Public;
-    };
-    let Some(root) = declaration.ancestors().last() else {
-        return Visibility::Public;
-    };
-    let declarations = DeclarationNodeTable::new(&root, source.language(db));
-    let overriding = class.members.iter().find_map(|member| {
-        let (id, overriding) = match member {
-            MemberItem::Method(f) => (f.ast_id, Overriding::of_function(f)),
-            MemberItem::Property(p) => (p.ast_id, Overriding::of_property(p)),
-            _ => return None,
+/// Maps source override declarations to their owning class's member index.
+/// Build once per CST consumer; the syntax nodes never enter a Salsa query
+/// result. This avoids walking the complete declaration tree for each member.
+pub struct OverrideVisibilityIndex {
+    file: FileId,
+    members: FxHashMap<SyntaxNode, (Arc<ItemLoc>, usize)>,
+}
+
+impl OverrideVisibilityIndex {
+    /// Index the file's source Kotlin class members using collector AST IDs.
+    pub fn new(db: &dyn Db, source: SourceFile, root: &SyntaxNode) -> Self {
+        let declarations = DeclarationNodeTable::new(root, source.language(db));
+        let tree = crate::queries::item_tree(db, source);
+        let mut classes: Vec<_> = tree
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| match item {
+                crate::Item::Class(class) => Some((
+                    class.as_ref(),
+                    ItemLoc::top_level(u32::try_from(index).ok()?),
+                )),
+                _ => None,
+            })
+            .collect();
+        let mut members = FxHashMap::default();
+        while let Some((class, loc)) = classes.pop() {
+            let loc = Arc::new(loc);
+            for (index, member) in class.members.iter().enumerate() {
+                if member.is_generated() {
+                    continue;
+                }
+                let id = match member {
+                    MemberItem::Method(f) => f.ast_id,
+                    MemberItem::Property(p) => p.ast_id,
+                    MemberItem::Nested(nested) => {
+                        if let Ok(index) = u32::try_from(index) {
+                            classes.push((nested.as_ref(), loc.as_ref().clone().nested(index)));
+                        }
+                        continue;
+                    }
+                    _ => continue,
+                };
+                if let Some(node) = declarations.get(id) {
+                    members.insert(node.clone(), (loc.clone(), index));
+                }
+            }
+        }
+        Self {
+            file: source.file_id(db),
+            members,
+        }
+    }
+
+    /// The Kotlin visibility of an override that writes none.
+    /// An absent or recovered declaration defaults to public.
+    pub fn visibility(&self, db: &dyn Db, declaration: &SyntaxNode) -> Visibility {
+        let Some((loc, index)) = self.members.get(declaration) else {
+            return Visibility::Public;
         };
-        (declarations.get(id) == Some(declaration)).then_some(overriding)
-    });
-    overriding.map_or(Visibility::Public, |overriding| {
-        widest_overridden(db, file, tree, owner, &overriding).member
-    })
+        let Some(source) = db.lookup_file(self.file) else {
+            return Visibility::Public;
+        };
+        let tree = crate::queries::item_tree(db, source);
+        let Some(class) = crate::navigate_class_item(tree, loc) else {
+            return Visibility::Public;
+        };
+        let overriding = match class.members.get(*index) {
+            Some(MemberItem::Method(f)) => Overriding::of_function(f),
+            Some(MemberItem::Property(p)) => Overriding::of_property(p),
+            _ => return Visibility::Public,
+        };
+        inherited_visibility(db, self.file, tree, loc, &overriding).member
+    }
 }
 
 /// The widest visibility of the members `overriding`, a member of `owner`,

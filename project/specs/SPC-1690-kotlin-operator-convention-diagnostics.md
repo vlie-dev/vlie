@@ -15,7 +15,7 @@ states: [REQ-6451, REQ-6452, REQ-6453, REQ-6454, REQ-6455]
 | Theme             | `18` (`operators-and-conventions`, compiler rule)                                                                                            |
 | Implemented codes | `5` (`K18001`–`K18005`; severity: `5` errors, `0` warnings)                                                                                  |
 | Counterparts      | `5` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `15` (`K18001`: 3, `K18002`: 4, `K18003`: 3, `K18004`: 4, `K18005`: 1)                                                                       |
+| Gold fixtures     | `17` firing one or more theme codes (`K18001`: 4, `K18002`: 5, `K18003`: 4, `K18004`: 5, `K18005`: 1)                                        |
 | Emitting crates   | `vlie-analysis` (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`), `vlie-infer` (`crates/vlie-infer/src/walk/operator_selection.rs`) |
 
 ## Scope
@@ -83,9 +83,11 @@ lint category, and `Counterpart::Kotlinc` in
   `KT_FUN_DECL` carrying the `operator` modifier whose name is
   `plusAssign`, `minusAssign`, `timesAssign`, `divAssign`, `remAssign`,
   or `modAssign` and whose explicitly written return type resolves to a
-  `TypeId` other than `kotlin.Unit`. Declarations with an omitted return
-  type (implicit `Unit` or expression body) or an unresolvable return
-  type are skipped. (REQ-6451)
+  type other than non-null `kotlin.Unit`, including nullable typealiases
+  and annotated parenthesized types. The diagnostic names the full
+  written return type. Declarations with an omitted return type
+  (implicit `Unit` or expression body) or an unresolvable return type
+  are skipped. (REQ-6451)
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`); anchored on
   the return-type node.
@@ -104,9 +106,11 @@ lint category, and `Counterpart::Kotlinc` in
 - `1` parameter: `plus`, `minus`, `times`, `div`, `rem`, `mod`,
   `rangeTo`, `rangeUntil`, `contains`, `compareTo`, `plusAssign`,
   `minusAssign`, `timesAssign`, `divAssign`, `remAssign`, `modAssign`.
-- Declarations whose parameter list contains a `vararg` or default value
-  (`=`) are skipped; variable-arity (`get`, `set`, `invoke`) and
-  name-pattern (`componentN`) conventions are outside this check.
+- Declarations whose parameter list contains a `vararg` modifier or a
+  direct default value (`=`) are skipped. Tokens in annotation arguments
+  or parameter names are not parameter modifiers or default values;
+  variable-arity (`get`, `set`, `invoke`) and name-pattern
+  (`componentN`) conventions are outside this check.
 - Kotlin permits `inc` and `dec` declarations with value parameters.
   Their declaration checks in kotlinc constrain the receiver and return
   type, with no parameter-count constraint. K18002 therefore excludes
@@ -124,9 +128,10 @@ lint category, and `Counterpart::Kotlinc` in
 
 - **Trigger**: `KotlinCompareToOperatorCheck` visits every `KT_FUN_DECL`
   carrying the `operator` modifier named `compareTo` whose explicitly
-  written return type resolves to a `TypeId` other than `kotlin.Int`.
-  Declarations with an omitted return type or an unresolvable return
-  type are skipped. (REQ-6453)
+  written return type resolves to a type other than non-null
+  `kotlin.Int`, including nullable typealiases. The diagnostic names the
+  full written return type. Declarations with an omitted return type or
+  an unresolvable return type are skipped. (REQ-6453)
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/operators.rs`); anchored on
   the return-type node.
@@ -137,8 +142,9 @@ lint category, and `Counterpart::Kotlinc` in
 ### K18004 InapplicableInfixModifier
 
 - **Trigger**: `KotlinInfixModifierCheck` visits every `KT_FUN_DECL`
-  carrying the `infix` modifier whose parameter list contains neither
-  `vararg` nor a default value (`=`), and reports when either:
+  carrying the `infix` modifier whose parameter list contains neither a
+  `vararg` modifier nor a direct default value (`=`), and reports when
+  either:
 - the value-parameter count is not `1` (arity facet), or
 - with one value parameter, the declaration has no `KT_RECEIVER_TYPE`
   child and its nearest enclosing block-like ancestor is not

@@ -13,13 +13,14 @@ mod delegation;
 mod expansive_inheritance;
 mod generics;
 mod inheritance;
-mod modifiers;
+pub(super) mod modifiers;
 mod operators;
 mod receivers;
 mod redeclaration;
 mod redundant;
 mod resolution;
 mod resolution_labels;
+pub(super) mod type_parameters;
 mod visibility;
 
 /// Every Kotlin semantic check, in the order the driver runs them.

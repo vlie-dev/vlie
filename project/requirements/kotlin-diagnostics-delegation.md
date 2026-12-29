@@ -45,7 +45,9 @@ DelegationInInterface.
   [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedProperty_abstract_property.kt,
   tests/diagnostics/kotlin/16-delegation/AccessorForDelegatedProperty_getter_body.kt,
   tests/diagnostics/kotlin/16-delegation/ConstDelegatedProperty_const_property.kt,
-  tests/diagnostics/kotlin/16-delegation/ConstDelegatedProperty_modifier_named_argument.kt]
+  tests/diagnostics/kotlin/16-delegation/ConstDelegatedProperty_modifier_named_argument.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegatedPropertyInInterface_analysis_continues.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationScopeRecovery.kt]
 
 When a Kotlin delegated property is in an interface, the semantic
 analysis MUST report K16003 KDelegatedPropertyInInterface; when it is
@@ -64,8 +66,10 @@ KUnnamedDelegatedProperty, once for each facet that applies.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_local_class_property.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_unresolved_annotation.kt,
   tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_val_property.kt,
-  tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_var_property.kt]
+  tests/diagnostics/kotlin/16-delegation/DelegateAnnotationTargetHasNoDelegate_var_property.kt,
+  tests/diagnostics/kotlin/16-delegation/DelegationScopeRecovery.kt]
 
 When a Kotlin member or top-level property without a by clause carries a
 resolved annotation with the delegate use-site target, the semantic

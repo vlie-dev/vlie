@@ -2,7 +2,7 @@
 id: SPC-1600
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [
     REQ-6001,
@@ -31,7 +31,7 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively
-  emitted with `Counterpart::Kotlinc`, with 92 gold fixtures total:
+  emitted with `Counterpart::Kotlinc`, with 97 gold fixtures total:
 - **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold
   fixture: `ReifiedWithoutInlineIsFlagged.kt`).
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and
@@ -40,6 +40,8 @@ states:
 - `vlie-parser` (`analysis/kotlin/function.rs`): `K09001`, `K09004`,
   `K09005`.
 - `vlie-analysis` (`semantic/kotlin/generics.rs`,
+  `semantic/kotlin/generics/bounds.rs`,
+  `semantic/kotlin/generics/parameter_uses.rs`,
   `semantic/kotlin/expansive_inheritance.rs`): `K09002`, `K09003`,
   `K09006`–`K09015`, `K09017`, `K09018`.
 - `vlie-infer` (`lib.rs`, `type_parameter_misuse_diagnostics`):
@@ -151,9 +153,9 @@ carry `Counterpart::Kotlinc` in
   each segment of a qualified type by itself; a non-generic classifier
   or typealias takes none. An unresolved head is skipped, and a
   type-parameter head is `K09003`'s. The forbidden arguments of an outer
-  class before a non-`inner` nested class are also `K09003`'s, regardless
-  of their count. Bound and projection violations remain independent.
-  (REQ-6002)
+  class before a non-`inner` nested class are also `K09003`'s,
+  regardless of their count. Bound and projection violations remain
+  independent. (REQ-6002)
 - Message:
   `"{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments."`
 - Emission: semantic analysis
@@ -169,7 +171,9 @@ carry `Counterpart::Kotlinc` in
   types, whose bare identifier tokens and type-argument lists identify
   the same segments as ordinary type name-reference nodes.
   `Outer<Int>.Nested` with a `Nested` that isn't `inner` reports the
-  arguments of `Outer`. (REQ-6003)
+  arguments of `Outer`. Empty lists from syntax recovery report no arity
+  diagnostic. Type parameter lookup stops at a non-`inner` member class
+  or object, including a companion object. (REQ-6003)
 - Message:
   `"Type arguments are not allowed here. Remove the angle-bracket arguments."`
 - Emission: semantic analysis
@@ -238,7 +242,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `CONFLICTING_UPPER_BOUNDS`.
 
 ### K09009 CyclicUpperBound
@@ -250,7 +254,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `CYCLIC_GENERIC_UPPER_BOUND`.
 
 ### K09010 NameInConstraintIsNotATypeParameter
@@ -261,7 +265,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"'{0}' in the where-clause constraint is not a type parameter of this declaration. Use a declared type parameter name."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER`.
 
 ### K09011 BoundedByTypeParameterWithAdditionalBounds
@@ -272,7 +276,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Type parameter '{0}' is already bounded by type parameter '{1}' and cannot declare additional bounds. Remove the extra bounds."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER`.
 
 ### K09012 UpperBoundIsExtensionFunctionType
@@ -286,7 +290,7 @@ carry `Counterpart::Kotlinc` in
 - Message:
   `"Upper bound of type parameter '{0}' cannot be an extension function type. Use a plain function type or class bound."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/bounds.rs`); FIR
   `UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE` (extension
   subset).
 
@@ -306,25 +310,27 @@ carry `Counterpart::Kotlinc` in
 
 - Trigger: `KotlinTypeParameterInCatchClauseCheck` on `KT_CATCH_CLAUSE`
   matches the declared exception parameter type against the type
-  parameters of every enclosing class or function. (REQ-6014)
+  parameters in lexical scope; a non-`inner` member classifier stops
+  lookup of outer parameters. (REQ-6014)
 - Message:
   `"Type parameter '{0}' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `TYPE_PARAMETER_IN_CATCH_CLAUSE`.
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/parameter_uses.rs`);
+  FIR `TYPE_PARAMETER_IN_CATCH_CLAUSE`.
 
 ### K09015 CompanionExtensionReceiverIsTypeParameter
 
 - Trigger: `KotlinCompanionExtensionReceiverCheck` on `KT_FUN_DECL` or
   `KT_PROPERTY_DECL` finds a `KT_RECEIVER_TYPE` equal to an outer
   class's type-parameter name when the nearest class-like container is a
-  `companion object`, unless a nearer type parameter is in scope with
-  the same name. (REQ-6015)
+  `companion object`, unless the receiver resolves to a classifier or
+  typealias, or a nearer type parameter is in scope with the same name.
+  (REQ-6015)
 - Message:
   `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
+  (`crates/vlie-analysis/src/semantic/kotlin/generics/parameter_uses.rs`);
+  FIR `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
 
 ### K09016 TypeParameterNotAValue
 
@@ -344,11 +350,13 @@ carry `Counterpart::Kotlinc` in
 
 - Trigger: `KotlinExpansiveInheritanceCheck` on `KT_CLASS_DECL` reads
   the class's own written `KT_SUPER_TYPE_LIST` as nested
-  `TypeRef::Named` trees, locates each nested reference that resolves
-  to the same declaration, and flags a type parameter whose argument at
+  `TypeRef::Named` trees, locates each nested reference that resolves to
+  the same declaration, and flags a type parameter whose argument at
   that occurrence wraps the parameter in a further type application.
-  A pass-through such as
-  `abstract class Node<T> : Comparable<Node<T>>` (the curiously
+  Projections, annotations, and definitely-non-null wrappers alone do
+  not constitute an additional type application. A direct cyclic
+  supertype belongs to `K13001`, even when annotated. A pass-through
+  such as `abstract class Node<T> : Comparable<Node<T>>` (the curiously
   recurring generic pattern) is not flagged. (REQ-6017)
 - Design boundary: inspecting only the class's written `TypeRef` trees
   avoids an inheritance walk and keeps `K09017` in theme `09`'s
@@ -358,11 +366,13 @@ carry `Counterpart::Kotlinc` in
   `(current_base, super_type_id)` edges by declaration identity, and a
   separate multi-class expansion graph overlaps with plain cyclic
   inheritance (`K13001`). The worklist traverses written type arguments
-  including qualified argument lists. A nested type with the same simple
-  name in another scope does not match the class. Type parameter
-  occurrences must be unqualified. A typealias application is outside
-  this check because the written argument positions may differ from
-  those of its expanded class.
+  including function types and qualified argument lists. Arguments
+  captured by an inner classifier belong to that classifier, so the
+  qualifier itself is not a self application of the outer class. A
+  nested type with the same simple name in another scope does not match
+  the class. Type parameter occurrences must be unqualified. A typealias
+  application is outside this check because the written argument
+  positions may differ from those of its expanded class.
 - Message:
   `"Expansive (non-terminating) generic inheritance detected through type parameter '{0}'. Break the recursive type-argument chain."`
 - Emission: semantic analysis

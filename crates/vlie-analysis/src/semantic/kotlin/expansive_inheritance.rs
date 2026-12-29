@@ -22,7 +22,6 @@
 //! resolve to this declaration, including when it is qualified. This check
 //! handles self-references written directly in the supertype clause.
 
-use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
@@ -30,29 +29,7 @@ use vlie_parser::SyntaxNode;
 use crate::semantic::common::declared_class;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
-/// The names of the type parameters declared by `decl`'s own
-/// `KT_TYPE_PARAM_LIST`, in declaration order.
-fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
-    let Some(list) = decl
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-    else {
-        return Vec::new();
-    };
-    list.children()
-        .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM)
-        .filter_map(|tp| {
-            tp.children()
-                .find(|c| c.kind() == SyntaxKind::KT_NAME)
-                .and_then(|name_node| {
-                    name_node
-                        .children_with_tokens()
-                        .find_map(|e| e.into_token().filter(|t| t.kind() == SyntaxKind::IDENT))
-                })
-                .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-        })
-        .collect()
-}
+use super::type_parameters::own_type_param_names;
 
 /// `decl`'s own declared supertype `TypeRef`s (superclass and interfaces),
 /// read directly off `KT_SUPER_TYPE_LIST` — no decl-model lookup needed.
@@ -66,8 +43,16 @@ fn own_supertypes(decl: &SyntaxNode) -> Vec<TypeRef> {
     list.children()
         .filter(|c| c.kind() == SyntaxKind::KT_DELEGATION_SPECIFIER)
         .filter_map(|spec| {
-            spec.children()
-                .find(|c| c.kind() == SyntaxKind::KT_USER_TYPE)
+            spec.children().find(|c| {
+                matches!(
+                    c.kind(),
+                    SyntaxKind::KT_USER_TYPE
+                        | SyntaxKind::KT_PAREN_TYPE
+                        | SyntaxKind::KT_FUNCTION_TYPE
+                        | SyntaxKind::KT_NULLABLE_TYPE
+                        | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
+                )
+            })
         })
         .map(|user_type| vlie_def::kotlin_type_ref(&user_type))
         .collect()
@@ -76,20 +61,32 @@ fn own_supertypes(decl: &SyntaxNode) -> Vec<TypeRef> {
 /// Push the written children of a type application onto a worklist.
 fn push_children<'a>(ty: &'a TypeRef, pending: &mut Vec<&'a TypeRef>) {
     match ty {
-        TypeRef::Named { type_args, qualifier_args, .. } => {
+        TypeRef::Named {
+            type_args,
+            qualifier_args,
+            ..
+        } => {
             pending.extend(type_args.iter());
             pending.extend(qualifier_args.iter().flat_map(|args| args.iter()));
         }
         TypeRef::Annotated { inner: element, .. }
         | TypeRef::DefinitelyNonNull(element)
         | TypeRef::Array { element, .. } => pending.push(element),
-        TypeRef::Function { context, receiver, params, ret, .. } => {
+        TypeRef::Function {
+            context,
+            receiver,
+            params,
+            ret,
+            ..
+        } => {
             pending.extend(receiver.as_deref());
             pending.extend(context.iter().chain(params.iter()));
             pending.push(ret);
         }
         TypeRef::Intersection(parts) => pending.extend(parts.iter()),
-        TypeRef::Wildcard { bound: Some((_, bound)) } => pending.push(bound),
+        TypeRef::Wildcard {
+            bound: Some((_, bound)),
+        } => pending.push(bound),
         TypeRef::Wildcard { bound: None }
         | TypeRef::TypeVariable { .. }
         | TypeRef::Primitive(_)
@@ -100,9 +97,12 @@ fn push_children<'a>(ty: &'a TypeRef, pending: &mut Vec<&'a TypeRef>) {
 /// Whether a type is a reference to the class's own type parameter.
 fn is_param(ty: &TypeRef, name: &str) -> bool {
     match ty.unannotated() {
-        TypeRef::Named { qualifier, name: n, type_args, .. } => {
-            qualifier.is_empty() && type_args.is_empty() && n.as_str() == name
-        }
+        TypeRef::Named {
+            qualifier,
+            name: n,
+            type_args,
+            ..
+        } => qualifier.is_empty() && type_args.is_empty() && n.as_str() == name,
         TypeRef::TypeVariable { name: n, .. } => n.as_str() == name,
         _ => false,
     }
@@ -111,7 +111,21 @@ fn is_param(ty: &TypeRef, name: &str) -> bool {
 /// Whether `arg` wraps the parameter in an additional type application.
 fn wraps_param(arg: &TypeRef, name: &str) -> bool {
     let mut pending = Vec::new();
-    push_children(arg.unannotated(), &mut pending);
+    // Projections, annotations and definitely-non-null wrappers do not
+    // introduce another type application around a parameter.
+    let mut application = arg;
+    loop {
+        match application {
+            TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
+                application = inner
+            }
+            TypeRef::Wildcard {
+                bound: Some((_, inner)),
+            } => application = inner,
+            _ => break,
+        }
+    }
+    push_children(application, &mut pending);
     while let Some(ty) = pending.pop() {
         if is_param(ty, name) {
             return true;
@@ -148,7 +162,7 @@ impl SemanticVisitor for KotlinExpansiveInheritanceVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let names = own_type_param_names(node);
+        let names: Vec<_> = own_type_param_names(node).collect();
         if names.is_empty() {
             return;
         }
@@ -163,9 +177,13 @@ impl SemanticVisitor for KotlinExpansiveInheritanceVisitor {
         for supertype in own_supertypes(node) {
             let mut pending = Vec::new();
             // A direct self-supertype is a plain cyclic-inheritance error.
-            push_children(&supertype, &mut pending);
+            push_children(supertype.unannotated(), &mut pending);
             while let Some(ty) = pending.pop() {
+                let ty = ty.unannotated();
                 push_children(ty, &mut pending);
+                // Qualifier arguments of an inner class application are
+                // attached to the inner classifier's captured parameter
+                // slots. They are not a self application of the outer class.
                 let TypeRef::Named { type_args, .. } = ty else {
                     continue;
                 };

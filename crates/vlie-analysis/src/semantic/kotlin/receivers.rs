@@ -32,9 +32,34 @@ fn is_class_like(kind: SyntaxKind) -> bool {
     )
 }
 
-/// The class, named object or anonymous object whose receiver is innermost.
+/// Classifiers whose bodies contain the expression, innermost first.
+/// A classifier's own supertype list is evaluated in the enclosing scope.
+fn enclosing_classifiers(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+    let mut from = node.kind();
+    node.ancestors().skip(1).filter_map(move |ancestor| {
+        let entered_body = from == SyntaxKind::KT_CLASS_BODY;
+        from = ancestor.kind();
+        (entered_body && is_class_like(from)).then_some(ancestor)
+    })
+}
+
+/// The classifier whose dispatch receiver the super expression selects.
+/// A label selects a named enclosing classifier, rather than an anonymous
+/// object nested inside that classifier.
 pub(super) fn enclosing_classifier(node: &SyntaxNode) -> Option<SyntaxNode> {
-    node.ancestors().find(|ancestor| is_class_like(ancestor.kind()))
+    let mut classifiers = enclosing_classifiers(node);
+    let Some(label) = node
+        .children()
+        .find(|c| c.kind() == SyntaxKind::KT_NAME_REF)
+    else {
+        return classifiers.next();
+    };
+    let label = label
+        .children_with_tokens()
+        .filter_map(|c| c.into_token())
+        .find(|token| token.kind() == SyntaxKind::IDENT)?;
+    let label = vlie_parser::identifier_name(label.text());
+    classifiers.find(|class| decl_name(class).is_some_and(|name| name == label))
 }
 
 fn is_type_node(kind: SyntaxKind) -> bool {
@@ -164,7 +189,7 @@ impl SemanticVisitor for KotlinSuperNotAvailableVisitor {
         }
         // Inside any class/object `super` is available (implicit `Any`). Only the
         // no-enclosing-class case is soundly flaggable.
-        if enclosing_classifier(node).is_some() {
+        if enclosing_classifiers(node).next().is_some() {
             return;
         }
         let range = this_or_super_kw(node, SyntaxKind::KT_SUPER_KW)

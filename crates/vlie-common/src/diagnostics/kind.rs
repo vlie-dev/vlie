@@ -1060,7 +1060,7 @@ diagnostics! {
     KValWithSetter = "K02012" => kotlinc["VAL_WITH_SETTER"], "A 'val' property is read-only and cannot have a 'set' accessor. Change 'val' to 'var', or remove the setter.";
     KConstWithoutInitializer = "K02013" => kotlinc["CONST_VAL_WITHOUT_INITIALIZER"], "A 'const val' must have an initializer. Add '= <constant expression>'.";
     KConstInWrongScope = "K02014" => kotlinc["CONST_VAL_NOT_TOP_LEVEL_OR_OBJECT"], "'const val' is only allowed at the top level, in an 'object', or in a 'companion object'. Move the declaration, or use plain 'val'.";
-    KAbstractPropertyWithInitializer = "K02015" => kotlinc["ABSTRACT_PROPERTY_WITH_INITIALIZER", "ABSTRACT_DELEGATED_PROPERTY", "ABSTRACT_PROPERTY_WITH_GETTER", "ABSTRACT_PROPERTY_WITH_SETTER"], "An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.";
+    KAbstractPropertyWithInitializer = "K02015" => kotlinc["ABSTRACT_PROPERTY_WITH_INITIALIZER", "ABSTRACT_PROPERTY_WITH_GETTER", "ABSTRACT_PROPERTY_WITH_SETTER"], "An 'abstract' property cannot have an initializer or accessor bodies. Remove them, or drop 'abstract'.";
     KLateinitOnVal = "K02016" => kotlinc["INAPPLICABLE_LATEINIT_MODIFIER"], "'lateinit' can only be applied to a 'var'. Change 'val' to 'var', or remove 'lateinit'.";
     KLateinitWithInitializer = "K02017" => kotlinc["INAPPLICABLE_LATEINIT_MODIFIER"], "A 'lateinit' property defers initialization and cannot have an initializer. Remove the initializer, or drop 'lateinit'.";
     KGetterWithExplicitParameters = "K02018" => kotlinc["SYNTAX"], "A property getter never takes parameters — it is called implicitly when the property is read. Remove the parameter list.";

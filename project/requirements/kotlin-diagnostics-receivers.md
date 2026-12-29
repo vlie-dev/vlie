@@ -28,7 +28,8 @@ K07001 NoThis.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/07-context-and-receivers/SuperInTopLevelFunIsFlagged.kt,
+  [tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectErrors.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperInTopLevelFunIsFlagged.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperInTopLevelValIsFlagged.kt]
 
 When a Kotlin super member access has no enclosing class or object, the
@@ -53,6 +54,8 @@ semantic analysis MUST report K07002 SuperNotAvailable.
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAbstractBaseAndConcreteInterfaceIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallAnyMethodsOverAbstractInterfacesIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperCallToAnyMethodIsClean.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectErrors.kt,
+  tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectHeaderAndLabel.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperInAnonymousObjectUsesOwnSupertypesIsClean.kt,
   tests/diagnostics/kotlin/07-context-and-receivers/SuperPropertyIgnoresSameNamedFunctionIsClean.kt,
   tests/diagnostics/kotlin/13-overriding-and-inheritance/SuperCallWithDefaultParameters_ambiguous_supertype.kt,

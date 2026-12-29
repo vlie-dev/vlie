@@ -9,6 +9,7 @@
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
+use vlie_def::TypeRef;
 use vlie_parser::SyntaxNode;
 use vlie_resolve::ConventionName;
 use vlie_salsa::WellKnownType;
@@ -36,11 +37,11 @@ fn is_assign_operator(name: &str) -> bool {
 }
 
 /// K18001 — a compound-assignment operator whose **explicitly declared** return
-/// type resolves to a type other than `kotlin.Unit`.
+/// type resolves to a type other than non-null `kotlin.Unit`.
 ///
 /// Sound and zero-false-positive: it fires only on a declared operator whose name
 /// is a fixed assign-convention name and whose written return type resolves to a
-/// concrete non-`Unit` declaration. A missing return type (implicit `Unit`, or an
+/// concrete type other than non-null `Unit`. A missing return type (implicit `Unit`, or an
 /// expression body we do not infer) and an unresolvable return type are both
 /// skipped — never guessed.
 pub struct KotlinAssignmentOperatorCheck;
@@ -85,20 +86,9 @@ impl SemanticVisitor for KotlinAssignmentOperatorVisitor {
             return;
         };
 
-        // Resolve the declared return type. If it does not resolve (unknown
-        // alias, missing dependency), stay silent — the soundness bottom rule,
-        // mirroring the supertype-list check.
-        let type_ref = vlie_def::kotlin_type_ref(&ret);
-        let Some(tid) = cx.resolve_type_ref_at(&ret, &type_ref) else {
+        let Some(shown) = incorrect_return_type(cx, &ret, WellKnownType::KotlinUnit) else {
             return;
         };
-
-        // Fire only when the resolved return type is definitively not `kotlin.Unit`.
-        if tid.is(cx.db(), WellKnownType::KotlinUnit) {
-            return;
-        }
-
-        let shown = last_ident(&ret).unwrap_or_else(|| SmolStr::new(significant_text(&ret)));
         out.push(Diagnostic::with_args(
             DiagnosticKind::KAssignmentOperatorReturnsUnit,
             ret.text_range(),
@@ -108,13 +98,13 @@ impl SemanticVisitor for KotlinAssignmentOperatorVisitor {
 }
 
 /// K18003 — an `operator fun compareTo` whose **explicitly declared** return type
-/// resolves to a type other than `kotlin.Int`.
+/// resolves to a type other than non-null `kotlin.Int`.
 ///
 /// The declaration-site analogue of [`KotlinAssignmentOperatorCheck`], keyed on
 /// `compareTo` / `kotlin.Int` instead of the assign family / `kotlin.Unit`. Sound
 /// and zero-false-positive by the same argument: it fires only on a declared
 /// `operator fun compareTo` whose written return type resolves to a concrete
-/// non-`Int` declaration; a missing return type and an unresolvable one are both
+/// type other than non-null `Int`; a missing return type and an unresolvable one are both
 /// skipped, never guessed.
 pub struct KotlinCompareToOperatorCheck;
 
@@ -152,15 +142,9 @@ impl SemanticVisitor for KotlinCompareToOperatorVisitor {
         let Some(ret) = return_type_node(node) else {
             return;
         };
-        // Resolve it; an unresolvable return type stays silent (soundness bottom).
-        let type_ref = vlie_def::kotlin_type_ref(&ret);
-        let Some(tid) = cx.resolve_type_ref_at(&ret, &type_ref) else {
+        let Some(shown) = incorrect_return_type(cx, &ret, WellKnownType::KotlinInt) else {
             return;
         };
-        if tid.is(cx.db(), WellKnownType::KotlinInt) {
-            return;
-        }
-        let shown = last_ident(&ret).unwrap_or_else(|| SmolStr::new(significant_text(&ret)));
         out.push(Diagnostic::with_args(
             DiagnosticKind::KCompareToOperatorReturnsInt,
             ret.text_range(),
@@ -388,10 +372,8 @@ fn params_have_vararg_or_default(param_list: &SyntaxNode) -> bool {
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_PARAM)
         .any(|p| {
-            p.descendants_with_tokens().any(|c| {
-                c.as_token()
-                    .is_some_and(|t| t.kind() == SyntaxKind::EQ || t.text() == "vararg")
-            })
+            has_modifier(&p, "vararg")
+                || p.children_with_tokens().any(|c| c.kind() == SyntaxKind::EQ)
         })
 }
 
@@ -432,16 +414,38 @@ fn return_type_node(fun: &SyntaxNode) -> Option<SyntaxNode> {
 fn is_type_node(kind: SyntaxKind) -> bool {
     matches!(
         kind,
-        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_NULLABLE_TYPE | SyntaxKind::KT_FUNCTION_TYPE
+        SyntaxKind::KT_USER_TYPE
+            | SyntaxKind::KT_NULLABLE_TYPE
+            | SyntaxKind::KT_FUNCTION_TYPE
+            | SyntaxKind::KT_PAREN_TYPE
+            | SyntaxKind::KT_DEFINITELY_NON_NULL_TYPE
     )
 }
 
-/// The last `IDENT` token in `node` — the simple name of a (possibly qualified)
-/// type reference.
-fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
-    node.descendants_with_tokens()
-        .filter_map(|c| c.into_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-        .last()
-        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
+/// The complete spelling of a resolved but incorrect convention return type.
+/// The classifier must be the required builtin, and its type must be nonnull,
+/// including when the nullability is introduced by an expanded typealias.
+fn incorrect_return_type(
+    cx: &SemanticContext<'_>,
+    ret: &SyntaxNode,
+    expected: WellKnownType,
+) -> Option<SmolStr> {
+    let written = vlie_def::kotlin_type_ref(ret);
+    let tid = cx.resolve_type_ref_at(ret, &written)?;
+    if tid.is(cx.db(), expected) {
+        let expanded = cx.type_alias_loc_at(ret, &written).and_then(|loc| {
+            vlie_def::expand_type_alias_loc(cx.db(), cx.file().file_id(cx.db()), loc, &written)
+        });
+        let ty = expanded.as_ref().unwrap_or(&written);
+        if !matches!(
+            ty.unannotated(),
+            TypeRef::Named {
+                nullable: vlie_types::Nullability::Nullable,
+                ..
+            }
+        ) {
+            return None;
+        }
+    }
+    Some(SmolStr::new(significant_text(ret)))
 }

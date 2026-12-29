@@ -106,7 +106,10 @@ impl SemanticVisitor for KotlinCyclicConstructorDelegationVisitor {
         }
         let edges: Vec<_> = ctors
             .iter()
-            .map(|ctor| ctor.this_args.and_then(|arity| targets.get(&arity).copied().flatten()))
+            .map(|ctor| {
+                ctor.this_args
+                    .and_then(|arity| targets.get(&arity).copied().flatten())
+            })
             .collect();
         for (ctor, cyclic) in ctors.iter().zip(cyclic_delegations(&edges)) {
             if cyclic && let Some(deleg) = &ctor.delegation {
@@ -662,15 +665,16 @@ fn kt_delegation(sec: &SyntaxNode) -> (Option<usize>, Option<SyntaxNode>) {
     if !is_this {
         return (None, None);
     }
-    let args = call
+    let Some(list) = call
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_VALUE_ARG_LIST)
-        .map(|list| {
-            list.children()
-                .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
-                .count()
-        })
-        .unwrap_or(0);
+    else {
+        return (None, None);
+    };
+    let args = list
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_VALUE_ARG)
+        .count();
     (Some(args), Some(call))
 }
 

@@ -436,6 +436,7 @@ impl<'db> SemanticContext<'db> {
 /// Each declaration enclosing `node` that can own a type parameter list,
 /// `node` itself included, nearest first, with its child that holds `node`
 /// (`None` for `node` itself). Each is counted as `type_param_owners`.
+/// Kotlin stops at the first non-capturing member classifier.
 ///
 /// Only these are searched for the type parameters in scope at `node`, so a
 /// search costs the depth of `node` and never the width of a block or class
@@ -445,13 +446,18 @@ pub(crate) fn type_param_owners(
     node: &SyntaxNode,
 ) -> impl Iterator<Item = (SyntaxNode, Option<SyntaxNode>)> {
     let mut from: Option<SyntaxNode> = None;
-    node.ancestors().filter_map(move |decl| {
-        let via = from.replace(decl.clone());
-        decl.kind().owns_type_param_list().then(|| {
-            crate::counters::TYPE_PARAM_OWNERS.incr();
-            (decl, via)
+    let mut beyond_scope = false;
+    node.ancestors()
+        .scan((), move |_, decl| {
+            if beyond_scope {
+                return None;
+            }
+            beyond_scope = kotlin::type_parameters::is_non_capturing_member(&decl);
+            let via = from.replace(decl.clone());
+            Some((decl, via))
         })
-    })
+        .filter(|(decl, _)| decl.kind().owns_type_param_list())
+        .inspect(|_| crate::counters::TYPE_PARAM_OWNERS.incr())
 }
 
 /// Whether a declaration enclosing `node`, a class, interface, record,
@@ -478,38 +484,19 @@ fn type_parameter_declaration(decl: &SyntaxNode, name: &str) -> Option<SyntaxNod
 
 /// A Kotlin type parameter shadows aliases and classifiers in its scope.
 fn kotlin_type_parameter_at(node: &SyntaxNode, tr: &TypeRef) -> bool {
+    let mut ty = tr.unannotated();
+    while let TypeRef::DefinitelyNonNull(inner) = ty {
+        ty = inner.unannotated();
+    }
     let TypeRef::Named {
         qualifier, name, ..
-    } = tr.unannotated()
+    } = ty
     else {
         return false;
     };
-    if !qualifier.is_empty() {
-        return false;
-    }
-    type_param_owners(node).any(|(decl, via)| {
-        let in_modifiers = via.is_some_and(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST);
-        !in_modifiers
-            && decl
-                .children()
-                .filter(|child| child.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
-                .flat_map(|list| list.children())
-                .filter(|param| param.kind() == SyntaxKind::KT_TYPE_PARAM)
-                .filter_map(|param| {
-                    param
-                        .children()
-                        .find(|child| child.kind() == SyntaxKind::KT_NAME)
-                })
-                .any(|name_node| {
-                    name_node
-                        .children_with_tokens()
-                        .filter_map(|element| element.into_token())
-                        .any(|token| {
-                            token.kind() == SyntaxKind::IDENT
-                                && vlie_parser::identifier_name(token.text()) == name.as_str()
-                        })
-                })
-    })
+    qualifier.is_empty()
+        && kotlin::type_parameters::type_param_names_in_scope(node)
+            .any(|param| param.as_str() == name.as_str())
 }
 
 /// What a simple type name denotes in the scopes of the declarations
@@ -722,6 +709,8 @@ fn declares_member_type(body: &SyntaxNode, name: &str) -> bool {
 /// clause declares. Its type parameter section is outside its body too, so a
 /// bound naming a member type the class declares names nothing (JLS 6.3).
 /// Its `permits` clause does see its member types.
+/// An unnamed Kotlin companion occupies the `Companion` class-path segment
+/// of its declaration model.
 pub(crate) fn enclosing_class_path(
     db: &dyn Db,
     file: vlie_salsa::FileId,
@@ -767,15 +756,7 @@ pub(crate) fn enclosing_class_path(
                     return class.name.as_ref().map(|n| SmolStr::new(n.as_str()));
                 }
             }
-            a.children()
-                .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
-                .and_then(|n| {
-                    n.children_with_tokens()
-                        .filter_map(|e| e.into_token())
-                        .filter(|t| t.kind() == SyntaxKind::IDENT)
-                        .last()
-                        .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-                })
+            common::declared_name(&a)
         })
         .collect();
     path.reverse(); // `ancestors()` is innermost-first; a class path is outermost-first

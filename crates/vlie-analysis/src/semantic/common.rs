@@ -127,13 +127,15 @@ pub(crate) fn declared_class<'db>(
 }
 
 /// The name the class `node` declares is known by.
-fn declared_name(node: &SyntaxNode) -> Option<SmolStr> {
+pub(super) fn declared_name(node: &SyntaxNode) -> Option<SmolStr> {
     node.children()
         .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
         .and_then(|n| last_ident(&n))
         // Only a companion object can be a class without a name.
         .or_else(|| {
-            (node.kind() == SyntaxKind::KT_OBJECT_DECL).then(|| SmolStr::new_static("Companion"))
+            (node.kind() == SyntaxKind::KT_OBJECT_DECL
+                && super::kotlin::modifiers::has_modifier(node, "companion"))
+            .then(|| SmolStr::new_static("Companion"))
         })
 }
 

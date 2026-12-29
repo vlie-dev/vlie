@@ -1,0 +1,30 @@
+## Source
+//! tests: K18001 nullable-and-generic-returns
+//! tests: K18003 nullable-and-generic-returns
+typealias MaybeUnit = Unit?
+typealias MaybeInt = Int?
+@Target(AnnotationTarget.TYPE) annotation class Mark
+
+class C {
+    operator fun plusAssign(n: Int): Unit? = null //~ K18001
+    operator fun minusAssign(n: List<Unit>): List<Unit> = n //~ K18001
+    operator fun timesAssign(n: Int): MaybeUnit = null //~ K18001
+    operator fun divAssign(n: Int): (Unit?) = null //~ K18001
+    operator fun remAssign(n: Int): (Unit) {}
+    operator fun remAssign(n: Boolean): (@Mark Unit)? = null //~ K18001
+    operator fun compareTo(n: Int): Int? = null //~ K18003
+    operator fun compareTo(n: List<Int>): List<Int> = n //~ K18003
+    operator fun compareTo(n: String): MaybeInt = null //~ K18003
+    operator fun compareTo(n: Boolean): (Int) = 0
+}
+
+## Diagnostics
+  (count: 8)
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'plusAssign' must return 'Unit', not 'Unit?'. Change the declared return type to 'Unit'.  8:38..8:43    "Unit?"
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'minusAssign' must return 'Unit', not 'List<Unit>'. Change the declared return type to 'Unit'.  9:46..9:56    "List<Unit>"
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'timesAssign' must return 'Unit', not 'MaybeUnit'. Change the declared return type to 'Unit'.  10:39..10:48  "MaybeUnit"
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'divAssign' must return 'Unit', not '(Unit?)'. Change the declared return type to 'Unit'.  11:37..11:44  "(Unit?)"
+K18001    KAssignmentOperatorReturnsUnit       Assignment operator 'remAssign' must return 'Unit', not '(@Mark Unit)?'. Change the declared return type to 'Unit'.  13:41..13:54  "(@Mark Unit)?"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'Int?'. Change the declared return type to 'Int'.  14:37..14:41  "Int?"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'List<Int>'. Change the declared return type to 'Int'.  15:43..15:52  "List<Int>"
+K18003    KCompareToOperatorReturnsInt         Operator 'compareTo' must return 'Int', not 'MaybeInt'. Change the declared return type to 'Int'.  16:40..16:48  "MaybeInt"

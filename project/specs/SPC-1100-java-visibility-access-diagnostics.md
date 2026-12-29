@@ -2,7 +2,7 @@
 id: SPC-1100
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-2326,
@@ -198,7 +198,7 @@ overridden member's visibility:
 - Java's JVM projection applies this inherited visibility (preventing
   false `J13005` diagnostics on `protected` Java overrides), and so does
   Kotlin's exposed-visibility check through
-  `vlie_def::overridden_visibility`, which keeps `internal`
+  `vlie_def::OverrideVisibilityIndex`, which keeps `internal`
   (`SPC-1550`). The item tree reads unmarked overrides as `public`.
 
 ### J04001 InaccessibleMember

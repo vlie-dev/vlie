@@ -2,7 +2,7 @@
 id: SPC-1550
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 ---
 
@@ -77,19 +77,22 @@ Every code in this theme has `Error` severity and is non-configurable.
   `KT_PROPERTY_DECL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`,
   `KT_TYPEALIAS_DECL` and secondary constructor: return, parameter,
   property, receiver, supertype, type-parameter bound and `typealias`
-  expansion, with the type arguments inside each. It resolves each named
-  head with `cx.resolve_type_ref_at` and reports when some code that can
-  use the declaration can't use the type. Both sides combine the
-  visibility of the declaration with those of the declarations around
-  it, so `Container.Nested` of a private `Container` is private. A
-  private type is exposed by any declaration that isn't private, an
-  internal type by one that isn't internal, and a type `protected` in
-  class `C` by one that is not `protected` in `C` or in a subclass of
-  `C`. A private declaration exposes nothing. (`REQ-5751`)
+  expansion, with the type arguments inside each. An iterative type walk
+  includes annotated type heads, qualified type arguments, and function
+  type components, excluding annotation and default-value expressions.
+  It resolves each named head with `cx.resolve_type_ref_at` and reports
+  when some code that can use the declaration can't use the type. Both
+  sides combine the visibility of the declaration with those of the
+  declarations around it, so `Container.Nested` of a private `Container`
+  is private. A private type is exposed by any declaration that isn't
+  private, an internal type by one that isn't internal, and a type
+  `protected` in class `C` by one that is not `protected` in `C` or in a
+  subclass of `C`. A private declaration exposes nothing. (`REQ-5751`)
 - **Overrides**: an override that writes no visibility has the
   visibility of the member it overrides, found by name and signature as
-  `SPC-1100` describes (`vlie_def::overridden_visibility`), with
-  `internal` kept.
+  `SPC-1100` describes (`vlie_def::OverrideVisibilityIndex`), with
+  `internal` kept. One visitor-local index maps declaration syntax to
+  its source member location for the entire file.
 - **Constructors**: a primary constructor's parameter is compared with
   the constructor's visibility, which is private for an enum or a sealed
   class. A `val` or `var` parameter that passes there is also compared
@@ -113,7 +116,8 @@ Every code in this theme has `Error` severity and is non-configurable.
   | Supertype of the same kind                  | `ExposedSupertypeKind.kt`                                                        |
   | Protected types and containers              | `ExposedProtectedType.kt`, `ProtectedExposureIsClean.kt`                         |
   | Namesake of an outer class among containers | `ExposureInNamesakeNestIsClean.kt`                                               |
-  | Visibility inherited by overloads           | `ProtectedOverloadExposureIsClean.kt`                                            |
+  | Visibility inherited by overloads           | `ProtectedOverloadExposureIsClean.kt`, `OverrideVisibilityIndexIsClean.kt`       |
+  | Annotated declaration types                 | `AnnotatedTypeVisibilityInLocalClass.kt`                                         |
   | Constructor parameters                      | `ExposedByConstructor.kt`                                                        |
   | Local declarations                          | `LocalDeclarationsExposeNothingIsClean.kt`                                       |
 
@@ -213,11 +217,14 @@ Every code in this theme has `Error` severity and is non-configurable.
   checks the types a declaration writes, and an `internal` typealias of
   a module this one can't read is hidden as a class is. A private
   top-level type is visible in its own file, in every compilation that
-  reads the file.
+  reads the file. Inaccessible annotated types use the final identifier
+  of the written qualified head, even inside local classes.
+  `AnnotatedTypeVisibilityInLocalClass.kt` exercises these cases.
 - **Message**:
   `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring file."`
 - **Emission**: Type inference (`vlie-infer`, surfaced via
-  `type_diagnostics`).
+  `type_diagnostics`) and semantic analysis (`vlie-analysis`) for
+  written type references.
 - **Compiler ref**: `kotlinc` `INVISIBLE_REFERENCE` (type position).
 
 ## Source suppression

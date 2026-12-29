@@ -513,6 +513,7 @@ fn innermost_class_scope_name<'db>(
     name: &str,
 ) -> Option<ClassScopeName<'db>> {
     let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
+    let mut captures_type_params = true;
     for depth in (1..=enclosing_class_path.len()).rev() {
         let class = class_on_path(db, file_import_map, &enclosing_class_path[..depth]);
         let found = |denotes| {
@@ -526,12 +527,21 @@ fn innermost_class_scope_name<'db>(
             return found(ClassScopeDenotes::Members(SmallVec::from_elem(declared, 1)));
         }
         let decl = vlie_def::type_decl_in(db, view, class);
-        if let Some(tp) = decl
-            .type_params(db)
-            .iter()
-            .find(|tp| tp.name.as_str() == name)
+        if captures_type_params
+            && let Some(tp) = decl
+                .type_params(db)
+                .iter()
+                .find(|tp| tp.name.as_str() == name)
         {
             return found(ClassScopeDenotes::TypeVar(tp.clone()));
+        }
+        // The enclosing classifiers' member types remain in scope, but a
+        // non-inner Kotlin member does not bind their type parameters.
+        if file_import_map.language.is_kotlin()
+            && decl.kind(db) != vlie_def::DeclKind::Error
+            && !decl.is_inner_class(db)
+        {
+            captures_type_params = false;
         }
         let inherited = crate::inherited_nested_types_in(db, view, class, name);
         if !inherited.is_empty() {

@@ -16,7 +16,7 @@ states:
 | Theme             | `16` (`delegation`, compiler rule)                                                                                                        |
 | Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                             |
 | Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                         |
-| Gold fixtures     | 83                                                                                                                                        |
+| Gold fixtures     | 84                                                                                                                                        |
 | Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs` via `walk/delegate.rs`) |
 
 ## Scope
@@ -42,7 +42,10 @@ contract. It defines seventeen implemented error codes (`K16001` through
   `KotlinDelegateAnnotationTargetCheck` in
   `crates/vlie-analysis/src/semantic/kotlin/delegation.rs`), CST and
   modifier checks of class-level, top-level, and local delegated
-  properties. `K16004` and `K16012` resolve the annotation written.
+  properties. `K16004` and `K16012` resolve each annotation at its entry
+  in the syntax tree. `K16008` and `K16011` own the abstract and const
+  delegate conditions, while `K02015` and `K02013` cover non-delegated
+  properties (SPC-1530).
 - `K16006`, `K16014` and `K16015` (the local operator-contract faults)
   and `K16007`, `K16016` and `K16017` (the member ones) are by-products
   of the body walk in `vlie-infer`. A delegated property is a
@@ -131,8 +134,9 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### K16003 DelegatedPropertyInInterface
 
-- **Trigger**: A delegated property is declared in an interface
-  (`DELEGATED_PROPERTY_IN_INTERFACE`) (`REQ-6353`).
+- **Trigger**: An interface member declares a delegated property. A
+  local property, including one recovered in a `when` subject, is
+  outside this rule (`DELEGATED_PROPERTY_IN_INTERFACE`) (`REQ-6353`).
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored
   on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
@@ -157,7 +161,9 @@ lint category, and `Counterpart::Kotlinc` in
 
 - **Trigger**: An `expect` property has a delegate
   (`EXPECTED_DELEGATED_PROPERTY`), its own modifier or that of a
-  declaration around it making it `expect` (`REQ-6353`).
+  enclosing classifier making it `expect` (`REQ-6353`). The status
+  follows member declarations, stopping at expression or body
+  boundaries.
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored
   on the `KT_PROPERTY_DELEGATE` (`by ...`) node.
@@ -218,7 +224,8 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger**: a member or top-level property, a `val` or `var`
   parameter of a primary constructor included, with no `by` clause, has
   an annotation with the `delegate` use-site target that resolves. A
-  local property is not covered. (REQ-6354)
+  local property, including a `when` subject, is outside this rule.
+  (REQ-6354)
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/delegation.rs`); anchored
   on the annotation, or on each entry of a `@delegate:[A B]` group.
@@ -232,8 +239,8 @@ lint category, and `Counterpart::Kotlinc` in
 
 - **Trigger**: a `KT_DELEGATION_SPECIFIER` carrying a `by` clause in a
   class, interface or object that is `expect`, by its own modifier or
-  that of a declaration around it, decided purely from the CST with no
-  type resolution. (REQ-6355)
+  that of an enclosing classifier, inherited through member scopes only.
+  The rule reads the CST with no type resolution. (REQ-6355)
 - **Stage and range**: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/inheritance.rs`); anchored
   on the supertype node.
@@ -355,173 +362,176 @@ lint category, and `Counterpart::Kotlinc` in
 
 ### Conditions
 
-| Code     | Condition                 | Kind      | What the fixture shows                                   |
-| -------- | ------------------------- | --------- | -------------------------------------------------------- |
-| `K16001` | `open-class`              | fires     | An open class is delegated to.                           |
-| `K16001` | `final-class`             | fires     | A final class is delegated to.                           |
-| `K16001` | `value-class`             | fires     | A value class is delegated to.                           |
-| `K16001` | `object`                  | fires     | An object is delegated to, beside the singleton error.   |
-| `K16001` | `interface-delegate`      | near-miss | An interface is delegated to.                            |
-| `K16001` | `fun-interface`           | near-miss | A functional interface is delegated to.                  |
-| `K16001` | `superclass-without-by`   | near-miss | A class is extended without `by`.                        |
-| `K16001` | `unresolved-supertype`    | unknown   | The delegated type does not resolve.                     |
-| `K16001` | -                         | gate      | no language feature changes the result                   |
-| `K16001` | `jdk-class`               | binary    | A JDK class is delegated to.                             |
-| `K16001` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16002` | `interface-delegation`    | fires     | An interface delegates a supertype.                      |
-| `K16002` | `later-specifier`         | fires     | A later specifier of the list has `by`.                  |
-| `K16002` | `fun-interface`           | fires     | A functional interface delegates a supertype.            |
-| `K16002` | `expect-interface`        | fires     | An `expect interface` delegates, beside `K16005`.        |
-| `K16002` | `class-delegation`        | near-miss | A class delegates.                                       |
-| `K16002` | `plain-supertype`         | near-miss | An interface extends without `by`.                       |
-| `K16002` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16002` | -                         | gate      | no language feature changes the result                   |
-| `K16002` | -                         | binary    | the rule reads no declaration                            |
-| `K16002` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16003` | `interface-property`      | fires     | An interface declares a delegated property.              |
-| `K16003` | `class-property`          | near-miss | A class declares a delegated property.                   |
-| `K16003` | `companion-property`      | near-miss | A companion object of an interface declares one.         |
-| `K16003` | `local-property`          | near-miss | A function body in an interface declares one.            |
-| `K16003` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16003` | -                         | gate      | no language feature changes the result                   |
-| `K16003` | -                         | binary    | the rule reads no declaration                            |
-| `K16003` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16004` | `val-property`            | fires     | A `val` without `by`.                                    |
-| `K16004` | `var-property`            | fires     | A `var` without `by`.                                    |
-| `K16004` | `top-level`               | fires     | A top-level property without `by`.                       |
-| `K16004` | `constructor-property`    | fires     | A `val` parameter of a primary constructor.              |
-| `K16004` | `local-class-property`    | fires     | A constructor `val` of a local class.                    |
-| `K16004` | `annotation-group`        | fires     | Each annotation of a `@delegate:[A B]` group.            |
-| `K16004` | `delegated-property`      | near-miss | The property has a delegate.                             |
-| `K16004` | `local-property`          | near-miss | A local property, which this code does not cover.        |
-| `K16004` | `other-target`            | near-miss | Other use-site targets and none.                         |
-| `K16004` | `unresolved-annotation`   | unknown   | The annotation does not resolve.                         |
-| `K16004` | -                         | gate      | no language feature changes the result                   |
-| `K16004` | `stdlib-annotation`       | binary    | The annotation comes from the standard library JAR.      |
-| `K16004` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16005` | `expect-class`            | fires     | An `expect class` delegates.                             |
-| `K16005` | `expect-object`           | fires     | An `expect object` delegates.                            |
-| `K16005` | `nested-class`            | fires     | A class nested in an `expect class` delegates.           |
-| `K16005` | `later-specifier`         | fires     | A later specifier of the list has `by`.                  |
-| `K16005` | `expect-interface`        | fires     | An `expect interface` delegates, beside `K16002`.        |
-| `K16005` | `plain-supertype`         | near-miss | An `expect class` lists a supertype without `by`.        |
-| `K16005` | `non-expect-class`        | near-miss | A class that is not `expect` delegates.                  |
-| `K16005` | `modifier-named-argument` | near-miss | An annotation argument is named `expect`.                |
-| `K16005` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16005` | -                         | gate      | no language feature changes the result                   |
-| `K16005` | -                         | binary    | the rule reads no declaration                            |
-| `K16005` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16006` | `no-get-value`            | fires     | The delegate has no `getValue`.                          |
-| `K16006` | `no-set-value`            | fires     | A `var` delegate has no `setValue`.                      |
-| `K16006` | `top-level`               | fires     | A top-level property.                                    |
-| `K16006` | `library-extension`       | fires     | Only library extensions on other receivers exist.        |
-| `K16006` | `type-argument-mismatch`  | fires     | An extension whose type bound excludes the delegate.     |
-| `K16006` | `receiver-type-argument`  | fires     | The only extension takes another type argument.          |
-| `K16006` | `provided-delegate`       | fires     | `provideDelegate` returns a type with no `getValue`.     |
-| `K16006` | `member-get-value`        | near-miss | The delegate declares `getValue`.                        |
-| `K16006` | `read-write`              | near-miss | A `var` delegate declares both operators.                |
-| `K16006` | `extension-operator`      | near-miss | Extensions that take the delegate.                       |
-| `K16006` | `unknown-provided-type`   | near-miss | `provideDelegate` has a result of unknown type.          |
-| `K16006` | `provide-delegate`        | near-miss | `provideDelegate` supplies the operators.                |
-| `K16006` | `library-delegate`        | near-miss | Standard library delegates.                              |
-| `K16006` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.      |
-| `K16006` | -                         | gate      | no language feature changes the result                   |
-| `K16006` | `jdk-delegate`            | binary    | The delegate is a JDK class.                             |
-| `K16006` | `independent-delegates`   | recovery  | A local and a class property are each reported.          |
-| `K16007` | `no-get-value`            | fires     | The delegate has no `getValue`.                          |
-| `K16007` | `no-set-value`            | fires     | A `var` delegate has no `setValue`.                      |
-| `K16007` | `nested-class`            | fires     | Classes nested in a class and declared in a body.        |
-| `K16007` | `library-extension`       | fires     | Only library extensions on other receivers exist.        |
-| `K16007` | `provided-delegate`       | fires     | `provideDelegate` returns a type with no `getValue`.     |
-| `K16007` | `member-get-value`        | near-miss | The delegate declares `getValue`.                        |
-| `K16007` | `read-write`              | near-miss | A `var` delegate declares both operators.                |
-| `K16007` | `lambda-capture`          | near-miss | The delegate captures a constructor parameter.           |
-| `K16007` | `library-delegate`        | near-miss | Standard library delegates.                              |
-| `K16007` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.      |
-| `K16007` | -                         | gate      | no language feature changes the result                   |
-| `K16007` | `jdk-delegate`            | binary    | The delegate is a JDK class.                             |
-| `K16007` | `independent-delegates`   | recovery  | A local and a class property are each reported.          |
-| `K16008` | `abstract-property`       | fires     | An `abstract` property has a delegate.                   |
-| `K16008` | `concrete-property`       | near-miss | A concrete property of an abstract class has one.        |
-| `K16008` | `modifier-named-argument` | near-miss | An annotation argument is named `abstract`.              |
-| `K16008` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16008` | -                         | gate      | no language feature changes the result                   |
-| `K16008` | -                         | binary    | the rule reads no declaration                            |
-| `K16008` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16009` | `expect-property`         | fires     | A top-level `expect` property has a delegate.            |
-| `K16009` | `expect-class-member`     | fires     | A property of an `expect class` has one.                 |
-| `K16009` | `expect-object-member`    | fires     | A property of an `expect object` has one.                |
-| `K16009` | `nested-declaration`      | fires     | A property of a companion in an `expect class` has one.  |
-| `K16009` | `modifier-named-argument` | near-miss | An annotation argument is named `expect`.                |
-| `K16009` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16009` | -                         | gate      | no language feature changes the result                   |
-| `K16009` | -                         | binary    | the rule reads no declaration                            |
-| `K16009` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16010` | `getter-body`             | fires     | A delegated property has a getter body.                  |
-| `K16010` | `setter-body`             | fires     | A delegated property has a setter body.                  |
-| `K16010` | `no-accessor`             | near-miss | A delegated property has no accessor.                    |
-| `K16010` | `bodiless-setter`         | near-miss | A setter without a body only narrows visibility.         |
-| `K16010` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16010` | -                         | gate      | no language feature changes the result                   |
-| `K16010` | -                         | binary    | the rule reads no declaration                            |
-| `K16010` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16011` | `const-property`          | fires     | A `const` property has a delegate.                       |
-| `K16011` | `modifier-named-argument` | near-miss | An annotation argument is named `const`.                 |
-| `K16011` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16011` | -                         | gate      | no language feature changes the result                   |
-| `K16011` | -                         | binary    | the rule reads no declaration                            |
-| `K16011` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16012` | `delegate-target`         | fires     | `@delegate:Volatile` on a delegated property.            |
-| `K16012` | `import-alias`            | fires     | The annotation is written under an import alias.         |
-| `K16012` | `user-annotation`         | near-miss | An annotation of the same name declared in source.       |
-| `K16012` | `unresolved-annotation`   | unknown   | An annotation that does not resolve.                     |
-| `K16012` | -                         | gate      | no language feature changes the result                   |
-| `K16012` | `stdlib-annotation`       | binary    | The annotation comes from the standard library JAR.      |
-| `K16012` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16013` | `underscore-name`         | fires     | A local delegated property is named `_`.                 |
-| `K16013` | `script-property`         | fires     | A top-level delegated property of a script is named `_`. |
-| `K16013` | `member-underscore`       | near-miss | A class property is spelled `_`, which is its name.      |
-| `K16013` | `backticked-name`         | near-miss | A property is named with a backticked `_`.               |
-| `K16013` | `destructuring`           | near-miss | A delegated destructuring declaration has no name.       |
-| `K16013` | -                         | unknown   | the rule reads only the written declaration              |
-| `K16013` | -                         | gate      | no language feature changes the result                   |
-| `K16013` | -                         | binary    | the rule reads no declaration                            |
-| `K16013` | `analysis-continues`      | recovery  | a later error is reported after this one                 |
-| `K16014` | `wrong-arity`             | fires     | `getValue` takes the wrong number of arguments.          |
-| `K16014` | `set-value-arity`         | fires     | `setValue` takes the wrong number of arguments.          |
-| `K16014` | `extension-receivers`     | fires     | Several source extensions, none for the delegate.        |
-| `K16014` | `nullable-delegate`       | fires     | A nullable delegate of a non-null extension.             |
-| `K16014` | `matching-extension`      | near-miss | An extension takes the delegate.                         |
-| `K16014` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.      |
-| `K16014` | -                         | gate      | no language feature changes the result                   |
-| `K16014` | `nullable-delegate`       | binary    | The delegate type is the standard library `String?`.     |
-| `K16014` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.            |
-| `K16015` | `mismatched-result`       | fires     | `getValue` returns another type.                         |
-| `K16015` | `nullable-result`         | fires     | `getValue` returns a nullable type.                      |
-| `K16015` | `extension-result`        | fires     | An extension `getValue` returns another type.            |
-| `K16015` | `generic-delegate`        | near-miss | The result has type arguments left to infer.             |
-| `K16015` | `class-type-parameter`    | near-miss | The result is the delegate class type parameter.         |
-| `K16015` | `free-set-value-result`   | near-miss | The result of `setValue` is free.                        |
-| `K16015` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.      |
-| `K16015` | -                         | gate      | no language feature changes the result                   |
-| `K16015` | `stdlib-delegate`         | binary    | The delegate is a standard library `Int`.                |
-| `K16015` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.            |
-| `K16016` | `wrong-arity`             | fires     | `getValue` takes the wrong number of arguments.          |
-| `K16016` | `set-value-arity`         | fires     | `setValue` takes the wrong number of arguments.          |
-| `K16016` | `nullable-delegate`       | fires     | A nullable delegate of a non-null extension.             |
-| `K16016` | `extension-operator`      | near-miss | Extensions that take the delegate.                       |
-| `K16016` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.      |
-| `K16016` | -                         | gate      | no language feature changes the result                   |
-| `K16016` | `nullable-delegate`       | binary    | The delegate type is the standard library `String?`.     |
-| `K16016` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.            |
-| `K16017` | `mismatched-result`       | fires     | `getValue` returns another type.                         |
-| `K16017` | `subtype-result`          | near-miss | The result is a subtype of the property type.            |
-| `K16017` | `generic-delegate`        | near-miss | The result has type arguments left to infer.             |
-| `K16017` | `free-set-value-result`   | near-miss | The result of `setValue` is free.                        |
-| `K16017` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.      |
-| `K16017` | -                         | gate      | no language feature changes the result                   |
-| `K16017` | `stdlib-delegate`         | binary    | The delegate is a standard library `Int`.                |
-| `K16017` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.            |
+| Code     | Condition                 | Kind      | What the fixture shows                                                               |
+| -------- | ------------------------- | --------- | ------------------------------------------------------------------------------------ |
+| `K16001` | `open-class`              | fires     | An open class is delegated to.                                                       |
+| `K16001` | `final-class`             | fires     | A final class is delegated to.                                                       |
+| `K16001` | `value-class`             | fires     | A value class is delegated to.                                                       |
+| `K16001` | `object`                  | fires     | An object is delegated to, beside the singleton error.                               |
+| `K16001` | `interface-delegate`      | near-miss | An interface is delegated to.                                                        |
+| `K16001` | `fun-interface`           | near-miss | A functional interface is delegated to.                                              |
+| `K16001` | `superclass-without-by`   | near-miss | A class is extended without `by`.                                                    |
+| `K16001` | `unresolved-supertype`    | unknown   | The delegated type does not resolve.                                                 |
+| `K16001` | -                         | gate      | no language feature changes the result                                               |
+| `K16001` | `jdk-class`               | binary    | A JDK class is delegated to.                                                         |
+| `K16001` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16002` | `interface-delegation`    | fires     | An interface delegates a supertype.                                                  |
+| `K16002` | `later-specifier`         | fires     | A later specifier of the list has `by`.                                              |
+| `K16002` | `fun-interface`           | fires     | A functional interface delegates a supertype.                                        |
+| `K16002` | `expect-interface`        | fires     | An `expect interface` delegates, beside `K16005`.                                    |
+| `K16002` | `class-delegation`        | near-miss | A class delegates.                                                                   |
+| `K16002` | `plain-supertype`         | near-miss | An interface extends without `by`.                                                   |
+| `K16002` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16002` | -                         | gate      | no language feature changes the result                                               |
+| `K16002` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16002` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16003` | `interface-property`      | fires     | An interface declares a delegated property.                                          |
+| `K16003` | `class-property`          | near-miss | A class declares a delegated property.                                               |
+| `K16003` | `companion-property`      | near-miss | A companion object of an interface declares one.                                     |
+| `K16003` | `local-property`          | near-miss | A function body in an interface declares one.                                        |
+| `K16003` | `when-subject`            | near-miss | A recovered delegated property in a when subject is local.                           |
+| `K16003` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16003` | -                         | gate      | no language feature changes the result                                               |
+| `K16003` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16003` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16004` | `val-property`            | fires     | A `val` without `by`.                                                                |
+| `K16004` | `var-property`            | fires     | A `var` without `by`.                                                                |
+| `K16004` | `top-level`               | fires     | A top-level property without `by`.                                                   |
+| `K16004` | `constructor-property`    | fires     | A `val` parameter of a primary constructor.                                          |
+| `K16004` | `local-class-property`    | fires     | A constructor `val` of a local class.                                                |
+| `K16004` | `annotation-group`        | fires     | Each annotation of a `@delegate:[A B]` group.                                        |
+| `K16004` | `delegated-property`      | near-miss | The property has a delegate.                                                         |
+| `K16004` | `local-property`          | near-miss | A local property, which this code does not cover.                                    |
+| `K16004` | `when-subject`            | near-miss | An annotated when-subject property is local.                                         |
+| `K16004` | `other-target`            | near-miss | Other use-site targets and none.                                                     |
+| `K16004` | `unresolved-annotation`   | unknown   | The annotation does not resolve to a class, including shadowing by a type parameter. |
+| `K16004` | -                         | gate      | no language feature changes the result                                               |
+| `K16004` | `stdlib-annotation`       | binary    | The annotation comes from the standard library JAR.                                  |
+| `K16004` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16005` | `expect-class`            | fires     | An `expect class` delegates.                                                         |
+| `K16005` | `expect-object`           | fires     | An `expect object` delegates.                                                        |
+| `K16005` | `nested-class`            | fires     | A class nested in an `expect class` delegates.                                       |
+| `K16005` | `later-specifier`         | fires     | A later specifier of the list has `by`.                                              |
+| `K16005` | `expect-interface`        | fires     | An `expect interface` delegates, beside `K16002`.                                    |
+| `K16005` | `plain-supertype`         | near-miss | An `expect class` lists a supertype without `by`.                                    |
+| `K16005` | `non-expect-class`        | near-miss | A class that is not `expect` delegates.                                              |
+| `K16005` | `modifier-named-argument` | near-miss | An annotation argument is named `expect`.                                            |
+| `K16005` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16005` | -                         | gate      | no language feature changes the result                                               |
+| `K16005` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16005` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16006` | `no-get-value`            | fires     | The delegate has no `getValue`.                                                      |
+| `K16006` | `no-set-value`            | fires     | A `var` delegate has no `setValue`.                                                  |
+| `K16006` | `top-level`               | fires     | A top-level property.                                                                |
+| `K16006` | `library-extension`       | fires     | Only library extensions on other receivers exist.                                    |
+| `K16006` | `type-argument-mismatch`  | fires     | An extension whose type bound excludes the delegate.                                 |
+| `K16006` | `receiver-type-argument`  | fires     | The only extension takes another type argument.                                      |
+| `K16006` | `provided-delegate`       | fires     | `provideDelegate` returns a type with no `getValue`.                                 |
+| `K16006` | `member-get-value`        | near-miss | The delegate declares `getValue`.                                                    |
+| `K16006` | `read-write`              | near-miss | A `var` delegate declares both operators.                                            |
+| `K16006` | `extension-operator`      | near-miss | Extensions that take the delegate.                                                   |
+| `K16006` | `unknown-provided-type`   | near-miss | `provideDelegate` has a result of unknown type.                                      |
+| `K16006` | `provide-delegate`        | near-miss | `provideDelegate` supplies the operators.                                            |
+| `K16006` | `library-delegate`        | near-miss | Standard library delegates.                                                          |
+| `K16006` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.                                  |
+| `K16006` | -                         | gate      | no language feature changes the result                                               |
+| `K16006` | `jdk-delegate`            | binary    | The delegate is a JDK class.                                                         |
+| `K16006` | `independent-delegates`   | recovery  | A local and a class property are each reported.                                      |
+| `K16007` | `no-get-value`            | fires     | The delegate has no `getValue`.                                                      |
+| `K16007` | `no-set-value`            | fires     | A `var` delegate has no `setValue`.                                                  |
+| `K16007` | `nested-class`            | fires     | Classes nested in a class and declared in a body.                                    |
+| `K16007` | `library-extension`       | fires     | Only library extensions on other receivers exist.                                    |
+| `K16007` | `provided-delegate`       | fires     | `provideDelegate` returns a type with no `getValue`.                                 |
+| `K16007` | `member-get-value`        | near-miss | The delegate declares `getValue`.                                                    |
+| `K16007` | `read-write`              | near-miss | A `var` delegate declares both operators.                                            |
+| `K16007` | `lambda-capture`          | near-miss | The delegate captures a constructor parameter.                                       |
+| `K16007` | `library-delegate`        | near-miss | Standard library delegates.                                                          |
+| `K16007` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.                                  |
+| `K16007` | -                         | gate      | no language feature changes the result                                               |
+| `K16007` | `jdk-delegate`            | binary    | The delegate is a JDK class.                                                         |
+| `K16007` | `independent-delegates`   | recovery  | A local and a class property are each reported.                                      |
+| `K16008` | `abstract-property`       | fires     | An `abstract` property has a delegate.                                               |
+| `K16008` | `concrete-property`       | near-miss | A concrete property of an abstract class has one.                                    |
+| `K16008` | `modifier-named-argument` | near-miss | An annotation argument is named `abstract`.                                          |
+| `K16008` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16008` | -                         | gate      | no language feature changes the result                                               |
+| `K16008` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16008` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16009` | `expect-property`         | fires     | A top-level `expect` property has a delegate.                                        |
+| `K16009` | `expect-class-member`     | fires     | A property of an `expect class` has one.                                             |
+| `K16009` | `expect-object-member`    | fires     | A property of an `expect object` has one.                                            |
+| `K16009` | `nested-declaration`      | fires     | A property of a companion in an `expect class` has one.                              |
+| `K16009` | `executable-body`         | near-miss | A recovered implementation body declares a local delegate.                           |
+| `K16009` | `modifier-named-argument` | near-miss | An annotation argument is named `expect`.                                            |
+| `K16009` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16009` | -                         | gate      | no language feature changes the result                                               |
+| `K16009` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16009` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16010` | `getter-body`             | fires     | A delegated property has a getter body.                                              |
+| `K16010` | `setter-body`             | fires     | A delegated property has a setter body.                                              |
+| `K16010` | `no-accessor`             | near-miss | A delegated property has no accessor.                                                |
+| `K16010` | `bodiless-setter`         | near-miss | A setter without a body only narrows visibility.                                     |
+| `K16010` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16010` | -                         | gate      | no language feature changes the result                                               |
+| `K16010` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16010` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16011` | `const-property`          | fires     | A `const` property has a delegate.                                                   |
+| `K16011` | `modifier-named-argument` | near-miss | An annotation argument is named `const`.                                             |
+| `K16011` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16011` | -                         | gate      | no language feature changes the result                                               |
+| `K16011` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16011` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16012` | `delegate-target`         | fires     | `@delegate:Volatile` on a delegated property.                                        |
+| `K16012` | `import-alias`            | fires     | The annotation is written under an import alias.                                     |
+| `K16012` | `user-annotation`         | near-miss | An annotation of the same name declared in source.                                   |
+| `K16012` | `unresolved-annotation`   | unknown   | An annotation that does not resolve.                                                 |
+| `K16012` | -                         | gate      | no language feature changes the result                                               |
+| `K16012` | `stdlib-annotation`       | binary    | The annotation comes from the standard library JAR.                                  |
+| `K16012` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16013` | `underscore-name`         | fires     | A local delegated property is named `_`.                                             |
+| `K16013` | `script-property`         | fires     | A top-level delegated property of a script is named `_`.                             |
+| `K16013` | `member-underscore`       | near-miss | A class property is spelled `_`, which is its name.                                  |
+| `K16013` | `backticked-name`         | near-miss | A property is named with a backticked `_`.                                           |
+| `K16013` | `destructuring`           | near-miss | A delegated destructuring declaration has no name.                                   |
+| `K16013` | -                         | unknown   | the rule reads only the written declaration                                          |
+| `K16013` | -                         | gate      | no language feature changes the result                                               |
+| `K16013` | -                         | binary    | the rule reads no declaration                                                        |
+| `K16013` | `analysis-continues`      | recovery  | a later error is reported after this one                                             |
+| `K16014` | `wrong-arity`             | fires     | `getValue` takes the wrong number of arguments.                                      |
+| `K16014` | `set-value-arity`         | fires     | `setValue` takes the wrong number of arguments.                                      |
+| `K16014` | `extension-receivers`     | fires     | Several source extensions, none for the delegate.                                    |
+| `K16014` | `nullable-delegate`       | fires     | A nullable delegate of a non-null extension.                                         |
+| `K16014` | `matching-extension`      | near-miss | An extension takes the delegate.                                                     |
+| `K16014` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.                                  |
+| `K16014` | -                         | gate      | no language feature changes the result                                               |
+| `K16014` | `nullable-delegate`       | binary    | The delegate type is the standard library `String?`.                                 |
+| `K16014` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.                                        |
+| `K16015` | `mismatched-result`       | fires     | `getValue` returns another type.                                                     |
+| `K16015` | `nullable-result`         | fires     | `getValue` returns a nullable type.                                                  |
+| `K16015` | `extension-result`        | fires     | An extension `getValue` returns another type.                                        |
+| `K16015` | `generic-delegate`        | near-miss | The result has type arguments left to infer.                                         |
+| `K16015` | `class-type-parameter`    | near-miss | The result is the delegate class type parameter.                                     |
+| `K16015` | `free-set-value-result`   | near-miss | The result of `setValue` is free.                                                    |
+| `K16015` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.                                  |
+| `K16015` | -                         | gate      | no language feature changes the result                                               |
+| `K16015` | `stdlib-delegate`         | binary    | The delegate is a standard library `Int`.                                            |
+| `K16015` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.                                        |
+| `K16016` | `wrong-arity`             | fires     | `getValue` takes the wrong number of arguments.                                      |
+| `K16016` | `set-value-arity`         | fires     | `setValue` takes the wrong number of arguments.                                      |
+| `K16016` | `nullable-delegate`       | fires     | A nullable delegate of a non-null extension.                                         |
+| `K16016` | `extension-operator`      | near-miss | Extensions that take the delegate.                                                   |
+| `K16016` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.                                  |
+| `K16016` | -                         | gate      | no language feature changes the result                                               |
+| `K16016` | `nullable-delegate`       | binary    | The delegate type is the standard library `String?`.                                 |
+| `K16016` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.                                        |
+| `K16017` | `mismatched-result`       | fires     | `getValue` returns another type.                                                     |
+| `K16017` | `subtype-result`          | near-miss | The result is a subtype of the property type.                                        |
+| `K16017` | `generic-delegate`        | near-miss | The result has type arguments left to infer.                                         |
+| `K16017` | `free-set-value-result`   | near-miss | The result of `setValue` is free.                                                    |
+| `K16017` | `unresolved-types`        | unknown   | The delegate or the property type does not resolve.                                  |
+| `K16017` | -                         | gate      | no language feature changes the result                                               |
+| `K16017` | `stdlib-delegate`         | binary    | The delegate is a standard library `Int`.                                            |
+| `K16017` | `analysis-continues`      | recovery  | Each of several faulty delegates is reported.                                        |
 
 ## Failure paths
 

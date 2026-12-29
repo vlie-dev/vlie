@@ -13,7 +13,8 @@ revised: 2026-12-19
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
+  [tests/diagnostics/kotlin/06-resolution/AnnotatedUnresolvedType.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt,
   tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,
@@ -199,6 +200,9 @@ OverloadResolutionAmbiguity.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/PackageInExpressionPosition.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageSpellingOfComputedReceiverIsClean.kt]
 
 When a Kotlin dotted path in value position names a package as a whole
 and no type, the semantic analysis MUST report K06010

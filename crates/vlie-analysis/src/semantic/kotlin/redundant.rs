@@ -10,9 +10,9 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{ExpandedType, Name, expand_kotlin_type};
 use vlie_parser::SyntaxNode;
 
-use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path};
-
-use super::generics::type_param_names_in_scope;
+use crate::semantic::{
+    SemanticCheck, SemanticContext, SemanticVisitor, enclosing_class_path, kotlin_type_parameter_at,
+};
 
 /// K29005 — a named function whose written return type is `kotlin.Unit`, once
 /// typealiases are expanded, and whose body is not an expression.
@@ -91,12 +91,7 @@ impl SemanticVisitor for RedundantReturnUnitVisitor {
             .collect();
         let type_ref = vlie_def::kotlin_type_ref(&ret);
         // A type parameter in lexical scope shadows aliases and classifiers.
-        if let vlie_def::TypeRef::Named {
-            qualifier, name, ..
-        } = &type_ref
-            && qualifier.is_empty()
-            && type_param_names_in_scope(&ret).iter().any(|param| param == name.as_str())
-        {
+        if kotlin_type_parameter_at(&ret, &type_ref) {
             return;
         }
         if expand_kotlin_type(cx.db(), cx.file().file_id(cx.db()), &path, &type_ref)

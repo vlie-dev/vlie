@@ -260,7 +260,7 @@ impl SyntaxCheck for PropertyDeclCheck {
                 ));
             }
         }
-        if summary.has_const && !summary.has_initializer {
+        if summary.has_const && !summary.has_initializer && !summary.has_delegate {
             out.push(Diagnostic::new(
                 DiagnosticKind::KConstWithoutInitializer,
                 node.text_range(),
@@ -272,11 +272,10 @@ impl SyntaxCheck for PropertyDeclCheck {
                 node.text_range(),
             ));
         }
+        // A delegated declaration has its own diagnostic (K16008).
         if summary.has_abstract
-            && (summary.has_initializer
-                || summary.has_delegate
-                || summary.has_getter_body
-                || summary.has_setter_body)
+            && !summary.has_delegate
+            && (summary.has_initializer || summary.has_getter_body || summary.has_setter_body)
         {
             out.push(Diagnostic::new(
                 DiagnosticKind::KAbstractPropertyWithInitializer,

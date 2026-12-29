@@ -17,3 +17,7 @@ fun <Unit> outer(value: Unit): Unit {
     }
     return value
 }
+
+fun <Unit> dnnUnit(x: Unit & Any): Unit & Any {
+    return x
+}
