@@ -1,5 +1,5 @@
 ## Source
-//! at: K01061@13:1 K04003@16:11 K01022@17:1 K04002@20:11 K01061@21:1 K04002@24:19 K04003@25:11
+//! at: K01061@12:11 K04003@16:11 K01022@17:1 K04002@20:11 K01061@20:18 K04002@24:19 K04003@25:11
 //! verdict: kotlinc 2.4.20 reject h=7e8f5c722ec2876a SYNTAX@12:11 INVISIBLE_SETTER@16:11 SYNTAX@16:18 INVISIBLE_REFERENCE@20:11 SYNTAX@20:18 INVISIBLE_REFERENCE@24:19 INVISIBLE_SETTER@25:11
 // The member a syntax error leaves out is reported once. A private member
 // written in full is reported wherever the syntax error stands.
@@ -28,10 +28,10 @@ fun unrelated(vault: Vault) {
 
 ## Diagnostics
   (count: 7)
-K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  13:1..13:2    "}"
+K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  12:11..12:11  ""
 K04003    KInvisibleSetter                     Cannot assign to 'level': its setter is private in 'Vault'. Widen the setter visibility, or assign where the setter is visible.  16:11..16:16  "level"
 K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  17:1..17:2    "}"
 K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'Vault'. Widen its visibility, or move the access into scope.  20:11..20:17  "secret"
-K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  21:1..21:2    "}"
+K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  20:18..20:18  ""
 K04002    KInvisibleReference                  Cannot access 'secret': it is private in 'Vault'. Widen its visibility, or move the access into scope.  24:19..24:25  "secret"
 K04003    KInvisibleSetter                     Cannot assign to 'level': its setter is private in 'Vault'. Widen the setter visibility, or assign where the setter is visible.  25:11..25:16  "level"

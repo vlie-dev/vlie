@@ -180,10 +180,7 @@ pub(crate) fn parse_value_arg_list(p: &mut Parser) {
             absent.complete(p, SyntaxKind::ERROR);
             argument.complete(p, SyntaxKind::KT_VALUE_ARG);
         }
-        if p.context_error_code.is_none() {
-            p.context_error_code = Some(DiagnosticKind::KUnexpectedInCallArguments);
-        }
-        p.kt_expect(SyntaxKind::R_PAREN);
+        p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
     });
     m.complete(p, SyntaxKind::KT_VALUE_ARG_LIST);
     p.context_error_code = saved_ctx;

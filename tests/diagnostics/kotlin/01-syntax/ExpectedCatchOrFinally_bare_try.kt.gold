@@ -1,0 +1,14 @@
+## Source
+//! tests: K01063 declaration-after-fault
+fun f() {
+    try { }
+//~^ K01063 bare-try
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01063    KExpectedCatchOrFinally              A 'try' must have at least one 'catch' clause or a 'finally' clause. Add 'catch (e: Exception) { }' or 'finally { }'.  3:12..3:12    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"

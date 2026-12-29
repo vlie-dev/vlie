@@ -177,7 +177,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                     // Non-identifier RHS: parenthesized expr, string literal, etc.
                     parse_primary(p);
                 } else {
-                    p.error_diagnostic(DiagnosticKind::KExpectedIdentAfterDot);
+                    p.missing_token_diagnostic(DiagnosticKind::KExpectedIdentAfterDot);
                 }
                 lhs = m.complete(p, SyntaxKind::KT_DOT_EXPR);
                 // Type arguments after navigation: `foo.Bar<T>` or `foo.Bar<T>(args)`.
@@ -220,7 +220,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                     // `x?.(f)()` calls the function value `f` with receiver `x`.
                     parse_primary(p);
                 } else {
-                    p.error_diagnostic(DiagnosticKind::KExpectedIdentAfterSafeDot);
+                    p.missing_token_diagnostic(DiagnosticKind::KExpectedIdentAfterSafeDot);
                 }
                 lhs = m.complete(p, SyntaxKind::KT_SAFE_ACCESS_EXPR);
                 // Same 2-level KT_CALL_EXPR structure as DOT for safe navigation with type args.
@@ -352,10 +352,7 @@ pub(crate) fn parse_postfix_suffixes(p: &mut Parser, mut lhs: CompletedMarker) -
                             skip_to_index_recovery(p);
                         }
                     }
-                    if p.context_error_code.is_none() {
-                        p.context_error_code = Some(DiagnosticKind::KUnexpectedInIndexArguments);
-                    }
-                    p.kt_expect(SyntaxKind::R_BRACKET);
+                    p.kt_expect_in(SyntaxKind::R_BRACKET, DiagnosticKind::KExpectedRBracket);
                 });
                 p.context_error_code = saved_ctx;
                 lhs = m.complete(p, SyntaxKind::KT_INDEX_EXPR);

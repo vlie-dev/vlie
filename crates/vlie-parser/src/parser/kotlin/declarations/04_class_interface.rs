@@ -166,7 +166,7 @@ pub(crate) fn parse_primary_constructor(p: &mut Parser) {
                     em.complete(p, SyntaxKind::ERROR);
                 }
             }
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
         });
         list_m.complete(p, SyntaxKind::KT_CLASS_PARAM_LIST);
     } else if has_ctor {
@@ -193,7 +193,7 @@ pub(crate) fn parse_class_param(p: &mut Parser) {
     kt_parse_name(p);
     // Type
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_declared_type(p);
     }
     // Default value
     if p.eat(SyntaxKind::EQ) {

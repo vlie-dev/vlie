@@ -1,0 +1,14 @@
+## Source
+//! tests: K01017 declaration-after-fault
+class A {
+    constructor(a: Int) : {}
+//~^ K01017 missing
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01017    KExpectedConstructorDelegation       A secondary constructor must delegate with 'this(...)' or 'super(...)' after ':'. Add the delegation call.  3:26..3:26    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"

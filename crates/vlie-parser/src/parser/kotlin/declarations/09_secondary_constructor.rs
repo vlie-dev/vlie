@@ -20,7 +20,7 @@ pub(crate) fn parse_secondary_constructor(p: &mut Parser, m: crate::parser::mark
         if p.at(SyntaxKind::KT_THIS_KW) || p.at(SyntaxKind::KT_SUPER_KW) {
             p.bump();
         } else {
-            p.error_diagnostic(DiagnosticKind::KExpectedConstructorDelegation);
+            p.missing_token_diagnostic(DiagnosticKind::KExpectedConstructorDelegation);
         }
         if p.at(SyntaxKind::L_PAREN) {
             expressions::parse_value_arg_list_raw(p);

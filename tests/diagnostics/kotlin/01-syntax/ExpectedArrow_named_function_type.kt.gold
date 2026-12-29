@@ -1,0 +1,12 @@
+## Source
+//! tests: K01005 declaration-after-fault
+val f: (a: Int) = TODO()
+//~^ K01005 named-function-type
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01005    KExpectedArrow                       A lambda or function type requires '->' after its parameter list. Add '->' before the body.  2:16..2:16    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

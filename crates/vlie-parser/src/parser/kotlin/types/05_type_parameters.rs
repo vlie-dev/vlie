@@ -24,7 +24,7 @@ pub(crate) fn parse_type_param_list(p: &mut Parser) -> CompletedMarker {
             skip_to_type_list_recovery(p);
         }
     }
-    p.kt_expect(SyntaxKind::GT);
+    p.kt_expect_in(SyntaxKind::GT, DiagnosticKind::KExpectedGt);
     let cm = m.complete(p, SyntaxKind::KT_TYPE_PARAM_LIST);
     p.context_error_code = saved_ctx;
     cm

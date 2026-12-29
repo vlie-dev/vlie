@@ -1,0 +1,16 @@
+## Source
+//! tests: K01002 declaration-after-fault
+fun f(a: List<Int>) {
+    val [b, c = a
+//~^ K02025
+//~^^ K01002 destructuring
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 3)
+K02025    KInitializerRequiredForDestructuringDeclaration  Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.  3:5..3:18     "val [b, c = a"
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  3:18..3:18    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:28..8:30    """"

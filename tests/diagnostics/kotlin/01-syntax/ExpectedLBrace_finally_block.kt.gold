@@ -1,0 +1,14 @@
+## Source
+//! tests: K01006 declaration-after-fault
+fun f() {
+    try {} finally 1
+//~^ K01006 finally-block
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01006    KExpectedLBrace                      A block body must start with '{'. Add '{' to open the body.  3:19..3:19    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"

@@ -1,0 +1,12 @@
+## Source
+//! tests: K01014 declaration-after-fault
+typealias = Int
+//~^ K01014 missing
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01014    KExpectedTypeAliasName               A typealias must have a name. Provide a name after 'typealias'.  2:10..2:10    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

@@ -1,0 +1,12 @@
+## Source
+//! tests: K01016 declaration-after-fault
+import
+//~^ K01016 missing
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01016    KExpectedImportPath                  An 'import' must be followed by a qualified name, optionally ending with '*' or 'as alias'. Provide the import path.  2:7..2:7      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

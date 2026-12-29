@@ -1,0 +1,12 @@
+## Source
+//! tests: K01060 declaration-after-fault
+val f: Int () -> Unit = {}
+//~^ K01060 property-type
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01060    KExpectedDotBeforeFunType            A receiver function type needs a '.' between the receiver type and the parameter list: 'ReceiverType.(Params) -> ReturnType'. Add '.'.  2:11..2:11    ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

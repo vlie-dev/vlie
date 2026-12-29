@@ -11,8 +11,23 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) -> CompletedMarker {
     }
     let m = p.start();
     p.kt_expect(SyntaxKind::KT_FOR_KW);
-    p.kt_expect(SyntaxKind::L_PAREN);
+    // As in kotlinc, without the `(` there is no header to read.
+    if p.kt_expect_in(SyntaxKind::L_PAREN, DiagnosticKind::KExpectedLParen) {
+        parse_for_header(p);
+    }
 
+    // Body: block or single statement
+    let saved = p.context_error_code;
+    p.context_error_code = Some(DiagnosticKind::KUnexpectedInForBody);
+    parse_control_body(p);
+    p.context_error_code = saved;
+    let cm = m.complete(p, SyntaxKind::KT_FOR_STMT);
+    p.context_error_code = saved_ctx;
+    cm
+}
+
+/// Parse the rest of a `for` header: `variable in expr)`.
+fn parse_for_header(p: &mut Parser) {
     p.disable_newlines();
 
     // Check for destructuring: `(a, b) in ...`, `[a, b] in ...`, or annotated forms.
@@ -97,17 +112,5 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) -> CompletedMarker {
 
     p.enable_newlines();
 
-    if p.context_error_code.is_none() {
-        p.context_error_code = Some(DiagnosticKind::KUnexpectedInForHeader);
-    }
-    p.kt_expect(SyntaxKind::R_PAREN);
-
-    // Body: block or single statement
-    let saved = p.context_error_code;
-    p.context_error_code = Some(DiagnosticKind::KUnexpectedInForBody);
-    parse_control_body(p);
-    p.context_error_code = saved;
-    let cm = m.complete(p, SyntaxKind::KT_FOR_STMT);
-    p.context_error_code = saved_ctx;
-    cm
+    p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
 }

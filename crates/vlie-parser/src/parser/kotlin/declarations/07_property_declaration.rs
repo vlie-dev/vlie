@@ -35,7 +35,7 @@ pub(crate) fn parse_property_decl(
 
     // Optional type annotation
     if p.eat(SyntaxKind::COLON) {
-        types::expect_type(p);
+        types::expect_declared_type(p);
     }
 
     // Optional type constraint list
@@ -546,13 +546,13 @@ pub(crate) fn parse_getter_body(p: &mut Parser, m: crate::parser::marker::Marker
                 p.bump_any();
                 em.complete(p, SyntaxKind::ERROR);
             }
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
         });
         pl.complete(p, SyntaxKind::KT_PARAM_LIST);
     }
     // Optional return type
     if p.eat(SyntaxKind::COLON) {
-        types::parse_type(p);
+        types::expect_declared_type(p);
     }
     parse_contract_clause(p);
     // Body
@@ -610,7 +610,7 @@ pub(crate) fn parse_setter_body(p: &mut Parser, m: crate::parser::marker::Marker
             }
             // Allow trailing comma
             p.eat(SyntaxKind::COMMA);
-            p.kt_expect(SyntaxKind::R_PAREN);
+            p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
         });
         list_m.complete(p, SyntaxKind::KT_PARAM_LIST);
     }

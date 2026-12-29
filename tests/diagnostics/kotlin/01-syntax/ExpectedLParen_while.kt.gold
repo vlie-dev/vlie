@@ -1,0 +1,15 @@
+## Source
+fun f(c: Boolean) {
+    while c { }
+//~^ K01007 while
+//~^^ K06007
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 3)
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  2:10..2:10    ""
+K06007    KFunctionExpected                    Expression 'c' of type 'Boolean' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.  2:11..2:16    "c { }"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"

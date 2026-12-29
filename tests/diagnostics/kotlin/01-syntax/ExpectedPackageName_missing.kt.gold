@@ -1,0 +1,12 @@
+## Source
+//! tests: K01015 declaration-after-fault
+package
+//~^ K01015 missing
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01015    KExpectedPackageName                 The 'package' directive must be followed by a package name. Provide the dotted package name.  2:8..2:8      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:28..5:30    """"

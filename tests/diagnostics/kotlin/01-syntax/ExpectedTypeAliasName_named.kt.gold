@@ -1,0 +1,7 @@
+## Source
+//! expect: none
+//! tests: K01014 named
+typealias A = Int
+
+## Diagnostics
+  (count: 0)

@@ -27,7 +27,7 @@ pub(crate) fn parse_type_arg_list(p: &mut Parser) -> CompletedMarker {
             skip_to_type_arg_recovery(p);
         }
     }
-    p.kt_expect(SyntaxKind::GT);
+    p.kt_expect_in(SyntaxKind::GT, DiagnosticKind::KExpectedGt);
     let cm = m.complete(p, SyntaxKind::KT_TYPE_ARG_LIST);
     p.context_error_code = saved_ctx;
     cm
@@ -40,6 +40,8 @@ fn skip_to_type_arg_recovery(p: &mut Parser) {
             p.current(),
             SyntaxKind::GT
                 | SyntaxKind::COMMA
+                | SyntaxKind::EQ
+                | SyntaxKind::R_PAREN
                 | SyntaxKind::L_BRACE
                 | SyntaxKind::R_BRACE
                 | SyntaxKind::SEMICOLON

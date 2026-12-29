@@ -34,7 +34,7 @@ pub(crate) fn parse_try_expr(p: &mut Parser) -> CompletedMarker {
     }
 
     if !has_clause {
-        p.error_diagnostic(DiagnosticKind::KExpectedCatchOrFinally);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedCatchOrFinally);
     }
 
     m.complete(p, SyntaxKind::KT_TRY_EXPR)

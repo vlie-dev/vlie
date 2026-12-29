@@ -1,0 +1,14 @@
+## Source
+//! tests: K01061 declaration-after-fault
+fun f(a: String) {
+    a.
+//~^ K01061 member-access
+}
+
+fun after() { val x: Int = "" }
+//~^ K08001
+
+## Diagnostics
+  (count: 2)
+K01061    KExpectedIdentAfterDot               After '.', provide a member name (property, method, or nested class). Remove the invalid token.  3:7..3:7      ""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:28..7:30    """"
