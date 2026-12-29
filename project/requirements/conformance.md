@@ -661,6 +661,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/01-syntax/GetAfterLocalPropertyNestedClass.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ImportOfCommonAnnotationAcrossPlatformViewsIsClean.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ImportOfMissingCommonAnnotationIsFlagged.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldAccessSiblings.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldDoesNotHideKotlinProperty.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldHidesInheritedJavaField.kt,
@@ -2247,7 +2248,7 @@ although the build compiles it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
@@ -2269,7 +2270,13 @@ MUST name the producer compilation of the variant that source set
 compiles against: a shared source set the root source set that owns the
 metadata archive (`commonMain`, else the first source set by name that
 has no parent among the target's), a JVM source set the JVM compilation,
-and an Android source set the Android variant's compilation.
+and an Android source set the Android variant's compilation. Gradle
+custom outgoing archives that package one source set's class output MUST
+name that source set's compilation. Other custom outgoing archives MUST
+remain binary classpath entries. Android Kotlin compilations MUST read
+the compiler-selected artifact variant, preserve resolved artifacts and
+their coordinates when other entries fail, and read the compile
+configuration if the compiler libraries are empty.
 
 javac reads the first copy of a class the class path holds. guava's
 tests read `PublicSuffixPatterns` from the `guava` module, which the

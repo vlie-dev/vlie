@@ -798,13 +798,22 @@ target, source set or compilation and keeps the remaining model; a
 plugin version that can't be read is only logged. Non-archive target
 artifact tasks (such as Kotlin/Native binary tasks lacking
 `archiveFile`) are skipped without recording a target resolution
-failure. Reading a Kotlin compilation task's `libraries` property
-reports getter or provider failures per compilation and uses lenient
-per-part resolution (`vlieResolvableFiles`) so an unexecuted
-native-distribution or metadata task never discards already-resolved
+failure. Reading a Kotlin compilation task's `libraries` property uses
+lenient per-part resolution (`vlieResolvableFiles`) and reports getter
+or provider failures per compilation. The model invocation schedules the
+direct producers of task-backed library providers, including native
+distributions, metadata archives, and transformations. Preparation skips
+configuration and artifact-view build dependencies and compiler task
+prerequisites. A failed producer never discards already-resolved
 libraries or aborts extraction of `kmp_default_source_set`,
 `kmp_variants`, or generated source roots. Owned outputs become module
-edges, and intra-module outputs add local `depends_on` edges. For Kotlin
+edges, and intra-module outputs add local `depends_on` edges. A custom
+outgoing JAR that packages one source set's class output also names that
+compilation, regardless of its task or configuration name. The archive's
+declared class-output writers identify the source set before existing
+class files are inspected. Those files must agree with the single owner.
+Inherited outgoing artifacts participate in the lookup. An archive with
+multiple or unknown owners stays on the binary classpath. For Kotlin
 Multiplatform, each artifact belongs to one variant of its producer: the
 metadata target's single archive to its root source set (`commonMain`,
 else the first source set by name without a parent among the target's),
@@ -812,9 +821,14 @@ a JVM archive to the JVM compilation, and an Android variant's class
 archives to that variant's compilation. A consumer source set reads the
 first resolvable compile classpath configuration of its own compilation
 (`jvmCompileClasspath`, the Android variant's `debugCompileClasspath`),
-so it reaches the producer variant Gradle selected for it; a shared
-source set reads the first resolvable configuration among its compile
-classpath, `ResolvableDependenciesMetadata`, `DependenciesMetadata`, and
+so it reaches the producer variant Gradle selected for it. Android
+Kotlin compilations with compiler task libraries read those libraries,
+including the artifact variant the Android plugin selects. Resolution
+keeps available artifacts with their module coordinates and reports
+unresolved components. A readable empty library collection uses the
+compile configuration. A shared source set reads the first resolvable
+configuration among its compile classpath,
+`ResolvableDependenciesMetadata`, `DependenciesMetadata`, and
 `ImplementationDependenciesMetadata`. A common source set with source
 roots for which Gradle exposes neither a resolvable metadata
 configuration nor task libraries records a resolution failure and is
@@ -1268,9 +1282,23 @@ drop):
   the other collected generators run. The sync reports each warning
   once, whether or not the generation run succeeds, because Gradle's
   quiet mode hides its own logging.
-- **Model extraction (`vlieProjectModel`)**: Runs serially
-  (`--no-parallel`) on `rootProject` only, modeling every source-bearing
-  or bytecode-bearing subproject rather than subsetting at sync time so
+- **Model extraction (`vlieProjectModel`)**: The same invocation first
+  schedules `vliePrepareClasspath`, which walks Kotlin compilation
+  library collections to find direct producers of task-backed providers,
+  including output paths readable before their contents exist. It skips
+  configurations, artifact views, and compilation task prerequisites.
+  This includes Kotlin Multiplatform and Android Kotlin compilations. An
+  incompatible Kotlin plugin getter, including a linkage error, is
+  isolated at its target, compilation, source set, or library input
+  during preparation. Other elements still contribute producers, and
+  model extraction reports the unreadable elements. The model task is
+  ordered after preparation and `--continue` allows the independent
+  model task to extract available inputs after a producer failure. If
+  Gradle cannot plan the dependencies of a named producer, sync excludes
+  that task and retries preparation, recording the failure even when
+  extraction succeeds. Model extraction runs serially (`--no-parallel`)
+  on `rootProject` only, modeling every source-bearing or
+  bytecode-bearing subproject rather than subsetting at sync time so
   `vlie check` indexes the whole tree. Scalability comes from
   deduplicating every JAR and class directory once in `jar_pool` (keyed
   by absolute path via `internJar`, REQ-8701) and skipping external
@@ -1302,21 +1330,28 @@ drop):
   as `main`'s output for `test`, stay. The init script looks up the
   internal filter and subtraction wrapper types at runtime and unwraps
   those types when present, applying the filter or subtraction to the
-  resolved files. On releases that lack those types, the script compiles
-  and uses the generic file collection read. A part that still can't be
-  read is named as `unreadable classpath part <part>`, and the
-  compilation then records no `classpath`, so it takes the module's
-  resolved dependencies. An Android compilation whose classpath fails to
-  read falls back to the selected variant's `<variant>CompileClasspath`,
+  resolved files. A selected artifact view is read through Gradle's
+  resolution-backed collection and artifact visitor where available,
+  preserving the selection, component coordinates, and partial results.
+  On releases that lack those types, the script uses the generic file
+  collection read. A part that still can't be read is named as
+  `unreadable classpath part <part>`. Kotlin libraries retain the
+  resolved entries and mark the classpath incomplete. A Java compile
+  task whose ordered classpath cannot be read records no `classpath`, so
+  the compilation takes the module's resolved dependencies. An Android
+  Java compilation whose classpath fails to read falls back to the
+  selected variant's `<variant>CompileClasspath`,
   `<variant>UnitTestCompileClasspath` or
   `<variant>AndroidTestCompileClasspath` configuration, and reports the
   failure as `<source set> classpath` when that configuration is absent.
-  A module without source roots resolves and reports the compile
-  classpaths of its source sets with existing unanalyzed compiler
-  outputs or source-bearing compile tasks writing declared unanalyzed
-  outputs. Other source sets in that module are read only for module
-  edges. A Kotlin target, source set or compilation whose reading throws
-  is reported as
+  Android unit and instrumentation test compilations name `main` as a
+  friend. Kotlin compilation associations also grant friend access to
+  their associated source sets. A module without source roots resolves
+  and reports the compile classpaths of its source sets with existing
+  unanalyzed compiler outputs or source-bearing compile tasks writing
+  declared unanalyzed outputs. Other source sets in that module are read
+  only for module edges. A Kotlin target, source set or compilation
+  whose reading throws is reported as
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
   The init script collects each module's `unresolvedModuleDependencies`,
   the failures of the lenient artifact view, classpath and

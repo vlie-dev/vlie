@@ -637,7 +637,13 @@ backbone:
   declarations belong to that source set alone, as kotlinc compiles it
   once, so every compilation that refines it resolves one declaration
   (`REQ-2547`). Where a compilation sees an `expect` class and its
-  `actual`, the `actual` alone is a candidate.
+  `actual`, the `actual` alone is a candidate. Of the declaring views of
+  a physical source file a reader can see, a nearer view shadows a
+  farther one. Distance follows dependency, friend, and refinement edges
+  within its module and the nearest classpath edge to another module,
+  with module order breaking ties across modules. Distinct physical
+  source files retain their separate identities. Source callable and
+  typealias visibility uses the same rule through `compilation_sees`.
 - A source path file belongs to no compilation, and a compilation sees
   it only through a source path (`vlie-def`'s `source_path`, REQ-9509).
   On the compilation's own source path, its own or else its module's, it

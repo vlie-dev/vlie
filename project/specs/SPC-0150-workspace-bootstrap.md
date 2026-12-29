@@ -320,10 +320,14 @@ Salsa inputs from the resolved roots:
   unioning classpaths (which would hide target-specific errors). Views
   of a Kotlin Multiplatform source set share the identities of its
   declarations, while two compilations that share a root and refine no
-  common owner of it each declare its classes. `ClasspathInput` remains
-  a single ordered pool across compilations so each library class has
-  one `TypeId`. Revisit this per-file compilation view design if
-  single-compilation workspace benchmark overhead exceeds 5%.
+  common owner of it each declare its classes. A nearer visible
+  declaring view shadows a farther view of the same physical file,
+  including views reached through refinement, inherited classpaths, and
+  module edges. Distinct physical source files retain their declaration
+  identities. `ClasspathInput` remains a single ordered pool across
+  compilations so each library class has one `TypeId`. Revisit this
+  per-file compilation view design if single-compilation workspace
+  benchmark overhead exceeds 5%.
 - **Unknown-module semantics**: Module-comparing diagnostics treat an
   unknown or unassigned module as non-firing (REQ-1112):
   `K14036 SealedInheritorInDifferentModule` fires only when both sides

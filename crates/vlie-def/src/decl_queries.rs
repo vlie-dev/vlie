@@ -469,6 +469,42 @@ pub(crate) fn compilation_distance(
     compilation_id_distance(db, db.file_compilations()?, from, declaring)
 }
 
+/// The declarations of each physically shared file, indexed by declaring
+/// view. A refining view declares through its source set's original view.
+/// The index depends on file paths and compilation membership, not file text.
+#[salsa::tracked(returns(ref))]
+fn shared_source_compilations(
+    db: &dyn Db,
+    table: vlie_salsa::FileCompilations,
+) -> FxHashMap<FileId, Arc<[FileId]>> {
+    let mut by_path: FxHashMap<&str, SmallVec<[FileId; 1]>> = FxHashMap::default();
+    for &file in table.by_file(db).keys() {
+        let Some(source) = db.lookup_file(file) else {
+            continue;
+        };
+        let path = source.path(db);
+        if !path.is_empty() {
+            by_path.entry(path).or_default().push(file);
+        }
+    }
+    let mut shared = FxHashMap::default();
+    for views in by_path.values().filter(|views| views.len() > 1) {
+        let declarations: Vec<_> = views
+            .iter()
+            .copied()
+            .filter(|file| vlie_salsa::declaring_file(db, *file) == *file)
+            .collect();
+        if declarations.len() < 2 {
+            continue;
+        }
+        let files: Arc<[_]> = declarations.into();
+        for &file in files.iter() {
+            shared.insert(file, Arc::clone(&files));
+        }
+    }
+    shared
+}
+
 /// Compilation distance from `from` to `declaring`'s compilation (ADR-0437):
 /// `Some(0)` within the same compilation, `Some(depth)` along `depends_on`
 /// edges in BFS order within the same module, `Some(u32::MAX)` across modules
@@ -481,6 +517,31 @@ pub(crate) fn compilation_distance(
 /// the module that sees it and before another module's declaration, because
 /// nothing says which compilation it is in.
 fn compilation_id_distance(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    file: FileId,
+) -> Option<u32> {
+    let distance = unshadowed_compilation_distance(db, compilations, from, file)?;
+    if distance == 0 {
+        return Some(distance);
+    }
+    if let Some(views) = shared_source_compilations(db, compilations).get(&file) {
+        let rank = shared_view_rank(db, compilations, from, file, distance);
+        if views.iter().copied().any(|other| {
+            other != file
+                && unshadowed_compilation_distance(db, compilations, from, other).is_some_and(
+                    |distance| shared_view_rank(db, compilations, from, other, distance) < rank,
+                )
+        }) {
+            return None;
+        }
+    }
+    Some(distance)
+}
+
+/// The ordinary visibility distance, without comparing other views of a file.
+fn unshadowed_compilation_distance(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
     from: &vlie_salsa::CompilationId,
@@ -505,6 +566,37 @@ fn compilation_id_distance(
         sees_other_module(db, compilations, from, &declaring).then_some(u32::MAX)
     };
     compiled.or_else(|| crate::source_path::own_distance(db, from, file))
+}
+
+/// Compare views of the same physical file using the ordinary source/module
+/// precedence, then the nearest classpath edge and its declaring module's
+/// order. Unknown edges give no preference between external views.
+fn shared_view_rank(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    file: FileId,
+    distance: u32,
+) -> (u32, u32, u32) {
+    if distance != u32::MAX {
+        return (distance, 0, 0);
+    }
+    let Some(declaring) = compilations.compilation_of(db, file) else {
+        return (distance, u32::MAX, u32::MAX);
+    };
+    let edge_distance =
+        other_module_distance(db, compilations, from, &declaring).unwrap_or(u32::MAX);
+    let module_rank = db
+        .module_assignments()
+        .and_then(|assignments| {
+            module_visibility(db, assignments)
+                .ranks
+                .get(&from.module)?
+                .get(&declaring.module)
+                .copied()
+        })
+        .unwrap_or(u32::MAX);
+    (distance, edge_distance, module_rank)
 }
 
 /// The compilations of `from`'s own module that `from` reads, itself at
@@ -563,19 +655,59 @@ pub(crate) fn sees_other_module(
     from: &vlie_salsa::CompilationId,
     declaring: &vlie_salsa::CompilationId,
 ) -> bool {
+    visible_other_module_edges(db, compilations, from, declaring)
+        .is_none_or(|mut edges| edges.next().is_some())
+}
+
+/// Distance through the nearest visible classpath edge from the reader's
+/// module. Unknown module edges remain visible without a known distance.
+fn other_module_distance(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    declaring: &vlie_salsa::CompilationId,
+) -> Option<u32> {
+    let Some(edges) = visible_other_module_edges(db, compilations, from, declaring) else {
+        return Some(u32::MAX);
+    };
+    let table = compilations.compilations(db);
+    let refinement = compilations.refinement(db);
+    edges
+        .map(|(edge, depth)| {
+            let refinement_depth = if refinement.refines(edge, declaring) {
+                own_module_closure(table, edge)
+                    .into_iter()
+                    .find_map(|(id, depth)| (id == declaring).then_some(depth))
+                    .unwrap_or(1)
+            } else {
+                u32::from(edge != declaring)
+            };
+            depth.saturating_add(1).saturating_add(refinement_depth)
+        })
+        .min()
+}
+
+/// Visible classpath edges and the depth of the compilation reading them.
+/// Unknown module edges give no iterator: visibility is unrestricted.
+fn visible_other_module_edges<'db>(
+    db: &'db dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &'db vlie_salsa::CompilationId,
+    declaring: &'db vlie_salsa::CompilationId,
+) -> Option<impl Iterator<Item = (&'db vlie_salsa::CompilationId, u32)> + 'db> {
     let table = compilations.compilations(db);
     let stated = |module: &SmolStr| {
         db.module_assignments()
             .is_some_and(|assignments| assignments.dependencies(db).contains_key(module))
     };
     if !table.contains_key(from) || !stated(&from.module) || !stated(&declaring.module) {
-        return true;
+        return None;
     }
     let tests = compilations.tests(db);
     let refinement = compilations.refinement(db);
-    let reads = |reader: &vlie_salsa::CompilationId,
-                 platform: vlie_common::TargetPlatform,
-                 edge: &vlie_salsa::CompilationId| {
+    let reads = move |reader: &vlie_salsa::CompilationId,
+                      platform: vlie_common::TargetPlatform,
+                      edge: &vlie_salsa::CompilationId| {
         if edge == declaring || !table.contains_key(edge) || refinement.refines(edge, declaring) {
             return true;
         }
@@ -589,16 +721,22 @@ pub(crate) fn sees_other_module(
             && refinement.is_shared(declaring)
             && refinement.covers((reader, platform), declaring)
     };
-    own_module_closure(table, from)
-        .into_iter()
-        .filter_map(|(id, _)| Some((id, table.get(id)?)))
-        .any(|(id, compilation)| {
-            compilation
-                .depends_on
-                .iter()
-                .filter(|edge| edge.module == declaring.module)
-                .any(|edge| reads(id, compilation.target_platform, edge))
-        })
+    Some(
+        own_module_closure(table, from)
+            .into_iter()
+            .flat_map(move |(id, depth)| {
+                table.get(id).into_iter().flat_map(move |compilation| {
+                    compilation
+                        .depends_on
+                        .iter()
+                        .filter(move |edge| {
+                            edge.module == declaring.module
+                                && reads(id, compilation.target_platform, edge)
+                        })
+                        .map(move |edge| (edge, depth))
+                })
+            }),
+    )
 }
 
 /// Why javac can't read the class file of `tid` in the compilation of the
@@ -3179,6 +3317,212 @@ mod tests {
         assert!(compilation_sees(db.db(), test, extra));
         assert!(compilation_sees(db.db(), main, loose));
         assert!(!compilation_sees(db.db(), main, fixture));
+    }
+
+    #[test]
+    fn shared_source_view_shadows_its_dependency_copy() {
+        use std::collections::BTreeMap;
+
+        use salsa::Setter;
+        use vlie_common::Language;
+
+        for (language, extension) in [(Language::Java, "java"), (Language::Kotlin, "kt")] {
+            let mut db = TestDb::new();
+            let path = format!("generated/A.{extension}");
+            let (_, main) = db.add_file_at(&path, "package p; class A {}", language);
+            let (_, test) = db.add_file_at(&path, "package p; class A {}", language);
+            let (_, reader) = db.add_file_at(
+                &format!("test/Reader.{extension}"),
+                "package q; class Reader {}",
+                language,
+            );
+            let (_, unrelated) = db.add_file_at(
+                &format!("other/A.{extension}"),
+                "package p; class A { /* distinct source */ }",
+                language,
+            );
+            db.seal_workspace();
+            let id = |name: &str| vlie_salsa::CompilationId {
+                module: "app".into(),
+                name: name.into(),
+            };
+            let table = vlie_salsa::FileCompilations::new(
+                db.db(),
+                BTreeMap::from([
+                    (main, id("main")),
+                    (test, id("test")),
+                    (reader, id("integrationTest")),
+                    (unrelated, id("test")),
+                ]),
+                BTreeMap::from([
+                    (id("main"), vlie_salsa::Compilation::default()),
+                    (
+                        id("integrationTest"),
+                        vlie_salsa::Compilation {
+                            depends_on: vec![id("test")],
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id("test"),
+                        vlie_salsa::Compilation {
+                            depends_on: vec![id("main")],
+                            ..Default::default()
+                        },
+                    ),
+                ]),
+            );
+            db.db_mut().set_file_compilations(table);
+            let index = workspace_type_index(db.db());
+            let visible = visible_types(db.db(), reader, index.lookup("p", "A"));
+            assert_eq!(visible.len(), 2);
+            assert!(
+                visible
+                    .iter()
+                    .any(|ty| ty.origin(db.db()) == DeclOrigin::Source(test))
+            );
+            assert!(
+                visible
+                    .iter()
+                    .any(|ty| ty.origin(db.db()) == DeclOrigin::Source(unrelated))
+            );
+            assert!(!compilation_sees(db.db(), test, main));
+            assert!(!compilation_sees(db.db(), reader, main));
+            assert!(compilation_sees(db.db(), reader, test));
+            assert!(compilation_sees(db.db(), main, main));
+            assert!(!compilation_sees(db.db(), main, test));
+
+            drop(visible);
+            drop(index);
+            // Removing the reader's view exposes the dependency again. The
+            // memo must follow changes to the file-to-compilation input.
+            let mut membership = table.by_file(db.db()).clone();
+            membership.remove(&test);
+            table.set_by_file(db.db_mut()).to(membership);
+            assert!(compilation_sees(db.db(), reader, main));
+        }
+    }
+
+    #[test]
+    fn shared_kotlin_source_view_shadows_through_refinement() {
+        use std::collections::BTreeMap;
+        use vlie_common::Language;
+
+        let mut db = TestDb::new();
+        let (_, common_main) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, common_test) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, jvm_main) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, jvm_test) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        db.seal_workspace();
+        let id = |name: &str| vlie_salsa::CompilationId {
+            module: "app".into(),
+            name: name.into(),
+        };
+        let table = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (common_main, id("commonMain")),
+                (common_test, id("commonTest")),
+                (jvm_main, id("jvmMain")),
+                (jvm_test, id("jvmTest")),
+            ]),
+            BTreeMap::from([
+                (id("commonMain"), vlie_salsa::Compilation::default()),
+                (id("commonTest"), vlie_salsa::Compilation::default()),
+                (
+                    id("jvmMain"),
+                    vlie_salsa::Compilation {
+                        kmp_depends_on: vec![id("commonMain")],
+                        ..Default::default()
+                    },
+                ),
+                (
+                    id("jvmTest"),
+                    vlie_salsa::Compilation {
+                        kmp_depends_on: vec![id("commonTest")],
+                        depends_on: vec![id("jvmMain")],
+                        ..Default::default()
+                    },
+                ),
+            ]),
+        );
+        db.db_mut().set_file_compilations(table);
+        assert_eq!(vlie_salsa::declaring_file(db.db(), jvm_test), common_test);
+        assert_eq!(vlie_salsa::declaring_file(db.db(), jvm_main), common_main);
+        assert!(compilation_sees(db.db(), jvm_test, common_test));
+        assert!(!compilation_sees(db.db(), jvm_test, common_main));
+        assert!(compilation_sees(db.db(), jvm_main, common_main));
+        let index = workspace_type_index(db.db());
+        let visible = visible_types(db.db(), jvm_test, index.lookup("p", "A"));
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].origin(db.db()), DeclOrigin::Source(common_test));
+    }
+
+    #[test]
+    fn shared_source_view_shadows_across_modules() {
+        use std::collections::BTreeMap;
+        use vlie_common::Language;
+
+        let mut db = TestDb::new();
+        let (_, near) = db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, far) = db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, reader) = db.add_file_at("app/Reader.kt", "class Reader", Language::Kotlin);
+        db.seal_workspace();
+        let id = |module: &str, name: &str| vlie_salsa::CompilationId {
+            module: module.into(),
+            name: name.into(),
+        };
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            db.db(),
+            BTreeMap::from([
+                (near, "near".into()),
+                (far, "far".into()),
+                (reader, "app".into()),
+            ]),
+            BTreeMap::from([
+                ("near".into(), vec![]),
+                ("far".into(), vec![]),
+                ("app".into(), vec!["far".into(), "near".into()]),
+            ]),
+        );
+        db.db_mut().set_module_assignments(assignments);
+        let table = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (near, id("near", "main")),
+                (far, id("far", "main")),
+                (reader, id("app", "test")),
+            ]),
+            BTreeMap::from([
+                (id("near", "main"), vlie_salsa::Compilation::default()),
+                (id("far", "main"), vlie_salsa::Compilation::default()),
+                (
+                    id("app", "main"),
+                    vlie_salsa::Compilation {
+                        depends_on: vec![id("far", "main")],
+                        ..Default::default()
+                    },
+                ),
+                (
+                    id("app", "test"),
+                    vlie_salsa::Compilation {
+                        depends_on: vec![id("app", "main"), id("near", "main")],
+                        ..Default::default()
+                    },
+                ),
+            ]),
+        );
+        db.db_mut().set_file_compilations(table);
+        assert!(compilation_sees(db.db(), reader, near));
+        assert!(!compilation_sees(db.db(), reader, far));
+        let index = workspace_type_index(db.db());
+        let visible = visible_types(db.db(), reader, index.lookup("p", "A"));
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].origin(db.db()), DeclOrigin::Source(near));
     }
 
     /// ADR-0387: two build modules with no edge between them each declare

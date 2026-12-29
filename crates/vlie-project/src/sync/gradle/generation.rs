@@ -22,8 +22,8 @@ use tasks::collect_failed_generator_tasks;
 #[cfg(test)]
 use tasks::is_compile_task;
 
-/// The most tasks one generation run leaves out before it gives up.
-const MAX_EXCLUDED_TASKS: usize = 16;
+/// The most unplannable producer tasks a sync invocation leaves out.
+pub(super) const MAX_EXCLUDED_TASKS: usize = 16;
 
 /// Persistent record of source-generation failures or skipped native codegen
 /// plugins for one Gradle model extraction, stored beside `sync-output.json`
@@ -192,6 +192,7 @@ pub(super) fn run_generation(
     };
     let mut args: Vec<PathBuf> = model_args
         .iter()
+        .filter(|a| !matches!(a.to_str(), Some("vliePrepareClasspath" | "--continue")))
         .map(|a| {
             if a.as_os_str() == "vlieProjectModel" {
                 PathBuf::from("vlieGenerate")

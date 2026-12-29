@@ -634,9 +634,12 @@ Starlark macro edits when a compatible complete model is available.
 Gradle sync uses the project's wrapper when present and works with older
 releases such as Gradle 5.5 and 6.0 on a compatible JDK. It discovers
 installed JDKs in standard macOS, Linux, and Windows locations, SDKMAN
-and mise, and uses them for toolchains and JVM retry. Gradle sync also
-exposes compiled Scala, Groovy, and other JVM compiler outputs whose
-sources Vlie does not analyze to dependent Java and Kotlin compilations,
+and mise, and uses them for toolchains and JVM retry. Gradle sync
+prepares task-backed Kotlin classpath providers, preserves Android
+compiler-selected artifacts and test friends, and links custom
+source-set archives to their producing compilations. It also exposes
+compiled Scala, Groovy, and other JVM compiler outputs whose sources
+Vlie does not analyze to dependent Java and Kotlin compilations,
 including modules with no Java or Kotlin sources. Vlie then analyzes the
 model natively. Trust grants are per workspace and can be granted,
 listed, or revoked with `vlie trust`.

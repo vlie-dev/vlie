@@ -410,8 +410,10 @@ whichever worker ran the project.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs,
+- tests: [crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-workspace/src/bootstrap/model_tests.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs,
   crates/vlie-project/src/sync/maven/generated.rs,
   crates/vlie-project/src/sync/maven/processor_availability_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs]
@@ -421,7 +423,12 @@ generated-source roots its build declares, such as
 `target/generated-sources/annotations`. A Maven compilation whose
 declared generator output is unavailable after a skipped or interrupted
 source generation or annotation processor compilation phase MUST be
-marked incomplete independently of its resolved classpath.
+marked incomplete independently of its resolved classpath. When the
+build compiles a generated root in both main and test, each compilation
+MUST see its own source declaration once, including when test also reads
+main's output. A reader MUST see the nearest visible declaring view of
+the same physical source along its compilation and module edges,
+including Kotlin source-set refinement.
 
 ## REQ-7029
 

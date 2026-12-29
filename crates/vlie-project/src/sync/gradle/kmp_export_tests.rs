@@ -4,15 +4,10 @@
 //! Integration tests for exporting consumer-visible JVM API classpaths from
 //! Kotlin Multiplatform Gradle producers (`jvmMain` / `jvmApiElements`).
 
+use vlie_common::testing::lacks;
+
 use super::super::config::ClasspathItem;
 use super::*;
-
-fn lacks(requirement: &str, available: bool) -> bool {
-    if !available {
-        eprintln!("skipping: {requirement} is not available");
-    }
-    !available
-}
 
 /// A Kotlin Multiplatform producer with a JVM target exports its `jvmMain`
 /// compilation and consumer-visible `jvmApiElements` archives into
@@ -331,4 +326,324 @@ fn subproject_only_repositories_resolve_exported_api_classpath() {
             .any(|p| p.ends_with("ext-api-1.0.jar")),
         "exported_classpath must include external api jar: {exported_paths:?}"
     );
+}
+
+/// Libraries may contain a mapped task output that Gradle only exposes after
+/// the producing task has completed in the current task graph.
+#[test]
+fn kmp_task_backed_libraries_are_available_in_model_run() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(root.join("src/nativeMain/kotlin")).unwrap();
+    std::fs::write(root.join("src/nativeMain/kotlin/A.kt"), "class A").unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'native'\ninclude 'producer', 'jvm-producer'",
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("jvm-producer/src/main/java")).unwrap();
+    std::fs::write(root.join("jvm-producer/src/main/java/P.java"), "class P {}").unwrap();
+    std::fs::write(
+        root.join("jvm-producer/build.gradle"),
+        r#"
+        plugins { id 'java' }
+        configurations.create('jvmArtifacts') { canBeConsumed = true; canBeResolved = false }
+        def jar = tasks.register('jvmJar', Jar) {
+            archiveFileName = 'jvm.jar'
+            from sourceSets.main.output
+            doLast { throw new GradleException('sync must not package the sibling JVM jar') }
+        }
+        tasks.named('compileJava') {
+            doLast { throw new GradleException('sync must not compile the sibling JVM project') }
+        }
+        artifacts { jvmArtifacts jar }
+    "#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join("producer/src/commonMain/kotlin")).unwrap();
+    std::fs::write(root.join("producer/src/commonMain/kotlin/B.kt"), "class B").unwrap();
+    std::fs::write(
+        root.join("producer/build.gradle"),
+        r#"
+        def metadata = tasks.register('allMetadataJar', Jar) {
+            archiveFileName = 'metadata.jar'
+            destinationDirectory = layout.buildDirectory.dir('libs')
+            from file('src/commonMain/kotlin')
+        }
+        configurations.create('commonMainResolvableDependenciesMetadata')
+        def main = new Expando(name:'commonMain', dependsOn:[],
+            kotlin:new Expando(srcDirs:[file('src/commonMain/kotlin')]))
+        def comp = new Expando(name:'main', defaultSourceSet:main,
+            compileDependencyConfigurationName:'commonMainResolvableDependenciesMetadata',
+            output:new Expando(classesDirs:files()))
+        extensions.add('kotlin', new Expando(kotlinPluginVersion:'2.4.20',
+            targets:[new Expando(platformType:'common', compilations:[comp],
+                artifactsTaskName:'allMetadataJar')],
+            sourceSets:[main]))
+    "#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.gradle"),
+        r#"
+        evaluationDependsOn(':producer')
+        def metadata = project(':producer').tasks.named('allMetadataJar')
+        def distribution = tasks.register('prepareDistribution') {
+            def output = layout.buildDirectory.file('native.klib')
+            outputs.file(output)
+            doLast { output.get().asFile.text = 'fixture' }
+        }
+        def transformed = tasks.register('transformMetadata') {
+            def output = layout.buildDirectory.file('transformed.klib')
+            inputs.file(metadata.flatMap { it.archiveFile })
+            outputs.file(output)
+            doLast { output.get().asFile.text = 'transformed' }
+        }
+        configurations.create('nativeCompileClasspath')
+        dependencies {
+            nativeCompileClasspath project(path: ':jvm-producer', configuration: 'jvmArtifacts')
+        }
+        def unrelated = tasks.register('unrelatedPrerequisite') {
+            outputs.file(layout.buildDirectory.file('unrelated'))
+            doLast { throw new GradleException('sync must not run compiler prerequisites') }
+        }
+        def compile = tasks.register('compileKotlinNative') {
+            dependsOn unrelated
+            ext.libraries = files(distribution.map { it.outputs.files.singleFile },
+                metadata.map { it.archiveFile.get().asFile },
+                transformed.map { it.outputs.files.singleFile },
+                configurations.nativeCompileClasspath,
+                configurations.nativeCompileClasspath.elements,
+                configurations.nativeCompileClasspath.incoming.artifactView {}.files)
+            doLast { throw new GradleException('sync must not compile the consumer') }
+        }
+        def main = new Expando(name:'nativeMain', dependsOn:[],
+            kotlin:new Expando(srcDirs:[file('src/nativeMain/kotlin')]))
+        def comp = new Expando(name:'main', defaultSourceSet:main,
+            compileDependencyConfigurationName:'nativeCompileClasspath',
+            compileTaskProvider:compile, output:new Expando(classesDirs:files()))
+        extensions.add('kotlin', new Expando(kotlinPluginVersion:'2.4.20',
+            targets:[new Expando(platformType:'native', compilations:[comp])],
+            sourceSets:[main]))
+        "#,
+    )
+    .unwrap();
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    assert!(model.failed_builds.is_empty(), "{:?}", model.failed_builds);
+    let main = &model
+        .modules
+        .iter()
+        .find(|module| module.id == ":")
+        .unwrap()
+        .compilations[0];
+    assert!(!main.classpath_incomplete);
+    for name in ["native.klib", "transformed.klib"] {
+        assert!(
+            main.classpath.iter().any(|item| match item {
+                ClasspathItem::Archive { index } => model.jar_pool[*index].path.ends_with(name),
+                ClasspathItem::Compilation { .. } => false,
+            }),
+            "missing {name}: {:?}",
+            main.classpath
+        );
+    }
+    assert!(main.classpath.contains(&ClasspathItem::Compilation {
+        module: ":producer".into(),
+        compilation: "commonMain".into(),
+    }));
+    assert!(main.classpath.contains(&ClasspathItem::Compilation {
+        module: ":jvm-producer".into(),
+        compilation: "main".into(),
+    }));
+}
+
+/// The raw Android compile configuration cannot choose between a producer's
+/// variants. Its Kotlin compile task supplies the disambiguated artifact view.
+#[test]
+fn android_compilation_uses_selected_class_artifact_view() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, content: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'android'\ninclude 'producer', 'consumer'",
+    );
+    write("producer/raw.jar", "raw");
+    write("producer/selected.jar", "classes");
+    write(
+        "producer/build.gradle",
+        r#"
+        def variant = Attribute.of('fixture.android.variant', String)
+        ['raw', 'selected'].each { name ->
+            configurations.create(name) {
+                canBeConsumed = true
+                canBeResolved = false
+                attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API))
+                attributes.attribute(variant, name)
+                outgoing.artifact(file("${name}.jar"))
+            }
+        }
+    "#,
+    );
+    write("consumer/src/androidMain/kotlin/A.kt", "class A");
+    write(
+        "consumer/build.gradle",
+        r#"
+        def variant = Attribute.of('fixture.android.variant', String)
+        configurations.create('androidCompileClasspath') {
+            canBeConsumed = false
+            // A consumer attribute makes Gradle use variant-aware selection.
+            attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API))
+        }
+        configurations.create('compilerClasspath') {
+            canBeConsumed = false
+            extendsFrom configurations.androidCompileClasspath
+            attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage, Usage.JAVA_API))
+            attributes.attribute(variant, 'selected')
+        }
+        dependencies { androidCompileClasspath project(':producer') }
+        def compile = tasks.register('compileAndroidKotlin') {
+            ext.libraries = configurations.compilerClasspath.incoming.artifactView {}.files
+        }
+        def main = new Expando(name:'androidMain', dependsOn:[],
+            kotlin:new Expando(srcDirs:[file('src/androidMain/kotlin')]))
+        def comp = new Expando(name:'main', defaultSourceSet:main,
+            compileDependencyConfigurationName:'androidCompileClasspath',
+            compileTaskProvider:compile, output:new Expando(classesDirs:files()))
+        extensions.add('kotlin', new Expando(kotlinPluginVersion:'2.4.20',
+            targets:[new Expando(platformType:'androidJvm', compilations:[comp])],
+            sourceSets:[main]))
+    "#,
+    );
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    let consumer = model
+        .modules
+        .iter()
+        .find(|module| module.id == ":consumer")
+        .unwrap();
+    let main = &consumer.compilations[0];
+    assert!(!main.classpath_incomplete, "{:?}", model.failed_builds);
+    let files: Vec<_> = main
+        .classpath
+        .iter()
+        .filter_map(|item| match item {
+            ClasspathItem::Archive { index } => Some(model.jar_pool[*index].path.as_str()),
+            ClasspathItem::Compilation { .. } => None,
+        })
+        .collect();
+    assert!(
+        files.iter().any(|file| file.ends_with("selected.jar")),
+        "{files:?}"
+    );
+    assert!(
+        !files.iter().any(|file| file.ends_with("raw.jar")),
+        "{files:?}"
+    );
+}
+
+/// A strict compiler view may fail on one component while others resolve.
+/// The empty compiler collection must use its configuration instead.
+#[test]
+fn android_library_view_preserves_partial_and_empty_classpaths() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |path: &str, content: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, content).unwrap();
+    };
+    write(
+        "settings.gradle",
+        "rootProject.name = 'android'\ninclude 'partial', 'empty'",
+    );
+    write("repo/org/fixture/healthy/1/healthy-1.jar", "fixture");
+    write(
+        "repo/org/fixture/healthy/1/healthy-1.pom",
+        r#"
+        <project><modelVersion>4.0.0</modelVersion><groupId>org.fixture</groupId>
+        <artifactId>healthy</artifactId><version>1</version></project>
+    "#,
+    );
+    for name in ["partial", "empty"] {
+        write(&format!("{name}/src/androidMain/kotlin/A.kt"), "class A");
+        write(&format!("{name}/local.jar"), "local");
+        write(
+            &format!("{name}/build.gradle"),
+            r#"
+            repositories { maven { url rootProject.file('repo') } }
+            configurations.create('androidCompileClasspath')
+            dependencies {
+                androidCompileClasspath 'org.fixture:healthy:1'
+                androidCompileClasspath files('local.jar')
+                if (project.name == 'partial') androidCompileClasspath 'org.fixture:missing:1'
+            }
+            def compile = tasks.register('compileAndroidKotlin') {
+                ext.libraries = project.name == 'partial'
+                    ? files(configurations.androidCompileClasspath.incoming.artifactView {}.files)
+                    : files()
+            }
+            def main = new Expando(name:'androidMain', dependsOn:[],
+                kotlin:new Expando(srcDirs:[file('src/androidMain/kotlin')]))
+            def comp = new Expando(name:'main', defaultSourceSet:main,
+                compileDependencyConfigurationName:'androidCompileClasspath',
+                compileTaskProvider:compile, output:new Expando(classesDirs:files()))
+            extensions.add('kotlin', new Expando(kotlinPluginVersion:'2.4.20',
+                targets:[new Expando(platformType:'androidJvm', compilations:[comp])],
+                sourceSets:[main]))
+        "#,
+        );
+    }
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    for (name, incomplete) in [(":partial", true), (":empty", false)] {
+        let module = model
+            .modules
+            .iter()
+            .find(|module| module.id == name)
+            .unwrap();
+        let main = &module.compilations[0];
+        assert_eq!(
+            main.classpath_incomplete, incomplete,
+            "{name}: {:?}",
+            model.failed_builds
+        );
+        let jars: Vec<_> = main
+            .classpath
+            .iter()
+            .filter_map(|item| match item {
+                ClasspathItem::Archive { index } => Some(&model.jar_pool[*index]),
+                ClasspathItem::Compilation { .. } => None,
+            })
+            .collect();
+        assert!(
+            jars.iter().any(|jar| jar.path.ends_with("local.jar")),
+            "{name}: {jars:?}"
+        );
+        assert!(
+            jars.iter().any(|jar| jar.path.ends_with("healthy-1.jar")
+                && jar.group == "org.fixture"
+                && jar.artifact == "healthy"
+                && jar.version == "1"),
+            "{name}: {jars:?}"
+        );
+    }
+    assert!(format!("{:?}", model.failed_builds).contains("org.fixture:missing:1"));
 }

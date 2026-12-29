@@ -769,3 +769,76 @@ class Files(val base: Path) {
         "Kotlin on an alternate JDK 11+ toolchain must resolve Path.of even when java_release is 8"
     );
 }
+
+/// The same generated source is compiled once with main and again with test.
+/// The test compilation reads its own declarations of that physical source.
+/// Kotlinc 2.4.20 accepts compiling Shared.kt and Use.kt together with the
+/// first compilation of Shared.kt on the classpath.
+#[test]
+fn shared_generated_source_on_test_classpath_is_seen_once() {
+    use vlie_common::{DiagnosticKind, Severity};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    for path in ["generated", "test", ".vlie"] {
+        std::fs::create_dir(root.join(path)).unwrap();
+    }
+    std::fs::write(
+        root.join("generated/Shared.kt"),
+        "package p\nclass Shared\nval Shared.label: String get() = \"shared\"\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("test/Use.kt"),
+        "package q\nimport p.Shared\nimport p.label\nfun use() = Shared().label\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{
+        "version":4,"build_system":"gradle","modules":[{"id":"app","path":".",
+        "source_roots":[{"path":"generated","kind":"source","language":"kotlin","generated":true},
+                        {"path":"test","kind":"test","language":"kotlin"}],
+        "compilations":[
+            {"name":"main","source_roots":["generated"],"scopes":["compile"]},
+            {"name":"test","source_roots":["generated","test"],"scopes":["test"],
+             "depends_on":["main"],"friend_compilations":["main"]}]}]}"#,
+    )
+    .unwrap();
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    let table = db.file_compilations().unwrap();
+    assert_eq!(table.by_file(&db).len(), 3);
+    for file in report.files_indexed {
+        let diagnostics = vlie_analysis::all_diagnostics(&db, db.lookup_file(file).unwrap());
+        let errors: Vec<_> = diagnostics
+            .iter()
+            .filter(|d| d.kind.default_severity() == Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{file:?}: {errors:?}");
+    }
+
+    // Kotlinc 2.4.20 rejects the genuinely distinct declarations compiled
+    // together in test. Their named import remains ambiguous in Vlie.
+    std::fs::write(
+        root.join("test/Other.kt"),
+        "package p\nclass Shared { val value = 0 }\n",
+    )
+    .unwrap();
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    let user = report
+        .files_indexed
+        .iter()
+        .filter_map(|&file| db.lookup_file(file))
+        .find(|source| source.path(&db).ends_with("Use.kt"))
+        .unwrap();
+    let diagnostics = vlie_analysis::all_diagnostics(&db, user);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.kind == DiagnosticKind::KAmbiguousImport)
+    );
+}

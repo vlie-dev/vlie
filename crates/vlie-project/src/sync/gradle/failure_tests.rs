@@ -74,6 +74,29 @@ fn model_runs(root: &Path) -> usize {
         .count()
 }
 
+/// A preparation task that cannot be planned must leave a partial model
+/// and an explicit failure, while permitting other classpath producers to run.
+#[cfg(unix)]
+#[test]
+fn unplannable_classpath_producer_keeps_model_and_failure() {
+    let body = format!(
+        r#"case "$*" in *'--exclude-task :producer:prepareMetadata'*) {} ;;
+         *) printf '%s\n' \
+           "Could not determine the dependencies of task ':producer:prepareMetadata'." \
+           "> missing input" >&2; exit 1 ;; esac"#,
+        writes(&model(&["src/main/kotlin"]))
+    );
+    let (_tmp, root) = build(&body);
+    let options = SyncOptions::new(root.clone());
+    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    assert!(!synced.is_complete());
+    assert!(synced.failed_builds.iter().any(|failure| {
+        failure.error.contains(":producer:prepareMetadata")
+            && failure.error.contains("missing input")
+    }));
+    assert_eq!(model_runs(&root), 2);
+}
+
 /// REQ-1130: a Gradle that runs past the timeout is killed, the sync fails
 /// with the timeout, and no model is written.
 #[cfg(unix)]

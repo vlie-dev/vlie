@@ -228,7 +228,8 @@ member of `C` named `member` into scope.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/03-declarations/Lambda.kt,
+- tests: [crates/vlie-workspace/tests/kotlin_compilations.rs,
+  tests/pipeline/kotlin/03-declarations/Lambda.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfExtensionOfAnotherFile.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/StarImportOfExtensionOfAnotherFile.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ImportOfPlatformOnlyFunctionFromCommonFires.kt,
@@ -583,9 +584,11 @@ resolved prefix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/kotlin_compilations.rs,
+- tests: [crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
   crates/vlie-salsa/src/kotlinc_options.rs,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt,
@@ -596,10 +599,11 @@ source sets that refine it, and from a compilation that names it as a
 friend. A refining source set inherits the direct friends of its
 ancestors. Access includes the source sets each friend refines. It MUST
 NOT extend to a friend's other friends. Library access follows the
-compilation’s `-Xfriend-paths`. The default test compilation reads main
-internals. Main gains no access to test internals. An ordinary
-dependency alone grants no internal access. Files without compilation
-assignments use the module boundary.
+compilation’s `-Xfriend-paths`. The default test compilation and Android
+unit and instrumentation test compilations read main internals. Main
+gains no access to test internals. An ordinary dependency alone grants
+no internal access. Files without compilation assignments use the module
+boundary.
 
 ## REQ-2547
 
