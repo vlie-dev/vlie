@@ -58,7 +58,7 @@ pub(super) fn path_candidates<'db>(
     name: &str,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
     if !super::flow::is_java(ctx) {
-        return vlie_resolve::resolve_kotlin_variable_in_body(
+        let candidates = vlie_resolve::resolve_kotlin_variable_in_body(
             ctx.db,
             ctx.fim(),
             ctx.func,
@@ -66,6 +66,21 @@ pub(super) fn path_candidates<'db>(
             scope,
             name,
             &ctx.resolution_facts(),
+        );
+        if candidates.iter().all(|candidate| kotlin_path_visible(ctx, candidate)) {
+            return candidates;
+        }
+        return vlie_resolve::resolve_matching_kotlin_variable_in_body(
+            ctx.db,
+            &UseSite {
+                imports: ctx.fim(),
+                func: ctx.func,
+                body: &ctx.bwsm,
+                scope,
+            },
+            name,
+            &ctx.resolution_facts(),
+            &|candidate| kotlin_path_visible(ctx, candidate),
         );
     }
     crate::resolve_name_in_body(
@@ -78,6 +93,35 @@ pub(super) fn path_candidates<'db>(
         Namespace::Value,
         &ctx.resolution_facts(),
     )
+}
+
+/// The visibility of a lexical Kotlin name in the body that reads it.
+fn kotlin_path_visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+    match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } => !kotlin_member_denied(ctx, owner, member_index),
+        ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => {
+            if kotlin_member_denied(ctx, owner, member_index) {
+                return false;
+            }
+            // A private member of a superclass is not inherited even inside
+            // the class that declares it.
+            super::receivers::extension_type(ctx, None)
+                .and_then(|ty| super::receivers::class_with_members_of(ctx, ty, owner))
+                .is_none_or(|ty| match *ty.kind(ctx.db) {
+                    TypeKind::Applied { base, .. } => {
+                        !kotlin_member_hidden(ctx, base, owner, member_index)
+                    }
+                    _ => true,
+                })
+        }
+        _ => true,
+    }
 }
 
 // JLS §6.5.6.1: a bare, uncalled identifier (this is `infer_path`, never
@@ -179,7 +223,7 @@ pub(super) fn infer_path<'db>(
     }
     let scope = path_scope(ctx, expr_id);
     let name = &segments[0];
-    let candidates = vlie_common::alloc_stats::measure_allocs(
+    let mut candidates = vlie_common::alloc_stats::measure_allocs(
         vlie_common::alloc_stats::Phase::ResolveNameInBody,
         || path_candidates(ctx, scope, name),
     );
@@ -235,6 +279,25 @@ pub(super) fn infer_path<'db>(
             }
             None => {}
         }
+    }
+
+    if !super::flow::is_java(ctx) && segments.len() == 1 && candidates.is_empty() {
+        // The implicit receiver tower has exhausted its accessible and
+        // recovery candidates. A hidden lexical property, such as a private
+        // top-level property from another file, still supplies its type.
+        candidates = vlie_resolve::resolve_kotlin_variable_in_body_any(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            &ctx.resolution_facts(),
+        );
+        candidates.retain(|candidate| matches!(
+            candidate,
+            ResolvedName::Member { .. } | ResolvedName::Extension { .. }
+        ));
     }
 
     // J06003: a simple name inherited from two unrelated supertypes (two
@@ -569,6 +632,7 @@ pub(super) fn infer_path<'db>(
             else {
                 return ctx.error_ty();
             };
+            check_member_visible(ctx, receiver, member_index, expr_id);
             let base = member_type_on_extension_receiver(ctx, receiver, member_index, ty);
             member_smartcast(ctx, expr_id, name, receiver, member_index, base)
         }
@@ -601,11 +665,14 @@ pub(super) fn infer_path<'db>(
             // through to a same-named sibling method on the enclosing class
             // during overload resolution instead of the real member on
             // `Concrete`.
+            if !super::flow::is_java(ctx) {
+                check_member_visible(ctx, owner, member_index, expr_id);
+            }
             let base = member_type_from_index_via_receiver(
                 ctx,
                 owner,
                 member_index,
-                implicit_receiver_for_owner(ctx, owner),
+                implicit_receiver_for_property(ctx, owner, member_index),
             );
             // K17001 / member-property smart cast: an unqualified member property
             // read under an active narrowing guard is narrowed when the property
@@ -1086,11 +1153,9 @@ fn java_private_denied<'db>(
 /// §6.6). The member is already resolved, so we report the access violation
 /// without poisoning the binding.
 ///
-/// Reads visibility straight from the item tree at the resolved index (the same
-/// index space `field_resolutions`/`call_resolutions` store); `protected` is not
-/// flagged (its subclass rule is conservatively treated as always-visible,
-/// matching `vlie_resolve::is_visible`). This walk is shared across both
-/// languages — the emitted diagnostic code is picked by `ctx.fim().language`.
+/// Reads the declaration's visibility at the resolved member index, including
+/// the HIR members of a local or anonymous class. The use-site access check
+/// decides private, protected and package access for the current language.
 fn member_visibility_and_name<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -1098,25 +1163,27 @@ fn member_visibility_and_name<'db>(
 ) -> Option<(vlie_def::Visibility, SmolStr)> {
     use vlie_def::{MemberItem, class_item_for_fqn};
 
-    let owner_fqn = owner.fqn(ctx.db);
+    let visibility_and_name = |member: &MemberItem| match member {
+        MemberItem::Field(f) => Some((f.visibility, SmolStr::new(f.name.as_str()))),
+        MemberItem::Method(m) => Some((m.visibility, SmolStr::new(m.name.as_str()))),
+        MemberItem::Property(p) => Some((p.visibility, SmolStr::new(p.name.as_str()))),
+        _ => None,
+    };
     match owner.origin(ctx.db) {
         DeclOrigin::Source(decl_file_id) => {
             let decl_sf = ctx.db.lookup_file(decl_file_id)?;
             let tree = ctx.declarations(decl_sf);
-            class_item_for_fqn(tree, &owner_fqn).and_then(|cls| {
-                match cls.members.get(member_index as usize) {
-                    Some(MemberItem::Field(f)) => {
-                        Some((f.visibility, SmolStr::new(f.name.as_str())))
-                    }
-                    Some(MemberItem::Method(m)) => {
-                        Some((m.visibility, SmolStr::new(m.name.as_str())))
-                    }
-                    Some(MemberItem::Property(p)) => {
-                        Some((p.visibility, SmolStr::new(p.name.as_str())))
-                    }
-                    _ => None,
-                }
-            })
+            let class = class_item_for_fqn(tree, &owner.fqn(ctx.db))?;
+            class
+                .members
+                .get(member_index as usize)
+                .and_then(visibility_and_name)
+        }
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
+            let members = vlie_hir::local_or_anon_members(ctx.db, owner)?;
+            members
+                .get(member_index as usize)
+                .and_then(visibility_and_name)
         }
         // A classpath member's access comes from its class file (REQ-9771).
         // Kotlin reads a compiled class through its metadata view, which
@@ -1385,6 +1452,22 @@ fn declared_value_member<'a>(
         .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
 }
 
+/// Select the body-class value declaration without reading its type.
+fn body_value_member<'a>(
+    members: &'a [vlie_def::MemberItem],
+    name: &str,
+    scope: FieldScope,
+) -> Option<(u32, &'a vlie_def::MemberItem)> {
+    use vlie_def::{MemberItem, Modifiers};
+    let fields = members.iter().enumerate().find(|(_, member)| {
+        matches!(member, MemberItem::Field(f) if f.name.as_str() == name
+            && (scope == FieldScope::Any || !f.modifiers.contains(Modifiers::STATIC)))
+    });
+    fields.or_else(|| members.iter().enumerate().find(|(_, member)| {
+        matches!(member, MemberItem::Property(p) if p.receiver_type.is_none() && p.name.as_str() == name)
+    })).map(|(index, member)| (index as u32, member))
+}
+
 /// Whether `member_index` of `owner` is a Kotlin property (as opposed to a
 /// Java field or enum constant).
 fn is_kotlin_property<'db>(
@@ -1422,6 +1505,11 @@ pub(super) fn kotlin_property_hidden<'db>(
         let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
             return None;
         };
+        if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, *base) {
+            return body_value_member(&members, name, site_scope).map(|(index, member)| {
+                (*base, index, matches!(member, vlie_def::MemberItem::Property(_)))
+            });
+        }
         let decl = ctx.type_decl(*base);
         let member = declared_value_member(ctx, &decl, name, site_scope)?;
         if matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
@@ -1635,11 +1723,15 @@ fn report_inaccessible_member_at<'db>(
 ) {
     let owner_fqn = owner.fqn(ctx.db);
     let visibility_word = visibility_word(visibility);
-    let owner_name = owner_fqn
-        .class_path
-        .last()
-        .map(|s| s.as_str())
-        .unwrap_or_default();
+    let owner_name = if matches!(owner.origin(ctx.db), DeclOrigin::Anonymous { .. }) {
+        "<anonymous>"
+    } else {
+        owner_fqn
+            .class_path
+            .last()
+            .map(|s| s.as_str())
+            .unwrap_or_default()
+    };
     // Java and Kotlin carry fully separate diagnostic sets even for the same
     // condition — this walk is shared, so the emitted code must still match
     // the source file's language (previously always emitted the Java code).
@@ -2931,6 +3023,23 @@ pub(super) fn implicit_receiver_for_owner<'db>(
         .unwrap_or_else(|| enclosing_class_type_with_identity_args(ctx))
 }
 
+/// The receiver supplying a lexically selected property. Private Kotlin
+/// properties are visible only through their declaring class, never through
+/// an inheriting receiver, even inside that declaration's lexical scope.
+pub(super) fn implicit_receiver_for_property<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Type<'db> {
+    if !super::flow::is_java(ctx)
+        && member_visibility_and_name(ctx, owner, member_index)
+            .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
+    {
+        return identity_class_type(ctx, owner);
+    }
+    implicit_receiver_for_owner(ctx, owner)
+}
+
 /// `owner`'s type arguments as `self_ty`, or one of its supertypes, gives
 /// them.
 pub(super) fn owner_args_seen_from<'db>(
@@ -4084,30 +4193,14 @@ pub(super) fn lookup_field_in_type<'db>(
             // class Inner {} }`) or a type variable of the method that
             // declares it.
             let members = vlie_hir::local_or_anon_members(ctx.db, tid)?;
-            let field = members.iter().enumerate().find_map(|(i, m)| match m {
-                MemberItem::Field(f)
-                    if f.name.as_str() == field_name
-                        && (scope == FieldScope::Any
-                            || !f.modifiers.contains(Modifiers::STATIC)) =>
-                {
-                    Some((i as u32, f.type_ref.clone()))
-                }
-                _ => None,
-            });
-            if let Some((index, type_ref)) = field {
-                let ty = resolve_body_class_signature_type(ctx, tid, &type_ref);
-                return Some((ty, index));
-            }
-            return members.iter().enumerate().find_map(|(i, m)| match m {
-                MemberItem::Property(p)
-                    if p.receiver_type.is_none() && p.name.as_str() == field_name =>
-                {
-                    let ty = super::property::body_class_property_type(ctx, tid, p)
-                        .unwrap_or_else(|| Type::new_error(ctx.db));
-                    Some((ty, i as u32))
-                }
-                _ => None,
-            });
+            let (index, member) = body_value_member(&members, field_name, scope)?;
+            let ty = match member {
+                MemberItem::Field(f) => resolve_body_class_signature_type(ctx, tid, &f.type_ref),
+                MemberItem::Property(p) => super::property::body_class_property_type(ctx, tid, p)
+                    .unwrap_or_else(|| Type::new_error(ctx.db)),
+                _ => return None,
+            };
+            return Some((ty, index));
         }
         _ => {
             // A method is no field: a Kotlin read `al.isEmpty` of a classpath

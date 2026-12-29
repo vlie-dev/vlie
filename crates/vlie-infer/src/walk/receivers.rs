@@ -295,7 +295,8 @@ pub(super) fn scoped_receivers_before<'db>(
 /// Like [`scoped_receivers_before`], for bare property/value lookups: when
 /// `found` holds only a non-value member (such as `AbstractMap.values()`),
 /// includes the owning receiver so inference can still select an accessible
-/// mapped Kotlin property (`Map.values`) on it.
+/// mapped Kotlin property (`Map.values`) on it. Inaccessible members do
+/// not stop a value lookup at that receiver.
 pub(super) fn scoped_value_receivers_before<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -316,7 +317,7 @@ fn scoped_receivers_before_impl<'db>(
             owner,
             member_index,
         }) => (
-            Some(*owner),
+            Some((*owner, *member_index)),
             is_java_static_field(ctx, *owner, *member_index)
                 || (include_non_value && !member_is_value(ctx, *owner, *member_index)),
         ),
@@ -324,16 +325,21 @@ fn scoped_receivers_before_impl<'db>(
             receiver: owner,
             member_index,
         }) => (
-            Some(*owner),
-            include_non_value && !member_is_value(ctx, *owner, *member_index),
+            Some((*owner, *member_index)),
+            include_non_value && (is_java_static_field(ctx, *owner, *member_index)
+                || !member_is_value(ctx, *owner, *member_index)),
         ),
         _ => (None, false),
     };
     let mut out = Vec::new();
     for receiver in lexical_receivers(ctx, expr) {
         let matches_owner = !receiver.resolves_members
-            && declaring
-                .is_some_and(|owner| class_with_members_of(ctx, receiver.ty, owner).is_some());
+            && declaring.is_some_and(|(owner, index)| {
+                class_with_members_of(ctx, receiver.ty, owner).is_some_and(|class| {
+                    matches!(class.kind(ctx.db), TypeKind::Applied { base, .. }
+                        if !include_non_value || !super::resolve::kotlin_member_hidden(ctx, *base, owner, index))
+                })
+            });
         if matches_owner {
             if include_matching_owner {
                 out.push(receiver);

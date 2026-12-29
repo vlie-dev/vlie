@@ -935,6 +935,10 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   uses it to find actual competing values while skipping callable
   declarations (SPC-1570). Predicate-based lookups bypass the per-scope
   memo.
+- `resolve_matching_kotlin_variable_in_body` applies a use-site
+  predicate to Kotlin variable lookup at each scope level. Inference
+  uses it to enforce class-private and protected access when the
+  coarse variable lookup yields an inaccessible member (SPC-0540).
 - `resolve_extension_in_body(db, use_site, name, facts, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves Kotlin extension names for receiver and signature lookup:
   the declarations of the nearest scope that has one the caller's

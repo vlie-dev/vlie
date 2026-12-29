@@ -314,9 +314,24 @@ fail silently).
   `kotlin_property_hidden`, `walk/resolve.rs`): An extension in scope
   comes before a member that the body can't access and before a private
   member reached through a subclass of the class that declares it. This
-  holds for calls, property reads and property writes. The type of a
-  hidden property isn't read before the extension is tried, as it can
-  depend on the body.
+  holds for calls, property reads and property writes. A bare property
+  read searches the implicit receiver tower for accessible properties,
+  including Java synthetic getter properties, before recovering an
+  inaccessible property. An inaccessible member on a nearer receiver
+  therefore leaves the outer receivers and lexical scopes open. The
+  lexical value lookup applies class-private and protected access at
+  each scope level, through `resolve_matching_kotlin_variable_in_body`
+  when the coarse resolver answer supplies an inaccessible value. This
+  covers declared extension receivers, enclosing classes and their
+  inherited members, and receivers of function literals. A private property of an
+  enclosing class is reached through that class, with its own type
+  arguments, even inside a subclass. Local and anonymous class
+  properties use their HIR member declarations for both visibility and
+  value typing. Only when no accessible property is found does recovery
+  read the hidden property's type and diagnose its visibility, including
+  hidden lexical properties reached by the unfiltered resolver. The type
+  of a hidden property can depend on the body and is read only if
+  recovery selects it.
 - **Kotlin calls of a value** (`walk/invoke.rs`): A property or local is
   called through its function type or an `invoke` operator, a member's
   or an extension's. Only a function type with a receiver is called as
@@ -381,17 +396,18 @@ fail silently).
   to an inaccessible source member reports `K04002` (class-file members
   get no Kotlin access check). An assignment to the bare `name` writes
   the same property (`REQ-9971`). Kotlin bare-path resolution
-  (`path_candidates`) filters each lexical level through
-  `resolve_matching_value_in_body` so only value candidates (locals,
-  fields, properties, enum constants, and classifiers) compete; a
+  (`path_candidates`) uses Kotlin variable lookup with a use-site
+  visibility predicate when needed, so only accessible value candidates
+  (locals, fields, properties, and enum constants) compete; a
   method, local or captured function declaration, or top-level function
   sharing the name never shadows a Java synthetic getter, an extension
   property, or an outer property. Kotlin instance receivers (explicit,
   implicit extension, implicit lambda, smart-cast, and
   callable-property) exclude Java `static` fields
   (`FieldScope::InstanceOnly`), so a static field never shadows a
-  synthetic or extension property; static type qualifiers still select
-  the static field, and a bare name inside a Kotlin subclass of a Java
+  synthetic or extension property on either a dispatch or an extension
+  receiver; static type qualifiers still select the static field, and a
+  bare name inside a Kotlin subclass of a Java
   class falls back to an inherited static field only after synthetic and
   extension properties. On compiled Kotlin classes with decoded
   `@Metadata`, `TypeDecl::members_named_in` excludes JVM `Field` entries
