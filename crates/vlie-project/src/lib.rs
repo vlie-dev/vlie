@@ -16,6 +16,18 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Task-backed Kotlin libraries are available without executing sibling archives or compiler prerequisites | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kmp_export_tests::kmp_task_backed_libraries_are_available_in_model_run` |
+//! | Incompatible Kotlin model getters leave sibling task-backed libraries available and report affected elements | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::tests::kotlin_extension_reports_source_sets_and_generated_roots_without_java` |
+//! | Included-build archive ownership and model extraction run with deprecations treated as failures | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::tests::a_renamed_included_build_runs_its_generators_and_model_without_warnings` |
+//! | Android Kotlin classpaths use the compiler-selected artifact variant | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kmp_export_tests::android_compilation_uses_selected_class_artifact_view` |
+//! | Partial Android compiler views preserve resolved artifacts and coordinates; empty views use the configuration | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::kmp_export_tests::android_library_view_preserves_partial_and_empty_classpaths` |
+//! | Inherited outgoing test archives supply their source compilation and combined archives stay binary | configuration, project-model or command-line parsing | REQ-9995 | `sync::gradle::output_tests::gradle_custom_test_archive_reaches_consumer_compilation` |
+//! | An unplannable classpath producer leaves a partial model with its failure recorded | an error path that no source file can reach | REQ-1129 | `sync::gradle::failure_tests::unplannable_classpath_producer_keeps_model_and_failure` |
+//! | An included-build retry replans a named classpath producer and preserves its failure | an error path that no source file can reach | REQ-1129 | `sync::gradle::tests::verification_retry_uses_the_enclosing_build_for_both_tasks` |
+//! | Android Kotlin variant and fallback tests name main as a friend, and KMP tests name associated friends | configuration, project-model or command-line parsing | REQ-2546 | `sync::gradle::output_tests::gradle_sync_records_android_variant_and_fallback_class_output_dirs` |
+//! | A failed filtered JAR rewrite preserves the published JAR. | an error path that no source file can reach | REQ-8627 | `sync::maven::unpacked::tests::filtered_ant_unzip_materializes_only_selected_entries_and_respects_clean` |
+//! | Gradle generation sidecar replacement preserves complete records. | configuration, project-model or command-line parsing | REQ-8627 | `src/sync/gradle/generation_tests.rs::generation_sidecar_replaces_complete_records_and_removes_empty_outcomes` |
+//! | Trust-list updates publish complete records and leave no temporary files. | configuration, project-model or command-line parsing | REQ-8627 | `trust::tests::trust_grant_lookup_list_and_revoke_roundtrip` |
 //! | A folder needs a first sync exactly while it holds a Maven, Gradle, or Bazel descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 //! | Bazel aspect sync imports Java targets with sources, classpaths, options, generated sources, and annotation processors | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::imports_java_targets_with_classpaths_options_generated_sources_and_processors` |
 //! | Incremental Bazel sync refreshes affected targets and produces the same model as a full extraction | configuration, project-model or command-line parsing | REQ-9519 | `sync::bazel::tests::incremental_bazel_sync_matches_full_extraction` |
@@ -58,9 +70,9 @@ pub use cache_identity::{
 pub use config::{
     AnalysisSection, BazelSyncSection, BuildPropertyTool, CONFIG_FILE_NAME, CompilerSection,
     Config, ConfigError, ExtensionsSection, GradleSyncSection, InvalidSetting, JavaCompilerConfig,
-    KotlinCompilerConfig, LintSection, MavenSyncSection, ProjectSection, RefactorSection,
-    RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection, SyncSection,
-    find_config_file, load, load_from, parse,
+    KotlinCompilerConfig, LintOverride, LintSection, MavenSyncSection, ProjectSection,
+    RefactorSection, RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection,
+    SyncSection, find_config_file, load, load_from, parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{
@@ -81,12 +93,14 @@ pub use resolve::{
 };
 pub use sync::{
     BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
-    CompilationReference, CompilerOutput, FailedBuild, Freshness, JavaModulePlacement,
+    CompilationReference, CompilerOutput, DownloadFailure, DownloadFailureKind, EnvironmentError,
+    EnvironmentImport, FailedBuild, Freshness, JavaModulePlacement, MODEL_FEATURES,
     ModelSyncOutcome, ModelViolation, ModuleConfig, ModuleCoordinates, ProjectConfig,
-    ProjectConfigError, SyncCheckMode, SyncError, SyncOptions, SyncStart, check_model,
-    collect_build_file_hashes, ensure_model_current, is_build_input, load_project_config,
-    model_freshness, needs_first_sync, referenced_build_inputs, selected_jdk_in, stale_anchors,
-    sync, sync_bazel, sync_gradle, sync_maven, untrusted_refusal, write_project_config,
+    ProjectConfigError, Proxy, SyncCheckMode, SyncEnvironment, SyncError, SyncOptions, SyncStart,
+    check_model, collect_build_file_hashes, ensure_model_current, is_build_input,
+    load_project_config, model_freshness, needs_first_sync, referenced_build_inputs,
+    selected_jdk_in, settings_file, stale_anchors, sync, sync_bazel, sync_gradle, sync_maven,
+    tool_proxy, trust_grant_remedy, untrusted_refusal, variable_proxy, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

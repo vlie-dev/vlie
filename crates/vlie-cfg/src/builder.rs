@@ -34,7 +34,10 @@ use la_arena::Arena;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 
-use vlie_hir::{BindingId, Body, BodyScopes, Expr, ExprId, ForEachOp, LabelId, Pat, PatId, Stmt};
+use vlie_hir::{
+    BindingId, Body, BodyScopes, BodySourceMap, BodyWithSourceMap, Expr, ExprId, ForEachOp,
+    LabelId, Pat, PatId, Stmt,
+};
 
 use crate::cfg::{
     BasicBlock, BasicBlockId, Cfg, CfgOp, NestedGraph, Terminator, compute_dead_predecessors,
@@ -72,6 +75,9 @@ pub fn cfg<'db>(
 #[derive(Default)]
 pub(crate) struct KotlinInputs<'db> {
     pub(crate) exhaustive: FxHashSet<ExprId<'db>>,
+    /// The `when`s with a subject and no `else` that have a value without a
+    /// branch, each with whether the subject's domain is finite.
+    pub(crate) missing_cases: Vec<(ExprId<'db>, bool)>,
     pub(crate) nothing_calls: FxHashSet<ExprId<'db>>,
 }
 
@@ -83,9 +89,8 @@ pub(crate) struct KotlinInputs<'db> {
 /// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
 /// continuation, and dead code starts from the vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
-    body: &Body<'db>,
-    scopes: &BodyScopes<'db>,
-    compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    bwsm: &BodyWithSourceMap<'db>,
+    assignment_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
     nonlocal_loop_jumps: &dyn Fn(ExprId<'db>) -> Vec<vlie_hir::NonLocalLoopJump<'db>>,
     inputs: &KotlinInputs<'db>,
@@ -93,14 +98,15 @@ pub(crate) fn kotlin_cfg<'db>(
 ) -> Cfg<'db> {
     let constants = Default::default();
     let mut builder = CfgBuilder::new(
-        body,
-        scopes,
+        &bwsm.body,
+        &bwsm.scopes,
         &constants,
         &inputs.exhaustive,
-        tracked_locals(body),
+        tracked_locals(&bwsm.body),
     );
     builder.kotlin = Some(KotlinFlow {
-        compound_assign_rebinds,
+        source_map: &bwsm.source_map,
+        assignment_rebinds,
         called_in_place,
         nonlocal_loop_jumps,
         nothing_calls: &inputs.nothing_calls,
@@ -222,9 +228,8 @@ struct CfgBuilder<'a, 'db> {
     /// Block-bodied arms of a switch *expression* that control leaves the
     /// switch from, each with its switch expression ([`Cfg::switch_arm_blocks`]).
     switch_arm_blocks: Vec<(ExprId<'db>, ExprId<'db>)>,
-    /// Switch-*expression* nodes whose join is unreachable — no arm yields a
-    /// value (every arm throws/returns): a `SwitchExpressionNoResultExpressions`
-    /// error.
+    /// Switch-*expression* nodes with no result expression (no expression
+    /// arm and no `yield`): a `SwitchExpressionNoResultExpressions` error.
     switch_no_result: Vec<ExprId<'db>>,
     /// See [`Cfg::locals`].
     locals: Arc<[BindingId<'db>]>,
@@ -249,13 +254,15 @@ struct CfgBuilder<'a, 'db> {
 }
 
 struct KotlinFlow<'a, 'db> {
+    /// Declaration kinds distinguish local functions from local variables.
+    source_map: &'a BodySourceMap<'db>,
     /// Every `try` with a `finally`, for
     /// [`CfgBuilder::cut_uncompleted_finallys`].
     finallys: Vec<NormalFinally<'db>>,
     /// Whether the compound assignment, `binding op= value`, writes a new
     /// value to `binding`, rather than mutating the value it holds through
     /// an assignment operator such as `plusAssign`.
-    compound_assign_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    assignment_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     /// Whether the lambda is run at least once before the call it is passed
     /// to completes ([`crate::NestedGraph::called_in_place`]).
     called_in_place: &'a dyn Fn(ExprId<'db>) -> bool,
@@ -462,7 +469,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Expr::LocalRef(b) => Some(*b),
             Expr::Path(p) if p.segments.len() == 1 => self
                 .scopes
-                .local_named(expr, &p.segments[0])
+                .bindings_named(self.scopes.scope_of(expr), &p.segments[0])
+                .map(|(_, binding)| binding)
+                .find(|&binding| {
+                    self.kotlin
+                        .as_ref()
+                        .is_none_or(|flow| !flow.source_map.is_kotlin_local_function(binding))
+                })
                 .or_else(|| self.property_under_construction(&p.segments[0])),
             Expr::FieldAccess { receiver, name }
                 if self.is_instance_under_construction(*receiver) =>

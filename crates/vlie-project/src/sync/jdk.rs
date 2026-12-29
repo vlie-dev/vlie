@@ -82,10 +82,11 @@ pub(super) type Discovery = Result<Result<PathBuf, JdkNotFound>, SyncError>;
 /// [`SyncError::Timeout`] when the `java` on the path runs past the sync's
 /// timeout.
 pub(super) fn find(root: &Path, build_tool: BuildTool, options: &SyncOptions) -> Discovery {
+    let environment = options.sync_environment();
     find_in(
         root,
-        std::env::var_os("JAVA_HOME").as_deref(),
-        std::env::var_os("PATH").as_deref(),
+        environment.var("JAVA_HOME"),
+        environment.var("PATH"),
         build_tool,
         options,
     )

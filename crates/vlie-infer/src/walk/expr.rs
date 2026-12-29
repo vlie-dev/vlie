@@ -1,12 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use vlie_hir::{ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
+use vlie_hir::{BinaryOp, ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::SubtypeChecker;
 use crate::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
 
+use super::call::AnonymousDiamond;
 use super::drive::{
     PostStep, Step, push_post, run_worklist, sched_child, sched_child_with_expected,
 };
@@ -19,6 +20,7 @@ use super::resolve::{
     infer_field_access, infer_index, infer_path,
 };
 use super::setter_access::Write;
+use super::unstable_smartcast::Settled;
 
 // ── Expressions ──────────────────────────────────────────────────────────
 
@@ -113,6 +115,17 @@ fn eval_one_counted<'db>(
                     PostStep::AssignValue {
                         target: *target,
                         value: *value,
+                    },
+                );
+                sched_child(stack, *target);
+            } else if super::assign_plugin::is_configured(ctx) {
+                let expected = super::property::assigned_type(ctx, *target);
+                push_post(
+                    stack,
+                    PostStep::KotlinAssignValue {
+                        target: *target,
+                        value: *value,
+                        expected,
                     },
                 );
                 sched_child(stack, *target);
@@ -506,7 +519,23 @@ fn eval_one_counted<'db>(
             // target from whatever encloses the operator.
             let standalone =
                 super::flow::is_java(ctx) || super::operator_call::binary_convention(*op).is_some();
-            if !super::flow::narrows_rhs(*op) {
+            // A bare right operand of a Kotlin equality can name a value
+            // of the left operand's type, so it waits for that type.
+            if !super::flow::is_java(ctx)
+                && matches!(
+                    op,
+                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe
+                )
+                && matches!(&ctx.bwsm.body.exprs[*rhs], Expr::Path(path) if path.segments.len() == 1)
+            {
+                push_post(
+                    stack,
+                    PostStep::EqualityOperand {
+                        lhs: *lhs,
+                        rhs: *rhs,
+                    },
+                );
+            } else if !super::flow::narrows_rhs(*op) {
                 super::operator_call::schedule_argument(ctx, stack, expr_id, *rhs, standalone);
             }
             super::drive::sched_operand(stack, *lhs, standalone);
@@ -634,6 +663,9 @@ pub(super) fn post_expr<'db>(
         Expr::FieldAccess { receiver, name } => {
             let receiver = *receiver;
             super::receivers::select_super(ctx, receiver, name, None);
+            super::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
+                super::extension_property::takes_receiver(ctx, expr_id, name, declared)
+            });
             let recv_ty = ctx.access_receiver_ty(expr_id, receiver);
             super::flow::check_unsafe_call(ctx, expr_id, receiver, &recv_ty, name);
             // K46001: a property access on a Java platform-type receiver
@@ -661,6 +693,13 @@ pub(super) fn post_expr<'db>(
                 })
                 .or_else(|| ctx.in_progress.path_resolutions.get(expr_id).cloned());
             if let Some(resolved) = resolved {
+                if let vlie_resolve::ResolvedName::Member {
+                    owner,
+                    member_index,
+                } = resolved
+                {
+                    super::call::report_abstract_super_call(ctx, expr_id, owner, member_index);
+                }
                 crate::java_nullability::check_enhanced_dispatch_receiver(
                     ctx,
                     expr_id,
@@ -723,6 +762,15 @@ pub(super) fn post_expr<'db>(
                 {
                     minimum
                 }
+                // Java gives an erroneous operand no operator, so its
+                // negation is erroneous too (`Attr.visitUnary`).
+                UnaryOp::Not
+                    if super::flow::is_java(ctx)
+                        && matches!(&inner_ty, InferTy::Resolved(t)
+                            if matches!(t.kind(ctx.db), TypeKind::Error)) =>
+                {
+                    inner_ty
+                }
                 UnaryOp::Not => InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean)),
                 UnaryOp::Plus | UnaryOp::Neg if !super::flow::is_java(ctx) => {
                     super::operator_call::built_in_sign(ctx, inner_ty)
@@ -738,6 +786,12 @@ pub(super) fn post_expr<'db>(
             // variable's type (JLS 15.26), so `var v = x = 1;` declares an
             // `int`; a Kotlin assignment is a statement with no value.
             let java = super::flow::is_java(ctx);
+            if super::assign_plugin::takes(ctx, target) {
+                super::assign_plugin::infer_call(ctx, expr_id, target, value);
+                let unit = InferTy::Resolved(ctx.unit_type());
+                ctx.in_progress.record_expr(expr_id, unit);
+                return;
+            }
             maybe_emit_assign_platform_coercion(ctx, target, value);
             super::setter_access::check(ctx, target, Write::Assign);
             // `x = e` converts `e` to the variable's type (JLS 15.26.1).
@@ -747,12 +801,16 @@ pub(super) fn post_expr<'db>(
                 super::flow::check_java_assignment(ctx, value, &value_ty, &target_ty);
                 clear_narrowings_for_target(ctx, target);
             } else {
-                super::operator_call::record_indexed_assignment(ctx, target, value);
-                if let InferTy::Resolved(t) = ctx.expr_ty(target) {
-                    super::flow::settle_unstable_for_expected_type(ctx, value, t);
-                }
+                let calls_set = super::operator_call::record_indexed_assignment(ctx, target, value);
                 let target_ty = ctx.expr_ty(target);
-                let stored = ctx.expr_ty(value);
+                let mut stored = ctx.expr_ty(value);
+                if !calls_set
+                    && let InferTy::Resolved(t) = target_ty
+                    && let Settled::AsDeclared(declared) =
+                        super::unstable_smartcast::settle_for_target(ctx, value, t)
+                {
+                    stored = InferTy::Resolved(declared);
+                }
                 let written = ctx
                     .in_progress
                     .contextual_integer_types
@@ -769,6 +827,9 @@ pub(super) fn post_expr<'db>(
                     );
                 }
                 let _ = super::flow::narrow_to_assigned(ctx, expr_id, target, Some(stored));
+                if let Some(place) = super::resolve_narrow_target(ctx, target) {
+                    super::flow::alias_assigned(ctx, &place, value);
+                }
             }
             let ty = if java {
                 ctx.expr_ty(target)
@@ -797,10 +858,13 @@ pub(super) fn post_expr<'db>(
                 );
                 // `plusAssign` changes the value the target holds and
                 // leaves the target as it is.
-                if ctx.compound_assign_operators.get(&expr_id)
-                    != Some(&vlie_hir::CompoundAssignOperator::Assign)
-                {
-                    super::setter_access::check(ctx, target, Write::Update);
+                let operator = ctx.compound_assign_operators.get(&expr_id).copied();
+                if operator != Some(vlie_hir::CompoundAssignOperator::Assign) {
+                    let write = match operator {
+                        Some(_) => Write::Update,
+                        None => Write::Undecided,
+                    };
+                    super::setter_access::check(ctx, target, write);
                     ctx.record_assignment_value(expr_id, stored.clone());
                     let _ = super::flow::narrow_to_assigned(ctx, expr_id, target, stored);
                 } else {
@@ -923,7 +987,7 @@ pub(super) fn post_expr<'db>(
                         }
                     };
                     if let Some(expected) = declared {
-                        super::flow::settle_unstable_for_expected_type(ctx, v, expected);
+                        super::unstable_smartcast::settle_for_target(ctx, v, expected);
                     }
                 }
                 // K46001: `return platformValue` against a non-null Kotlin
@@ -1066,52 +1130,11 @@ pub(super) fn post_expr<'db>(
                             ctx.expr_diagnostic_range(expr_id),
                         ));
                 }
-                // A diamond creation is an invocation of a generic method
-                // returning the class (JLS 15.9.3): applicable only by an
-                // unchecked conversion, which its diagnosis judges with
-                // the class's type parameters open from the one selection
-                // it read, it infers the class's arguments from its own
-                // arguments alone and has the erased class as its type
-                // (JLS 18.5.2.1, 15.12.2.6).
-                if generic_diamond.is_some() && super::flow::is_java(ctx) {
-                    let unchecked = ctx
-                        .in_progress
-                        .invocations
-                        .get(&expr_id)
-                        .is_some_and(|i| i.is_unchecked());
-                    let own = if unchecked {
-                        ctx.push_expected(Expected::Nothing);
-                        let own = super::resolve::resolve_new_expr_type(
-                            ctx, expr_id, type_ref, args, outer_ty, diamond,
-                        );
-                        ctx.pop_expected();
-                        // A class type parameter the arguments leave
-                        // unbounded resolves to its bound (JLS 18.4).
-                        Some(with_bound_args_if_raw(ctx, own))
-                    } else {
-                        None
-                    };
-                    if let Some(own) = own
-                        && let TypeKind::Applied { base, args, .. } = own.kind(ctx.db)
-                        && let Some(solved) = args
-                            .iter()
-                            .map(|a| match a {
-                                vlie_types::TypeArg::Invariant(t)
-                                | vlie_types::TypeArg::Covariant(t)
-                                | vlie_types::TypeArg::Contravariant(t) => Some(*t),
-                                vlie_types::TypeArg::Star => None,
-                            })
-                            .collect::<Option<Vec<_>>>()
-                        && let Some(invocation) = ctx.in_progress.invocations.get_mut(&expr_id)
-                    {
-                        invocation.method_type_params = Some(*base);
-                        ctx.in_progress
-                            .method_type_args
-                            .insert(expr_id, (*base, solved));
-                    }
-                    if let Some(own) = own {
-                        ty = super::overload::erasure(ctx, own);
-                    }
+                if let Some(base) = generic_diamond
+                    && let Some(erased) =
+                        super::call::erased_unchecked_diamond(ctx, expr_id, base, args)
+                {
+                    ty = erased;
                 }
             }
             let ty = Type::new(ctx.db, ty.kind(ctx.db).clone(), Nullability::NotNull);
@@ -1143,7 +1166,9 @@ pub(super) fn post_expr<'db>(
             // the class's supertype query and the name resolution of its
             // members' bodies. The expression takes that class type,
             // because this creation's own walk reads the supertypes of
-            // the anonymous class before the body records them.
+            // the anonymous class before the body records them. A
+            // diamond's type arguments are unknown until it is inferred.
+            let diamond = crate::supertypes::is_diamond_anonymous(ctx.db, anonymous_type_id);
             let qualified = outer.and_then(|o| match ctx.expr_ty(o) {
                 InferTy::Resolved(outer_ty) => {
                     let ty = super::resolve::resolve_new_expr_type(
@@ -1154,7 +1179,19 @@ pub(super) fn post_expr<'db>(
                         Some(outer_ty),
                         false,
                     );
-                    (!matches!(ty.kind(ctx.db), TypeKind::Error)).then_some(ty)
+                    match ty.kind(ctx.db) {
+                        TypeKind::Error => None,
+                        TypeKind::Applied { base, outer, .. } if diamond => {
+                            Some(crate::supertypes::unsettled_diamond(
+                                ctx.db,
+                                ctx.view,
+                                *base,
+                                *outer,
+                                ty.nullability(ctx.db),
+                            ))
+                        }
+                        _ => Some(ty),
+                    }
                 }
                 _ => None,
             });
@@ -1197,7 +1234,6 @@ pub(super) fn post_expr<'db>(
                 .or_else(|| {
                     crate::supertypes::anonymous_class_superclass(ctx.db, anonymous_type_id)
                 });
-            let diamond = crate::supertypes::is_diamond_anonymous(ctx.db, anonymous_type_id);
             let reported = ctx.in_progress.diagnostics.len();
             if let Some(extended) = extended {
                 super::call::check_supertype_constructor(ctx, expr_id, extended, args);
@@ -1222,6 +1258,7 @@ pub(super) fn post_expr<'db>(
                     })
                     .flatten()
             });
+            let mut qualified = qualified;
             if diamond
                 && ctx.in_progress.diagnostics.len() == reported
                 && let Some(created) = created
@@ -1231,6 +1268,7 @@ pub(super) fn post_expr<'db>(
                 ctx.in_progress
                     .anonymous_supertypes
                     .insert(anon_index, supertype);
+                qualified = qualified.map(|_| supertype);
             }
             let ty = qualified.unwrap_or_else(|| {
                 Type::new(
@@ -1304,7 +1342,7 @@ pub(super) fn post_expr<'db>(
 
         Expr::SafeCall { receiver, call } => {
             // `x?.f()` takes `x` as it is, nullable.
-            super::flow::settle_unstable_in_nullable_value(ctx, *receiver);
+            super::unstable_smartcast::settle_in_nullable_value(ctx, *receiver);
             let inner = ctx.expr_ty(*call);
             let ty = match inner {
                 InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
@@ -1326,7 +1364,9 @@ pub(super) fn post_expr<'db>(
             fallback,
         } => {
             // `x ?: y` takes `x` as it is, nullable.
-            super::flow::settle_unstable_in_nullable_value(ctx, *lhs_e);
+            super::unstable_smartcast::take_declared(ctx, *lhs_e);
+            super::unstable_smartcast::take_declared(ctx, *fallback);
+            super::unstable_smartcast::settle_in_nullable_value(ctx, *lhs_e);
             let lhs = ctx.expr_ty(*lhs_e);
             let rhs = ctx.expr_ty(*fallback);
             if super::flow::is_never(ctx, &rhs) {
@@ -1345,11 +1385,16 @@ pub(super) fn post_expr<'db>(
             }
             let lhs_nonnull = strip_nullable_infer(ctx, lhs);
             let ty = lub_infer(ctx, lhs_nonnull, rhs);
+            super::branch_join::inform_calls(ctx, [*lhs_e, *fallback], &ty);
             ctx.in_progress.record_expr(expr_id, ty);
+            super::unstable_smartcast::carry_to(ctx, expr_id, [*lhs_e, *fallback], true);
         }
 
         Expr::NotNullAssert(inner) => {
-            let ty = match super::flow::assertion_operand(ctx, *inner, expr_id) {
+            // `x!!` takes `x` as it is, so a smart cast `x` can't keep isn't
+            // needed there.
+            super::unstable_smartcast::take_asserted(ctx, *inner);
+            let ty = match ctx.expr_ty(*inner) {
                 InferTy::Resolved(t) => {
                     InferTy::Resolved(crate::kotlin_view::non_null(ctx.db, ctx.view, t))
                 }
@@ -1357,6 +1402,7 @@ pub(super) fn post_expr<'db>(
             };
             super::drive::assume_expr_non_null(ctx, *inner);
             ctx.in_progress.record_expr(expr_id, ty);
+            super::unstable_smartcast::carry_to(ctx, expr_id, [*inner], true);
         }
 
         Expr::Try {
@@ -1365,6 +1411,7 @@ pub(super) fn post_expr<'db>(
             finally,
             ..
         } => {
+            super::unstable_smartcast::take_declared(ctx, *body);
             let mut ty = ctx.expr_ty(*body);
             let finally_diverges = finally.is_some_and(|f| {
                 let fin_ty = ctx.expr_ty(f);
@@ -1385,7 +1432,28 @@ pub(super) fn post_expr<'db>(
             {
                 ty = exit;
             }
+            // A type argument that the body leaves open is the one a catch
+            // knows, as for any branching expression.
+            if !super::flow::is_java(ctx)
+                && let InferTy::Resolved(open) = ty
+            {
+                let completed =
+                    catches
+                        .iter()
+                        .fold(open, |ty, catch| match ctx.expr_ty(catch.body) {
+                            InferTy::Resolved(other) => {
+                                super::branch_join::complete(ctx, ty, other)
+                            }
+                            _ => ty,
+                        });
+                ty = InferTy::Resolved(completed);
+                let branches = std::iter::once(*body).chain(catches.iter().map(|c| c.body));
+                super::branch_join::inform_calls(ctx, branches, &ty);
+            }
             ctx.in_progress.record_expr(expr_id, ty);
+            if !finally_diverges {
+                super::unstable_smartcast::carry_to(ctx, expr_id, [*body], false);
+            }
         }
         Expr::Synchronized { lock, body } => {
             let (lock, body) = (*lock, *body);
@@ -1434,7 +1502,7 @@ pub(super) fn post_expr<'db>(
         Expr::StringConcat(parts) => {
             if !super::flow::is_java(ctx) {
                 for part in parts {
-                    super::flow::settle_unstable_in_any_value(ctx, *part);
+                    super::unstable_smartcast::settle_in_any_value(ctx, *part);
                 }
             }
             let ty = string_type(ctx.db, ctx.view);
@@ -1447,7 +1515,7 @@ pub(super) fn post_expr<'db>(
             safe,
         } => {
             if !super::flow::is_java(ctx) {
-                super::flow::settle_unstable_in_any_value(ctx, *operand);
+                super::unstable_smartcast::settle_in_any_value(ctx, *operand);
             }
             let operand_ty = ctx.expr_ty(*operand);
             let ty = super::resolve::resolve_type_ref_in_body_scope(
@@ -1457,6 +1525,7 @@ pub(super) fn post_expr<'db>(
             );
             let ty = super::bare_type::complete(ctx, &operand_ty, ty);
             super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
+            super::functional::report_intersection_conflict(ctx, expr_id, ty);
             super::flow::check_inconvertible_cast(ctx, expr_id, &operand_ty, ty);
             // A Kotlin safe cast `x as? T` yields `T?`: it produces `null`
             // rather than throwing when the operand is not a `T`.
@@ -1484,14 +1553,15 @@ pub(super) fn post_expr<'db>(
             ..
         } => {
             if !super::flow::is_java(ctx) {
-                super::flow::settle_unstable_in_any_value(ctx, *operand);
+                super::unstable_smartcast::settle_in_any_value(ctx, *operand);
             }
             let (binding, pattern, tested) = (*binding, *pattern, *operand);
-            super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
-            let narrow_ty = super::resolve::resolve_type_ref_in_body_scope(
+            let narrow_ty = super::resolve::resolve_tested_type(
                 ctx,
                 target_type,
                 ctx.expr_position(expr_id),
+                &ctx.expr_ty(tested),
+                Some(expr_id),
             );
             let narrow_ty = super::bare_type::complete(ctx, &ctx.expr_ty(tested), narrow_ty);
             ctx.in_progress.type_ref_resolutions.insert(
@@ -1580,7 +1650,12 @@ pub(super) fn post_expr<'db>(
             super::flow::post_match_scrutinee(ctx, stack, expr_id, *scrutinee, arms);
         }
 
-        Expr::Block { tail, .. } => {
+        Expr::Block { stmts, tail, .. } => {
+            for &stmt in stmts {
+                if let vlie_hir::Stmt::Expr(discarded) = hir.body.stmts[stmt] {
+                    super::unstable_smartcast::settle_in_any_value(ctx, discarded);
+                }
+            }
             let ty = match *tail {
                 Some(t) => ctx.expr_ty(t),
                 None => InferTy::Resolved(ctx.unit_type()),
@@ -1636,11 +1711,58 @@ fn receiver_qualifier<'db>(
     expr_id: ExprId<'db>,
     qualifier: &str,
 ) -> Type<'db> {
+    let type_ref = qualifier_type_ref(qualifier);
+    super::resolve::resolve_type_ref_in_body_scope(ctx, &type_ref, ctx.expr_position(expr_id))
+}
+
+/// The class a receiver qualifier such as `a.b.Outer` names.
+fn qualifier_type_ref(qualifier: &str) -> vlie_def::TypeRef {
     let mut segments = qualifier.split('.');
     let name = vlie_def::Name::new(segments.next_back().unwrap_or(qualifier));
     let path: Vec<_> = segments.map(vlie_def::Name::new).collect();
-    let type_ref = vlie_def::TypeRef::named(path, name);
-    super::resolve::resolve_type_ref_in_body_scope(ctx, &type_ref, ctx.expr_position(expr_id))
+    vlie_def::TypeRef::named(path, name)
+}
+
+/// A Java `Q.this` or `Q.super` whose `Q` names no type is that unresolved
+/// name alone, as javac reports it (JLS 15.8.4, 15.12.1). A `Q` the file
+/// declares out of scope here is instead no enclosing class.
+fn report_unresolved_qualifier<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+    let (Expr::This {
+        qualifier: Some(q), ..
+    }
+    | Expr::Super {
+        qualifier: Some(q), ..
+    }) = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return;
+    };
+    let type_ref = qualifier_type_ref(q);
+    let reported = ctx.in_progress.diagnostics.len();
+    super::resolve::report_unresolved_type_ref(ctx, expr_id, &type_ref);
+    if ctx.in_progress.diagnostics.len() == reported {
+        report_not_enclosing(ctx, expr_id);
+    }
+}
+
+/// J07003 at a `Q.this` or `Q.super` whose `Q` is no enclosing class.
+fn report_not_enclosing<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+    let (Expr::This {
+        qualifier: Some(q), ..
+    }
+    | Expr::Super {
+        qualifier: Some(q), ..
+    }) = &ctx.bwsm.body.exprs[expr_id]
+    else {
+        return;
+    };
+    let name = smol_str::SmolStr::new(q.rsplit('.').next().unwrap_or(q));
+    ctx.in_progress
+        .diagnostics
+        .push(vlie_common::Diagnostic::with_args(
+            vlie_common::DiagnosticKind::NotAnEnclosingClass,
+            ctx.expr_diagnostic_range(expr_id),
+            [name],
+        ));
 }
 
 /// A static boundary leaves the receiver type known. An invalid super
@@ -1667,23 +1789,14 @@ fn checked_receiver_type<'db>(
                 classes.iter().find(|(class, _)| class == base)
             };
             let Some((_, crossed)) = owner else {
-                let Expr::Super {
-                    qualifier: Some(q), ..
-                } = expr
-                else {
-                    // NotAnEnclosingClassCheck owns qualified this.
-                    return ty;
-                };
-                ctx.in_progress
-                    .diagnostics
-                    .push(vlie_common::Diagnostic::with_args(
-                        vlie_common::DiagnosticKind::NotAnEnclosingClass,
-                        ctx.expr_diagnostic_range(expr_id),
-                        [smol_str::SmolStr::new(q.rsplit('.').next().unwrap_or(q))],
-                    ));
+                report_not_enclosing(ctx, expr_id);
                 return Type::new_error(ctx.db);
             };
             *crossed
+        }
+        Some(TypeKind::Error) => {
+            report_unresolved_qualifier(ctx, expr_id);
+            return ty;
         }
         Some(_) => return ty,
     };
@@ -1751,6 +1864,11 @@ fn eval_leaf<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
                 vlie_common::alloc_stats::Phase::EvalPath,
                 || infer_path(ctx, expr_id, &path.segments),
             );
+            let ty = if super::kind_check::is_type_as_value(ctx, expr_id) {
+                ctx.error_ty()
+            } else {
+                ty
+            };
             ctx.in_progress.record_expr(expr_id, ty);
         }
         Expr::This {
@@ -2000,46 +2118,11 @@ fn expected_primitive_array<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db
     (fqn.package == "kotlin" && !element.is_empty()).then_some(*expected)
 }
 
-/// `ty` with each type parameter of its generic class given the erasure of
-/// its first bound, `Object` for none, when `ty` names the class with no
-/// arguments: what JLS 18.4 resolves a variable to that nothing bounds but
-/// its declaration.
-fn with_bound_args_if_raw<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> Type<'db> {
-    let TypeKind::Applied { base, args, outer } = ty.kind(ctx.db) else {
-        return ty;
-    };
-    let count = ctx.type_decl(*base).type_params(ctx.db).len();
-    if !args.is_empty() || count == 0 {
-        return ty;
-    }
-    let args: Box<[vlie_types::TypeArg<'db>]> = (0..count as u16)
-        .map(|index| {
-            let param = Type::new(
-                ctx.db,
-                TypeKind::TypeParam {
-                    owner: *base,
-                    index,
-                },
-                Nullability::NotNull,
-            );
-            vlie_types::TypeArg::Invariant(super::overload::erasure(ctx, param))
-        })
-        .collect();
-    Type::new(
-        ctx.db,
-        TypeKind::Applied {
-            base: *base,
-            args,
-            outer: *outer,
-        },
-        ty.nullability(ctx.db),
-    )
-}
-
 /// A Java diamond anonymous class creation whose constructor selection
 /// passed: its class type arguments are inferred as a plain diamond's are,
 /// from the arguments, and the target (JLS 15.9.3), and become the anonymous
-/// class's supertype, which this returns (ADR-0543). An applicability
+/// class's supertype, which this returns (ADR-0543). A creation that applies
+/// only by an unchecked conversion gives the raw class. An applicability
 /// contradiction, or an inferred argument a program couldn't write, a
 /// capture or an intersection, is `J10001`, javac's `cant.apply.diamond.1`
 /// with `diamond.invalid.arg` or `diamond.invalid.args`
@@ -2054,34 +2137,32 @@ fn check_anonymous_diamond<'db>(
     if !is_java(ctx) {
         return None;
     }
-    let TypeKind::Applied { base, outer, .. } = extended.kind(ctx.db) else {
+    let TypeKind::Applied { base, .. } = extended.kind(ctx.db) else {
         return None;
     };
-    let (base, outer) = (*base, *outer);
+    let base = *base;
     if vlie_hir::class_type_params(ctx.db, ctx.view, base).is_empty() {
         return None;
     }
     let inferred = if super::call::diamond_applicability_fails(ctx, expr_id, base, args) {
-        Some((Box::default(), false))
+        Some(AnonymousDiamond::Rejected)
     } else {
-        super::call::infer_anonymous_diamond(ctx, expr_id, base, args)
+        super::call::infer_anonymous_diamond(ctx, expr_id, extended, args)
     };
     match inferred {
         // A type argument that mentions a type that didn't resolve leaves the
         // creation without a type of its own.
-        Some((args, true))
-            if !args
+        Some(AnonymousDiamond::Supertype(supertype)) => {
+            let TypeKind::Applied { args, .. } = supertype.kind(ctx.db) else {
+                return None;
+            };
+            (!args
                 .iter()
-                .any(|a| a.inner().is_some_and(|t| t.has_error(ctx.db))) =>
-        {
-            Some(Type::new(
-                ctx.db,
-                TypeKind::Applied { base, args, outer },
-                Nullability::NotNull,
-            ))
+                .any(|a| a.inner().is_some_and(|t| t.has_error(ctx.db))))
+            .then_some(supertype)
         }
-        Some((_, true)) | None => None,
-        Some((_, false)) => {
+        None => None,
+        Some(AnonymousDiamond::Rejected) => {
             ctx.in_progress
                 .diagnostics
                 .push(vlie_common::Diagnostic::new(
@@ -2614,7 +2695,8 @@ fn supertypes_known<'db>(ctx: &InferenceContext<'db>, type_: Type<'db>) -> bool 
 
 /// The printed name of `ty` when it is definitely not a subtype of
 /// `kotlin.Throwable`; `None` when it is, or when that cannot be decided.
-/// `Nothing` is reported when `reject_nothing` is set (a `catch` parameter).
+/// `Nothing` is reported when `reject_nothing` is set (a `catch` parameter at
+/// a language level with `ProhibitNothingAsCatchParameter`).
 fn non_throwable_name<'db>(
     ctx: &InferenceContext<'db>,
     ty: &InferTy<'db>,
@@ -2697,7 +2779,10 @@ pub(super) fn check_catch_parameter_throwable<'db>(
         && let Some(range) = ctx.bwsm.source_map.binding_name_range(catch.binding)
         // A type parameter in a `catch` clause is K09014's.
         && !matches!(exc_ty, InferTy::Resolved(t) if t.has_type_param(ctx.db))
-        && let Some(type_name) = non_throwable_name(ctx, exc_ty, true)
+        && let reject_nothing =
+            vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db))
+                .kotlin_feature_enabled("ProhibitNothingAsCatchParameter")
+        && let Some(type_name) = non_throwable_name(ctx, exc_ty, reject_nothing)
     {
         push_throwable_mismatch(ctx, range, &type_name);
     }

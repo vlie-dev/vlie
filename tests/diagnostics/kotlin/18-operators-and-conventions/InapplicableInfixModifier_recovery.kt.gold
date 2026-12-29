@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+infix fun Int.join(vararg xs: Int): Int = 0 //~ K18004 recovery
+
+fun use() {
+    val joined: Int = 1.join(2)
+    val s: String = 1 //~ K08001 initializer-type
+}
+
+## Diagnostics
+  (count: 2)
+K18004    KInapplicableInfixModifier           'infix' function 'join' must be a member or extension function that takes a single value parameter.  4:1..4:6      "infix"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  8:21..8:22    "1"

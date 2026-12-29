@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0be1def38aac7f09 VAL_WITH_SETTER@5:9
+class Holder {
+    val x: Int
+        get() = 1
+        set(v) {} //~ K02012 continues-after-setter
+    val ok: Int = 2
+}
+
+## Diagnostics
+  (count: 1)
+K02012    KValWithSetter                       A 'val' property is read-only and cannot have a 'set' accessor. Change 'val' to 'var', or remove the setter.  5:9..5:18     "set(v) {}"

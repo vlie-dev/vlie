@@ -1,6 +1,6 @@
 //! tests: J15028 constant-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4ca38365d90031a3
+//! verdict: javac 27.0.1.1 accept h=4ca38365d90031a3
 @interface Count { int value(); }
 @interface Label { String value(); }
 interface Limits { int MAX = 9; }

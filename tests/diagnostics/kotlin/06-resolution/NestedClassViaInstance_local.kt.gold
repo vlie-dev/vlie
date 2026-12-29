@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f6bf9c98eabfc73f UNRESOLVED_REFERENCE@8:15
+//! tests: K06006 local
+class Registry {
+    class Key
+}
+
+fun lookup(r: Registry) {
+    val k = r.Key
+         // ^^^^^ K06006
+}
+
+## Diagnostics
+  (count: 1)
+K06006    KNestedClassViaInstance              Nested class 'Key' accessed via an instance reference. Qualify it with the class name: 'Registry.Key'.  8:13..8:18    "r.Key"

@@ -1,6 +1,6 @@
 //! tests: J22004 distinct-escape-values
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f1432d15e3964e54
+//! verdict: javac 27.0.1.1 accept h=f1432d15e3964e54
 class Whitespace {
     static boolean breaking(char c) {
         switch (c) {

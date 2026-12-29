@@ -1,6 +1,6 @@
 //! tests: J06005 method-found-on-record-superclass
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7486383edc129edf
+//! verdict: javac 27.0.1.1 accept h=7486383edc129edf
 // Condition: a record class's superclass is `java.lang.Record` (JLS 8.10),
 // so `hashCode()`, `equals(Object)` and `getClass()` called on a record
 // find the methods it inherits.

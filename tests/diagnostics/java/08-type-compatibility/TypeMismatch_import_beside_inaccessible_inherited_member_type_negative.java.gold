@@ -2,7 +2,7 @@
 //! tests: J08001 import-beside-inaccessible-inherited-member-type
 //! expect: none
 //! from: spring-framework ManagedMapTests
-//! verdict: javac 25.0.5 accept h=b8dc0b375189ef82
+//! verdict: javac 27.0.1.1 accept h=b8dc0b375189ef82
 // ===== file: lib/Base.java =====
 package lib;
 

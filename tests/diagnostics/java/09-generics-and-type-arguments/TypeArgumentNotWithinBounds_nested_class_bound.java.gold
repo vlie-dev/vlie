@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=199c40f029f03ec2 compiler.err.not.within.bounds@7:11 compiler.err.not.within.bounds@9:18
+//! verdict: javac 27.0.1.1 reject h=199c40f029f03ec2 compiler.err.not.within.bounds@7:11 compiler.err.not.within.bounds@9:18
 class Outer<E extends Enum<E>> {
     class Inner<T extends Number> {}
 

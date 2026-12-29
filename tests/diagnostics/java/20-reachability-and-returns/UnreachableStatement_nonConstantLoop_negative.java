@@ -1,6 +1,6 @@
 //! tests: J20001 non-constant-loop-condition
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7c9f6e4fcfa29892
+//! verdict: javac 27.0.1.1 accept h=7c9f6e4fcfa29892
 class U {
     void f(boolean x) {
         while (x || true) {}

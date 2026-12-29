@@ -256,6 +256,34 @@ mod tests {
         assert_eq!(read(&log_generation(&path, 1)), "fatal:~\n");
     }
 
+    #[test]
+    fn relay_retries_interrupted_reads_and_reports_other_read_errors() {
+        struct InterruptedThenFailed {
+            step: usize,
+        }
+
+        impl Read for InterruptedThenFailed {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                self.step += 1;
+                match self.step {
+                    1 => Err(ErrorKind::Interrupted.into()),
+                    2 => {
+                        buf[..3].copy_from_slice(b"ok\n");
+                        Ok(3)
+                    }
+                    _ => Err(io::Error::other("relay read failed")),
+                }
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vlied.log");
+        let mut log = RotatingLog::open(&path).unwrap();
+        let error = copy(InterruptedThenFailed { step: 0 }, &mut log).unwrap_err();
+        assert_eq!(error.to_string(), "relay read failed");
+        assert_eq!(read(&path), "ok\n");
+    }
+
     /// Writers with handles of their own, as workers have, lose no retained
     /// record to each other's rotations and tear none.
     #[test]

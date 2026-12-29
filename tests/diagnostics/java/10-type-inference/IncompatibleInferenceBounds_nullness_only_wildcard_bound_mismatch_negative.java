@@ -1,6 +1,6 @@
 //! tests: J10002 nullness-only-wildcard-bound-mismatch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ab3d4be7e4cb375c
+//! verdict: javac 27.0.1.1 accept h=ab3d4be7e4cb375c
 // ===== file: org/jspecify/annotations/NonNull.java =====
 package org.jspecify.annotations;
 

@@ -1,6 +1,6 @@
 //! tests: J08010 second-search-needs-a-bound-reaching-the-qualifier
 //! tests: J11003 second-search-needs-a-bound-reaching-the-qualifier
-//! verdict: javac 25.0.5 reject h=2b8f34eecf391f3b compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@31:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@36:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@41:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@46:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@51:16 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@56:21
+//! verdict: javac 27.0.1.1 reject h=2b8f34eecf391f3b compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@31:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@36:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@41:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@46:16 compiler.err.prob.found.req(compiler.misc.invalid.mref,-)@51:16 compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@56:21
 // `Eq::name` is inexact, and both of its methods are instance methods, so
 // only the second, unbound search can find one. It runs only when the
 // function type's first parameter is a subtype of `Eq` (JLS 15.13.1), which

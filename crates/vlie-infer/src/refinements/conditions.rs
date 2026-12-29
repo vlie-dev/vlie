@@ -101,6 +101,7 @@ enum Step<'db> {
         subject: ExprId<'db>,
         equal: bool,
         expected: bool,
+        literal: ExprId<'db>,
     },
 }
 
@@ -149,10 +150,12 @@ pub(crate) fn extract_narrowings<'db>(
                     op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
                 } if let Some((subject, expected)) = boolean_comparison(ctx, *lhs, *rhs) => {
                     let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
+                    let literal = if subject == *lhs { *rhs } else { *lhs };
                     pending.push(Step::CompareBool {
                         subject,
                         equal,
                         expected,
+                        literal,
                     });
                     pending.push(Step::Visit(subject));
                 }
@@ -172,6 +175,7 @@ pub(crate) fn extract_narrowings<'db>(
                 subject,
                 equal,
                 expected,
+                literal,
             } => {
                 if let Some(facts) = results.last_mut() {
                     if equal != expected {
@@ -189,6 +193,15 @@ pub(crate) fn extract_narrowings<'db>(
                     proved.negative.append(&mut facts.negative);
                     facts.positive = proved.positive;
                     facts.negative = proved.negative;
+                    if let Some(target) =
+                        resolve_narrow_target(ctx, place_read(&ctx.bwsm.body, subject))
+                        && !facts.writes.iter().any(|w| target.is_within(w))
+                        && let Some(case) = crate::when_case::case_in_progress(ctx, literal)
+                    {
+                        facts
+                            .outcome(!equal)
+                            .push((target, Narrowing::NotEqualTo(case)));
+                    }
                 }
             }
         }
@@ -365,10 +378,26 @@ fn atomic_facts<'db>(
                         .outcome(equal)
                         .extend(contract.on_null.iter().cloned());
                 }
-            } else if let Some(subject) = equality_non_null_subject(ctx, lhs, rhs) {
-                facts.outcome(equal).extend(non_null_facts(ctx, subject));
-                if subject == *lhs && !facts.outcome(equal).is_empty() {
-                    facts.clear_written(&collect_assigned_targets(ctx, *rhs));
+            } else {
+                if let Some(subject) = equality_non_null_subject(ctx, lhs, rhs) {
+                    facts.outcome(equal).extend(non_null_facts(ctx, subject));
+                    if subject == *lhs && !facts.outcome(equal).is_empty() {
+                        facts.clear_written(&collect_assigned_targets(ctx, *rhs));
+                    }
+                }
+                // Where the operands compared unequal, each place among them
+                // is not the value of the other.
+                if ctx.fim().language != Language::Java {
+                    for (operand, value) in [(*lhs, *rhs), (*rhs, *lhs)] {
+                        if let Some(target) = resolve_narrow_target(ctx, place_read(body, operand))
+                            && !facts.writes.iter().any(|w| target.is_within(w))
+                            && let Some(case) = crate::when_case::case_in_progress(ctx, value)
+                        {
+                            facts
+                                .outcome(!equal)
+                                .push((target, Narrowing::NotEqualTo(case)));
+                        }
+                    }
                 }
             }
         }

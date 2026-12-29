@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=4e7fb17c956b6cb8 compiler.err.cant.resolve.args(-,kindname.constructor)@19:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:21 compiler.err.cant.resolve.args(-,kindname.constructor)@22:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:28 compiler.err.cant.resolve.args(-,kindname.constructor)@25:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:29
+//! verdict: javac 27.0.1.1 reject h=4e7fb17c956b6cb8 compiler.err.cant.resolve.args(-,kindname.constructor)@19:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:21 compiler.err.cant.resolve.args(-,kindname.constructor)@22:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:28 compiler.err.cant.resolve.args(-,kindname.constructor)@25:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:29
 class Pair {
     <T> Pair(T first, Integer second) {
     }

@@ -1,6 +1,6 @@
 //! tests: J02010 final-pattern-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=efe2fb95aa3a2034
+//! verdict: javac 27.0.1.1 accept h=efe2fb95aa3a2034
 record Box(Object value) {}
 
 class Patterns {

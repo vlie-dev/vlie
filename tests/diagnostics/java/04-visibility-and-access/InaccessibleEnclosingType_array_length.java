@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=14a8c03b91ea39f3 compiler.err.not.def.access.class.intf.cant.access@16:26
+//! verdict: javac 27.0.1.1 reject h=14a8c03b91ea39f3 compiler.err.not.def.access.class.intf.cant.access@16:26
 // ===== file: shop/Cart.java =====
 package shop;
 

@@ -20,7 +20,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use vlie_project::sync::{PROJECT_CONFIG_VERSION, SourceRootConfig};
 use vlie_project::{ClasspathItem, ModuleConfig, ProjectConfig};
@@ -49,6 +49,8 @@ pub(crate) struct WorkspaceBenchArgs {
 
 /// Assemble the workspace, then run the in-process benchmark on it.
 pub(crate) fn run(args: &WorkspaceBenchArgs) -> Result<()> {
+    ensure!(args.files > 0, "--files must be at least 1");
+    ensure!(args.runs > 0, "--runs must be at least 1");
     let root = super::probe::workspace_root()?;
     let corpus = root.join("tests/.cache/check-corpus");
     let out = match &args.out {
@@ -105,6 +107,7 @@ fn assemble(corpus: &Path, out: &Path, target: usize) -> Result<usize> {
     }
 
     let mut combined = ProjectConfig {
+        model_features: 0,
         version: PROJECT_CONFIG_VERSION,
         synced_at: None,
         build_system: Some("workspace-bench".to_owned()),
@@ -178,12 +181,10 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
                 *path = dir.join(&*path).to_string_lossy().into_owned();
             }
         }
-        let files = config
-            .modules
-            .iter()
-            .flat_map(|m| &m.source_roots)
-            .map(|root| root_files(root).count())
-            .sum();
+        let mut files = 0usize;
+        for root in config.modules.iter().flat_map(|m| &m.source_roots) {
+            files += root_files(root)?.len();
+        }
         let name = dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -198,30 +199,46 @@ fn templates(corpus: &Path) -> Result<Vec<Template>> {
     Ok(templates)
 }
 
-/// The `.java` and `.kt` files under `root`.
-fn source_files(root: &Path) -> impl Iterator<Item = walkdir::DirEntry> {
-    walkdir::WalkDir::new(root)
-        .sort_by_file_name()
-        .into_iter()
-        .filter_map(|e| e.ok())
-        .filter(|e| e.file_type().is_file())
-        .filter(|e| {
-            e.path()
-                .extension()
-                .is_some_and(|x| x == "java" || x == "kt")
-        })
-}
-
-fn root_files(root: &SourceRootConfig) -> impl Iterator<Item = walkdir::DirEntry> {
+/// The `.java` and `.kt` files under a configured source root. An absent root
+/// (such as a Maven module's default `src/test/java` when no tests exist)
+/// contributes zero files; any other traversal error is propagated.
+fn root_files(root: &SourceRootConfig) -> Result<Vec<PathBuf>> {
     let path = Path::new(&root.path);
-    root.language
-        .iter()
-        .flat_map(move |_| source_files(path))
-        .filter(move |file| {
-            file.path()
+    let mut files = Vec::new();
+    for _ in root.language.iter() {
+        for entry in walkdir::WalkDir::new(path).sort_by_file_name() {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error)
+                    if error.depth() == 0
+                        && error
+                            .io_error()
+                            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+                {
+                    return Ok(Vec::new());
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("listing {}", path.display()));
+                }
+            };
+            if !entry.file_type().is_file()
+                || !entry
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "java" || x == "kt")
+            {
+                continue;
+            }
+            if entry
+                .path()
                 .strip_prefix(path)
                 .is_ok_and(|relative| !root.excludes_path(relative))
-        })
+            {
+                files.push(entry.into_path());
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// `module` with its source roots linked under `dest` and its ids prefixed,
@@ -240,15 +257,15 @@ fn copy_module(
         let from = Path::new(&source_root.path);
         let to = module_dir.join(format!("r{index}"));
         let before = linked;
-        for file in root_files(source_root).take(limit - linked) {
-            let relative = file.path().strip_prefix(from)?;
+        for file in root_files(source_root)?.into_iter().take(limit - linked) {
+            let relative = file.strip_prefix(from)?;
             let target = to.join(relative);
             if let Some(parent) = target.parent() {
                 std::fs::create_dir_all(parent)?;
             }
-            if std::fs::hard_link(file.path(), &target).is_err() {
-                std::fs::copy(file.path(), &target)
-                    .with_context(|| format!("copying {}", file.path().display()))?;
+            if std::fs::hard_link(&file, &target).is_err() {
+                std::fs::copy(&file, &target)
+                    .with_context(|| format!("copying {}", file.display()))?;
             }
             linked += 1;
         }
@@ -328,6 +345,22 @@ fn sanitize(id: &str) -> String {
 mod tests {
     use super::*;
 
+    fn source_files(root: &Path) -> Result<Vec<PathBuf>> {
+        let mut files = Vec::new();
+        for entry in walkdir::WalkDir::new(root).sort_by_file_name() {
+            let entry = entry.with_context(|| format!("listing {}", root.display()))?;
+            if entry.file_type().is_file()
+                && entry
+                    .path()
+                    .extension()
+                    .is_some_and(|x| x == "java" || x == "kt")
+            {
+                files.push(entry.into_path());
+            }
+        }
+        Ok(files)
+    }
+
     #[test]
     fn assembly_stops_at_the_requested_file_count() {
         let temp = tempfile::tempdir().unwrap();
@@ -359,8 +392,13 @@ mod tests {
 
         let out = temp.path().join("out");
         assert_eq!(assemble(&corpus, &out, 5).unwrap(), 5);
-        assert_eq!(source_files(&out).count(), 5);
-        assert!(source_files(&out).all(|file| file.file_name() != "Ignored.java"));
+        let assembled = source_files(&out).unwrap();
+        assert_eq!(assembled.len(), 5);
+        assert!(
+            assembled
+                .iter()
+                .all(|file| file.file_name().is_some_and(|n| n != "Ignored.java"))
+        );
         let combined = vlie_project::load_project_config(&out).unwrap().unwrap();
         for module in combined.modules {
             let root = &module.source_roots[0].path;
@@ -376,5 +414,83 @@ mod tests {
     fn a_module_id_becomes_one_path_segment() {
         assert_eq!(sanitize(":core:api"), "_core_api");
         assert_eq!(sanitize(""), "root");
+    }
+
+    #[test]
+    fn run_rejects_zero_files_or_zero_runs() {
+        let mut args = WorkspaceBenchArgs {
+            files: 0,
+            out: None,
+            runs: 1,
+            sample: 1,
+            assemble_only: true,
+        };
+        assert!(run(&args).unwrap_err().to_string().contains("--files"));
+        args.files = 1;
+        args.runs = 0;
+        assert!(run(&args).unwrap_err().to_string().contains("--runs"));
+    }
+
+    #[test]
+    fn assemble_ignores_absent_source_root_when_present_root_has_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let corpus = temp.path().join("corpus");
+        let project = corpus.join("maven-lib");
+        let model = project.join(".vlie");
+        let main_src = project.join("src/main/java");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::create_dir_all(&main_src).unwrap();
+        std::fs::write(main_src.join("A.java"), "class A {}").unwrap();
+        let config = serde_json::json!({
+            "version": 3,
+            "modules": [{
+                "id": "main",
+                "source_roots": [
+                    {"path": "src/main/java", "kind": "main", "language": "java"},
+                    {"path": "src/test/java", "kind": "test", "language": "java"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["src/main/java"], "scopes": []},
+                    {"name": "test", "source_roots": ["src/test/java"], "scopes": []}
+                ]
+            }]
+        });
+        std::fs::write(model.join("project.json"), config.to_string()).unwrap();
+
+        let out = temp.path().join("out");
+        assert_eq!(assemble(&corpus, &out, 1).unwrap(), 1);
+        assert_eq!(source_files(&out).unwrap().len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn assemble_propagates_unreadable_source_root_error() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let temp = tempfile::tempdir().unwrap();
+        let corpus = temp.path().join("corpus");
+        let project = corpus.join("broken");
+        let model = project.join(".vlie");
+        let blocked = project.join("src/main/java");
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::create_dir_all(&blocked).unwrap();
+        std::fs::write(blocked.join("A.java"), "class A {}").unwrap();
+        let config = serde_json::json!({
+            "version": 3,
+            "modules": [{
+                "id": "main",
+                "source_roots": [{"path": "src/main/java", "kind": "main", "language": "java"}],
+                "compilations": [{"name": "main", "source_roots": ["src/main/java"], "scopes": []}]
+            }]
+        });
+        std::fs::write(model.join("project.json"), config.to_string()).unwrap();
+
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let out = temp.path().join("out");
+        let result = assemble(&corpus, &out, 1);
+        std::fs::set_permissions(&blocked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let error = result.unwrap_err();
+        assert!(format!("{error:#}").contains("src/main/java"), "{error:#}");
     }
 }

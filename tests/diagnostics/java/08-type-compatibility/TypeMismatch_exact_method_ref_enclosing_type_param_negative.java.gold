@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 exact-method-ref-enclosing-type-param
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a4fe71a1347a5b0f
+//! verdict: javac 27.0.1.1 accept h=a4fe71a1347a5b0f
 import java.util.function.Function;
 class Holder<D> {
     interface Given<T> {}

@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun spin() {
+    do {
+    } while (true)
+    println()
+ // ^ K20003 after-infinite-loop
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  6:5..6:14     "println()"

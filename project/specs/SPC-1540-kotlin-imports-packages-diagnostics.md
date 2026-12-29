@@ -20,8 +20,8 @@ All 7 descriptors are declared in
 `crates/vlie-common/src/diagnostics/kind.rs` with
 `Counterpart::Kotlinc`: `K03001`–`K03005` and `K03007` use
 `LevelRule::Fixed(Severity::Error)`, and `K03006` uses
-`LevelRule::Fixed(Severity::Warning)` (`REQ-9200`). Every code has 3–4
-gold fixtures under `tests/diagnostics/kotlin/03-imports-and-packages/`.
+`LevelRule::Fixed(Severity::Warning)` (`REQ-9200`). Gold fixtures live
+under `tests/diagnostics/kotlin/03-imports-and-packages/`.
 
 ## Scope
 
@@ -149,6 +149,77 @@ during `file_import_map`.
 - **Message**:
   `"Ambiguous import: '{0}' matches more than one declaration under this package and name. Rename one declaration, or remove the duplicate."`
 - **Compiler ref**: `kotlinc` `CLASSIFIER_REDECLARATION`.
+
+### Conditions
+
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-3435`, `REQ-9433`). A near miss is a condition `kotlinc` accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
+
+| Code     | Condition                                       | Kind         | What the fixture shows                                                                                         |
+| -------- | ----------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------- |
+| `K03001` | `missing-type`                                  | `fires`      | a named import targets a nonexistent type                                                                      |
+| `K03001` | `missing-declaration`                           | `fires`      | a common source set imports a missing declaration from a package declared only in another source set           |
+| `K03001` | `hidden-platform-declaration`                   | `fires`      | a common source set imports a declaration that exists only in a sibling platform source set                    |
+| `K03001` | `platform-only-function`                        | `fires`      | a common source set imports an extension declared only in a refining platform source set                       |
+| `K03001` | `function-of-a-module-without-an-edge`          | `fires`      | a module imports a function declared in a module it does not depend on                                         |
+| `K03001` | `inherited-interface-static-or-nested`          | `fires`      | named imports of a Java interface static method, inherited nested class, or static through a Kotlin subclass   |
+| `K03001` | `valid-type-import`                             | `near-miss`  | a named import resolves a source class in another package                                                      |
+| `K03001` | `reflective-function-imports`                   | `near-miss`  | imports of synthesized `kotlin.reflect.KFunctionN` and `KSuspendFunctionN` resolve                             |
+| `K03001` | `dependency-module-import`                      | `near-miss`  | a module imports a class and extension from a module it depends on                                             |
+| `K03001` | `actual-class-import`                           | `near-miss`  | a refining platform source set imports an `expect`/`actual` class                                              |
+| `K03001` | `extension-of-another-file`                     | `near-miss`  | a named import resolves a top-level extension function declared in another file                                |
+| `K03001` | `star-extension-of-another-file`                | `near-miss`  | a star import brings in a top-level extension function from another file                                       |
+| `K03001` | `inherited-overloads-from-class-file`           | `near-miss`  | a named import brings in inherited overloaded Java static methods from a class file                            |
+| `K03001` | `package-private-inherited-static-same-package` | `near-miss`  | a named import resolves a package-private inherited Java static from the same package                          |
+| `K03001` | `inaccessible-statics-from-java-source`         | `near-miss`  | inaccessible Java static members resolve (reporting `K04002`, not `K03001`)                                    |
+| `K03001` | `mixed-visibility-statics-from-class-file`      | `near-miss`  | mixed-visibility Java static members from a class file resolve (reporting `K04002` where hidden, not `K03001`) |
+| `K03001` | -                                               | `unknown`    | an unresolved target is the diagnostic itself; no secondary symbol lookup can be missing                       |
+| `K03001` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
+| `K03001` | `missing-member-in-class-file`                  | `binary`     | a named import targets a nonexistent member of a class-file Java class                                         |
+| `K03001` | `continues-after-unresolved`                    | `recovery`   | the unresolved import is reported once and subsequent valid imports and declarations still analyze             |
+| `K03002` | `source-package`                                | `fires`      | a named import targets a bare source package                                                                   |
+| `K03002` | `star-import-package`                           | `near-miss`  | an on-demand `.*` import targets an existing package                                                           |
+| `K03002` | `unknown-package`                               | `unknown`    | a named import of a nonexistent package reports `K03001` and stays silent for `K03002`                         |
+| `K03002` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
+| `K03002` | `classpath-package`                             | `binary`     | a named import targets a bare JDK/classpath package (`java.util`)                                              |
+| `K03002` | `continues-after-package-import`                | `recovery`   | the bare-package import is reported once and subsequent valid imports and declarations still analyze           |
+| `K03003` | `instance-function`                             | `fires`      | a named import targets an instance function of a non-`object` class                                            |
+| `K03003` | `instance-property`                             | `fires`      | a named import targets an instance property of a non-`object` class                                            |
+| `K03003` | `class-member-beside-valid-imports`             | `fires`      | an instance-member import is flagged beside valid companion, nested, object, and enum imports                  |
+| `K03003` | `object-member`                                 | `near-miss`  | a named import targets a member of an `object`                                                                 |
+| `K03003` | `java-static-excludes-instance`                 | `near-miss`  | a named import of a Java class name with both static and instance overloads binds only the static member       |
+| `K03003` | `unknown-owner-class`                           | `unknown`    | a named import from an unresolved owner class reports `K03001` and stays silent for `K03003`                   |
+| `K03003` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
+| `K03003` | `instance-member-in-class-file`                 | `binary`     | a named import targets an instance method inherited from a class-file Java class                               |
+| `K03003` | `continues-after-cannot-import`                 | `recovery`   | the illegal import is reported once and subsequent valid imports and declarations still analyze                |
+| `K03004` | `star-import-from-object`                       | `fires`      | an on-demand `.*` import targets a source `object`                                                             |
+| `K03004` | `named-import-from-object`                      | `near-miss`  | a named import targets an individual member of an `object`                                                     |
+| `K03004` | `unknown-star-target`                           | `unknown`    | an on-demand import from an unresolved target stays silent for `K03004`                                        |
+| `K03004` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
+| `K03004` | `star-import-from-object-in-jar`                | `binary`     | an on-demand `.*` import targets a Kotlin `object` loaded from a classpath JAR                                 |
+| `K03004` | `continues-after-singleton-star`                | `recovery`   | the singleton star import is reported once and subsequent named imports and uses still analyze                 |
+| `K03005` | `two-source-types`                              | `fires`      | two named imports bind distinct source types to the same simple name                                           |
+| `K03005` | `aliased-import`                                | `near-miss`  | one of two same-named imports is aliased with `as`                                                             |
+| `K03005` | `unresolved-same-name`                          | `unknown`    | two unresolved imports with the same simple name report `K03001` and stay silent for `K03005`                  |
+| `K03005` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
+| `K03005` | `two-jdk-types`                                 | `binary`     | two named imports bind distinct JDK types (`java.util.Date` and `java.sql.Date`) to the same simple name       |
+| `K03005` | `continues-after-conflict`                      | `recovery`   | the conflict is reported once and the first binding remains usable in subsequent declarations                  |
+| `K03006` | `operator-aliased-to-operator`                  | `fires`      | a named import renames one operator-convention name (`plus`) to another (`minus`)                              |
+| `K03006` | `operator-aliased-to-non-operator`              | `near-miss`  | a named import renames an operator-convention name (`plus`) to a non-operator alias (`add`)                    |
+| `K03006` | -                                               | `unknown`    | check inspects the written import path and alias names only; no symbol resolution                              |
+| `K03006` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
+| `K03006` | -                                               | `binary`     | check inspects the written import directive names only, never class files                                      |
+| `K03006` | `disabled-by-config`                            | `configured` | disabling `K03006` in configuration silences the warning                                                       |
+| `K03006` | `file-suppressed`                               | `suppressed` | `@file:Suppress("OPERATOR_RENAMED_ON_IMPORT")` silences the warning                                            |
+| `K03006` | `other-code-suppression-fires`                  | `suppressed` | `@file:Suppress("UNUSED_VARIABLE")` leaves `K03006` enabled on the equivalent import                           |
+| `K03007` | `duplicate-source-class`                        | `fires`      | a named import matches two source classes with the same package and name                                       |
+| `K03007` | `duplicate-source-class-with-alias`             | `fires`      | an aliased named import matches two source classes with the same package and name                              |
+| `K03007` | `distinct-packages`                             | `near-miss`  | two source classes with the same simple name live in distinct packages                                         |
+| `K03007` | `unresolved-name`                               | `unknown`    | an unresolved named import reports `K03001` and stays silent for `K03007`                                      |
+| `K03007` | -                                               | `gate`       | unconditional across Kotlin language versions                                                                  |
+| `K03007` | -                                               | `binary`     | checks duplicate source declarations in `ScopedTypeIndex`; classpath entries are unique per FQN                |
+| `K03007` | `continues-after-ambiguous`                     | `recovery`   | the ambiguous import is reported once and subsequent declarations still analyze against the first match        |
 
 ## Failure paths
 

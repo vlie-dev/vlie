@@ -1,5 +1,5 @@
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=c6e96e71f0b52a53 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@10:39 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@15:22
+//! verdict: javac 27.0.1.1 accept h=c6e96e71f0b52a53 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@10:39 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@15:22
 import java.lang.reflect.Array;
 
 // An `Object` cast to an array of a type variable is a downcast the run time

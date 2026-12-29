@@ -2,7 +2,7 @@
 id: SPC-1160
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states:
   [
     REQ-4450,
@@ -42,9 +42,9 @@ both in javac lint category `static`, off by default), matching
 | -------- | ------------------------------------------- | ------- | -------- | -------- | ----------------------------- |
 | `J07001` | `NonStaticReferenceFromStaticContext`       | Error   | —        | 21       | `vlie-analysis`, `vlie-infer` |
 | `J07002` | `EnclosingInstanceRequired`                 | Error   | —        | 8        | `vlie-analysis`               |
-| `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 7        | `vlie-analysis`, `vlie-infer` |
+| `J07003` | `NotAnEnclosingClass`                       | Error   | —        | 7        | `vlie-infer`                  |
 | `J07004` | `QualifiedNewOfStaticClass`                 | Error   | —        | 6        | `vlie-infer`                  |
-| `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 4        | `vlie-infer`                  |
+| `J07005` | `AbstractMemberAccessedDirectly`            | Error   | —        | 6        | `vlie-infer`                  |
 | `J07006` | `RedundantSuperInterfaceQualifier`          | Error   | —        | 3        | `vlie-infer`                  |
 | `J07007` | `StaticAccessThroughInstance`               | Warning | `static` | 4        | `vlie-infer`                  |
 | `J07008` | `AnonymousInterfaceQualifiedNew`            | Error   | —        | 2        | `vlie-infer`                  |
@@ -87,8 +87,8 @@ non-denotable enclosing types.
   `stage = Parser`) emits `J07013`.
 - `vlie-analysis` (`semantic/java/context.rs`) emits `J07001` (receiver
   parameters, static-context type references, and inner superclasses
-  across static code), `J07002`, `J07003`, `J07009`, `J07010`, `J07011`,
-  `J07012`, `J07014`, `J07015`, and `J07018`.
+  across static code), `J07002`, `J07009`, `J07010`, `J07011`, `J07012`,
+  `J07014`, `J07015`, and `J07018`.
 - `vlie-infer` emits `J07001` (`walk/resolve.rs`, `walk/call.rs`,
   `walk/expr.rs`), `J07003` (`walk/expr.rs`), `J07004` and `J07008`
   (`walk/expr.rs`, resolving qualified `outer.new C` against the outer
@@ -134,7 +134,8 @@ parameter across a static context (REQ-4450, REQ-9778, JLS 8.1.3):
   Inference records the resolved type even when it reports the error.
 - In `vlie-analysis` (`semantic/java/context.rs`):
   `ReceiverParameterCheck` reports a receiver parameter on a static
-  method or a static nested class's constructor;
+  method or a static nested class's constructor. Its method receiver
+  type check compares resolved class identities (`SPC-1040`);
   `StaticContextTypeCheck` reports an enclosing class's type parameter
   or inner class of a generic enclosing class named by simple name
   across a static method, static field, static initializer, or
@@ -170,12 +171,12 @@ of `O`, reported at each constructor lacking `this(...)` or
   `"'{0}' is not an enclosing class here. Use the name of a class that lexically encloses this expression."`,
   where `{0}` is the qualifier class name.
 
-`NotAnEnclosingClassCheck` in `vlie-analysis` reports `Outer.this` when
-no lexically enclosing type declaration matches the qualifier (REQ-4452,
-JLS 15.8.4). In `vlie-infer`, `walk/expr.rs` reports `Q.super` when `Q`
-resolves to a class outside the lexical chain. An interface qualifier
-requires a direct superinterface of the innermost type and an instance
-context (JLS 15.12.1). An invalid qualifier receives `J07003` alone. An
+In `vlie-infer`, `walk/expr.rs` reports `Q.this` and `Q.super` when `Q`
+resolves to a class outside the lexical chain (REQ-4452, JLS 15.8.4). An
+interface qualifier of `super` requires a direct superinterface of the
+innermost type and an instance context (JLS 15.12.1). An invalid
+qualifier receives `J07003` alone. A `Q` that names no type receives the
+unresolved type diagnostic (`J06007`) alone, as javac reports it. An
 enclosing class across a static boundary receives `J07001`.
 
 ### J07004 QualifiedNewOfStaticClass
@@ -208,11 +209,15 @@ entry for them.
   where `{0}` is the method name.
 
 Emitted by `vlie-infer` (`walk/call.rs`). Fires when `super.m(...)`
-resolves to a method declared `abstract` with no concrete implementation
-on the superclass chain (REQ-4454, JLS 15.12.3). The diagnostic
-highlights the call and records the method selection as its reporting
-position. This preserves a separate `J07001` on `super` in a static
-context.
+selects an abstract method without an implementation in the effective
+supertype scope (REQ-4454, JLS 15.12.3). The superclass can come from
+source or from a class file, such as `Record`, whose `toString`,
+`equals` and `hashCode` are `abstract`. The scope includes inherited and
+binary methods, Kotlin class delegation, and processor-generated
+delegate methods. An unreadable hierarchy or signature leaves the result
+unknown. The diagnostic highlights the call and records the method
+selection as its reporting position. This preserves a separate `J07001`
+on `super` in a static context.
 
 ### J07006 RedundantSuperInterfaceQualifier
 
@@ -313,10 +318,13 @@ JLS 8.4).
 
 Emitted by `ReceiverParameterCheck`
 (`vlie-analysis/src/semantic/java/context.rs`). Fires when a nested
-class's constructor declares a receiver parameter whose type is not the
-immediately enclosing class `C` or whose name is not `C.this`, reported
-at each invalid part (REQ-5437, JLS 8.4). A static nested class's
-constructor that writes both correctly reports `J07001`.
+class's constructor declares a receiver parameter whose resolved type is
+not the immediately enclosing class `C` or whose name is not `C.this`,
+reported at each invalid part (REQ-5437, JLS 8.4). A static nested
+class's constructor that writes both correctly reports `J07001`. An
+unresolved receiver type has no type-mismatch report; its name is
+checked independently. A class-file declaration with the same simple
+name as the enclosing class is still a mismatch.
 
 ### J07012 IncorrectReceiverName
 
@@ -482,6 +490,9 @@ it with `//! tests:` and expects nothing.
 | `J07004` | `member-of-the-outer-type`                                          | near miss: `new Box().new Item()` creates the inner `Box.Item`, though the enclosing class declares a static `Item` of its own                                                                                                                                                                                  |
 | `J07004` | `inner-member-class`                                                | near miss: `o.new Inner()` creates an inner member class                                                                                                                                                                                                                                                        |
 | `J07005` | `abstract-superclass-method`                                        | `super.m()` calls a method the direct superclass declares `abstract`                                                                                                                                                                                                                                            |
+| `J07005` | `binary-abstract-member`                                            | a super call selects an abstract method declared in a JDK class                                                                                                                                                                                                                                                 |
+| `J07005` | `kotlin-delegation`                                                 | near miss: Kotlin source delegation supplies a concrete JVM implementation                                                                                                                                                                                                                                      |
+| `J07005` | `lombok-delegation`                                                 | near miss: a delegate field supplies the selected method                                                                                                                                                                                                                                                        |
 | `J07005` | `concrete-overload`                                                 | near miss: `super.with(f)` selects the concrete overload beside an abstract one                                                                                                                                                                                                                                 |
 | `J07006` | `qualifier-extended-by-another-direct-supertype`                    | `Top.super.run()` in a class implementing `Top` and `Middle extends Top`                                                                                                                                                                                                                                        |
 | `J07006` | `qualifier-names-a-direct-supertype-no-other-extends`               | near miss: `Top.super` and `Side.super` where neither interface extends the other                                                                                                                                                                                                                               |
@@ -513,6 +524,8 @@ it with `//! tests:` and expects nothing.
 | `J07011` | `receiver-type-not-enclosing-class`                                 | an inner class's constructor declares `Inner Outer.this`                                                                                                                                                                                                                                                        |
 | `J07011` | `receiver-qualified-by-own-class`                                   | an inner class's constructor declares `Outer Inner.this`                                                                                                                                                                                                                                                        |
 | `J07011` | `receiver-of-the-enclosing-class`                                   | near miss: receivers name the enclosing class, simply or qualified                                                                                                                                                                                                                                              |
+| `J07011` | `unresolved-receiver-type`                                          | an unresolved receiver type reports only the resolution error                                                                                                                                                                                                                                                   |
+| `J07011` | `same-simple-name-from-class-file`                                  | a JDK class file names a different declaration with the same simple name                                                                                                                                                                                                                                        |
 | `J07012` | `qualifier-names-another-class`                                     | an inner class's method declares `Inner Outer.this`                                                                                                                                                                                                                                                             |
 | `J07012` | `qualifier-names-the-method-class`                                  | near miss: methods' receivers are `this`, `Inner.this` and `Outer.Inner.this`                                                                                                                                                                                                                                   |
 | `J07013` | `qualified-name-without-this`                                       | a parameter is named `next.next`                                                                                                                                                                                                                                                                                |

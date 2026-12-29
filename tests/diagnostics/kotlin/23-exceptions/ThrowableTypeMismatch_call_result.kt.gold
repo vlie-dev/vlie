@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun message(): String = "boom"
+
+fun f() {
+    throw message() //~ K23001 call-result
+}
+
+## Diagnostics
+  (count: 1)
+K23001    KThrowableTypeMismatch               Only subtypes of 'Throwable' can be thrown; 'String' is not. Throw an exception type instead.  6:11..6:20    "message()"

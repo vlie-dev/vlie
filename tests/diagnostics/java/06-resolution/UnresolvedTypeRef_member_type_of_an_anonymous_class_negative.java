@@ -1,6 +1,6 @@
 //! tests: J06007 member-type-of-an-anonymous-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=764313ec14faa6f4
+//! verdict: javac 27.0.1.1 accept h=764313ec14faa6f4
 import java.util.Iterator;
 import java.util.Map.Entry;
 

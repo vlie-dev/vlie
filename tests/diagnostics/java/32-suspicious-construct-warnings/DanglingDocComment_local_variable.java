@@ -1,6 +1,6 @@
 //! tests: J32005 local-variable-declaration
 //! xlint: dangling-doc-comments
-//! verdict: javac 25.0.5 accept h=3ebdf182958d9ef4 compiler.warn.dangling.doc.comment@11:14 compiler.warn.dangling.doc.comment@13:14 compiler.warn.dangling.doc.comment@17:5 compiler.warn.dangling.doc.comment@22:14 compiler.warn.dangling.doc.comment@24:14 compiler.warn.dangling.doc.comment@30:17 compiler.warn.dangling.doc.comment@35:18
+//! verdict: javac 27.0.1.1 accept h=3ebdf182958d9ef4 compiler.warn.dangling.doc.comment@11:14 compiler.warn.dangling.doc.comment@13:14 compiler.warn.dangling.doc.comment@17:5 compiler.warn.dangling.doc.comment@22:14 compiler.warn.dangling.doc.comment@24:14 compiler.warn.dangling.doc.comment@30:17 compiler.warn.dangling.doc.comment@35:18
 // javac drops the comments queued in a block statement once it ends, but a
 // local variable declaration saves them first, once it has read each
 // declarator's name: one after a name dangles, and none before the

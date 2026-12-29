@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=2844735ac2942e8e compiler.err.not.def.public.cant.access@8:36
+//! verdict: javac 27.0.1.1 reject h=2844735ac2942e8e compiler.err.not.def.public.cant.access@8:36
 // ===== file: Outer.java =====
 package a;
 public class Outer { static class Pkg { public static int V = 1; } }

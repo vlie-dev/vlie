@@ -1,0 +1,21 @@
+## Source
+//! language-version: 2.1
+//! verdict: kotlinc 2.4.20 reject h=abbe91a5695a6e87 UNSUPPORTED_FEATURE@12:15 BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY@13:17
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+inline fun now(block: () -> Unit) = block()
+
+fun plain(block: () -> Unit) = block()
+
+fun f(c: Boolean) {
+    while (c) {
+        now { break } //~ K27013 inline-break-without-opt-in
+        plain { break } //~ K19010 below-2-2
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K27013    KBreakContinueInInlineLambdaBelowMinVersion  A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop.  12:15..12:20  "break"
+K19010    KNonLocalBreakInNonInlineLambda      'break' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.  13:17..13:22  "break"

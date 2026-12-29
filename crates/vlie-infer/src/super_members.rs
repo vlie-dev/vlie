@@ -6,7 +6,7 @@
 
 use rustc_hash::FxHashSet;
 use vlie_def::{ClassViewKey, MemberDeclKind, Modifiers, Name, Visibility};
-use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
+use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::abstract_members::{inherited_method_closure, source_class};
@@ -66,6 +66,7 @@ impl MemberSig {
 #[derive(Clone, Debug)]
 struct Declaration<'db> {
     owner: TypeId<'db>,
+    member: (TypeId<'db>, u32),
     signature: MemberSig,
     is_abstract: bool,
     is_private: bool,
@@ -153,18 +154,124 @@ fn scope<'db>(
     name: &Name,
     access: SuperAccess,
 ) -> Option<Scope> {
+    let (visible, complete) = effective_declarations(db, view, start, name, access, None);
+    if visible.is_empty() {
+        return None;
+    }
+    if visible.iter().any(|d| !d.is_abstract) {
+        Some(Scope::Concrete)
+    } else {
+        complete.then_some(Scope::Abstract)
+    }
+}
+
+/// Whether the selected member has an implementation in the effective
+/// supertype scope. None means the hierarchy or signature is incomplete.
+pub(crate) fn super_member_implementation<'db>(
+    ctx: &crate::context::InferenceContext<'db>,
+    start: TypeId<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    name: &Name,
+    access: SuperAccess,
+) -> Option<bool> {
+    let (db, view) = (ctx.db, ctx.view);
+    let (visible, complete) =
+        effective_declarations(db, view, start, name, access, Some(ctx.func.file(db)));
+    let signature = match access {
+        SuperAccess::Call { .. } => {
+            let erasures = crate::member_parameters::erased_parameter_names(
+                db,
+                view,
+                start,
+                owner,
+                member_index,
+            );
+            // A processor-generated member can name a method of a delegate
+            // type that the receiver does not extend. Its effective declaration
+            // retains the method identity and substituted signature.
+            let erasures = erasures.or_else(|| {
+                let mut signatures = visible.iter().filter_map(|d| {
+                    if d.member != (owner, member_index) {
+                        return None;
+                    }
+                    match &d.signature {
+                        MemberSig::Method(Some(erasures)) => Some(erasures),
+                        _ => None,
+                    }
+                });
+                let first = signatures.next()?;
+                signatures.all(|s| s == first).then(|| (*first).clone())
+            })?;
+            MemberSig::Method(Some(erasures))
+        }
+        SuperAccess::Property => MemberSig::Property,
+    };
+    let mut matching = visible.iter().filter(|d| d.signature.matches(&signature));
+    let first = matching.next()?;
+    if std::iter::once(first)
+        .chain(matching)
+        .any(|d| !d.is_abstract && (!d.is_private || d.member == (owner, member_index)))
+    {
+        Some(true)
+    } else if complete
+        && visible
+            .iter()
+            .any(|d| d.is_abstract && d.signature.matches(&signature))
+        && !visible
+            .iter()
+            .any(|d| matches!(d.signature, MemberSig::Method(None)))
+    {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The effective declarations of a name include concrete implementations
+/// introduced by Kotlin class delegation.
+fn effective_declarations<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    start: TypeId<'db>,
+    name: &Name,
+    access: SuperAccess,
+    from: Option<FileId>,
+) -> (Vec<Declaration<'db>>, bool) {
     let set = inherited_method_closure(db, view, start);
     let start_is_interface = set.is_interface(start);
-    let calls_any_method = access.calls_any_method(name.as_str());
+    let language = from
+        .and_then(|file| db.lookup_file(file))
+        .map_or(Language::Kotlin, |file| file.language(db));
+    let calls_any_method = language.is_kotlin() && access.calls_any_method(name.as_str());
     let mut found: Vec<Declaration<'db>> = Vec::new();
     for &owner in &set.order {
         let is_any = owner.is(db, WellKnownType::JavaLangObject);
         // An interface's scope takes no implementation from `Any`.
-        if is_any && start_is_interface {
+        if language.is_kotlin() && is_any && start_is_interface {
             continue;
         }
+        if matches!(
+            owner.origin(db),
+            DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+        ) && access != SuperAccess::Property
+        {
+            for method in set
+                .methods
+                .iter()
+                .filter(|method| method.owner == owner && method.name == *name && !method.is_static)
+            {
+                found.push(Declaration {
+                    owner,
+                    member: (owner, method.index),
+                    signature: MemberSig::Method(method.erasures.clone()),
+                    is_abstract: method.is_abstract,
+                    is_private: method.visibility == Visibility::Private,
+                });
+            }
+        }
         let decl = vlie_def::type_decl_in(db, view, owner);
-        for member in decl.members_named_in(db, Language::Kotlin, name).iter() {
+        for member in decl.members_named_in(db, language, name).iter() {
             if member.modifiers.contains(Modifiers::STATIC) {
                 continue;
             }
@@ -176,7 +283,7 @@ fn scope<'db>(
                     let call = SuperAccess::Call {
                         arguments: params.len(),
                     };
-                    if is_any && !call.calls_any_method(name.as_str()) {
+                    if language.is_kotlin() && is_any && !call.calls_any_method(name.as_str()) {
                         continue;
                     }
                     MemberSig::Method(crate::member_parameters::erased_parameter_names(
@@ -205,6 +312,7 @@ fn scope<'db>(
             };
             found.push(Declaration {
                 owner,
+                member: (owner, member.member_index),
                 signature,
                 is_abstract,
                 is_private: member.visibility == Visibility::Private,
@@ -226,7 +334,23 @@ fn scope<'db>(
                 {
                     delegated.push(Declaration {
                         owner,
+                        member: d.member,
                         signature: d.signature.clone(),
+                        is_abstract: false,
+                        is_private: false,
+                    });
+                }
+            }
+        }
+    }
+    if let Some(from) = from {
+        for &owner in &set.order {
+            for method in crate::delegates::delegated_methods(db, from, owner) {
+                if method.name == *name && matches!(access, SuperAccess::Call { .. }) {
+                    delegated.push(Declaration {
+                        owner,
+                        member: (method.owner, method.index),
+                        signature: MemberSig::Method(Some(method.erasures)),
                         is_abstract: false,
                         is_private: false,
                     });
@@ -244,23 +368,18 @@ fn scope<'db>(
                     || set.reaches(other.owner, d.owner))
         })
     };
-    let mut visible = found.iter().filter(|d| !overridden(d)).peekable();
-    visible.peek()?;
-    if visible.any(|d| !d.is_abstract) {
-        Some(Scope::Concrete)
-    } else {
-        set.complete.then_some(Scope::Abstract)
-    }
+    let visible = found.iter().filter(|d| !overridden(d)).cloned().collect();
+    (visible, set.complete)
 }
 
 /// The interfaces the class `owner` delegates to an expression.
-fn delegated_interfaces<'db>(
+pub(crate) fn delegated_interfaces<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     owner: TypeId<'db>,
 ) -> Vec<TypeId<'db>> {
     let item = match owner.origin(db) {
-        DeclOrigin::Source(_) => source_class(db, view, owner),
+        DeclOrigin::Source(_) => source_class(db, view.declared(), owner),
         DeclOrigin::Local { .. } => vlie_hir::local_class_item(db, owner),
         _ => None,
     };
@@ -268,7 +387,7 @@ fn delegated_interfaces<'db>(
         item.delegates
             .iter()
             .filter_map(|delegate| {
-                vlie_resolve::resolve_type_ref_in_class_in(db, view, owner, delegate)
+                vlie_resolve::resolve_type_ref_in_class_in(db, view.declared(), owner, delegate)
             })
             .collect()
     })

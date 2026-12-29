@@ -1,0 +1,11 @@
+## Source
+//! tests: K21003 unresolved-target
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun add() {
+    unknownCall() += 1 //~ K06004
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'unknownCall'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  5:5..5:18     "unknownCall()"

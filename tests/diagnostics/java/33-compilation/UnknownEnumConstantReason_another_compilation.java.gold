@@ -1,7 +1,8 @@
 ## Source
+//! release: 25
 //! tests: J33056 enum-class-of-an-annotation-value-in-another-compilation-not-found
 //! compilation: J33056 J33056 J33057 J33057
-//! verdict: javac 25.0.5 accept h=be9c0a5fb1172c1f compiler.warn.unknown.enum.constant@0:0 compiler.warn.unknown.enum.constant@0:0 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0
+//! verdict: javac 25.0.5 accept h=648c9053c5b9c964 compiler.warn.unknown.enum.constant@0:0 compiler.warn.unknown.enum.constant@0:0 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0
 // ===== file: e/p/E.java =====
 // MODULE: :e ->
 package p;

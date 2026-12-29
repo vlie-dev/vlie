@@ -1,7 +1,7 @@
 //! tests: J31008 member-effective-in-record-or-externalizable
 //! expect: none
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=29d9a435f46c98fb
+//! verdict: javac 27.0.1.1 accept h=29d9a435f46c98fb
 import java.io.*;
 
 record Pair(int a) implements Serializable {

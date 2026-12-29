@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=38e3000628173d72 compiler.err.ctor.calls.not.allowed.here@7:17 compiler.err.ctor.calls.not.allowed.here@14:17
+//! verdict: javac 27.0.1.1 reject h=38e3000628173d72 compiler.err.ctor.calls.not.allowed.here@7:17 compiler.err.ctor.calls.not.allowed.here@14:17
 class Guarded {
     Guarded(int n) {}
 

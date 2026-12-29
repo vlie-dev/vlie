@@ -1,6 +1,6 @@
 //! tests: J11008 exact-array-or-element
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a162a2e6ede139c9
+//! verdict: javac 27.0.1.1 accept h=a162a2e6ede139c9
 class Log {
     void print(Object... values) {}
 

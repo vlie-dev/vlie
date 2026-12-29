@@ -1,6 +1,6 @@
 ## Source
 //! tests: J15041 annotated-member-type
-//! verdict: javac 25.0.5 reject h=84533a7c1015d4e8 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@11:16 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@13:15 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@15:15
+//! verdict: javac 27.0.1.1 reject h=84533a7c1015d4e8 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@11:16 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@13:15 compiler.err.type.annotation.inadmissible(compiler.misc.type.annotation.1,-)@15:15
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 class Holder {

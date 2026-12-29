@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=8c645ad02fdb4b4b compiler.err.cyclic.requires@3:21 compiler.err.cyclic.requires@7:33
+//! verdict: javac 27.0.1.1 reject h=8c645ad02fdb4b4b compiler.err.cyclic.requires@3:21 compiler.err.cyclic.requires@7:33
 // ===== file: b/module-info.java =====
 module b { requires a; }
 // ===== file: c/module-info.java =====

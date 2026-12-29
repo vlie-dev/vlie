@@ -240,9 +240,9 @@ pub fn nullability_flow<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Nul
 | `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                                               |
 | `field_init.rs`                                    | `java_field_init_diagnostics`: Java blank `final` field initialization across static initializers, constructors, default constructors, processor-plugin constructors, and local/anonymous classes (JLS 8.3.1.2, 16.9).                                                                                                  |
 | `initializers.rs`                                  | `java_initializer_diagnostics`: javac's liveness across each Java class's initializers, `J20002` and the `J20001` of the initializer after a dead one (JLS 8.6, 8.7, 14.22).                                                                                                                                            |
-| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java switch expressions/statements (`J22001`, `J22002`); `exhaustiveness/java.rs` implements Java pattern-set coverage with a bounded matrix worklist. `exhaustive_whens` computes Kotlin CFG coverage.                                                 |
+| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java switch expressions/statements (`J22001`, `J22002`); `exhaustiveness/java.rs` implements Java pattern-set coverage with a bounded matrix worklist. `kotlin_when_coverage` computes Kotlin `when` coverage.                                          |
 | `flow_diagnostics.rs`                              | Salsa queries `flow_diagnostics` and `file_flow_diagnostics`, `set_memo_capacity`, and Java diagnostic collection.                                                                                                                                                                                                      |
-| `kotlin_flow.rs`                                   | Kotlin diagnostic collection over the CFG: `K11010`, `K20001`, `K20003`, `K21001`, `K21002`, and `K29001`–`K29004` through `unused_locals.rs`.                                                                                                                                                                          |
+| `kotlin_flow.rs`                                   | Kotlin diagnostic collection over the CFG: `K11010`, `K20001`, `K20003`, `K21001`, `K21002`, `K22006` for a `when` with a subject, and `K29001`–`K29004` through `unused_locals.rs`.                                                                                                                                    |
 | `kotlin_jumps.rs`                                  | The walker of Kotlin jumps out of lambdas and functions (`K19009`–`K19011`, `K27013`).                                                                                                                                                                                                                                  |
 | `liveness.rs`, `dominators.rs`, `ssa.rs`, `dot.rs` | Backward liveness over a body and its lambdas (`liveness`), library-only Cooper-Harvey-Kennedy dominators and Cytron dominance frontiers (`Dominators`, `DominanceFrontiers`), iterative-stack SSA (`SsaForm`), and DOT graph rendering.                                                                                |
 | `counters.rs`                                      | Telemetry counters (`CFGS_BUILT`, `BASIC_BLOCKS`, `FLOW_BODIES`).                                                                                                                                                                                                                                                       |
@@ -346,14 +346,18 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 unknown-label inputs) (`crates/vlie-cfg/src/builder.rs`) lower HIR
 structurally (`REQ-8581`). `builder.rs` takes `BodyScopes` specifically
 because raw HIR lowers local reads and writes as `Expr::Path` rather
-than `Expr::LocalRef`. Although `crates/vlie-cfg/Cargo.toml` depends on
-`vlie-infer` for `flow_diagnostics` and exhaustiveness, module
-discipline keeps `builder.rs` free of `InferenceResult`, passing
-inference-derived facts (such as `expected_exhaustive`, the Kotlin
-compound-assignment rebinding predicate, the predicate for a lambda run
-in place and the set of non-returning calls) as explicit side inputs.
-`names_unknown_label`, the predicate for a jump to a label nothing has,
-comes from the body's source map.
+than `Expr::LocalRef`. Kotlin variable paths skip local function
+bindings using the body's source map, so a same-named property does not
+become a write to the function binding. Bare calls retain the local
+function binding for their read operation. Although
+`crates/vlie-cfg/Cargo.toml` depends on `vlie-infer` for
+`flow_diagnostics` and exhaustiveness, module discipline keeps
+`builder.rs` free of `InferenceResult`, passing inference-derived facts
+(such as `expected_exhaustive`, the Kotlin compound-assignment rebinding
+predicate, the predicate for a lambda run in place and the set of
+non-returning calls) as explicit side inputs. `names_unknown_label`, the
+predicate for a jump to a label nothing has, comes from the body's
+source map.
 
 `CfgBuilder` drives HIR lowering with one heap-backed LIFO worklist
 (`REQ-2903`, `REQ-9889`). Tasks carry arena IDs, operands to visit, and
@@ -646,22 +650,26 @@ with parse errors or misplaced jumps).
 **Clean-parse gated (suppressed when any `Expr::Missing` exists in the
 body, `REQ-2723`)**:
 
-| Code                                              | Condition                                                                                                                                                                | Source                            |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
-| `J50002 UnusedLocalVariable` / `J50003 DeadStore` | Off by default. A candidate local nothing reads, and a write no read sees (`liveness`, `REQ-8583`).                                                                      | `unused_locals.rs`, `liveness.rs` |
-| `J20001 UnreachableStatement`                     | Earliest unreachable statement per body/lambda by JLS 14.22 (`vlie_resolve::completion::body_reachability`).                                                             | `flow_diagnostics.rs`             |
-| `J20002 InitializerCannotCompleteNormally`        | Initializer block after which javac's liveness is dead (`completion::body_ends_alive`), judged class by class in javac's initializer order.                              | `initializers.rs`                 |
-| `J20003 MissingReturnStatement`                   | Value-returning method whose body can complete normally (`reach.can_complete_normally`), reported at the closing brace.                                                  | `flow_diagnostics.rs`             |
-| `J20006 SwitchExpressionCompletesNormally`        | Switch-expression arm block that can complete normally without yielding (`cfg.switch_arm_blocks` checked with the arm's walk, `BodyWalks::of_root`).                     | `flow_diagnostics.rs`             |
-| `J20007 SwitchExpressionNoResultExpressions`      | Switch expression with no yielding arm (`cfg.switch_no_result`).                                                                                                         | `flow_diagnostics.rs`             |
-| `J22001` / `J22002`                               | Non-exhaustive switch expression or enhanced switch statement over a resolved selector, using the pattern-set coverage computation (`collect_exhaustiveness`, SPC-1400). | `exhaustiveness.rs`               |
+| Code                                              | Condition                                                                                                                                                                                                                                           | Source                            |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `J50002 UnusedLocalVariable` / `J50003 DeadStore` | Off by default. A candidate local nothing reads, and a write no read sees (`liveness`, `REQ-8583`).                                                                                                                                                 | `unused_locals.rs`, `liveness.rs` |
+| `J20001 UnreachableStatement`                     | Each statement javac reports as unreachable in a body or lambda (`BodyReachability::reported_unreachable`): the first after a dead end, whose report makes the statements after it reachable again (`vlie_resolve::completion::body_reachability`). | `flow_diagnostics.rs`             |
+| `J20002 InitializerCannotCompleteNormally`        | Initializer block after which javac's liveness is dead (`completion::body_ends_alive`), judged class by class in javac's initializer order.                                                                                                         | `initializers.rs`                 |
+| `J20003 MissingReturnStatement`                   | Value-returning method whose body's end javac finds alive (`reach.reaches_end`), also after an unreachable statement it reported, reported at the closing brace.                                                                                    | `flow_diagnostics.rs`             |
+| `J20006 SwitchExpressionCompletesNormally`        | Switch-expression arm block that can complete normally without yielding (`cfg.switch_arm_blocks` checked with the arm's walk, `BodyWalks::of_root`).                                                                                                | `flow_diagnostics.rs`             |
+| `J20007 SwitchExpressionNoResultExpressions`      | Switch expression with no result expression, whether or not an arm completes normally (`cfg.switch_no_result`).                                                                                                                                     | `flow_diagnostics.rs`             |
+| `J22001` / `J22002`                               | Non-exhaustive switch expression or enhanced switch statement over a resolved selector, using the pattern-set coverage computation (`collect_exhaustiveness`, SPC-1400).                                                                            | `exhaustiveness.rs`               |
 
 ### Kotlin flow diagnostics
 
 Kotlin flow builds the CFG with empty `BodyConstants` (folding bare
 boolean literals). `KotlinInputs::gather` supplies the proven exhaustive
 `when` IDs and non-returning calls to both diagnostics and `FlowBody`.
-`exhaustive_whens` in `exhaustiveness.rs` compares unguarded conditions
+`kotlin_when_coverage` in `when_coverage.rs` answers, for each `when`
+with a subject and no `else`, whether it is exhaustive, has a value
+without a branch, or is unknown: a type involved didn't resolve or a
+hierarchy can't be read whole. It compares unguarded conditions, and
+what inference ruled out for the subject (`InferenceResult::ruled_out`),
 with each resolved subject component, expanding intersection types,
 captured upper bounds, and declared type-parameter bounds with a cycle
 guard. Flexible subjects use their lower bound, and unknown platform
@@ -680,18 +688,27 @@ Kotlin binary sealed-subclass metadata, or Java resolved permits. Kotlin
 reads Java permits independently of the reader's Java release. A
 concrete Java sealed class contributes its own case alongside its
 subclasses, including when it is a sealed intermediate. A complete
-sealed intermediate with no subclasses contributes no cases. Expect
-declarations and incomplete permit lists do not establish a closed
-hierarchy. Coverage reads canonical singleton and enum references and
-positive and negated type tests, including alternatives. Earlier
-negative smart-cast facts are outside the coverage computation. A
-negated type test covers a sealed leaf when neither nominal type is a
-subtype of the other. Guarded conditions supply no coverage. Subjectless
-`when` retains its existing `else` handling. Proven exhaustive matches
-complete normally only through their arms. The failure of a trailing
-guard leads to an unreachable block with no path to the function exit.
-Kotlin guards retain conditional reachability for literal tests, like
-source `if` conditions (`REQ-6601`, `REQ-6551`, `REQ-6593`).
+sealed intermediate with no subclasses contributes no cases. Incomplete
+permit lists do not establish a closed hierarchy. No condition covers an
+`expect` type, as for kotlinc; a sealed or enum one still counts as
+finite. Coverage reads canonical singleton and enum references and
+positive and negated type tests, including alternatives. A negated type
+test covers a sealed leaf when neither nominal type is a subtype of the
+other. Guarded conditions supply no coverage. Subjectless `when` retains
+its existing `else` handling. A value condition that names no case
+covers none. Flow diagnostics report `K22006` for a missing case
+(`SPC-1730`); the last expression of a lambda literal gives no value,
+while the body of a local or anonymous function
+(`BodySourceMap::local_funs`) does. Proven exhaustive matches complete
+normally only through their arms. The failure of a trailing guard leads
+to an unreachable block with no path to the function exit. Kotlin guards
+retain conditional reachability for literal tests, like source `if`
+conditions (`REQ-6601`, `REQ-6551`, `REQ-6593`).
+
+The Kotlin CFG resolves bare paths through the scope index and skips
+local function declarations identified by the source map. A property
+read or write beside a same-named function therefore does not emit a
+flow operation on that function's binding (SPC-0540).
 
 The CFG runs the following passes:
 
@@ -718,8 +735,8 @@ The CFG runs the following passes:
   `Expr::Missing` (`REQ-2723`). `check_jump` stops at
   `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`,
   `fun { ... }`, which is a hard boundary and never inline-transparent
-  for `break`/`continue`), leaving local and anonymous function jump
-  errors to structural `K19001`/`K19002`. `Walker` uses the shared
+  for `break`/`continue`), leaving jumps across a function or a class to
+  the structural `LoopJumpTarget`. `Walker` uses the shared
   `vlie-infer::inline_argument_kind` policy (reading callee declarations
   in the caller's compilation view via `vlie_def::type_decl_from`,
   recognizing 2-parameter Kotlin array constructors via
@@ -736,8 +753,8 @@ The CFG runs the following passes:
   `vlie-parser` syntax analysis (validity depends on the resolved
   callee's `inline` modifier and the parameter's
   `noinline`/`crossinline` modifiers, which CST-only analysis cannot
-  see; CST keeps `KT_LAMBDA_EXPR` transparent for `K19001`/`K19002` and
-  delegates lambda-boundary transparency to `flow_diagnostics`),
+  see; CST keeps `KT_LAMBDA_EXPR` transparent for the loop a jump binds
+  to and delegates lambda-boundary transparency to `flow_diagnostics`),
   `vlie-infer` (avoids conflating call typing with control-flow frame
   tracking), or a separate crate (one flow-only check does not justify a
   dedicated crate). The walker runs on Kotlin bodies only (`REQ-2721`)
@@ -763,10 +780,10 @@ The CFG runs the following passes:
 - `K20003 KUnreachableCode`: Warning (configurable via `check_enabled`,
   `REQ-7556`) reported at the earliest unreachable expression from
   `unreachable_code(&cfg)`.
-- `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function with an
-  explicit `Named` return type that doesn't expand to `Unit` or
-  `Nothing` through its typealiases (`vlie_def::expand_kotlin_type`)
-  where `falls_through` finds a normal path to the exit that meets no
+- `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function or
+  getter with a return type that doesn't expand to `Unit` or `Nothing`
+  through its typealiases (`vlie_def::expand_kotlin_type`) where
+  `falls_through` finds a normal path to the exit that meets no
   non-completing expression or in-place lambda (`SPC-1710`), reported at
   the closing brace.
 - `K29001`–`K29004`: Off by default, as kotlinc reports them only under

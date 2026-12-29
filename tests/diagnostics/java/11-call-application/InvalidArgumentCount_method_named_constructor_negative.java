@@ -1,6 +1,6 @@
 //! tests: J11001 method-named-constructor
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ab21155c9f9ee63c
+//! verdict: javac 27.0.1.1 accept h=ab21155c9f9ee63c
 // ===== file: Matchers.java =====
 package m;
 

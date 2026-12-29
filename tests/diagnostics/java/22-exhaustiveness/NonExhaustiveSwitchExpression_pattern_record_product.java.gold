@@ -3,7 +3,7 @@
 //! tests: J22001 exhaustive-unnamed-record-components
 //! tests: J22001 guarded-record-pattern-with-total-case
 //! tests: J22001 exhaustive-record-and-enum-constant-patterns
-//! verdict: javac 25.0.5 reject h=eeb21ad306f488e4 compiler.err.not.exhaustive@15:16 compiler.err.not.exhaustive@37:16 compiler.err.not.exhaustive@44:16 compiler.err.not.exhaustive@58:16
+//! verdict: javac 27.0.1.1 reject h=eeb21ad306f488e4 compiler.err.not.exhaustive.details@15:16 compiler.err.not.exhaustive.details@37:16 compiler.err.not.exhaustive.details@44:16 compiler.err.not.exhaustive.details@58:16
 sealed interface S permits A, B {}
 record A() implements S {}
 record B() implements S {}

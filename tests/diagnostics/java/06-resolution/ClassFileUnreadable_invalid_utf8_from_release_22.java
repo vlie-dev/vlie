@@ -1,5 +1,5 @@
 //! tests: J06009 malformed-string-from-release-22
-//! verdict: javac 25.0.5 reject h=801b32f253fa3797 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@17:16
+//! verdict: javac 27.0.1.1 reject h=801b32f253fa3797 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@17:16
 // From source level 22 javac rejects a class file whose `SourceFile` string
 // holds the byte 0xF8 as a bad class file, at each use.
 // ===== file: classfiles/Lib.class =====

@@ -1,7 +1,7 @@
 //! tests: J23010 intersection-close-not-interruptible
 //! expect: none
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=fd7f9d3f36c949ef
+//! verdict: javac 27.0.1.1 accept h=fd7f9d3f36c949ef
 import java.io.Closeable;
 
 // Intersections whose most specific `close()` throws `IOException`, one

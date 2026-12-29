@@ -1,0 +1,17 @@
+## Source
+//! tests: K20003 reachable-after-catch
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun load() {
+    try {
+        TODO()
+        println()
+     // ^ K20003 in-try-after-nothing-call
+    } catch (e: Exception) {
+    }
+    println()
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  7:9..7:18     "println()"

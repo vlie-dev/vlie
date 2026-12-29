@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: J08001 method-variable-bounded-by-class-variable
-//! verdict: javac 25.0.5 accept h=3c8843fab48dcc7a
+//! verdict: javac 27.0.1.1 accept h=3c8843fab48dcc7a
 // Near miss: under JLS 18.4 and 5.1.10, `java_glb` must keep nested type
 // variables rigid (`E` inside `Box<E>`), so `glb(Box<?>, Box<E>)` resolves
 // to `Box<E>` rather than dropping it in favor of `Box<?>`.

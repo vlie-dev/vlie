@@ -1,6 +1,6 @@
 //! tests: J09016 inner-class-member
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=cb2440da600ec232 compiler.warn.unchecked.generic.array.creation@12:17 compiler.warn.unchecked.generic.array.creation@14:22 compiler.warn.unchecked.generic.array.creation@20:19 compiler.warn.unchecked.generic.array.creation@23:19 compiler.warn.unchecked.generic.array.creation@25:23 compiler.warn.unchecked.generic.array.creation@32:19 compiler.warn.unchecked.generic.array.creation@34:23 compiler.warn.unchecked.generic.array.creation@41:17 compiler.warn.unchecked.generic.array.creation@43:27 compiler.warn.unchecked.generic.array.creation@45:27
+//! verdict: javac 27.0.1.1 accept h=cb2440da600ec232 compiler.warn.unchecked.generic.array.creation@12:17 compiler.warn.unchecked.generic.array.creation@14:22 compiler.warn.unchecked.generic.array.creation@20:19 compiler.warn.unchecked.generic.array.creation@23:19 compiler.warn.unchecked.generic.array.creation@25:23 compiler.warn.unchecked.generic.array.creation@32:19 compiler.warn.unchecked.generic.array.creation@34:23 compiler.warn.unchecked.generic.array.creation@41:17 compiler.warn.unchecked.generic.array.creation@43:27 compiler.warn.unchecked.generic.array.creation@45:27
 import java.util.List;
 
 class Out<T> {

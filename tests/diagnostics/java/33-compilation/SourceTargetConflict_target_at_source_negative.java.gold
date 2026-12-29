@@ -1,9 +1,9 @@
 ## Source
 //! tests: J33054 target-at-the-source-level
-//! source: 25
-//! options: -target 25
+//! source: 27
+//! options: -target 27
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1949f91ab0f7b7d8
+//! verdict: javac 27.0.1.1 accept h=f594d21ea441c1d2
 class TargetAtSource {
 }
 

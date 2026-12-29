@@ -26,6 +26,8 @@ pub struct TypeScope<'a, 'db> {
     pub file: FileId,
     /// The classes whose member types and type parameters are in scope.
     pub enclosing: &'a [TypeId<'db>],
+    /// The class whose header contains the type, when resolving a header.
+    pub header: Option<TypeId<'db>>,
 }
 
 /// The direct supertypes of a class.
@@ -79,7 +81,12 @@ pub(crate) fn class_named<'db>(
     enclosing: &[TypeId<'db>],
     ty: &TypeRef,
 ) -> Option<TypeId<'db>> {
-    (resolver()?.class_named)(db, TypeScope { file, enclosing }, ty)
+    let scope = TypeScope {
+        file,
+        enclosing,
+        header: None,
+    };
+    (resolver()?.class_named)(db, scope, ty)
 }
 
 /// The direct supertypes of `class` as `view` reads them.

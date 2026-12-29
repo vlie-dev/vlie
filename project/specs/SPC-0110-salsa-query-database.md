@@ -217,12 +217,22 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   just the checks it switches, and a diagnostic that is not configurable
   records no dependency on the setting or on provenance (`SPC-0250`,
   `SPC-0150`).
+- **Settings by path and `DiagnosticsConfig::path_lints`**: only two
+  tracked queries read this field: `source_diagnostics_config`, which
+  matches the globs against one `SourceFile::path` and returns the
+  file's `FileDiagnosticsConfig`, and `checked_buckets`, which collects
+  the distinct ones of the files of the workspace, of each module, of
+  each compilation, and of the default options, across every workspace
+  folder. Both compare by the settings the globs select, so an edit in
+  place backdates for every file whose settings stay the same
+  (`SPC-0250`).
 - **Per-compilation compiler options (`CompilerOptions`)**:
   `CompilerOptions` stores per-compilation parsed `JavacOptions` in
   `by_compilation: BTreeMap<CompilationId, Arc<JavacOptions>>` beside
-  `by_module` and `default` (with `CompilerOptions::of_file` and
-  `javac_options_of` checking `by_compilation`, then `by_module`, then
-  `default`), rather than placing compiler options on
+  `by_module` and `default`. `CompilerOptions::owner_of` says which of
+  them states a file's options, checking `by_compilation`, then
+  `by_module`, then `default`, and `CompilerOptions::of_file` and
+  `javac_options_of` read those. Compiler options are not placed on
   `vlie_salsa::Compilation`, so queries reading a compilation's
   classpath archives do not depend on its `javac` options and an
   argument change does not invalidate classpath reads.
@@ -429,15 +439,17 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   `crates/vlie-salsa/tests/it/partial_eq_guard.rs` enforces this across
   all workspace crates, failing on any hand-written `impl PartialEq`
   missing from its `REVIEWED` table (`REQ-1038`) or any stale entry
-  (`REQ-1048`). Eight hand-written impls are reviewed: `TypeDecl`,
+  (`REQ-1048`). Nine hand-written impls are reviewed: `TypeDecl`,
   `Constant`, `FieldConstant`, `Persisted`, `SharedContent`, `LazyText`,
-  `UnitIndex`, and `BitSet`. `LazyText` compares `expected_hash` and
-  `Arc::ptr_eq` on its shared slot, so replacing a lazy input with a new
-  slot or loaded text always invalidates while equal slots share one
-  hash-verified text. `BitSet`, the dataflow state of `vlie-cfg`,
-  compares its width and its whole canonical tree, as a derive would,
-  and is hand-written only to count the nodes a comparison visits in
-  `flow_state_words`.
+  `UnitIndex`, `PathGlobs`, and `BitSet`. `LazyText` compares
+  `expected_hash` and `Arc::ptr_eq` on its shared slot, so replacing a
+  lazy input with a new slot or loaded text always invalidates while
+  equal slots share one hash-verified text. `PathGlobs` compares the
+  patterns its compiled matcher is a pure function of, because the
+  matcher type has no equality to derive from. `BitSet`, the dataflow
+  state of `vlie-cfg`, compares its width and its whole canonical tree,
+  as a derive would, and is hand-written only to count the nodes a
+  comparison visits in `flow_state_words`.
 - **Declaration equality.** `TypeDecl` compares `type_index` and the
   declaration kind structurally, including the reading compilation for
   view-dependent declarations. Only the derived member cache is
@@ -724,9 +736,9 @@ under its `FileId` (with caller-supplied per-file durability), every
 singleton input (copied in one exhaustive call so adding a handle
 without copying fails to compile), with every folder configuration
 handle recreated in order and every field of each `DiagnosticsConfig`
-including `lint_generated` and `rule_params`, and the availability
-level. Dropping the old database releases intern tables and fixpoint
-memos that LRU eviction never frees.
+including `lint_generated`, `rule_params` and `path_lints`, and the
+availability level. Dropping the old database releases intern tables and
+fixpoint memos that LRU eviction never frees.
 `VlieDatabase::outstanding_snapshots` reports live database clones so
 the language server only runs idle reclamation when no request snapshot
 is active and guards main-loop mutations against runaway snapshot

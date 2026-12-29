@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2baa9602f219b8b8 BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY@4:19
+fun f() {
+    while (true) {
+        fun g() { break }
+//                ^^^^^ K19010 local-function
+        break
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K19010    KNonLocalBreakInNonInlineLambda      'break' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.  4:19..4:24    "break"

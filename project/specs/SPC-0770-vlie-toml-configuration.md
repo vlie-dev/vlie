@@ -41,10 +41,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `severity`, `baseline`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                    |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` with `editorconfig/parser.rs` and `editorconfig/glob.rs` (`.editorconfig` core), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[sync]` (build settings), `[lint]` (`enabled`, `generated`, `exclude`, `severity`, `baseline`, `groups`, `categories`, `rules`, `overrides`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The `[compiler.java]` and `[compiler.kotlin]` tables are parsed and validated, exposing normalized compiler arguments. The user file supplies the shared daemon configuration.                                                                                                                                                 |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration) and `crates/vlie-config/src/sync.rs` (shared CLI and sync validation), `crates/vlie-project/src/config.rs`, `config/compiler.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, `config/starlark.rs`, and `config/sync.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` with `editorconfig/parser.rs` and `editorconfig/glob.rs` (`.editorconfig` core), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules) and `path_lints.rs` (path globs), `crates/vlie-salsa/src/lint_scope.rs` (configuration per file and per compilation), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server/project_config.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -148,6 +148,10 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   `[lint.rules]` table entries, as `DiagnosticsConfig::rule_params`, and
   the loaded baseline matcher, as `DiagnosticsConfig::baseline`) plus an
   optional CLI `min_severity` into a `DiagnosticsConfig` Salsa input.
+  `[lint].exclude` and `[[lint.overrides]]` become
+  `DiagnosticsConfig::path_lints`, a `PathLints` that holds the globs
+  the parser compiled and the canonical folder they are relative to
+  (`path_lints`).
 - `apply_extensions` merges bundled and trusted `.vlie/extensions/`
   plugins with `[extensions].enable` and `[extensions].disable` into an
   installed composite extension host and structural `ActiveExtensions`
@@ -299,6 +303,7 @@ corresponding settings for one invocation.
 | `timeout_secs`        | positive integer | 3600    | Timeout per build-tool invocation in seconds (1–4,294,967,295). |
 | `offline`             | boolean          | false   | Pass Maven `-o` or Gradle `--offline`.                          |
 | `maven.daemon`        | boolean          | false   | Prefer `mvnd` on PATH, overriding the wrapper when available.   |
+| `environment`         | list of strings  | empty   | Variables that also pass to the build tool (`SPC-0160`).        |
 | `maven.profiles`      | list of strings  | empty   | Activate Maven profiles using `-P`.                             |
 | `maven.properties`    | table of strings | empty   | Pass Maven user properties using `-Dname=value`.                |
 | `gradle.properties`   | table of strings | empty   | Pass Gradle project properties using `-Pname=value`.            |
@@ -306,19 +311,21 @@ corresponding settings for one invocation.
 | `bazel.targets`       | list of strings  | empty   | Limit Bazel sync to targets matching these Bazel patterns.      |
 
 Profile names are nonempty individual names without whitespace, control
-characters, or commas. Property names are nonempty and contain no
-whitespace, control characters, or equals signs. Property values are
-strings without NUL characters. Init script paths are relative to the
-workspace and contain no parent traversal. Invalid known keys are
-configuration errors naming the key. Sync validates the schema and its
-table independently of analysis and formatting settings; the full
-configuration consumer validates every known key. The nondefault parsed
-`[sync]` settings and named init scripts are hashed as build inputs
-(`SPC-0160`). Unrelated tables and comments do not change the sync
-settings digest. Init script paths must name files without a trailing
-directory separator. Bazel target patterns are validated by
-`vlie_config::sync::validate_bazel_target_pattern`, and an invalid entry
-fails configuration loading naming the rejected pattern.
+characters, or commas. Environment variable names are nonempty and
+contain no whitespace, control characters, or equals signs. Property
+names are nonempty and contain no whitespace, control characters, or
+equals signs. Property values are strings without NUL characters. Init
+script paths are relative to the workspace and contain no parent
+traversal. Invalid known keys are configuration errors naming the key.
+Sync validates the schema and its table independently of analysis and
+formatting settings; the full configuration consumer validates every
+known key. The nondefault parsed `[sync]` settings and named init
+scripts are hashed as build inputs (`SPC-0160`). Unrelated tables and
+comments do not change the sync settings digest. Init script paths must
+name files without a trailing directory separator. Bazel target patterns
+are validated by `vlie_config::sync::validate_bazel_target_pattern`, and
+an invalid entry fails configuration loading naming the rejected
+pattern.
 
 #### `[lint]`
 
@@ -326,9 +333,21 @@ fails configuration loading naming the rejected pattern.
 | ----------- | ------------------------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `enabled`   | `bool`                                            | `true`  | When `false`, disables `VlieOnly` diagnostics (no compiler counterpart) with no more specific rule, category, or group match; compiler-warning diagnostics stay enabled.                                                                                                                                                                                                                                   |
 | `generated` | `bool`                                            | `false` | When `false`, configurable diagnostics (lints and compiler warnings) are off in generated source files (`vlie_salsa::is_generated`, `SPC-0150`) and their checks do not run; compilation errors are always reported. When `true`, a generated file resolves as a written one does. A non-boolean value is a parse error (`REQ-7423`).                                                                      |
+| `exclude`   | `[string]`                                        | `[]`    | Globs of files whose configurable diagnostics are off and whose checks for them do not run. The files stay indexed, their declarations resolve, and their compilation errors are always reported.                                                                                                                                                                                                          |
 | `severity`  | `"error"`, `"warning"`, `"information"`, `"hint"` | unset   | Global fallback severity for configurable diagnostics with no more specific match; `"off"` is rejected here.                                                                                                                                                                                                                                                                                               |
 | `baseline`  | `string` (path)                                   | unset   | Path to a JSON-lines baseline report (`SPC-0760`), resolved relative to the `.vlie.toml` directory (`REQ-1269`). Filters delivered diagnostics in `vlie check`, `vlie check --watch`, and `vlie lsp`; `--baseline <FILE>` overrides it in `vlie check`. Empty strings and NUL bytes fail parsing; a missing or malformed file exits `2` in `vlie check` and shows a one-time window warning in `vlie lsp`. |
 
+- **`exclude`** globs and the `files` globs of `[[lint.overrides]]` are
+  relative to the folder of the `.vlie.toml` that holds them, also when
+  `--config` names a file elsewhere, and match a source file's
+  `/`-separated path below that folder. Globs in the user configuration
+  are relative to the project folder. `*` and `?` stay in one directory,
+  `**` crosses directories, `{a,b}` and `[a-z]` are accepted, and
+  matching is case-sensitive on every platform. A pattern selects files,
+  so a directory needs `/**`. A file outside the folder matches no glob.
+  Where the editor opens a workspace through a symlink and the
+  `.vlie.toml` lies above it, the globs match the path from that folder
+  to the workspace as the editor names it.
 - **`[lint.groups]`** maps a built-in diagnostic group name
   (`DiagnosticGroup::parse`, `SPC-0250`, `REQ-6227`) to `"error"`,
   `"warning"`, `"information"`, `"hint"`, or `"off"`. Setting a group to
@@ -383,6 +402,27 @@ fails configuration loading naming the rejected pattern.
   rely on inline comments for readability; revisit friendly kebab-case
   rule names only when hand-authored `.vlie.toml` usage justifies
   maintaining a derived, collision-checked name registry.
+
+- **`[[lint.overrides]]`** entries set levels for the files their globs
+  match (`REQ-6227`). `files` is a non-empty list of globs. The optional
+  `rules`, `categories`, and `groups` tables accept the keys and levels
+  of the `[lint]` tables of the same name, with the same effect on a
+  default-off code; a `rules` entry may be a table that holds only
+  `level`, because rule parameters apply to the whole project. A setting
+  in a matching entry outranks every project setting. When several
+  entries match a file, a rule setting outranks a category setting,
+  which outranks a group setting by the group's specificity, whichever
+  entries hold them; among settings of one kind (for groups, of one
+  specificity) the later entry wins. An unknown group name warns as in
+  `[lint.groups]`, naming the entry.
+
+  ```toml
+  [[lint.overrides]]
+  files = ["**/src/test/**", "**/*Test.java", "**/*Test.kt"]
+  [lint.overrides.groups]
+  style = "off"
+  javadoc = "off"
+  ```
 
 The four severity words match LSP's `DiagnosticSeverity` levels
 (`SPC-0230`). `"suggestion"` is rejected.
@@ -616,8 +656,10 @@ the adapter changes. The adapter is not part of a release.
 `vlie_common::SeverityOverrides::resolve_in(kind, base, origin)`
 (`crates/vlie-common/src/diagnostics/severity.rs`; `resolve` is the
 written-file case), invoked through
-`vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)`
-with `base` from `vlie_salsa::diagnostic_level` and `origin` from
+`vlie_salsa::FileDiagnosticsConfig::resolve(db, kind, base, origin)`
+with the file's configuration from
+`vlie_salsa::diagnostics_config_for_file`, `base` from
+`vlie_salsa::diagnostic_level` and `origin` from
 `vlie_salsa::source_origin`, resolves each diagnostic's effective
 severity in the following evaluation order:
 
@@ -627,26 +669,32 @@ severity in the following evaluation order:
 2. **Generated source**: If the file is generated and `[lint].generated`
    is off, returns `None` (`SeverityOverrides::resolve_in`), whatever a
    more specific tier says.
-3. **Per-code disable**: If `code` is in `disabled_rules`, returns
+3. **Excluded path**: If `[lint].exclude` selects the file, returns
+   `None`, whatever a more specific tier says.
+4. **Path overrides**: The settings of the matching `[[lint.overrides]]`
+   entries, in order: a rule, then a category, then the most specific
+   group. The later entry wins among settings of one kind and, for
+   groups, of one specificity.
+5. **Per-code disable**: If `code` is in `disabled_rules`, returns
    `None`.
-4. **Per-code severity override**: `severity_overrides.get(code)`. A
+6. **Per-code severity override**: `severity_overrides.get(code)`. A
    `[lint.rules]` entry decides its code before any `[lint.categories]`
    entry, so a level re-enables one code in a disabled category.
-5. **Per-category disable**: If `category` is in `disabled_categories`,
+7. **Per-category disable**: If `category` is in `disabled_categories`,
    returns `None`.
-6. **Per-category severity override**:
+8. **Per-category severity override**:
    `category_overrides.get(&category)`.
-7. **Diagnostic groups (`[lint.groups]`)**: Checked by specificity tier:
+9. **Diagnostic groups (`[lint.groups]`)**: Checked by specificity tier:
    a language-scoped (`java/<tier>`, `kotlin/<tier>`, `java/advisories`,
    `kotlin/advisories`) or `xlint:<category>` group outranks a tier
    group (`<tier>`), which outranks a broad group (`all-advisories`,
    `compiler-warnings`). When two groups of the same tier both contain
    the code and disagree, the more severe level wins (`error` >
    `warning` > `information` > `hint`), and `"off"` loses to any level.
-8. **Global `[lint].enabled = false`**: If `!lint_enabled` and
-   `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
-9. **Global `[lint].severity`**: `lint_default_severity`, if set.
-10. **Default**: `base`.
+10. **Global `[lint].enabled = false`**: If `!lint_enabled` and
+    `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
+11. **Global `[lint].severity`**: `lint_default_severity`, if set.
+12. **Default**: `base`.
 
 A diagnostic resolved to `None` is dropped before formatting
 (`REQ-3312`), and every surviving diagnostic is formatted at its
@@ -693,6 +741,15 @@ the command line come from no file, so sync reports them as
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,
   `"information"`, `"hint"`; `"off"` is rejected,
   `InvalidSetting::InvalidGlobalSeverity`).
+- A glob in `[lint].exclude` with malformed syntax, or one that can
+  match no path below the folder: an empty one, one that starts with
+  `/`, or one with a `.` or `..` component
+  (`InvalidSetting::InvalidLintExclude`).
+- An invalid `[[lint.overrides]]` entry
+  (`InvalidSetting::InvalidLintOverride`), whose message names the entry
+  by its position in the file, counted from one, and the reason: a
+  missing or empty `files`, an invalid glob, an invalid level, an
+  unknown category, or a rule parameter.
 - Invalid value in `[lint.groups]`
   (`InvalidSetting::InvalidGroupSetting`). Unknown group names in
   `[lint.groups]` are not errors: they produce a configuration warning

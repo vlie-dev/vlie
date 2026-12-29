@@ -1,0 +1,10 @@
+## Source
+//! tests: K21003 literal-target
+fun f() {
+    1 = 2
+ // ^ K21003
+}
+
+## Diagnostics
+  (count: 1)
+K21003    KVariableExpected                    The left-hand side of an assignment must be a variable. Assign to a 'var' or a mutable property.  3:5..3:6      "1"

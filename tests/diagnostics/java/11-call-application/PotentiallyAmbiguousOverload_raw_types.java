@@ -1,6 +1,6 @@
 //! tests: J11009 raw-types
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=51bf37dab0974a77 compiler.warn.potentially.ambiguous.overload@11:10 compiler.warn.potentially.ambiguous.overload@23:10 compiler.warn.potentially.ambiguous.overload@28:10 compiler.warn.potentially.ambiguous.overload@40:10 compiler.warn.potentially.ambiguous.overload@44:10 compiler.warn.potentially.ambiguous.overload@48:10 compiler.warn.potentially.ambiguous.overload@60:10 compiler.warn.potentially.ambiguous.overload@79:10 compiler.warn.potentially.ambiguous.overload@83:10 compiler.warn.potentially.ambiguous.overload@87:10
+//! verdict: javac 27.0.1.1 accept h=51bf37dab0974a77 compiler.warn.potentially.ambiguous.overload@11:10 compiler.warn.potentially.ambiguous.overload@23:10 compiler.warn.potentially.ambiguous.overload@28:10 compiler.warn.potentially.ambiguous.overload@40:10 compiler.warn.potentially.ambiguous.overload@44:10 compiler.warn.potentially.ambiguous.overload@48:10 compiler.warn.potentially.ambiguous.overload@60:10 compiler.warn.potentially.ambiguous.overload@79:10 compiler.warn.potentially.ambiguous.overload@83:10 compiler.warn.potentially.ambiguous.overload@87:10
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;

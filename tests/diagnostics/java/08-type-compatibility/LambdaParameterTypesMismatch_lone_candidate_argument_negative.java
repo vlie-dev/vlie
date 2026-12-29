@@ -1,6 +1,6 @@
 //! tests: J08026 lone-candidate-argument-matches
 //! expect: none
-//! verdict: javac 25.0.5 accept h=202ca32a20096aef
+//! verdict: javac 27.0.1.1 accept h=202ca32a20096aef
 import java.util.function.Consumer;
 import java.util.function.Function;
 

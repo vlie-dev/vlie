@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=80b635c88e1fb489 NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER@3:34
+//! tests: K09010 name-in-constraint-mixed-matched-and-unmatched
+fun <T, U> f() where T : Number, Z : String = Unit
+                              // ^ K09010
+
+## Diagnostics
+  (count: 1)
+K09010    KNameInConstraintIsNotATypeParameter  'Z' in the where-clause constraint is not a type parameter of this declaration. Use a declared type parameter name.  3:34..3:35    "Z"

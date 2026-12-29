@@ -105,11 +105,14 @@ impl Report {
 fn check_starlark(block: &Block, report: &mut Report) {
     let root = tempfile::tempdir().expect("skill workspace");
     let config = tempfile::tempdir().expect("skill configuration");
+    let mut model: serde_json::Value =
+        serde_json::from_str(include_str!("../fixtures/skills/workspace/project.json"))
+            .expect("fixture project model");
+    model["model_features"] = serde_json::json!(vlie_project::MODEL_FEATURES);
+    model["build_files"] = serde_json::json!({});
+    let model = model.to_string();
     let sources = [
-        (
-            ".vlie/project.json",
-            include_str!("../fixtures/skills/workspace/project.json"),
-        ),
+        (".vlie/project.json", model.as_str()),
         (
             "src/p/Shape.java",
             include_str!("../fixtures/skills/workspace/src/p/Shape.java"),

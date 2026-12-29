@@ -1,6 +1,6 @@
 //! tests: J11003 wildcard-argument-is-captured
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1ff8dcef99ae045d
+//! verdict: javac 27.0.1.1 accept h=1ff8dcef99ae045d
 import java.util.List;
 
 class T {

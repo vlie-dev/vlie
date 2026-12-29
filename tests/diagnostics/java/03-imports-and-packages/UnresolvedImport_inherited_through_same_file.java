@@ -1,4 +1,5 @@
-//! verdict: javac 25.0.5 reject h=3dca443d464439b3 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@3:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@7:13
+//! release: 25
+//! verdict: javac 25.0.5 reject h=ad4cf26cc1fba59a compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@4:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:13
 package p;
 import p.Derived.Inner;
 //~^ J03001 member-type-inherited-through-a-class-of-the-same-file

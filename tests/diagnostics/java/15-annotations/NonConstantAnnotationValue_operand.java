@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=33974f21b06148fe compiler.err.attribute.value.must.be.constant@7:18 compiler.err.attribute.value.must.be.constant@10:16
+//! verdict: javac 27.0.1.1 reject h=33974f21b06148fe compiler.err.attribute.value.must.be.constant@7:18 compiler.err.attribute.value.must.be.constant@10:16
 @interface Count { int value(); }
 @interface Label { String value(); }
 class Holder {

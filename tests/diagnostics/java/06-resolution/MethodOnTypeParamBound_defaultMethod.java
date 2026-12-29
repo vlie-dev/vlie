@@ -1,6 +1,6 @@
 //! tests: J06005 method-found-on-type-parameter-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=0da539c74c5a1e78
+//! verdict: javac 27.0.1.1 accept h=0da539c74c5a1e78
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.function.Function;

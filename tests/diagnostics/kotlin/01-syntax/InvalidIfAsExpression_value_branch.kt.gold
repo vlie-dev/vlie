@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(c: Boolean, d: Boolean) {
+    val x = if (c) {
+        if (d) 1 //~ K01067 value-branch
+    } else 2
+}
+
+## Diagnostics
+  (count: 1)
+K01067    KInvalidIfAsExpression               An 'if' used as an expression must have an 'else' branch. Add 'else', or use the 'if' as a statement.  5:9..5:17     "if (d) 1"

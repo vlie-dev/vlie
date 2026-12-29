@@ -1,6 +1,6 @@
 //! tests: J11002 inherited-overload-of-a-same-named-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e37123872821a30c
+//! verdict: javac 27.0.1.1 accept h=e37123872821a30c
 // ===== file: classpath/lib/j/Parser.java =====
 package j;
 

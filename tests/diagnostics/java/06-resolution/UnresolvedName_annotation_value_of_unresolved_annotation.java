@@ -1,5 +1,5 @@
 //! tests: J06004 annotation-value-of-unresolved-annotation
-//! verdict: javac 25.0.5 reject h=4b30d16c45b8e715 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@6:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@6:13 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@11:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@11:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@16:6
+//! verdict: javac 27.0.1.1 reject h=4b30d16c45b8e715 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@6:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@6:13 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@11:6 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@11:22 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@16:6
 class Values {
     static final int KNOWN = 1;
 

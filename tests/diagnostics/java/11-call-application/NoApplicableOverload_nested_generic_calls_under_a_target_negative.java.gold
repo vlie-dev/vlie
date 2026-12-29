@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11002 nested-generic-calls-under-a-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=56e7c09bfcb7c03b
+//! verdict: javac 27.0.1.1 accept h=56e7c09bfcb7c03b
 import static java.util.Arrays.asList;
 
 import java.util.AbstractMap.SimpleImmutableEntry;

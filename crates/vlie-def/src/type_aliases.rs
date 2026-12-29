@@ -21,7 +21,7 @@ pub use expanded::{
 };
 pub use identity::{source_alias_at, source_alias_item, type_alias_name};
 pub use lookup::{
-    ClassifierLookup, ClassifierScope, lookup_kotlin_classifier,
+    ClassifierLookup, ClassifierScope, companion_classifier_scope, lookup_kotlin_classifier,
     lookup_kotlin_classifier_including_inaccessible,
 };
 
@@ -33,6 +33,7 @@ use vlie_types::Nullability;
 
 use crate::decl_provider::declared_kotlin_type;
 use crate::decl_queries::{ClassViewKey, classpath_facades, enclosing_class_type_id, type_decl_in};
+use crate::declaration_resolver::TypeScope;
 use crate::item_tree::{Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility};
 use crate::queries::item_tree;
 use crate::source_callables::source_package_aliases;
@@ -286,6 +287,7 @@ pub fn type_alias_named<'db>(
         file,
         enclosing: &[],
         type_params: &[],
+        header: None,
     };
     lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()
 }
@@ -299,6 +301,18 @@ pub fn enclosing_type_alias_named<'db>(
     enclosing: &[TypeId<'db>],
     ty: &TypeRef,
 ) -> Option<TypeAliasLoc<'db>> {
+    enclosing_type_alias_named_in_header(db, file, enclosing, ty, None)
+}
+
+/// [`enclosing_type_alias_named`] for a type written in the header of the
+/// class `header`.
+pub fn enclosing_type_alias_named_in_header<'db>(
+    db: &'db dyn Db,
+    file: FileId,
+    enclosing: &[TypeId<'db>],
+    ty: &TypeRef,
+    header: Option<TypeId<'db>>,
+) -> Option<TypeAliasLoc<'db>> {
     let TypeRef::Named {
         qualifier, name, ..
     } = ty.unannotated()
@@ -308,14 +322,15 @@ pub fn enclosing_type_alias_named<'db>(
     if enclosing.is_empty() || !db.lookup_file(file)?.language(db).is_kotlin() {
         return None;
     }
-    if qualifier.is_empty() {
-        return lookup::lookup_enclosing_simple(db, file, enclosing, name.as_str()).as_alias();
-    }
     let scope = ClassifierScope {
         file,
         enclosing,
         type_params: &[],
+        header,
     };
+    if qualifier.is_empty() {
+        return lookup::lookup_enclosing_simple(db, scope, name.as_str()).as_alias();
+    }
     let alias = lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()?;
     // A package-qualified top-level alias (`pkg.Alias`) belongs to file scope
     // rather than an enclosing class; only class-declared member aliases
@@ -339,6 +354,23 @@ pub fn type_alias_in_scope<'db>(
     enclosing: &[TypeId<'db>],
     ty: &TypeRef,
 ) -> Option<TypeAliasLoc<'db>> {
+    type_alias_in_declaration_scope(
+        db,
+        TypeScope {
+            file,
+            enclosing,
+            header: None,
+        },
+        ty,
+    )
+}
+
+/// The alias named in a written type's lexical declaration scope.
+pub fn type_alias_in_declaration_scope<'db>(
+    db: &'db dyn Db,
+    scope: TypeScope<'_, 'db>,
+    ty: &TypeRef,
+) -> Option<TypeAliasLoc<'db>> {
     let TypeRef::Named {
         qualifier, name, ..
     } = ty.unannotated()
@@ -346,9 +378,10 @@ pub fn type_alias_in_scope<'db>(
         return None;
     };
     let scope = ClassifierScope {
-        file,
-        enclosing,
+        file: scope.file,
+        enclosing: scope.enclosing,
         type_params: &[],
+        header: scope.header,
     };
     lookup_kotlin_classifier(db, scope, qualifier, name).as_alias()
 }
@@ -407,7 +440,25 @@ fn expand<'db>(
     else {
         return None;
     };
-    let (type_params, aliased) = aliased_with_params(db, file, loc)?;
+    let (type_params, mut aliased) = aliased_with_params(db, file, loc)?;
+    // A generic alias used as a bare type in a Kotlin test or cast
+    // has its class arguments inferred from the operand. Preserve the
+    // bare class so inference can complete them (Kotlin spec: bare types).
+    if type_args.is_empty()
+        && !type_params.is_empty()
+        && let TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            qualifier_args,
+            ..
+        } = aliased.unannotated_mut()
+        && !(qualifier.is_empty() && type_params.contains(name))
+    {
+        *type_args = Box::default();
+        *qualifier_args = Box::default();
+        return Some(aliased.or_nullable(*nullable));
+    }
     let arg_sizes: Vec<Option<usize>> = type_args
         .iter()
         .map(|arg| type_ref::count_type_ref_nodes(arg, MAX_TYPE_REF_NODES))

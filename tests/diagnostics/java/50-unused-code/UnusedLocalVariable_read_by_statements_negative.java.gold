@@ -2,7 +2,7 @@
 //! tests: J50002 local-read-by-statement
 //! expect: none
 //! enable: J50002, J50003
-//! verdict: javac 25.0.5 accept h=49b18603046b81dc
+//! verdict: javac 27.0.1.1 accept h=49b18603046b81dc
 // Each local's value is read by the statement or expression that uses it: a
 // resource reference, a switch guard, a nested lambda, a local record's
 // arguments, an array initializer, `assert`, `synchronized`, every loop form,

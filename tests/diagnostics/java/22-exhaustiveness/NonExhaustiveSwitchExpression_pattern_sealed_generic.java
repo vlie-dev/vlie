@@ -1,7 +1,7 @@
 //! tests: J22001 exhaustive-applicable-sealed-record-patterns
 //! tests: J22001 exhaustive-sealed-generic-record-components
 //! tests: J22001 exhaustiveness-excludes-incompatible-repeated-type-arguments
-//! verdict: javac 25.0.5 reject h=751cb845687ef722 compiler.err.not.exhaustive@20:16 compiler.err.not.exhaustive@34:16
+//! verdict: javac 27.0.1.1 reject h=751cb845687ef722 compiler.err.not.exhaustive.details@20:16 compiler.err.not.exhaustive.details@34:16
 sealed interface S<T> permits A, B, C {}
 record A(int n) implements S<Integer> {}
 record B(int n) implements S<Integer> {}

@@ -1,6 +1,6 @@
 //! tests: J11002 source-overload-of-a-same-named-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4f73bbb91cb0d759
+//! verdict: javac 27.0.1.1 accept h=4f73bbb91cb0d759
 // ===== file: j/Parser.java =====
 package j;
 

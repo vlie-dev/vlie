@@ -129,6 +129,10 @@ duplicate assignments (`J21002`, or `J21003` across a loop back edge):
 - A declared constructor that can complete normally with a field
   unassigned reports `J21001` at the constructor body's closing brace
   (paths ending in `throw` require no assignment).
+- A record's fields are its components', blank and `final` (JLS 8.10.3),
+  so a constructor the record declares is checked for each of them. A
+  compact constructor assigns the ones its body leaves alone (JLS
+  8.10.4.2), so its end reports only a field assigned on some paths.
 - A plugin-added constructor carrying `assigns`
   (`FieldInit::PluginConstructor`, `REQ-1509`) is checked alongside
   source constructors: instance field initializers and instance
@@ -277,9 +281,10 @@ For `final` fields (`vlie-infer`, `walk/final_fields.rs`), assignments
 to a `final` field that the assigning body may not initialize—in a
 method, to another class's field, through a receiver other than simple
 name or `this.name`, to a `static` field from an instance body or vice
-versa, or to any compile-time constant—fire `J21006`. Assignments to
-blank `final` fields in their own class's constructors or initializers
-are left to flow analysis.
+versa, to a component's field in a record's compact constructor, or to
+any compile-time constant—fire `J21006`. Assignments to blank `final`
+fields in their own class's constructors or initializers are left to
+flow analysis.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`) and type inference
   (`vlie-infer`)
@@ -427,6 +432,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21002` | `lombok-constructor-assigns-a-field-an-initializer-assigned`  | an initializer block assigns a blank `final` field that `@AllArgsConstructor`'s constructor assigns again, reported at the annotation (REQ-1509)                                                                                       |
 | `J21001` | `local-class-constructor-leaves-field`                        | a local class's constructor assigns its blank `final` field on one branch only, reported at the constructor's closing brace                                                                                                            |
 | `J21001` | `constructor-leaves-second-field`                             | the second top-level class's constructor leaves one variable of a multi-name blank `final` field declaration unassigned (REQ-9754)                                                                                                     |
+| `J21001` | `record-component-left-unassigned`                            | a record's canonical, non-canonical and compact constructors and a local record's leave a component's field unassigned, and a compact one reads one                                                                                    |
+| `J21001` | `record-component-assigned`                                   | near miss: a canonical constructor assigns every component, another delegates, and a compact one reassigns its parameter                                                                                                               |
 | `J21001` | `blank-field-in-class-with-attribution-error`                 | near miss for `J21001`: a never-assigned blank `static final` field in a class one of whose methods has a case label error                                                                                                             |
 | `J21001` | `boolean-ternary-definite-assignment`                         | near miss: an `if` whose condition is a `boolean` conditional that assigns `ns` in both arms returns `ns`, because it is definitely assigned when the condition is true (JLS 16.1.5)                                                   |
 | `J21001` | `pattern-after-exhaustive-switch-in-field-init`               | near miss: in a constructor, an enhanced switch over a sealed interface introduces a pattern variable shadowing a blank `final` field of the same name and assigns another blank `final` field on every arm (JLS 6.3.2, 14.11.2, 16.9) |
@@ -463,6 +470,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21006` | `final-pattern-variable-assigned`                             | a `final` pattern variable, top level, annotated in a record pattern and in a case label, is assigned                                                                                                                                  |
 | `J21006` | `final-field-assigned-in-method`                              | a method assigns an initialized `final` field by its simple name and a blank one as `this.blank`                                                                                                                                       |
 | `J21006` | `constant-field-assigned-in-constructor`                      | a constructor assigns a `static final` constant                                                                                                                                                                                        |
+| `J21006` | `component-field-assigned-in-compact-constructor`             | a record's compact constructor assigns `this.value`                                                                                                                                                                                    |
 | `J21006` | `blank-final-field-in-constructor`                            | near miss: a constructor assigns blank `final` fields by simple name and as `this.b`, and a static initializer a blank `static final` one                                                                                              |
 | `J21006` | `multi-catch-parameter-assigned`                              | a `final` multi-catch parameter is assigned a value of the alternatives' least upper bound                                                                                                                                             |
 | `J21006` | `lombok-field-defaults-make-a-field-final`                    | a method assigns a field `@FieldDefaults(makeFinal = true)` makes final, and a `@NonFinal` one it leaves alone (REQ-1470)                                                                                                              |

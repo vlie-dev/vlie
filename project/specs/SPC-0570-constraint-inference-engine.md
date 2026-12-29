@@ -96,7 +96,7 @@ large solver dependency into the hottest analysis path.
 | `walk/kotlin_call/postponed.rs` (`complete_kotlin_call`) / `generic_param_types` | Partial expected types for Kotlin postponed-atom completion                                           |
 | `walk::overload`                                                                 | Applicability (`solve_for_applicability`) and most-specific subtyping (`solve_as_subtyping`)          |
 | `J10002`, `J10003`, `J11001`, `J11002`, `J11003`, `J11005`, `J11006`, `J90001`   | Java inference failure, overload, argument-mismatch, and unsettled-fixpoint states                    |
-| `K10003`, `K10004`, `K10005`, `K10007`, `K10008`, `K10009`, `K90001`             | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
+| `K10003`, `K10004`, `K10005`, `K90001`                                           | Kotlin inference, builder-inference, and unsettled-fixpoint diagnostics                               |
 | `flow_diagnostics`, `vlie-analysis`                                              | Final expression types in `InferenceResult`                                                           |
 | Salsa (`inference(db, FunctionLoc)`)                                             | `PartialEq`-stable `InferenceResult` (`REQ-2404`); sessions never cross query boundaries (`REQ-2410`) |
 
@@ -106,7 +106,13 @@ large solver dependency into the hottest analysis path.
   `declared_bounds`, `(parameter, argument)` `pairs`, optional
   `return_target`, Kotlin PCLA `lower` bounds, `exact` explicit type
   arguments, `mode: CompletionMode`, and `exceptions: Exceptions<'db>`
-  (`throws` type parameters and callback checked exceptions).
+  (`throws` type parameters and callback checked exceptions). PCLA
+  `lower` entries are reduced bounds: an actual type `S` against a
+  nullable Kotlin postponed occurrence `α?` contributes `S & Any` to the
+  variable `α`, while a bare occurrence contributes `S`. Callback result
+  and builder receiver argument collection both use
+  `walk/call.rs::extract_postponed_bindings` for this reduction
+  (REQ-2412).
 - **Entry points**: `solve` (default `Retry::WithoutTarget`),
   `solve_joint` (joins
   `JoinedKind::{Call(Box<NestedCall>), Lambda(JoinedLambda), MethodRef(JoinedReference)}`
@@ -407,7 +413,7 @@ shared policy boundary holds while both languages can express their
 readiness ordering without distorting the shared engine for the other.
 
 `InferencePolicy<'db>` (`infer/mod.rs`) defines five required hooks and
-six defaulted hooks:
+seven defaulted hooks:
 
 | Hook                                       | Required / Default | Role                                                                                                                                                                          |
 | ------------------------------------------ | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -421,6 +427,7 @@ six defaulted hooks:
 | `upper_bounds_imply`                       | Default (empty)    | Java JLS §18.3.1 upper-upper type-argument equality derivation (`REQ-5772`)                                                                                                   |
 | `on_unresolved`                            | Default (`Error`)  | Fallback type when `Full` completion finds no bound or fails                                                                                                                  |
 | `fresh_type_variable`                      | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                                                |
+| `fresh_cycle_instantiations`               | Default (`None`)   | Simultaneous Java JLS §18.4 fresh-variable projections for upper-bound-only mutually recursive variable cycles before cross-substitution                                      |
 | `check_solved_bounds(db, sess)`            | Default (no-op)    | Post-solve per-parameter declared-bound verification on full completion (`KotlinPolicy` records each distinct violating variable at most once in `declared_bound_violations`) |
 
 Both policies reduce two function types with the same number of inputs
@@ -466,7 +473,11 @@ nested in either side unchanged.
   parameterized by
   `ReductionOptions { declaration_site_variance, strict_wildcard_containment, skip_nested_functional_return }`),
   type-argument containment (`reduce_type_argument`), declared
-  type-variable reduction (`reduce_type_variable`), and (in
+  type-variable reduction (`reduce_type_variable`), which uses the
+  parameterized declared bounds of rigid source and binary variables
+  when reducing a subtype constraint (JLS 18.2.3). This preserves the
+  recursive bounds of a candidate's own variables during JLS 18.5.4
+  most-specific checking. The neutral modules also own (in
   `constraints/resolve.rs`) proper-bound selection
   (`preferring_proper`), lower-bound least upper bound
   (`resolve_lower_lub` with rigid type-variable owners via
@@ -582,13 +593,20 @@ nested in either side unchanged.
   (`REQ-5828`) to its 1-level JLS §4.10.5 upward projection (`? extends`
   its upper bound with group variables replaced by `?`, and `?` deeper),
   because invocation-local fresh type variables do not outlive the
-  invocation. Resolution rejects primitive and error instantiations
-  (`Resolution::Failed`), applies JLS §18.4's second-method retry
-  (`fix_or_retry_fresh` / `retry_fresh`, `REQ-5848`) to any failed
-  variable set on a clone of the bound set taken before proper-bound
-  fixation so that if the retry also contradicts or fails to settle the
-  original contradiction is preserved for diagnostic reporting, and
-  outputs platform nullability.
+  invocation. When an entire mutually-dependent cycle group has only
+  upper bounds (`fresh_cycle_instantiations`), `try_fix_cycle_group`
+  fixes the group's fresh projections simultaneously on a cloned trial
+  session, validates every non-cyclic bound of each group member against
+  its instantiation, rewrites and incorporates bounds on remaining open
+  variables with matching `BoundSource` attribution, and commits only if
+  the trial stays consistent and settled (rolling back to standard
+  single-variable resolution otherwise). Resolution rejects primitive
+  and error instantiations (`Resolution::Failed`), applies JLS §18.4's
+  second-method retry (`fix_or_retry_fresh` / `retry_fresh`, `REQ-5848`)
+  to any failed variable set on a clone of the bound set taken before
+  proper-bound fixation so that if the retry also contradicts or fails
+  to settle the original contradiction is preserved for diagnostic
+  reporting, and outputs platform nullability.
 - **Eager resolution, lambdas, and diamonds**: `needs_eager_resolution`
   implements JLS §18.5.2.1's eager resolution cases (primitive target
   with wrapper bound, wildcard-parameterized bound, conflicting generic

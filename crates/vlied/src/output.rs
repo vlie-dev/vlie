@@ -518,7 +518,7 @@ pub fn text_of_json(object: &serde_json::Value) -> String {
         return format!("{file}: {severity}[{code}]: {message} [module {module}]");
     }
     let start = &object["range"]["start"];
-    let one_indexed = |part: &str| start[part].as_u64().unwrap_or_default() + 1;
+    let one_indexed = |part: &str| u128::from(start[part].as_u64().unwrap_or_default()) + 1;
     format!(
         "{file}:{}:{}: {severity}[{code}]: {message}",
         one_indexed("line"),

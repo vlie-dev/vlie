@@ -1,7 +1,7 @@
 ## Source
 //! tests: J15031 enum-constant
 //! expect: none
-//! verdict: javac 25.0.5 accept h=135e2b58da6e083e
+//! verdict: javac 27.0.1.1 accept h=135e2b58da6e083e
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 enum Mode { ON, OFF }

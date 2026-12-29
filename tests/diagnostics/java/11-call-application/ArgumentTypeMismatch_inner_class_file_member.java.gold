@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11003 inner-class-file-member-typed-by-the-outer-variable
-//! verdict: javac 25.0.5 reject h=430388d1cfe7fa10 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@30:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:26 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@32:27
+//! verdict: javac 27.0.1.1 reject h=430388d1cfe7fa10 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@30:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:26 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@32:27
 // ===== file: classpath/lib/lib/Table.java =====
 package lib;
 

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J32005 local-type-declaration
 //! xlint: dangling-doc-comments
-//! verdict: javac 25.0.5 accept h=e1b5e4dbff2c19ea compiler.warn.dangling.doc.comment@26:15 compiler.warn.dangling.doc.comment@28:17 compiler.warn.dangling.doc.comment@30:18 compiler.warn.dangling.doc.comment@32:21 compiler.warn.dangling.doc.comment@34:16
+//! verdict: javac 27.0.1.1 accept h=e1b5e4dbff2c19ea compiler.warn.dangling.doc.comment@26:15 compiler.warn.dangling.doc.comment@28:17 compiler.warn.dangling.doc.comment@30:18 compiler.warn.dangling.doc.comment@32:21 compiler.warn.dangling.doc.comment@34:16
 // javac saves the comments of a local class, record, interface or enum
 // once it has read the header, so one inside the header dangles. None
 // before the declaration does: the last one documents it, and javac drops

@@ -3,7 +3,7 @@
 //! tests: J28017 markdown-code-is-literal
 //! expect: none
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=1c2f3fcb2b1be3c3
+//! verdict: javac 27.0.1.1 accept h=1c2f3fcb2b1be3c3
 /// Checks.
 interface Checks {
     /// Fish & chips, a < b, <unknown> and &bogus; are text.

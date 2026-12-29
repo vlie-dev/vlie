@@ -561,7 +561,10 @@ fn faulty_workspace() -> tempfile::TempDir {
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(root.join("broken.jar"), "no archive").unwrap();
     let model = json!({
-        "version": 2, "build_system": "gradle",
+        "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "build_system": "gradle",
         "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [{"path": "src", "kind": "source", "language": "java"}],
@@ -661,6 +664,8 @@ fn an_incomplete_model_warning_reaches_the_editor_once() {
         let root = workspace.path();
         let model = json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
             "build_system": "gradle",
             "modules": [{"id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "java"}]}],
             "failed_builds": [{"path": ".", "error": "fixture dependency unavailable"}]

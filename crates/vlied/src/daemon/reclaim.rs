@@ -384,5 +384,6 @@ mod tests {
         assert_eq!(budget(Some(100), Some(8 << 30)), Some(100 << 20));
         assert_eq!(budget(Some(0), Some(8 << 30)), None);
         assert_eq!(budget(None, None), None);
+        assert_eq!(budget(Some(u64::MAX), None), Some(u64::MAX));
     }
 }

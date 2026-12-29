@@ -445,8 +445,8 @@ The class file parser MUST extract generic type information from the JVM
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs,
+- tests: [crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-stubs/src/kotlin_proto.rs]
 
 The stub layer MUST decode the `@kotlin.Metadata` annotation of a Kotlin

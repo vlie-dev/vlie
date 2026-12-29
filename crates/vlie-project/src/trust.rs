@@ -12,7 +12,6 @@ mod paths;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -28,8 +27,6 @@ pub const TRUST_FILE_NAME: &str = "trust.toml";
 
 /// File name of the exclusive lock file guarding updates to [`TRUST_FILE_NAME`].
 const TRUST_LOCK_NAME: &str = "trust.lock";
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// How a caller's trust context interacts with the per-user trust list.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -378,30 +375,8 @@ fn read_trust_list(path: &Path) -> Result<TrustList, TrustError> {
 }
 
 fn write_trust_list_atomic(path: &Path, list: &TrustList) -> Result<(), TrustError> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| std::io::Error::other("trust list path has no parent directory"))?;
-    fs::create_dir_all(parent)?;
     let encoded = toml::to_string_pretty(list)?;
-    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let tmp_path = parent.join(format!(".trust.{}.{seq}.tmp", std::process::id()));
-    let mut file = OpenOptions::new()
-        .create_new(true)
-        .write(true)
-        .open(&tmp_path)?;
-    if let Err(err) = file
-        .write_all(encoded.as_bytes())
-        .and_then(|()| file.sync_all())
-    {
-        drop(file);
-        let _ = fs::remove_file(&tmp_path);
-        return Err(TrustError::Io(err));
-    }
-    drop(file);
-    if let Err(err) = fs::rename(&tmp_path, path) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(TrustError::Io(err));
-    }
+    vlie_common::fs::write_atomic(path, |file| file.write_all(encoded.as_bytes()))?;
     Ok(())
 }
 
@@ -435,6 +410,12 @@ mod tests {
         assert!(revoke_workspace_in(ws.path(), Some(cfg.path())).unwrap());
         assert!(!is_workspace_trusted_in(ws.path(), Some(cfg.path())));
         assert!(!revoke_workspace_in(ws.path(), Some(cfg.path())).unwrap());
+        let mut files: Vec<_> = fs::read_dir(cfg.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        files.sort();
+        assert_eq!(files, [TRUST_LOCK_NAME, TRUST_FILE_NAME]);
     }
 
     #[test]

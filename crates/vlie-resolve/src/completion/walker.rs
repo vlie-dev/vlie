@@ -30,6 +30,38 @@ struct Target<'db> {
     label: Option<LabelId>,
 }
 
+/// Whether control reaches the point after a statement, in the three states
+/// of javac's `Flow.Liveness`. A walk that revives nothing only knows
+/// `Alive` and `Dead`, which are JLS 14.22's answers.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum Liveness {
+    Alive,
+    Dead,
+    /// Control gets here only through an unreachable statement already
+    /// reported. javac reports nothing more after it, neither the next
+    /// statement nor a missing `return`.
+    Recovery,
+}
+
+impl Liveness {
+    fn from(reached: bool) -> Self {
+        if reached { Self::Alive } else { Self::Dead }
+    }
+
+    /// The liveness where two paths meet.
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Alive, _) | (_, Self::Alive) => Self::Alive,
+            (Self::Recovery, _) | (_, Self::Recovery) => Self::Recovery,
+            (Self::Dead, Self::Dead) => Self::Dead,
+        }
+    }
+
+    pub(super) fn is_dead(self) -> bool {
+        self == Self::Dead
+    }
+}
+
 pub(super) struct Walker<'a, 'db> {
     db: &'db dyn Db,
     fim: &'a FileImportMap<'db>,
@@ -62,16 +94,13 @@ pub(super) struct Walker<'a, 'db> {
     /// Whether statements no path reaches are walked too, for the switch
     /// groups they fall through; only a whole-body walk wants them.
     pub(super) walk_dead_code: bool,
-    /// Whether a `yield` completes normally, because the walk's root is a
-    /// [`StatementRoot::Block`], in no switch expression. A walk from a
-    /// single statement can't tell, so it takes a `yield` as leaving one.
-    pub(super) yield_completes: bool,
     /// Whether a statement after one that can't complete normally is taken
     /// as reachable again, so the walk answers javac's liveness rather than
-    /// 14.22 completion. javac's `Flow.AliveAnalyzer` reports the first
-    /// unreachable statement and analyzes on as if it were reachable, and
-    /// reads that liveness for an initializer block and a `finally`. An
-    /// empty statement revives nothing.
+    /// 14.22 completion. javac's `Flow.AliveAnalyzer` reports an unreachable
+    /// statement and analyzes on as if it were reachable, and reads that
+    /// liveness for an initializer block and a `finally`. An empty statement
+    /// revives nothing. `unreachable` then holds each statement javac
+    /// reports.
     pub(super) revive_dead_code: bool,
 }
 
@@ -98,7 +127,6 @@ impl<'a, 'db> Walker<'a, 'db> {
             completing_groups: Vec::new(),
             abrupt_finallies: Vec::new(),
             walk_dead_code: false,
-            yield_completes: false,
             revive_dead_code: false,
         }
     }
@@ -113,7 +141,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             .eval(expr)
     }
 
-    fn stmt(&mut self, stmt: StmtId<'db>) -> bool {
+    fn stmt(&mut self, stmt: StmtId<'db>, entered: Liveness) -> Liveness {
         #[cfg(test)]
         tests::STATEMENTS_WALKED.set(tests::STATEMENTS_WALKED.get() + 1);
         self.reachable.push(stmt);
@@ -121,33 +149,37 @@ impl<'a, 'db> Walker<'a, 'db> {
         match &self.bwsm.body.stmts[stmt] {
             // A local variable declaration completes normally whatever its
             // initializer does.
-            Stmt::Let { .. } => true,
-            Stmt::Expr(expr) => self.expr(*expr),
+            Stmt::Let { .. } => entered,
+            Stmt::Expr(expr) => self.expr(*expr, entered),
         }
     }
 
     /// Walks the statements of a block in order, each reachable only when
-    /// the one before it can complete normally, and answers whether the last
-    /// can.
-    fn sequence(&mut self, stmts: &[StmtId<'db>]) -> bool {
+    /// the one before it can complete normally, and answers the liveness
+    /// after the last.
+    fn sequence(&mut self, stmts: &[StmtId<'db>], entered: Liveness) -> Liveness {
         if self.revive_dead_code {
-            return stmts.iter().fold(true, |alive, &stmt| {
-                if !alive && self.is_empty_statement(stmt) {
-                    return false;
+            return stmts.iter().fold(entered, |alive, &stmt| {
+                if !alive.is_dead() {
+                    return self.stmt(stmt, alive);
                 }
-                self.stmt(stmt)
+                self.unreachable.push(stmt);
+                if self.is_empty_statement(stmt) {
+                    return Liveness::Dead;
+                }
+                self.stmt(stmt, Liveness::Recovery)
             });
         }
         for (i, &stmt) in stmts.iter().enumerate() {
-            if !self.stmt(stmt) {
+            if self.stmt(stmt, entered).is_dead() {
                 if let Some(&next) = stmts.get(i + 1) {
                     self.unreachable.push(next);
                 }
                 self.walk_dead(&stmts[i + 1..]);
-                return false;
+                return Liveness::Dead;
             }
         }
-        true
+        entered
     }
 
     fn is_empty_statement(&self, stmt: StmtId<'db>) -> bool {
@@ -171,11 +203,10 @@ impl<'a, 'db> Walker<'a, 'db> {
         let mut dead = Walker::new(self.db, self.fim, self.func, self.bwsm);
         dead.is_enhanced = self.is_enhanced;
         dead.targets = self.targets.clone();
-        dead.yield_completes = self.yield_completes;
         dead.walk_dead_code = true;
         dead.constants = self.constants.take();
         for &stmt in stmts {
-            dead.stmt(stmt);
+            dead.stmt(stmt, Liveness::Alive);
         }
         self.constants = dead.constants.take();
         self.fall_throughs.extend(dead.fall_throughs);
@@ -225,7 +256,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 arm_walk.is_enhanced = self.is_enhanced;
                 arm_walk.targets = self.targets.clone();
                 arm_walk.revive_dead_code = self.revive_dead_code;
-                arm_walk.expr(arm.body);
+                arm_walk.expr(arm.body, Liveness::Alive);
                 let enclosing = |t: &ExprId<'db>| self.targets.iter().any(|e| e.expr == *t);
                 let broken: Vec<ExprId<'db>> =
                     arm_walk.broken.iter().copied().filter(enclosing).collect();
@@ -267,9 +298,9 @@ impl<'a, 'db> Walker<'a, 'db> {
             .map(|t| t.expr)
     }
 
-    /// Whether the statement `expr` can complete normally, recording the
-    /// jumps it makes reachably.
-    pub(super) fn expr(&mut self, expr: ExprId<'db>) -> bool {
+    /// The liveness after the statement `expr`, entered with the liveness
+    /// `entered`, which isn't `Dead`. Records the jumps it makes reachably.
+    pub(super) fn expr(&mut self, expr: ExprId<'db>, entered: Liveness) -> Liveness {
         let body = &self.bwsm.body;
         match &body.exprs[expr] {
             Expr::Block { stmts, label, .. } => {
@@ -281,10 +312,10 @@ impl<'a, 'db> Walker<'a, 'db> {
                             kind: TargetKind::Labeled,
                             label: Some(*label),
                         };
-                        let normal = self.with_target(target, |w| w.sequence(&stmts));
-                        normal || self.broken.contains(&expr)
+                        let after = self.with_target(target, |w| w.sequence(&stmts, entered));
+                        after.or(Liveness::from(self.broken.contains(&expr)))
                     }
-                    None => self.sequence(&stmts),
+                    None => self.sequence(&stmts, entered),
                 }
             }
             // `if` is the one statement whose condition never decides
@@ -295,13 +326,10 @@ impl<'a, 'db> Walker<'a, 'db> {
                 ..
             } => {
                 let (then_branch, else_branch) = (*then_branch, *else_branch);
-                let then_normal = self.expr(then_branch);
+                let after_then = self.expr(then_branch, entered);
                 match else_branch {
-                    Some(else_branch) => {
-                        let else_normal = self.expr(else_branch);
-                        then_normal || else_normal
-                    }
-                    None => true,
+                    Some(else_branch) => self.expr(else_branch, Liveness::Alive).or(after_then),
+                    None => Liveness::Alive,
                 }
             }
             Expr::Loop {
@@ -315,28 +343,27 @@ impl<'a, 'db> Walker<'a, 'db> {
                     kind: TargetKind::Loop,
                     label,
                 };
-                self.with_target(target, |w| w.loop_completes(expr, loop_body, step))
+                self.with_target(target, |w| w.after_loop(expr, loop_body, step, entered))
             }
             Expr::Break { label, .. } => {
                 if let Some(target) = self.break_target(*label) {
                     self.broken.insert(target);
                 }
-                false
+                Liveness::Dead
             }
             Expr::Continue { label } => {
                 if let Some(target) = self.continue_target(*label) {
                     self.continued.insert(target);
                 }
-                false
+                Liveness::Dead
             }
-            Expr::Return { .. } | Expr::Throw(_) => false,
-            // A `yield` leaves the switch expression it is in. Walked from the
-            // body's block or a lambda's, it is in none, so it is misplaced or,
-            // below release 14, the call `yield(…)`, which completes normally.
-            Expr::Yield { .. } => self.yield_completes,
+            // A `yield` leaves the switch expression it is in, and like a
+            // `break` outside every loop, one in none ends its path all the
+            // same (javac's `Flow` records the exit of either).
+            Expr::Return { .. } | Expr::Throw(_) | Expr::Yield { .. } => Liveness::Dead,
             Expr::Synchronized { body: inner, .. } => {
                 let inner = *inner;
-                self.expr(inner)
+                self.expr(inner, entered)
             }
             Expr::Try {
                 body: try_body,
@@ -346,7 +373,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             } => {
                 let (try_body, finally) = (*try_body, *finally);
                 let catch_bodies: Vec<ExprId<'db>> = catches.iter().map(|c| c.body).collect();
-                self.try_completes(try_body, &catch_bodies, finally)
+                self.after_try(try_body, &catch_bodies, finally, entered)
             }
             Expr::Match {
                 arms,
@@ -359,23 +386,24 @@ impl<'a, 'db> Walker<'a, 'db> {
                     kind: TargetKind::Switch,
                     label: None,
                 };
-                self.with_target(target, |w| w.switch_completes(expr, &arms))
+                self.with_target(target, |w| w.after_switch(expr, &arms))
             }
             // Every other expression is an expression statement, which
             // completes normally.
-            _ => true,
+            _ => entered,
         }
     }
 
-    /// A `while`, basic `for`, enhanced `for` or `do`, desugared to
+    /// The liveness after a `while`, basic `for`, enhanced `for` or `do`, desugared to
     /// `loop { if (!cond) break; … }`, with the condition test in the loop's
     /// step for a `do` and missing for a `for` with no condition.
-    fn loop_completes(
+    fn after_loop(
         &mut self,
         loop_expr: ExprId<'db>,
         loop_body: ExprId<'db>,
         step: Option<ExprId<'db>>,
-    ) -> bool {
+        entered: Liveness,
+    ) -> Liveness {
         let body = &self.bwsm.body;
         let is_test = |expr: &ExprId<'db>| body.loop_condition_tests.contains(expr);
         let do_test = step.filter(is_test);
@@ -398,58 +426,68 @@ impl<'a, 'db> Walker<'a, 'db> {
             Some(Constant::Boolean(value)) => Some(value),
             _ => None,
         });
-        let test_reachable = if do_test.is_some() {
-            self.expr(loop_body) || self.continued.contains(&loop_expr)
+        // Every loop but a `do` tests its condition, or enters its body,
+        // however control got to the loop.
+        let at_test = if do_test.is_some() {
+            let after_body = self.expr(loop_body, entered);
+            after_body.or(Liveness::from(self.continued.contains(&loop_expr)))
         } else {
             let contained = &stmts[usize::from(test.is_some())..];
             // The contained statement is reachable unless the condition is
             // the constant `false`.
-            if constant == Some(false) && !self.revive_dead_code {
+            if constant == Some(false) {
                 self.unreachable.extend(contained.first().copied());
-                self.walk_dead(contained);
-            } else {
-                self.sequence(contained);
             }
-            true
+            if constant != Some(false) {
+                self.sequence(contained, Liveness::Alive);
+            } else if self.revive_dead_code {
+                self.sequence(contained, Liveness::Recovery);
+            } else {
+                self.walk_dead(contained);
+            }
+            Liveness::Alive
         };
         // A loop with no condition, or the constant `true`, leaves only by a
         // `break`.
-        let exits_by_condition = test.is_some() && test_reachable && constant != Some(true);
-        exits_by_condition || self.broken.contains(&loop_expr)
+        let by_condition = if test.is_some() && constant != Some(true) {
+            at_test
+        } else {
+            Liveness::Dead
+        };
+        by_condition.or(Liveness::from(self.broken.contains(&loop_expr)))
     }
 
-    /// A `try` completes normally when its block or a `catch` does and its
-    /// `finally`, if any, does; a jump out of the block or a `catch` counts
+    /// The liveness after a `try`. It completes normally when its block or
+    /// a `catch` does and its `finally`, if any, does; a jump out of the block or a `catch` counts
     /// only when the `finally` can complete normally (JLS 14.22).
-    fn try_completes(
+    fn after_try(
         &mut self,
         try_body: ExprId<'db>,
         catches: &[ExprId<'db>],
         finally: Option<ExprId<'db>>,
-    ) -> bool {
+        entered: Liveness,
+    ) -> Liveness {
         let outer_broken = std::mem::take(&mut self.broken);
         let outer_continued = std::mem::take(&mut self.continued);
-        let mut normal = self.expr(try_body);
+        let mut after = self.expr(try_body, entered);
         for &catch in catches {
-            normal |= self.expr(catch);
+            after = after.or(self.expr(catch, Liveness::Alive));
         }
         let guarded_broken = std::mem::replace(&mut self.broken, outer_broken);
         let guarded_continued = std::mem::replace(&mut self.continued, outer_continued);
-        let finally_normal = finally.is_none_or(|f| self.expr(f));
         if let Some(f) = finally
-            && !finally_normal
+            && self.expr(f, Liveness::Alive).is_dead()
         {
             self.abrupt_finallies.push(f);
+            return Liveness::Dead;
         }
-        if finally_normal {
-            self.broken.extend(guarded_broken);
-            self.continued.extend(guarded_continued);
-        }
-        normal && finally_normal
+        self.broken.extend(guarded_broken);
+        self.continued.extend(guarded_continued);
+        after
     }
 
-    /// A `switch` statement completes normally when it has no arms, an arm
-    /// can complete normally, a reachable `break` leaves it, or it is an
+    /// The liveness after a `switch` statement. It completes normally when
+    /// it has no arms, an arm can complete normally, a reachable `break` leaves it, or it is an
     /// old-style switch with no `default` label (JLS 14.22). A switch with a
     /// pattern or `null` label is enhanced, and must be exhaustive, so it
     /// can't complete by missing every label.
@@ -460,15 +498,16 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// completion completes the switch; one that holds statements and does is
     /// recorded in [`Self::fall_throughs`], as javac's
     /// `Flow.AliveAnalyzer.visitSwitch` warns at the next case.
-    fn switch_completes(&mut self, switch: ExprId<'db>, arms: &[MatchArm<'db>]) -> bool {
-        let mut normal = arms.is_empty();
+    fn after_switch(&mut self, switch: ExprId<'db>, arms: &[MatchArm<'db>]) -> Liveness {
+        let mut after = Liveness::from(arms.is_empty());
         let mut has_default = false;
         let mut enhanced = false;
         for (i, arm) in arms.iter().enumerate() {
             let (default, pattern) = self.label_kind(arm.pat);
             has_default |= default;
             enhanced |= pattern;
-            let completes = self.expr(arm.body);
+            let after_arm = self.expr(arm.body, Liveness::Alive);
+            let completes = !after_arm.is_dead();
             match arms.get(i + 1) {
                 Some(next) if arm.falls_through => {
                     if completes {
@@ -482,16 +521,29 @@ impl<'a, 'db> Walker<'a, 'db> {
                         self.fall_throughs.push(next.body);
                     }
                 }
-                _ => normal |= completes,
+                // A rule whose end isn't dead leaves the switch as by a
+                // `break`.
+                _ if self.is_switch_rule(arm) => after = after.or(Liveness::from(completes)),
+                _ => after = after.or(after_arm),
             }
         }
-        if normal || self.broken.contains(&switch) {
-            return true;
+        if after == Liveness::Alive || self.broken.contains(&switch) {
+            return Liveness::Alive;
         }
-        if has_default || enhanced {
-            return false;
+        if has_default || enhanced || (self.is_enhanced)(switch) {
+            return after;
         }
-        !(self.is_enhanced)(switch)
+        Liveness::Alive
+    }
+
+    /// Whether `arm` is a rule `case L ->`. The block of a colon-form group is
+    /// made for it and so has no source of its own.
+    fn is_switch_rule(&self, arm: &MatchArm<'db>) -> bool {
+        self.bwsm
+            .source_map
+            .expr_map_back
+            .get(arm.body)
+            .is_some_and(Option::is_some)
     }
 
     /// Whether the case label `pat` holds `default`, and whether it holds a

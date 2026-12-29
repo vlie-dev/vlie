@@ -1,0 +1,28 @@
+## Source
+//! verdict: kotlinc 2.4.20 accept h=df60176e91373828
+// ===== file: j/Provider.java =====
+package j;
+
+public interface Provider<T> { T get(); }
+// ===== file: j/Tasks.java =====
+package j;
+
+public interface Tasks {}
+// ===== file: j/Host.java =====
+package j;
+
+public interface Host { Tasks getTasks(); }
+// ===== file: Use.kt =====
+import j.Host
+import j.Provider
+import j.Tasks
+
+val Tasks.name: Provider<String> get() = TODO()
+
+fun use(host: Host): String = host.tasks.name.get() //~ K46001
+//~^ K46001
+
+## Diagnostics
+  (count: 2)
+K46001    KPlatformTypeCoercion                Java platform type 'Tasks!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  21:31..21:46  "host.tasks.name"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  21:31..21:52  "host.tasks.name.get()"

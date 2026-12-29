@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=709ac503f0b8874f compiler.err.incorrect.number.of.nested.patterns@11:29
+//! verdict: javac 27.0.1.1 reject h=709ac503f0b8874f compiler.err.incorrect.number.of.nested.patterns@11:29
 // ===== file: classpath/api/p/Pair.java =====
 package p;
 

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-version-gates
-revised: 2026-12-23
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Version Gates requirements
@@ -10,58 +10,61 @@ revised: 2026-12-23
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
-  crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/SealedInterfaceBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/SealedInterfaceAtStable.kt]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt]
 
-When a Kotlin sealed interface appears while the target language version
-is below 1.5, the syntax analysis MUST report K27001
-SealedInterfaceBelowMinVersion.
+The syntax analysis MUST NOT report a sealed interface for the language
+version of its file, because every supported version has the feature.
+K27001 is retired and MUST NOT be reused.
 
 ## REQ-6852
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/ValueClassBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/ValueClassAtStable.kt]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt]
 
-When a Kotlin value class appears while the target language version is
-below 1.5, the syntax analysis MUST report K27002
-ValueClassBelowMinVersion.
+The syntax analysis MUST NOT report a value class for the language
+version of its file, because every supported version has the feature.
+K27002 is retired and MUST NOT be reused.
 
 ## REQ-6853
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/FunInterfaceBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/FunInterfaceAtStable.kt]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt]
 
-When a Kotlin fun interface appears while the target language version is
-below 1.4, the syntax analysis MUST report K27003
-FunInterfaceBelowMinVersion.
+The syntax analysis MUST NOT report a functional interface for the
+language version of its file, because every supported version has the
+feature. K27003 is retired and MUST NOT be reused.
 
 ## REQ-6854
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/DataObjectBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/DataObjectAtStable.kt]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt]
 
-When a Kotlin data object appears while the target language version is
-below 1.9, the syntax analysis MUST report K27004
-DataObjectBelowMinVersion.
+The syntax analysis MUST NOT report a data object for the language
+version of its file, because every supported version has the feature.
+K27004 is retired and MUST NOT be reused.
 
 ## REQ-6855
 
@@ -110,29 +113,31 @@ context receivers).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/DefinitelyNonNullTypeBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/DefinitelyNonNullTypeAtStable.kt]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt]
 
-When a Kotlin definitely non-nullable type appears while the target
-language version is below 1.7, the syntax analysis MUST report K27007
-DefinitelyNonNullTypeBelowMinVersion.
+The syntax analysis MUST NOT report a definitely non-nullable type for
+the language version of its file, because every supported version has
+the feature. K27007 is retired and MUST NOT be reused.
 
 ## REQ-6858
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/RangeUntilBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/RangeUntilAtStable.kt]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt]
 
-When the Kotlin range-until operator appears while the target language
-version is below 1.8, the syntax analysis MUST report K27008
-RangeUntilOperatorBelowMinVersion.
+The syntax analysis MUST NOT report the range-until operator for the
+language version of its file, because every supported version has the
+feature. K27008 is retired and MUST NOT be reused.
 
 ## REQ-6859
 
@@ -175,23 +180,18 @@ file's Kotlin compiler options enable `-Xnon-local-break-continue`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/feature_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaAtStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaNearMiss.kt,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaContextAtStable.kt,
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt,
   tests/diagnostics/kotlin/27-version-gates/IndexTrailingComma.kt,
   tests/layers/cst/kotlin/IndexTrailingComma.kt]
 
-When a Kotlin trailing comma appears before the closing delimiter of an
-argument, parameter, type-argument, type-parameter, destructuring,
-index, context, collection-literal, lambda-parameter, or
-`when`-condition list while the target language version is below 1.4,
-the syntax analysis MUST report K27010 TrailingCommaBelowMinVersion once
-at the comma.
+The syntax analysis MUST NOT report a trailing comma for the language
+version of its file, because every supported version has the feature.
+K27010 is retired and MUST NOT be reused.
 
 ## REQ-6863
 
@@ -216,18 +216,17 @@ MultiDollarInterpolationBelowMinVersion once at the prefix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-parser/src/analysis/kotlin/version_gates.rs,
-  tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionBelowStable.kt,
-  tests/diagnostics/kotlin/27-version-gates/JvmAnnotationInInterfaceCompanionAtStable.kt]
+- tests:
+  [tests/diagnostics/kotlin/27-version-gates/DeclaredVersion14.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion19.kt,
+  tests/diagnostics/kotlin/27-version-gates/DeclaredVersion20.kt]
 
-When `@JvmStatic` or `@JvmField` annotates a direct member of an
-interface's companion object or an accessor of one of its properties,
-including as any entry of a bracketed annotation list, while the target
-language version is below 1.3, the syntax analysis MUST report K27012
-JvmAnnotationInInterfaceCompanionBelowMinVersion once per annotation, at
-the annotation entry.
+The syntax analysis MUST NOT report `@JvmStatic` or `@JvmField` on a
+member of an interface's companion object for the language version of
+its file, because every supported version has the feature. K27012 is
+retired and MUST NOT be reused.
 
 ## REQ-6957
 

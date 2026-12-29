@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ee5ecca40358e738
+//! verdict: javac 27.0.1.1 accept h=ee5ecca40358e738
 class A {
     double smallest = 4.9e-324;
     double zero = 0e-999;

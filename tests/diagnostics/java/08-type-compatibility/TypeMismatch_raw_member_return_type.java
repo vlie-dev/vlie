@@ -1,5 +1,5 @@
 //! tests: J08001 raw-member-return-type
-//! verdict: javac 25.0.5 reject h=231d2e5289533b38 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@32:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@34:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@36:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@38:32
+//! verdict: javac 27.0.1.1 reject h=231d2e5289533b38 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@32:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@34:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@36:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@38:32
 // A method reached through a raw type returns the erasure of its declared
 // return type (JLS 4.8): `T` erases to `CharSequence`, `E` of a raw `List` to
 // `Object`, and `List<String>` to a raw `List` whose element is `Object`,

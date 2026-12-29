@@ -1,8 +1,9 @@
 ## Source
+//! release: 25
 //! tests: J33046 package-name-operand-that-names-no-package
 //! options: -processor p.Any -proc:only -XDprocess.packages Unknown.Package
 //! compilation: J33046
-//! verdict: javac 25.0.5 accept h=8d00f4ec849fa7db compiler.warn.proc.package.does.not.exist@0:0
+//! verdict: javac 25.0.5 accept h=a9e1dce085f17037 compiler.warn.proc.package.does.not.exist@0:0
 // ===== file: classpath/procs/p/Any.java =====
 package p;
 

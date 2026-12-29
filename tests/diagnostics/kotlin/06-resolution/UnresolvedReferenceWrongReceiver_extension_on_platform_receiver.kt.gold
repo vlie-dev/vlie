@@ -1,0 +1,50 @@
+## Source
+//! tests: K06011 extension-on-platform-receiver
+//! verdict: kotlinc 2.4.20 accept h=fbfb7a518ccedc7a
+// ===== file: Holder.java =====
+import java.util.List;
+
+public class Holder {
+    public Model model() { return null; }
+    public Model getCurrent() { return null; }
+    public Model[] all() { return null; }
+    public List<String> names() { return null; }
+    public StringBuilder text() { return null; }
+}
+// ===== file: Model.java =====
+public class Model {}
+// ===== file: Lazy.java =====
+public class Lazy {
+    public Model value() { return null; }
+}
+// ===== file: Use.kt =====
+import kotlin.reflect.KProperty
+
+val Model.label: String get() = ""
+val Array<out Model>.first: Int get() = 0
+val List<String>.total: Int get() = size
+val StringBuilder.marker: Int get() = length
+operator fun Model.getValue(owner: Any?, property: KProperty<*>): Int = 0
+
+fun byMethod(h: Holder): String = h.model().label //~ K46001
+fun byGetter(h: Holder): String = h.current.label //~ K46001
+fun array(h: Holder): Int = h.all().first //~ K46001
+fun list(h: Holder): Int = h.names().total //~ K46001
+fun builder(h: Holder): Int = h.text().marker //~ K46001
+fun chained(h: Holder): Int = h.text().append("x").marker //~ K46001
+//~^ K46001
+fun implicit(h: Holder): String = with(h.model()) { label }
+fun delegated(l: Lazy): Int {
+    val x: Int by l.value()
+    return x
+}
+
+## Diagnostics
+  (count: 7)
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  28:35..28:50  "h.model().label"
+K46001    KPlatformTypeCoercion                Java platform type 'Model!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  29:35..29:50  "h.current.label"
+K46001    KPlatformTypeCoercion                Java platform type 'Array<Model!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  30:29..30:42  "h.all().first"
+K46001    KPlatformTypeCoercion                Java platform type 'List<String!>!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  31:28..31:43  "h.names().total"
+K46001    KPlatformTypeCoercion                Java platform type 'StringBuilder!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  32:31..32:46  "h.text().marker"
+K46001    KPlatformTypeCoercion                Java platform type 'StringBuilder!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:31..33:51  "h.text().append("x")"
+K46001    KPlatformTypeCoercion                Java platform type 'StringBuilder!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  33:31..33:58  "h.text().append("x").marker"

@@ -40,15 +40,43 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
         (file.trace_path(db), None)
     });
     let tree = unversioned_item_tree(db, file);
-    if file.language(db) == vlie_common::Language::Java
-        || vlie_salsa::resolve_target_versions(db, file.file_id(db)).kotlin
-            >= vlie_common::KotlinVersion::V1_9
-    {
-        return Arc::clone(tree);
+    if file.language(db) == vlie_common::Language::Java {
+        if !has_any_permits(&tree.items)
+            || vlie_common::JavaFeature::SealedClasses
+                .parsed_in(&vlie_salsa::resolve_target_versions(db, file.file_id(db)))
+        {
+            return Arc::clone(tree);
+        }
+        let mut tree = tree.as_ref().clone();
+        clear_permits(&mut tree.items);
+        crate::collector::java::fill_implicit_permits(&mut tree.items);
+        return Arc::new(tree);
     }
-    let mut tree = tree.as_ref().clone();
-    let mut classes: Vec<_> = tree
-        .items
+    Arc::clone(tree)
+}
+
+fn has_any_permits(items: &[crate::Item]) -> bool {
+    let mut classes: Vec<&crate::ClassItem> = items
+        .iter()
+        .filter_map(|item| match item {
+            crate::Item::Class(class) => Some(class.as_ref()),
+            _ => None,
+        })
+        .collect();
+    while let Some(class) = classes.pop() {
+        if !class.permits.is_empty() {
+            return true;
+        }
+        classes.extend(class.members.iter().filter_map(|member| match member {
+            crate::MemberItem::Nested(class) => Some(class.as_ref()),
+            _ => None,
+        }));
+    }
+    false
+}
+
+fn clear_permits(items: &mut [crate::Item]) {
+    let mut classes: Vec<&mut Arc<crate::ClassItem>> = items
         .iter_mut()
         .filter_map(|item| match item {
             crate::Item::Class(class) => Some(class),
@@ -57,19 +85,12 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
         .collect();
     while let Some(class) = classes.pop() {
         let class = Arc::make_mut(class);
-        if class.kind == crate::ClassKind::Enum {
-            let mut members = std::mem::take(&mut class.members).into_vec();
-            members.retain(|member| {
-                !(member.is_generated() && matches!(member, crate::MemberItem::Property(_)))
-            });
-            class.members = members.into_boxed_slice();
-        }
+        class.permits = Box::default();
         classes.extend(class.members.iter_mut().filter_map(|member| match member {
             crate::MemberItem::Nested(class) => Some(class),
             _ => None,
         }));
     }
-    Arc::new(tree)
 }
 
 /// The content-addressed store is shared by all language levels.
@@ -291,42 +312,6 @@ mod tests {
                 "the item tree model names `{forbidden}`"
             );
         }
-    }
-
-    #[test]
-    fn enum_entries_follow_the_compilation_language_version() {
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(0);
-        let source = "enum class Color { RED }";
-        let file = SourceFile::new(
-            &db,
-            file_id,
-            vlie_salsa::SourceText::from(source),
-            ContentHash::of(source),
-            Language::Kotlin,
-            smol_str::SmolStr::default(),
-        );
-        db.insert_file(file_id, file);
-        let versions = vlie_salsa::LanguageVersions::new(
-            &db,
-            Default::default(),
-            vlie_common::TargetVersions {
-                kotlin: vlie_common::KotlinVersion::V1_8,
-                ..Default::default()
-            },
-        );
-        db.set_language_versions(versions);
-        let has_entries = |tree: &ItemTree| {
-            let crate::Item::Class(class) = &tree.items[0] else {
-                panic!("enum")
-            };
-            class
-                .members
-                .iter()
-                .any(|m| matches!(m,crate::MemberItem::Property(p) if p.name.as_str()=="entries"))
-        };
-        assert!(!has_entries(item_tree(&db, file)));
-        assert!(has_entries(unversioned_item_tree(&db, file)));
     }
 
     #[test]
@@ -841,6 +826,15 @@ mod tests {
         // javac reports at the `.` before a single-type import's last name.
         assert_eq!(&text[usize::from(spans[0].selected_at)..][..2], ".C");
         assert_eq!(spans[1].selected_at, spans[1].span.start());
+        // It reports at the `.` before each class of the path it can't use.
+        let selected = |index: usize| -> Vec<&str> {
+            let dots = spans[index].selectors.iter();
+            dots.map(|&dot| &text[usize::from(dot)..][..2]).collect()
+        };
+        assert_eq!(selected(0), [".b", ".C"]);
+        assert_eq!(selected(1), [".b"]);
+        assert_eq!(selected(2), [".b", ".C", ".m"]);
+        assert_eq!(selected(4), [""; 0]);
 
         let kotlin = "package p\nimport a.b.C as D\nimport a.b.*\n";
         let (tree, spans) = add(&mut db, 16, Language::Kotlin, kotlin);
@@ -1296,5 +1290,84 @@ mod tests {
             class.name.as_ref().map(crate::Name::as_str),
             Some("Greeting")
         );
+    }
+
+    #[test]
+    fn item_tree_replaces_unread_permits_clause_below_release_17() {
+        use std::collections::BTreeMap;
+        use vlie_common::{JavaVersion, TargetVersions};
+
+        let src = r#"
+sealed class Shape permits Circle {}
+final class Circle extends Shape {}
+final class Square extends Shape {}
+"#;
+        let mut db = setup_db();
+        let file_id = vlie_common::FileId::new(40);
+        let sf = SourceFile::new(
+            &db,
+            file_id,
+            vlie_salsa::SourceText::from(src),
+            ContentHash::of(src),
+            Language::Java,
+            smol_str::SmolStr::new("/w/Shape.java"),
+        );
+        db.insert_file(file_id, sf);
+
+        let permits_of = |db: &VlieDatabase| -> Vec<String> {
+            let tree = item_tree(db, sf);
+            let crate::Item::Class(shape) = &tree.items[0] else {
+                panic!("expected Shape class");
+            };
+            shape
+                .permits
+                .iter()
+                .map(|p| match p {
+                    crate::TypeRef::Named { name, .. } => name.as_str().to_string(),
+                    other => panic!("expected Named permit, got {other:?}"),
+                })
+                .collect()
+        };
+
+        // Release 16 on JDK 25: permits clause isn't parsed, so implied
+        // subtypes of the compilation unit replace the written clause.
+        let v16_on_25 = vlie_salsa::LanguageVersions::new(
+            &db,
+            BTreeMap::new(),
+            TargetVersions {
+                java: JavaVersion::V16,
+                java_compiler: JavaVersion::V25,
+                ..TargetVersions::default()
+            },
+        );
+        db.set_language_versions(v16_on_25);
+        assert_eq!(permits_of(&db), vec!["Circle", "Square"]);
+
+        // Release 16 on JDK 16 (compiler's own preview release): written
+        // permits clause is parsed and preserved.
+        let v16_on_16 = vlie_salsa::LanguageVersions::new(
+            &db,
+            BTreeMap::new(),
+            TargetVersions {
+                java: JavaVersion::V16,
+                java_compiler: JavaVersion::V16,
+                ..TargetVersions::default()
+            },
+        );
+        db.set_language_versions(v16_on_16);
+        assert_eq!(permits_of(&db), vec!["Circle"]);
+
+        // Release 17 on JDK 25: written permits clause is parsed and preserved.
+        let v17_on_25 = vlie_salsa::LanguageVersions::new(
+            &db,
+            BTreeMap::new(),
+            TargetVersions {
+                java: JavaVersion::V17,
+                java_compiler: JavaVersion::V25,
+                ..TargetVersions::default()
+            },
+        );
+        db.set_language_versions(v17_on_25);
+        assert_eq!(permits_of(&db), vec!["Circle"]);
     }
 }

@@ -2,7 +2,7 @@
 //! tests: J54003 not-long-hash
 //! expect: none
 //! enable: J54003
-//! verdict: javac 25.0.5 accept h=a31a6bea6900403a
+//! verdict: javac 27.0.1.1 accept h=a31a6bea6900403a
 class ManualPrimitiveHashCode_negative {
     int signedShift(long v) {
         // A signed shift differs from Long.hashCode for negative values.

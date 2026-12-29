@@ -320,18 +320,23 @@ Salsa inputs from the resolved roots:
   unioning classpaths (which would hide target-specific errors). Views
   of a Kotlin Multiplatform source set share the identities of its
   declarations, while two compilations that share a root and refine no
-  common owner of it each declare its classes. `ClasspathInput` remains
-  a single ordered pool across compilations so each library class has
-  one `TypeId`. Revisit this per-file compilation view design if
-  single-compilation workspace benchmark overhead exceeds 5%.
+  common owner of it each declare its classes. A nearer visible
+  declaring view shadows a farther view of the same physical file,
+  including views reached through refinement, inherited classpaths, and
+  module edges. Distinct physical source files retain their declaration
+  identities. `ClasspathInput` remains a single ordered pool across
+  compilations so each library class has one `TypeId`. Revisit this
+  per-file compilation view design if single-compilation workspace
+  benchmark overhead exceeds 5%.
 - **Unknown-module semantics**: Module-comparing diagnostics treat an
   unknown or unassigned module as non-firing (REQ-1112):
   `K14036 SealedInheritorInDifferentModule` fires only when both sides
   resolve to different known modules. Compilation-scoped Java checks
   (`J05001 DuplicateClass`, `J05015 DuplicatePackageInfo`, `J06010`
-  deduplication, and `J25047` compiled-descriptor matching) compare
-  files by `CompilationScope` equality (`Compilation(CompilationId)`,
-  else `BuildModule(SmolStr)`, else `Workspace`), excluding source-path
+  deduplication, and `J25047` compiled-descriptor matching) and Kotlin
+  package-scoped redeclaration checks (`K05001`, `K05002`) compare files
+  by `CompilationScope` equality (`Compilation(CompilationId)`, else
+  `BuildModule(SmolStr)`, else `Workspace`), excluding source-path
   files: a file in a recorded compilation or a known build module never
   matches an unassigned file (satisfying REQ-1112 when one side has an
   unknown module), while two unassigned files in an unsynced workspace
@@ -465,13 +470,14 @@ compiled root:
   the synced model’s build system for the root descriptor and allowing
   configuration warnings to be reported there before a build is synced.
 - **`DefaultBuild` interaction**: When a workspace has a synced project
-  model, files not claimed by any synced module (including
-  catch-all-only files) are also placed in `DefaultBuild::unbuilt`
-  (REQ-9760). In `vlie_analysis::all_diagnostics_inner`,
-  `ClasspathCompleteness` filters the unresolved-symbol and
-  missing-import-target kinds first, and `DefaultBuild` then drops
-  remaining default-`Error` diagnostics (retaining warnings only). In an
-  unsynced workspace, only `ClasspathCompleteness` applies, so syntax,
+  model, files not claimed by any synced module (including nested
+  modules listed only in inactive Maven profiles and catch-all-only
+  files) are also placed in `DefaultBuild::unbuilt` (REQ-9760). In
+  `vlie_analysis::process_diagnostics`, `ClasspathCompleteness` filters
+  the unresolved-symbol and missing-import-target kinds first, and
+  `DefaultBuild` then drops remaining default-`Error` diagnostics,
+  retaining findings of other default severities. In an unsynced
+  workspace, only `ClasspathCompleteness` applies, so syntax,
   structural, and non-classpath semantic errors remain active alongside
   warnings.
 

@@ -1,7 +1,7 @@
 //! tests: J09012 functional-operand
 //! xlint: unchecked
 //! expect: none
-//! verdict: javac 25.0.5 accept h=06449920572a44fe
+//! verdict: javac 27.0.1.1 accept h=06449920572a44fe
 import java.util.function.Function;
 
 class Stubs {

@@ -150,10 +150,11 @@ fn is_zero(n: &u32) -> bool {
 
 /// Writes `model` as the project's `.vlie/captured.json`.
 pub fn write_captured(root: &Path, model: &CapturedModel) -> Option<()> {
-    let dir = root.join(".vlie");
-    std::fs::create_dir_all(&dir).ok()?;
-    let text = serde_json::to_string_pretty(model).ok()?;
-    std::fs::write(dir.join(CAPTURED_FILE), text).ok()
+    let path = root.join(".vlie").join(CAPTURED_FILE);
+    vlie_common::fs::write_atomic(&path, |file| {
+        serde_json::to_writer_pretty(file, model).map_err(std::io::Error::other)
+    })
+    .ok()
 }
 
 /// Removes `.vlie/captured.json` under `root`, if there is one.

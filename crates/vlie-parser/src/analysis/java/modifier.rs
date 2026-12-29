@@ -374,6 +374,7 @@ fn contextual_conflict(
     let non_sealed = tokens.windows(3).find_map(|w| {
         (w[0].text() == "non" && w[1].kind() == MINUS && w[2].text() == "sealed")
             .then(|| w[0].text_range().cover(w[2].text_range()))
+            .filter(|written| written.len() == rowan::TextSize::of("non-sealed"))
     });
     let later =
         |a: rowan::TextRange, b: rowan::TextRange| if a.start() > b.start() { a } else { b };

@@ -61,37 +61,37 @@ inference changes. It is a child of `SPC-0570`.
 
 ### Re-derivation inventory
 
-| #   | Behavior                                                                                                         | Witness                                                                          |
-| --- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| 1   | Vararg element binding; direct-array-pass (JLS §15.12.4.2)                                                       | `Stream.of(anArray)`                                                             |
-| 2   | Vararg arity in most-specific comparison                                                                         | vavr 59 to 47                                                                    |
-| 3   | Class-level type-parameter substitution on explicit receiver                                                     | none recorded                                                                    |
-| 4   | Bare self-call substitutes `E` with itself, not `Error` (`REQ-2422`)                                             | disruptor `publishEvents`                                                        |
-| 5   | Real enclosing owner for nested-type lookup in return types (`REQ-2424`)                                         | vavr `API.For2List`                                                              |
-| 6   | Explicit type-witness bypass (JLS §15.12.2.1) (`REQ-2416`)                                                       | `Either.<String, Integer>right(1)`                                               |
-| 7   | Expected-return-type binding, excluding `BuilderReceiver` postponed targets                                      | vavr `flatMap`/`foldLeft`                                                        |
-| 8   | Declaring-file import scope for parameter and return type refs (`REQ-2423`)                                      | jackson, 7 to 5                                                                  |
-| 9   | Kotlin PCLA: builder-receiver variable and `K10003`/`K10007`/`K10008`/`K10009`                                   | Kotlin gold suite                                                                |
-| 10  | Postponed variables generalized to a callback's return position                                                  | `HashMap.map` shape                                                              |
-| 11  | Kotlin postponed-atom completion with partial joint solutions (Java uses the check phase in `walk/java_call.rs`) | `PostponedCallAtomsAreClean.kt`; vavr `assertAreEqual`, 73 to 61                 |
-| 12  | `Error`/postponed arguments contribute no bounds (`REQ-2417`)                                                    | vavr `1d, 2d` vararg set                                                         |
-| 13  | Lambda body shape narrows SAM overloads (void vs. value compatibility)                                           | vavr 77 to 73                                                                    |
-| 14  | Arity-first search: own member must not shadow inherited overload                                                | `ConcurrentMap.remove`                                                           |
-| 15  | Declared bound resolves an otherwise-unconstrained parameter                                                     | jackson `rebuild`                                                                |
-| 16  | Nullability-only differences never drive a Java mismatch (`REQ-2418`)                                            | vavr 135 to 108                                                                  |
-| 17  | Invariant-position recursion in type-argument compatibility (`REQ-2421`)                                         | vavr 25 to 7                                                                     |
-| 18  | Array `clone` returns the array type (JLS §10.7) (`REQ-2419`)                                                    | jackson `TypeBindings`                                                           |
-| 19  | Null type applies to reference parameters only, never a primitive (JLS §4.1)                                     | jackson `assertEquals(null, anInteger)`                                          |
-| 20  | Capture at the receiver before the supertype walk (JLS §4.10.2)                                                  | jackson `EnumSet<?>.iterator`                                                    |
-| 21  | Java enum's implicit `extends Enum<E>` is parameterized by itself (JLS §8.9) (`REQ-2420`)                        | checkstyle `Scope.isIn`                                                          |
-| 22  | Nested generic call typed jointly against enclosing target variable (JLS §18.5.2)                                | jackson `OptionalTest.roundtrip(Optional.of("test"), ...)`, `J10002`             |
-| 23  | Argument whose declared type directly extends the bound satisfies it                                             | jackson `CreatorCollector._fixAccess(newOne)`, `J10003`                          |
-| 24  | Unannotated Java array type has platform nullability                                                             | junit-framework `assertArrayEquals(null, ...)` x74                               |
-| 25  | Only assignment and invocation contexts give a call a target type (JLS §15.12, §18.5.2.1)                        | jackson `CreatorCollector._fixAccess`, `(Map<?, ?>) readValue(...)`              |
-| 26  | Method's own type parameters keep declared bounds inside its body (`REQ-2425`)                                   | jackson `PropertyWriter.getAnnotation(acls)`                                     |
-| 27  | Wildcard-typed argument is captured before binding a parameter's variable (JLS §5.1.10)                          | jackson `ClassUtil.createInstance(Class<? extends ObjectIdResolver>)`            |
-| 28  | Nested generic call is typed against the applicable overload, not the first candidate (JLS §18.5.2)              | jackson `assertLengthValue(mapper.readValue(json, short[].class), (short) 1)`    |
-| 29  | Row 6 applies to bytecode methods; explicit witnesses resolve in written scope (JLS §6.5.5.1)                    | byte-buddy `ElementMatchers.<FieldDescription>none`; vavr `TreeMap.<K, V> empty` |
+| #   | Behavior                                                                                                         | Witness                                                                                      |
+| --- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 1   | Vararg element binding; direct-array-pass (JLS §15.12.4.2)                                                       | `Stream.of(anArray)`                                                                         |
+| 2   | Vararg arity in most-specific comparison                                                                         | vavr 59 to 47                                                                                |
+| 3   | Class-level type-parameter substitution on explicit receiver                                                     | none recorded                                                                                |
+| 4   | Bare self-call substitutes `E` with itself, not `Error` (`REQ-2422`)                                             | disruptor `publishEvents`                                                                    |
+| 5   | Real enclosing owner for nested-type lookup in return types (`REQ-2424`)                                         | vavr `API.For2List`                                                                          |
+| 6   | Explicit type-witness bypass (JLS §15.12.2.1) (`REQ-2416`)                                                       | `Either.<String, Integer>right(1)`                                                           |
+| 7   | Expected-return-type binding, excluding `BuilderReceiver` postponed targets                                      | vavr `flatMap`/`foldLeft`                                                                    |
+| 8   | Declaring-file import scope for parameter and return type refs (`REQ-2423`)                                      | jackson, 7 to 5                                                                              |
+| 9   | Kotlin PCLA: builder-receiver variable and `K10003`–`K10005`                                                     | Kotlin gold suite                                                                            |
+| 10  | Postponed variables generalized to a callback's return position                                                  | `HashMap.map` shape                                                                          |
+| 11  | Kotlin postponed-atom completion with partial joint solutions (Java uses the check phase in `walk/java_call.rs`) | `NoInformationForTypeParameter_postponed-call-atoms-are.kt`; vavr `assertAreEqual`, 73 to 61 |
+| 12  | `Error`/postponed arguments contribute no bounds (`REQ-2417`)                                                    | vavr `1d, 2d` vararg set                                                                     |
+| 13  | Lambda body shape narrows SAM overloads (void vs. value compatibility)                                           | vavr 77 to 73                                                                                |
+| 14  | Arity-first search: own member must not shadow inherited overload                                                | `ConcurrentMap.remove`                                                                       |
+| 15  | Declared bound resolves an otherwise-unconstrained parameter                                                     | jackson `rebuild`                                                                            |
+| 16  | Nullability-only differences never drive a Java mismatch (`REQ-2418`)                                            | vavr 135 to 108                                                                              |
+| 17  | Invariant-position recursion in type-argument compatibility (`REQ-2421`)                                         | vavr 25 to 7                                                                                 |
+| 18  | Array `clone` returns the array type (JLS §10.7) (`REQ-2419`)                                                    | jackson `TypeBindings`                                                                       |
+| 19  | Null type applies to reference parameters only, never a primitive (JLS §4.1)                                     | jackson `assertEquals(null, anInteger)`                                                      |
+| 20  | Capture at the receiver before the supertype walk (JLS §4.10.2)                                                  | jackson `EnumSet<?>.iterator`                                                                |
+| 21  | Java enum's implicit `extends Enum<E>` is parameterized by itself (JLS §8.9) (`REQ-2420`)                        | checkstyle `Scope.isIn`                                                                      |
+| 22  | Nested generic call typed jointly against enclosing target variable (JLS §18.5.2)                                | jackson `OptionalTest.roundtrip(Optional.of("test"), ...)`, `J10002`                         |
+| 23  | Argument whose declared type directly extends the bound satisfies it                                             | jackson `CreatorCollector._fixAccess(newOne)`, `J10003`                                      |
+| 24  | Unannotated Java array type has platform nullability                                                             | junit-framework `assertArrayEquals(null, ...)` x74                                           |
+| 25  | Only assignment and invocation contexts give a call a target type (JLS §15.12, §18.5.2.1)                        | jackson `CreatorCollector._fixAccess`, `(Map<?, ?>) readValue(...)`                          |
+| 26  | Method's own type parameters keep declared bounds inside its body (`REQ-2425`)                                   | jackson `PropertyWriter.getAnnotation(acls)`                                                 |
+| 27  | Wildcard-typed argument is captured before binding a parameter's variable (JLS §5.1.10)                          | jackson `ClassUtil.createInstance(Class<? extends ObjectIdResolver>)`                        |
+| 28  | Nested generic call is typed against the applicable overload, not the first candidate (JLS §18.5.2)              | jackson `assertLengthValue(mapper.readValue(json, short[].class), (short) 1)`                |
+| 29  | Row 6 applies to bytecode methods; explicit witnesses resolve in written scope (JLS §6.5.5.1)                    | byte-buddy `ElementMatchers.<FieldDescription>none`; vavr `TreeMap.<K, V> empty`             |
 
 Rows 15, 16, and 17 are structural consequences of the constraint model;
 if any requires a local guard, that guard is a model defect rather than
@@ -159,9 +159,9 @@ a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
   (`REQ-2441`, `REQ-8553`), and invalid-slot/missing-declaration
   recovery. Gold fixtures `MethodTypeParamOwnerAndBounds.java`,
   `KotlinJvmNameAndGenericPropertyBounds.java`,
-  `ObjectExpressionAndGenericPropertyOwners.kt`, and
-  `GenericOverloadedIndexGet.kt` provide compiler-backed coverage. The
-  `incremental_property` cases in
+  `InferredTypeViolatesBounds_object-expression-generic-method-bound.kt`,
+  and `InapplicableCandidate_generic_overloaded_index_get.kt` provide
+  compiler-backed coverage. The `incremental_property` cases in
   `crates/vlie-analysis/src/incremental_property/generics.rs` check this
   identity against Salsa backdating for a method shifted by a sibling
   insert or removal, a method renamed in place, a method whose

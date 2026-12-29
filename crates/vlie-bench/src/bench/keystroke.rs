@@ -71,11 +71,7 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
             .map(|file| {
                 let text = std::fs::read_to_string(file)
                     .with_context(|| format!("reading {}", file.display()))?;
-                let language = if file.extension().is_some_and(|e| e == "kt") {
-                    Language::Kotlin
-                } else {
-                    Language::Java
-                };
+                let language = language_for_path(file)?;
                 Ok((name_of(file), language, text))
             })
             .collect::<Result<Vec<_>>>()?
@@ -102,6 +98,24 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     if args.check {
         check_budget(&record.projects)?;
     }
+    Ok(())
+}
+
+fn language_for_path(file: &Path) -> Result<Language> {
+    match file.extension().and_then(|e| e.to_str()) {
+        Some("java") => Ok(Language::Java),
+        Some("kt") => Ok(Language::Kotlin),
+        Some("kts") => Ok(Language::KotlinScript),
+        _ => bail!("{} is not a .java, .kt or .kts file", file.display()),
+    }
+}
+
+/// Ensure `byte_len` plus one inserted keystroke byte fits in `u32` (`TextSize`).
+fn validate_input_len(byte_len: usize) -> Result<()> {
+    byte_len
+        .checked_add(1)
+        .and_then(|len| u32::try_from(len).ok())
+        .context("input exceeds 4 GiB TextSize limit")?;
     Ok(())
 }
 
@@ -195,9 +209,14 @@ fn measure(
     if keystrokes == 0 {
         bail!("keystrokes must be greater than zero");
     }
+    validate_input_len(text.len())?;
     let parse = |source: &str| match language {
         Language::Kotlin => {
             let parse = vlie_parser::parse_kotlin(source, mode);
+            (parse.green().clone(), parse.errors().to_vec())
+        }
+        Language::KotlinScript => {
+            let parse = vlie_parser::parse_kotlin_script(source, mode);
             (parse.green().clone(), parse.errors().to_vec())
         }
         _ => {
@@ -220,7 +239,8 @@ fn measure(
     let mut reparses = Vec::new();
     let mut declined = 0;
     for k in 0..keystrokes {
-        let at = TextSize::from(lines[k / 2 % lines.len()] as u32);
+        let offset = lines[k / 2 % lines.len()];
+        let at = TextSize::try_from(offset).context("file exceeds 4 GiB TextSize limit")?;
         let edit = if k % 2 == 0 {
             TextEdit::new(TextRange::empty(at), " ")
         } else {
@@ -406,5 +426,41 @@ mod tests {
                 .contains("missing")
         );
         assert!(measure("", Language::Java, ParseMode::Full, 0).is_err());
+    }
+
+    #[test]
+    fn language_for_path_handles_java_kt_kts_and_rejects_other() {
+        assert_eq!(
+            language_for_path(Path::new("A.java")).unwrap(),
+            Language::Java
+        );
+        assert_eq!(
+            language_for_path(Path::new("A.kt")).unwrap(),
+            Language::Kotlin
+        );
+        assert_eq!(
+            language_for_path(Path::new("build.gradle.kts")).unwrap(),
+            Language::KotlinScript
+        );
+        assert!(language_for_path(Path::new("notes.txt")).is_err());
+    }
+
+    #[test]
+    fn validate_input_len_bounds_before_parsing() {
+        assert!(validate_input_len(0).is_ok());
+        assert!(validate_input_len(u32::MAX as usize - 1).is_ok());
+        assert!(validate_input_len(u32::MAX as usize).is_err());
+        assert!(validate_input_len(usize::MAX).is_err());
+    }
+
+    #[test]
+    fn every_keystroke_reparses_a_kotlin_script() {
+        let script = "fun task() {\n        val a = 1\n        val b = a + 2\n}\n";
+        let figures = measure(script, Language::KotlinScript, ParseMode::Full, 4).unwrap();
+        let declined = figures
+            .iter()
+            .find(|f| f.name == "full: declined reparses")
+            .unwrap();
+        assert_eq!(declined.samples, [0.0]);
     }
 }

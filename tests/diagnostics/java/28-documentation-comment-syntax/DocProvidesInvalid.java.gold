@@ -1,0 +1,31 @@
+## Source
+//! tests: J28030 provides-outside-module
+//! tests: J28031 uses-outside-module
+//! tests: J28032 service-not-found
+//! options: -Xdoclint:reference
+//! verdict: javac 27.0.1.1 reject h=8142c2534376b779 compiler.err.dc.invalid.provides@8:4 compiler.err.dc.invalid.uses@12:8 compiler.err.dc.invalid.uses@17:8 compiler.err.dc.service.not.found@17:8 compiler.err.dc.ref.not.found@17:14
+
+/** Holds.
+ * @provides java.lang.Runnable a class provides nothing */
+//~^ J28030 provides-outside-module
+class DocProvidesInvalid {
+    /** F.
+     * @uses java.lang.Runnable a field uses nothing */
+    //~^ J28031 uses-outside-module
+    int f;
+
+    /** G.
+     * @uses Nope */
+    //~^ J28031 uses-outside-module
+    //~^^ J28032 service-not-found
+    //~^^^ J28023 reference-names-nothing
+    int g;
+}
+
+## Diagnostics
+  (count: 5)
+J28030    DocProvidesInvalid                   Only a module's comment takes '@provides'. Remove the tag.  8:4..8:5      "@"
+J28031    DocUsesInvalid                       Only a module's comment takes '@uses'. Remove the tag.  12:8..12:9    "@"
+J28031    DocUsesInvalid                       Only a module's comment takes '@uses'. Remove the tag.  17:8..17:9    "@"
+J28032    DocServiceNotFound                   This tag names no service type in scope here. Fix the name, or import or qualify the type.  17:8..17:9    "@"
+J28023    UnresolvedDocReference               This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.  17:14..17:18  "Nope"

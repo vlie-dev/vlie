@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=290712a026a679b3 compiler.err.duplicate.default.label@7:13 compiler.err.duplicate.default.label@14:13
+//! verdict: javac 27.0.1.1 reject h=290712a026a679b3 compiler.err.duplicate.default.label@7:13 compiler.err.duplicate.default.label@14:13
 class T {
     String a(int arg) {
         switch (arg) {

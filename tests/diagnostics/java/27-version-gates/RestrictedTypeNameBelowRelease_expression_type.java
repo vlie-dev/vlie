@@ -1,6 +1,6 @@
 //! tests: J27015 restricted-name-as-an-expression-type
 //! release: 9
-//! verdict: javac 25.0.5 accept h=ff9feb078476807f compiler.warn.restricted.type.not.allowed@7:7 compiler.warn.restricted.type.not.allowed@12:15 compiler.warn.restricted.type.not.allowed@14:43 compiler.warn.restricted.type.not.allowed@16:40 compiler.warn.restricted.type.not.allowed@18:42 compiler.warn.restricted.type.not.allowed@20:17
+//! verdict: javac 27.0.1.1 accept h=ff9feb078476807f compiler.warn.restricted.type.not.allowed@7:7 compiler.warn.restricted.type.not.allowed@12:15 compiler.warn.restricted.type.not.allowed@14:43 compiler.warn.restricted.type.not.allowed@16:40 compiler.warn.restricted.type.not.allowed@18:42 compiler.warn.restricted.type.not.allowed@20:17
 import java.util.ArrayList;
 import java.util.function.Supplier;
 

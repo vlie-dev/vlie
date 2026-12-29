@@ -1,0 +1,11 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun add() {
+    var total: Int
+    total += 1 //~ K21001 compound-assignment-read
+}
+
+## Diagnostics
+  (count: 1)
+K21001    KUninitializedVariable               Variable 'total' is read before it is assigned. Assign it on every path before this use.  5:5..5:10     "total"

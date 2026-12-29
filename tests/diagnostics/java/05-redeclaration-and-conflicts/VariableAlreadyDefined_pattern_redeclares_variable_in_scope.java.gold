@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=cc630d0420522368 compiler.err.already.defined(-,kindname.variable)@8:34 compiler.err.already.defined(-,kindname.variable)@15:33
+//! verdict: javac 27.0.1.1 reject h=cc630d0420522368 compiler.err.already.defined(-,kindname.variable)@8:34 compiler.err.already.defined(-,kindname.variable)@15:33
 // JLS 6.4: a pattern variable may not be declared where a variable of its
 // name is in scope, whether a local or a pattern variable an earlier `if`
 // introduced into the rest of the block.

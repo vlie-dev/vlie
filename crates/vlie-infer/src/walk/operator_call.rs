@@ -23,7 +23,8 @@
 //! error type.
 
 use rowan::{TextRange, TextSize};
-use vlie_common::SyntaxKind;
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
 use vlie_resolve::ConventionName;
 use vlie_types::{InferTy, PrimitiveType, Type, TypeKind};
@@ -33,7 +34,8 @@ use crate::context::{Expected, InferenceContext};
 use super::drive::{PostStep, Step, push_post, sched_child_with_expected, sched_operand};
 
 use super::call::ReceiverCall;
-use super::operator_selection::{self, Reported, Selected, Selection, is_unknown};
+use super::operator_report::{self, Reported};
+use super::operator_selection::{self, Selected, Selection, is_unknown};
 
 /// The convention the Kotlin binary operator `op` calls, and whether its
 /// left operand receives the call: `a + b` calls `a.plus(b)`, `a in b`
@@ -271,6 +273,7 @@ fn infer_with_types<'db>(
     // A body typed again, as a lambda's is once its target is known, keeps
     // only its last selection.
     ctx.in_progress.call_resolutions.remove(expr_id);
+    settle_receiver(ctx, expr_id, receiver, convention, args, arg_tys);
     let receiver_ty = ctx.access_receiver_ty(expr_id, receiver);
     if is_unknown(ctx.db, &receiver_ty) {
         return None;
@@ -293,6 +296,7 @@ fn infer_with_types<'db>(
                 args,
             );
         }
+        settle_built_in_operands(ctx, convention, &receiver_ty, args);
         return None;
     }
     let call = ReceiverCall {
@@ -301,6 +305,7 @@ fn infer_with_types<'db>(
         args,
         arg_tys,
         type_args: &[],
+        pass: super::call::Pass::Final,
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
         Selection::Unique(function) => {
@@ -350,6 +355,7 @@ pub(super) fn record_function<'db>(
             receiver,
             &receiver_ty,
         );
+        settle_built_in_operands(ctx, convention, &receiver_ty, args);
         return;
     }
     let arg_tys = operator_selection::argument_types(ctx, args);
@@ -359,6 +365,7 @@ pub(super) fn record_function<'db>(
         args,
         arg_tys: &arg_tys,
         type_args: &[],
+        pass: super::call::Pass::Final,
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
         Selection::Unique(function) => {
@@ -376,9 +383,50 @@ pub(super) fn record_function<'db>(
                     },
                 );
             }
+            function.settle_arguments(ctx, &call);
             record(ctx, expr_id, &function);
+            if convention == ConventionName::CompareTo {
+                let java = operator_selection::is_java_method(ctx, &function);
+                let result = result_type(ctx, &call, &receiver_ty, *function);
+                check_comparison_result(ctx, expr_id, &result, java);
+            }
         }
         selection => report_at_operator(ctx, &call, &receiver_ty, &selection),
+    }
+}
+
+/// K18003 at the comparison `expr_id` whose `compareTo` returns `result`,
+/// a known type other than `Int`. kotlinc reads the sign of the result, so
+/// any other type, `Int?` included, is an error at the comparison.
+fn check_comparison_result<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    result: &InferTy<'db>,
+    java: bool,
+) {
+    if is_unknown(ctx.db, result) {
+        return;
+    }
+    let result = super::overload::arg_type(ctx, result);
+    let range = operator_range(ctx, expr_id);
+    if range.is_empty()
+        || crate::kotlin_view::primitive_of(ctx.db, result) == Some(PrimitiveType::Int)
+    {
+        return;
+    }
+    let found = ctx.type_printer().display_type(result);
+    ctx.in_progress.diagnostics.push(Diagnostic::with_args(
+        DiagnosticKind::KCompareToOperatorReturnsInt,
+        range,
+        [SmolStr::new(found)],
+    ));
+    if java {
+        super::kotlin_call::report_kotlin_overload(
+            ctx,
+            DiagnosticKind::KOperatorModifierRequired,
+            range,
+            ConventionName::CompareTo.as_str(),
+        );
     }
 }
 
@@ -465,6 +513,7 @@ pub(super) fn record_increment<'db>(
             args: &[],
             arg_tys: &[],
             type_args: &[],
+            pass: super::call::Pass::Final,
         };
         match operator_selection::select(ctx, &call, target, &target_ty) {
             Selection::Unique(function) => {
@@ -490,25 +539,34 @@ pub(super) fn record_increment<'db>(
 }
 
 /// Resolve the `set` that a Kotlin assignment `target = value` calls when
-/// `target` is an index expression.
+/// `target` is an index expression. Returns whether it calls one, whose
+/// parameter then takes `value` in place of the target.
 pub(super) fn record_indexed_assignment<'db>(
     ctx: &mut InferenceContext<'db>,
     target: ExprId<'db>,
     value: ExprId<'db>,
-) {
+) -> bool {
     ctx.operator_resolutions.remove(&target);
     let stored = super::integer_literal::given_type(ctx, value);
-    if let Some(write) = IndexedWrite::of(ctx, target, value, stored) {
-        let at = reported(ctx, target);
-        let selection = write.select(ctx);
-        write.settle(ctx, selection, at, WriteKind::Plain);
-    } else if let Some((base, indices)) = index_target(ctx, target)
-        && let InferTy::Resolved(ty) = ctx.access_receiver_ty(target, base)
-        && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
-    {
-        let int_ty = ctx.value_type(PrimitiveType::Int);
-        super::call::finalize_nested_kotlin_args_against_params(ctx, &[int_ty], false, &indices);
-    }
+    let Some(write) = IndexedWrite::of(ctx, target, value, stored) else {
+        if let Some((base, indices)) = index_target(ctx, target)
+            && let InferTy::Resolved(ty) = ctx.access_receiver_ty(target, base)
+            && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
+        {
+            let int_ty = ctx.value_type(PrimitiveType::Int);
+            super::call::finalize_nested_kotlin_args_against_params(
+                ctx,
+                &[int_ty],
+                false,
+                &indices,
+            );
+        }
+        return false;
+    };
+    let at = reported(ctx, target);
+    let selection = write.select(ctx);
+    write.settle(ctx, selection, at, WriteKind::Plain);
+    true
 }
 
 /// The base and the indices of the Kotlin index expression `target`, `a[i]`
@@ -587,6 +645,7 @@ impl<'db> IndexedWrite<'db> {
             args: &self.args,
             arg_tys: &self.arg_tys,
             type_args: &[],
+            pass: super::call::Pass::Final,
         }
     }
 
@@ -621,6 +680,7 @@ impl<'db> IndexedWrite<'db> {
                         },
                     );
                 }
+                function.settle_arguments(ctx, &self.call());
                 record(ctx, self.target, &function);
                 let call = self.call();
                 let _ = type_selected_preserving_target(
@@ -632,7 +692,7 @@ impl<'db> IndexedWrite<'db> {
                 );
             }
             selection => {
-                operator_selection::report(ctx, &self.call(), &self.receiver, &selection, at);
+                operator_report::report(ctx, &self.call(), &self.receiver, &selection, at);
             }
         }
     }
@@ -647,7 +707,7 @@ pub(super) fn report_at_operator<'db>(
     selection: &Selection<'db>,
 ) {
     let at = reported(ctx, call.expr_id);
-    operator_selection::report(ctx, call, receiver, selection, at);
+    operator_report::report(ctx, call, receiver, selection, at);
 }
 
 /// Where kotlinc reports what the operator `expr` calls: a missing `get` or
@@ -682,6 +742,8 @@ pub(super) fn operator_range<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>
             },
         ),
         Expr::WhenIn { negated, .. } => (None, if *negated { "!in" } else { "in" }),
+        // An assignment a compiler plugin turns into a call.
+        Expr::Assign { target, .. } => (Some(*target), "="),
         Expr::CompoundAssign { target, op, .. } => (Some(*target), super::flow::binary_symbol(*op)),
         Expr::PostIncrement { target } => (Some(*target), "++"),
         Expr::PostDecrement { target } => (Some(*target), "--"),
@@ -814,6 +876,52 @@ pub(super) fn is_built_in<'db>(
                 }
         }
         _ => false,
+    }
+}
+
+/// Settle an unstable smart cast of `receiver`, which the operator `expr_id`
+/// needs only where no extension takes the declared type.
+fn settle_receiver<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    convention: ConventionName,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) {
+    super::unstable_smartcast::settle_receiver(ctx, receiver, |ctx, declared| {
+        super::unstable_smartcast::search(ctx, args, arg_tys, |arg_tys| {
+            let call = ReceiverCall {
+                expr_id,
+                method_name: convention.as_str(),
+                args,
+                arg_tys,
+                type_args: &[],
+                pass: super::call::Pass::Final,
+            };
+            super::extension::takes_receiver(ctx, &call, declared).then_some(())
+        })
+        .is_some()
+    });
+}
+
+/// Settle the unstable smart casts of `args`, the operands of a built-in
+/// operator ([`is_built_in`]) on `receiver`: a concatenation takes any value,
+/// and every other one takes no null.
+pub(super) fn settle_built_in_operands<'db>(
+    ctx: &mut InferenceContext<'db>,
+    convention: ConventionName,
+    receiver: &InferTy<'db>,
+    args: &[ExprId<'db>],
+) {
+    let concatenates = convention == ConventionName::Plus
+        && matches!(receiver, InferTy::Resolved(ty) if is_string(ctx.db, *ty));
+    for &arg in args {
+        if concatenates {
+            super::unstable_smartcast::settle_in_any_value(ctx, arg);
+        } else {
+            super::unstable_smartcast::report_needed(ctx, arg);
+        }
     }
 }
 

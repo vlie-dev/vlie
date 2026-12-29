@@ -1,6 +1,6 @@
 //! tests: J15012 each-element-once
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d9825854e5636e20
+//! verdict: javac 27.0.1.1 accept h=d9825854e5636e20
 @interface Range {
     int min();
 

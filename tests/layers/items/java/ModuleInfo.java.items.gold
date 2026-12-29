@@ -173,5 +173,31 @@ ItemTree {
     ],
     imports: [],
     package: None,
-    file_annotations: [],
+    file_annotations: [
+        Annotation {
+            name: Name(
+                "Deprecated",
+            ),
+            qualifier: None,
+            arguments: [
+                AnnotationArgument {
+                    name: Some(
+                        Name(
+                            "forRemoval",
+                        ),
+                    ),
+                    class_literal: None,
+                    enum_constant: None,
+                    boolean: Some(
+                        true,
+                    ),
+                    number: None,
+                    string_value: None,
+                    elements: None,
+                    annotation: None,
+                },
+            ],
+            use_site: None,
+        },
+    ],
 }

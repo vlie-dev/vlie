@@ -2,7 +2,7 @@
 //! tests: J30002 use-inside-a-deprecated-declaration
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=93fc0f127dc8d188
+//! verdict: javac 27.0.1.1 accept h=93fc0f127dc8d188
 // ===== file: p/Legacy.java =====
 package p;
 

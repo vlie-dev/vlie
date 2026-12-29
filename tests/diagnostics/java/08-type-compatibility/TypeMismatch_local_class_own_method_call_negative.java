@@ -1,6 +1,6 @@
 //! tests: J08001 local-class-own-method-call-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=05ce25dae3176dab
+//! verdict: javac 27.0.1.1 accept h=05ce25dae3176dab
 // A local class's own methods, called by their simple names, return types
 // named by the class's own type parameters, the declaring method's and the
 // enclosing class's, and a generic one infers its own: each initializes a

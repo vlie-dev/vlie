@@ -2,7 +2,7 @@
 id: SPC-1340
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [
     REQ-4900,
@@ -81,6 +81,13 @@ off by default when no `-Xlint` option enables it.
 | `J19007` | `CaseFallThrough`            | `Warning` | flow analysis   | a non-empty colon-form switch-statement group can complete normally into the next | `compiler.warn.possible.fall-through.into.case`                                  |
 | `J19008` | `JReturnOutsideSwitchExpr`   | `Error`   | syntax analysis | `return` is in a method/constructor/lambda frame inside a switch expression       | `compiler.err.return.outside.switch.expression`                                  |
 | `J19009` | `JNotLoopLabel`              | `Error`   | syntax analysis | labeled `continue` names a statement that is not directly a loop                  | `compiler.err.not.loop.label`                                                    |
+
+`J19001`–`J19006` read a jump's enclosing statements in the recovered
+tree, and javac checks jumps in a file whose parse failed too, so a
+syntax error elsewhere changes none of them. A loop or a `switch` whose
+condition or selector is missing still encloses the jumps in its body
+(`while (n > ) break;` reports nothing), and a jump whose label or value
+is missing is judged as the jump it is.
 
 ### J19001 JBreakOutsideSwitchOrLoop
 

@@ -81,7 +81,9 @@ pub mod symbol;
 pub mod views;
 
 pub use class_files::{CompletedClassFiles, class_file_diagnostics, class_files_completed};
-pub use compilation::{CompilationDiagnostic, compilation_diagnostics, werror_diagnostic};
+pub use compilation::{
+    CompilationDiagnostic, add_finding, compilation_diagnostics, options_module, werror_diagnostic,
+};
 pub use configuration::configuration_diagnostics;
 pub use driver::{
     BatchResult, CostKey, CostLedger, DriverError, DriverEvent, ForcingTotals, Jobs, JobsSource,
@@ -139,6 +141,33 @@ pub fn unresolved_name_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnos
         .collect()
 }
 
+/// Each `;` the parser found missing in `file`: the start of the token it
+/// should stand before, and where it is missing, the end of the token before
+/// that one.
+fn missing_semicolons(
+    db: &dyn Db,
+    file: SourceFile,
+) -> rustc_hash::FxHashMap<rowan::TextSize, rowan::TextSize> {
+    let errors = vlie_parser::queries::full_parser_diagnostics(db, file);
+    let mut missing = errors
+        .iter()
+        .filter(|d| d.kind == vlie_common::DiagnosticKind::JExpectedSemicolon)
+        .map(|d| d.range.start())
+        .peekable();
+    if missing.peek().is_none() {
+        return Default::default();
+    }
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    missing
+        .filter_map(|at| {
+            let after = vlie_parser::positioning::token_at_offset(&root, at).right_biased()?;
+            let next = std::iter::successors(Some(after), |t| t.next_token())
+                .find(|t| t.text_range().start() >= at && !t.kind().is_trivia())?;
+            Some((next.text_range().start(), at))
+        })
+        .collect()
+}
+
 /// Drops from `out[..syntax_len]`, the syntax stage's findings with their
 /// ranges trimmed, each syntax error javac's parser doesn't report
 /// (REQ-9787), and returns how many syntax findings are left.
@@ -150,35 +179,71 @@ pub fn unresolved_name_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnos
 /// checks only once it has read their whole construct, such as
 /// `var a = 1, ;`, whose `restricted.type.not.allowed.compound` at `var`
 /// follows the missing name after the comma.
-fn drop_syntax_errors_javac_drops(out: &mut Vec<Diagnostic>, syntax_len: usize) -> usize {
+///
+/// Every error a parse reports, held back by the mark or not, also yields to
+/// one reported before it at the same offset, because javac's log keeps one
+/// error per offset: a missing name is found before the declaration it is
+/// missing from proves to stand where none may. That offset is where the
+/// error is reported, while the mark is where it was found, which for a
+/// missing token are the end of the token before it and the token there.
+///
+/// A check on a construct a `;` should follow comes before the `;` is found
+/// missing. `missing_semicolons` maps the token each `;` the parser found
+/// missing should stand before to where it is missing. The parser finds one
+/// missing only where no error of its own covers it, so nothing it found at
+/// that token was part of the construct.
+fn drop_syntax_errors_javac_drops(
+    out: &mut Vec<Diagnostic>,
+    syntax_len: usize,
+    missing_semicolons: &rustc_hash::FxHashMap<rowan::TextSize, rowan::TextSize>,
+) -> usize {
     let is_error = |d: &Diagnostic| d.kind.default_severity() == vlie_common::Severity::Error;
     let stage = |d: &Diagnostic| d.javac_stage().unwrap_or(JavacStage::Attribution);
-    // javac's report order: by the offset it reports at, and at one offset
-    // the lexer's error first, then the parser's syntax errors there, then
-    // the checks it makes once it has read a construct ending there.
-    let mut order: Vec<usize> = (0..syntax_len)
-        .filter(|&i| {
-            is_error(&out[i]) && matches!(stage(&out[i]), JavacStage::Lexer | JavacStage::Syntax)
-        })
-        .collect();
+    // javac's report order: what the parse finds before what attribution
+    // does, by the offset its parser stands at, and at one offset the
+    // lexer's error first, then the parser's syntax errors there, then the
+    // checks it makes once it has read a construct ending there.
+    let mut order: Vec<usize> = (0..syntax_len).filter(|&i| is_error(&out[i])).collect();
     order.sort_by_key(|&i| {
         let d = &out[i];
+        let start = u32::from(d.range.start());
         let reported_at = d.reported_at().max(d.range.start());
-        let rank = match stage(d) {
-            JavacStage::Lexer => 0,
-            _ if reported_at > d.range.start() => 2,
-            _ => 1,
+        let (found_at, rank, start) = match (stage(d), d.checked_at()) {
+            (JavacStage::Lexer, _) => (reported_at, 0, start),
+            // Of the checks on constructs that end together, javac makes the
+            // innermost construct's first, which starts last.
+            (_, Some(token)) => match missing_semicolons.get(&token) {
+                Some(&end) => (end, 1, u32::MAX - start),
+                None => (token, 3, u32::MAX - start),
+            },
+            _ if reported_at > d.range.start() => (reported_at, 3, start),
+            _ => (reported_at, 2, start),
         };
-        (reported_at, rank, d.range.start())
+        let parsed = matches!(
+            stage(d),
+            JavacStage::Lexer | JavacStage::Parser | JavacStage::Syntax
+        );
+        (!parsed, found_at, rank, start)
     });
     let mut dropped = vec![false; out.len()];
     let mut mark = None;
+    let mut reported = rustc_hash::FxHashSet::default();
     for i in order {
-        let start = out[i].range.start();
-        if stage(&out[i]) == JavacStage::Syntax && mark.is_some_and(|mark| start <= mark) {
+        // A check stands where javac reports it.
+        let start = match out[i].checked_at() {
+            Some(_) => out[i].reported_at(),
+            None => out[i].range.start(),
+        };
+        let stage = stage(&out[i]);
+        if stage == JavacStage::Syntax && mark.is_some_and(|mark| start <= mark) {
             dropped[i] = true;
         }
-        mark = Some(start);
+        if matches!(stage, JavacStage::Lexer | JavacStage::Syntax) {
+            mark = Some(start);
+        }
+        if !dropped[i] && !reported.insert(out[i].reported_at()) {
+            dropped[i] = true;
+        }
     }
     let removed = dropped.iter().filter(|&&d| d).count();
     let mut dropped = dropped.into_iter();
@@ -336,7 +401,8 @@ fn process_diagnostics(
     trim_ranges(db, file, out, syntax_len);
     if file.language(db) == vlie_common::Language::Java {
         place_not_a_statement(db, file, out, syntax_len);
-        let syntax_len = drop_syntax_errors_javac_drops(out, syntax_len);
+        let missing = missing_semicolons(db, file);
+        let syntax_len = drop_syntax_errors_javac_drops(out, syntax_len, &missing);
         keep_first_use_of_each_feature(out, syntax_len);
         if level == AvailabilityLevel::FullSemantic {
             keep_first_source_path_miss(db, file, out);
@@ -583,8 +649,11 @@ fn place_not_a_statement(db: &dyn Db, file: SourceFile, out: &mut [Diagnostic], 
         let expr = covering
             .into_iter()
             .flat_map(|n| n.ancestors())
-            .find(|n| n.kind() == vlie_common::SyntaxKind::EXPR_STMT)
-            .and_then(|statement| statement.children().next());
+            .find_map(|n| match n.kind() {
+                vlie_common::SyntaxKind::EXPR_STMT => n.children().next(),
+                // A `for` initializer holds its expression itself.
+                _ => (n.parent()?.kind() == vlie_common::SyntaxKind::FOR_STMT).then_some(n),
+            });
         if let Some(expr) = expr {
             let at = vlie_parser::positioning::javac_expression_position(&expr);
             *d = d.clone().with_reported_at(at);
@@ -664,13 +733,15 @@ fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
 
     // As javac's per-position check does, a Java file keeps one Error per
     // position javac reports at, the earlier stage winning, so syntax comes
-    // first (ADR-0530, REQ-1272). Nothing is dropped for its count: javac's
+    // first (ADR-0530, REQ-1272). Doclint reports outside javac's `Log`
+    // check, so its errors neither hide nor are hidden. Nothing is dropped for its count: javac's
     // `-Xmaxerrs` and `-Xmaxwarns` count a whole compilation's output
     // (ADR-0579, REQ-1273).
     if file.language(db) == vlie_common::Language::Java {
         let mut error_starts = rustc_hash::FxHashSet::default();
         out.retain(|d| {
             d.kind.default_severity() != vlie_common::Severity::Error
+                || d.kind.doclint_group().is_some()
                 || error_starts.insert(d.reported_at())
         });
     }
@@ -1016,7 +1087,7 @@ mod tests {
         let logs = Arc::new(parking_lot::Mutex::new(None));
         let mut db = TestDb::with_logs_at(logs.clone(), Lexical);
         let file = db
-            .add_java(include_str!("../../../tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_progressive_stages.java"))
+            .add_java(include_str!("../../../tests/diagnostics/java/01-syntax/TryWithoutCatchFinally_beside_later_stage_errors.java"))
             .0;
         db.seal_workspace();
         for level in [Lexical, OpenFilesParsed, FullyParsed, FullSemantic] {
@@ -1105,7 +1176,11 @@ mod tests {
                 .map(|d| d.code())
                 .collect()
         };
-        assert_eq!(codes(&db, java, FullyParsed), ["J03003"]);
+        // The two source classes aren't public, which their files prove too.
+        assert_eq!(
+            codes(&db, java, FullyParsed),
+            ["J04006", "J04006", "J03003"]
+        );
         assert_eq!(codes(&db, kotlin, FullyParsed), ["K03005"]);
         // This database has no classpath, so the full pipeline reports what
         // the startup levels hold back.
@@ -1529,6 +1604,25 @@ mod tests {
                 .all(|d| d.kind.default_severity() != vlie_common::Severity::Error)
         );
         assert_eq!(&kept[..], &not_error(&all)[..]);
+    }
+
+    /// The missing name is found before the declaration proves to stand where
+    /// none may, and both are reported at the `:`.
+    #[test]
+    fn a_missing_name_comes_before_the_misplaced_declaration_at_its_offset() {
+        let codes = |statement: &str| {
+            let source = format!("class A {{ void f(boolean b) {{ if (b) {statement} }} }}");
+            let (mut db, sf) = TestDb::single_java(&source);
+            db.seal_workspace();
+            all_diagnostics(db.db(), sf)
+                .iter()
+                .map(Diagnostic::code)
+                .collect::<Vec<_>>()
+        };
+        let missing = codes("final int: ;");
+        assert!(missing.contains(&"J01006"), "{missing:?}");
+        assert!(!missing.contains(&"J01077"), "{missing:?}");
+        assert_eq!(codes("final int s;"), ["J01077"]);
     }
 
     #[test]
@@ -1973,6 +2067,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(128, 8) {
         suppression::set_memo_capacity(db, cap);
         references::set_memo_capacity(db, cap);
+        documentation::java::set_memo_capacity(db, cap);
         argument_labels::set_memo_capacity(db, cap);
         class_files::set_memo_capacity(db, cap);
         module_graph::set_memo_capacity(db, cap);

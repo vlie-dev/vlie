@@ -15,6 +15,10 @@
 //! `patcharchive/<module>/...` into a JAR the fixture's compilation patches
 //! into `<module>` with `--patch-module <module>=<jar>`.
 //!
+//! A `classfiles/<path>.class` file and a `classpath/<name>.jar` file are
+//! binary inputs, written byte for byte from their hexadecimal content and
+//! compiled by no one.
+//!
 //! Each JAR is built once per content and JDK into the system temporary
 //! directory, under a name their hash decides, so two runs of one fixture
 //! share it, and a changed fixture or another JDK gets a JAR, and a stub cache
@@ -96,6 +100,28 @@ pub fn class_directory(files: &[FixtureFile]) -> Result<Option<vlie_salsa::JarEn
         repair_class_file(&dir.join(path), bytes).map_err(|e| e.to_string())?;
     }
     Ok(Some(vlie_salsa::JarEntry::new(dir, *hash.as_bytes())))
+}
+
+/// The JARs a fixture's `classpath/<name>.jar` files spell byte by byte,
+/// each kept in one directory per content under the system temporary
+/// directory. Each call writes a JAR that is missing or differs. Fails on a
+/// file whose content isn't hexadecimal pairs.
+pub fn prebuilt_jars(files: &[FixtureFile]) -> Result<Vec<vlie_salsa::JarEntry>, String> {
+    files
+        .iter()
+        .filter_map(FixtureFile::prebuilt_jar)
+        .map(|(name, bytes)| {
+            let bytes = bytes.ok_or_else(|| format!("{name} spells no hexadecimal bytes"))?;
+            let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+            let hash = ContentHash::of(&hex);
+            let jar = std::env::temp_dir()
+                .join("vlie-gold-class-path")
+                .join(hash.to_string())
+                .join(name);
+            repair_class_file(&jar, &bytes).map_err(|e| e.to_string())?;
+            Ok(vlie_salsa::JarEntry::new(jar, *hash.as_bytes()))
+        })
+        .collect()
 }
 
 /// Makes the file at `target` hold `bytes`, writing it only when it doesn't,
@@ -330,6 +356,38 @@ mod tests {
         std::fs::write(home.join("release"), "JAVA_VERSION=\"27\"\n").unwrap();
         assert_ne!(key(&home), first);
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    fn prebuilt_jar(content: &str) -> Vec<FixtureFile> {
+        vlie_common::split_multi_file_fixture(
+            &format!("// ===== file: classpath/prebuilt.jar =====\n{content}"),
+            vlie_common::Language::Java,
+        )
+    }
+
+    #[test]
+    fn a_prebuilt_jar_that_spells_no_bytes_is_rejected() {
+        for content in ["not hexadecimal\n", "504\n"] {
+            let error = prebuilt_jars(&prebuilt_jar(content)).unwrap_err();
+            assert_eq!(error, "prebuilt.jar spells no hexadecimal bytes");
+        }
+    }
+
+    #[test]
+    fn a_prebuilt_jar_is_written_and_repaired() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let payload = [b"PK\x03\x04".as_slice(), &nanos.to_le_bytes()].concat();
+        let hex: String = payload.iter().map(|b| format!("{b:02x}")).collect();
+        let files = prebuilt_jar(&hex);
+        let jar = prebuilt_jars(&files).unwrap().remove(0).path;
+        assert_eq!(std::fs::read(&jar).unwrap(), payload);
+        std::fs::write(&jar, b"truncated").unwrap();
+        prebuilt_jars(&files).unwrap();
+        assert_eq!(std::fs::read(&jar).unwrap(), payload);
+        std::fs::remove_dir_all(jar.parent().unwrap()).unwrap();
     }
 
     #[test]

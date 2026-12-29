@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=83c23a81479a61b7 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:27
+//! verdict: javac 27.0.1.1 reject h=83c23a81479a61b7 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:27
 // A local class's methods of a name are its own and the ones it inherits
 // and doesn't override. A supertype's private method is no member of it
 // (JLS 8.2), so `new L2().m(1)` has only `m(String)` to reject its argument;

@@ -2,7 +2,7 @@
 id: SPC-1200
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5824,
@@ -261,7 +261,11 @@ zero type parameters (REQ-4554).
 
 Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when an
 array creation expression (`new T[n]`) has a parameterized,
-bounded-wildcard, or type-variable element type (REQ-4555).
+bounded-wildcard, or type-variable element type (REQ-4555), or a diamond
+(`new Box<>[n]`), because javac gives a diamond's class its own type
+parameters; the diamond itself reports `J01080` beside it. The element
+type alone decides, so a creation whose dimension failed to parse
+(`new Box<String>[1 + ]`) reports it as well.
 
 ### J09007 GenericThrowable
 
@@ -379,8 +383,10 @@ type variable or carrying type arguments including `<?>`
 (`Attr.checkMethod`) (REQ-4571, REQ-4571, REQ-4571, REQ-4571, REQ-5792).
 Also fires for constructors with such parameters invoked via
 `super(...)` through a raw superclass (at `(`), via a raw `new` (at
-`new`), or via a raw anonymous class creation (at `{`), excluding
-diamonds.
+`new`), or via a raw anonymous class creation (at `{`). A diamond's
+constructor belongs to the parameterized class and reports nothing, but
+an anonymous class whose diamond applies only by an unchecked conversion
+extends the raw class and reports at `{`.
 
 ### J09014 UnsafeVarargsParameterUse
 
@@ -612,6 +618,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J09016` | `subclass-qualified-member-class`                       | `Mid.In`'s `T...` method called through `Wrap<String>.Mid.In`, with `Wrap<A> extends Out<List<A>>`, so the element type is `List<String>`; near miss: through `Sub.Mid.In`, with `Sub extends Out<String>`, and `Swap<List<String>, String>.Mid.In`, with `Swap<A, B> extends Out<B>`, whose element type is `String`                                                                                                                                                                                                                                                                               |
 | `J09017` | `raw-argument`                                          | with `-Xlint:unchecked`, a raw `List` to `List<String>`, to a generic `List<E>`, to a constructor through `new` and `this(...)`, and to `ArrayList<String>`'s `Collection<? extends E>`                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `J09017` | `diamond-raw-argument`                                  | a raw `Set` or `List` passed to a diamond's `Collection<? extends E>` whose target is `Object`, `Collection<?>` or none: the constructor is selected with the class's own `E` open, as javac's diamond method is, so `E` inferred as `Object` doesn't make the formal reifiable; near miss: a `Set<String>` argument                                                                                                                                                                                                                                                                                |
+| `J09017` | `anonymous-diamond`                                     | an anonymous class's diamond passed a raw `List`, alone, with a target, as an argument and qualified, extends the raw class: also `J09011`, `J09013` at `{` and `J08001` for its erased members; near miss: a `List<String>` (REQ-4566, REQ-5792)                                                                                                                                                                                                                                                                                                                                                   |
+| `J09017` | `anonymous-diamond-lambda-result`                       | a lambda argument whose raw result makes an anonymous class's diamond unchecked; near miss: a `List<String>` result (REQ-4566)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `J09017` | `explicit-type-argument-meets-bound-unchecked`          | the raw `Op` written as the type argument of `<C extends Op<T>> C setKind(int)`, which meets the bound only unchecked (REQ-5818); near miss: `Op<String>`                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J09017` | `anonymous-class-generic-member`                        | a raw `Inv` passed to an anonymous class's own `<T> Loc<T> make(Ref<T>, Inv<T>)`, called unqualified from its other method, also reporting `J09011` at the argument; near miss: an `Inv<String>`                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `J09017` | `raw-supertype-argument`                                | a class that `extends ArrayList` raw, passed to `List<String>`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |

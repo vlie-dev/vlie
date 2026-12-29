@@ -2,7 +2,7 @@
 id: SPC-1360
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-29
 states:
   [
     REQ-5352,
@@ -109,19 +109,22 @@ the constant `false`, and a statement beginning a `case` group is
 reachable regardless of what precedes it. Because the walk does not
 descend into expressions, `completion::body_walks` walks the body and,
 once each, every lambda body and switch-expression arm from its own root
-(`completion::statement_roots`) (inside a method or lambda root, a stray
-`yield` belongs to no switch expression and completes normally).
+(`completion::statement_roots`). A `yield` in no switch expression can't
+complete normally either: like a `break` outside every loop, it ends its
+path, as in javac's `Flow`.
 
-The earliest unreachable statement of the enclosing body and of each
-lambda body (by source position) is reported at the statement's start so
-a dead region produces one diagnostic (REQ-4950).
-`expected_exhaustive_switches` passes in enhanced switch statements
-whose selector types require exhaustiveness. An erroneous `break OUT;`
-inside a switch expression (`J19002`) still exits the named loop,
-leaving statements after that loop reachable (REQ-5352). The `layers`
-runner in `vlie-testsuite` checks the walk against the CFG's reachable
-blocks across Java gold fixtures. Suppressed on bodies containing
-lowering `Expr::Missing` nodes (`!clean_parse`).
+Each statement javac reports as unreachable is reported at its start
+(REQ-4950). javac's liveness takes the code after a reported statement
+as reachable again, so a dead region produces one diagnostic, and a jump
+inside it makes the statement after that jump another. An empty
+statement `;` is reported and revives nothing, so the statement after it
+is reported too. `expected_exhaustive_switches` passes in enhanced
+switch statements whose selector types require exhaustiveness. An
+erroneous `break OUT;` inside a switch expression (`J19002`) still exits
+the named loop, leaving statements after that loop reachable (REQ-5352).
+The `layers` runner in `vlie-testsuite` checks the walk against the
+CFG's reachable blocks across Java gold fixtures. Suppressed on bodies
+containing lowering `Expr::Missing` nodes (`!clean_parse`).
 
 Never reported (REQ-4957): a basic `for`'s `ForUpdate`, a loop
 condition, a `catch` block, the body of `if (false)` and the `else` of
@@ -181,7 +184,11 @@ carry none) and `completion::body_reachability` determines that the body
 can complete normally (REQ-4952, JLS 8.4.7, 14.22). A constant-`true`
 loop completes normally only via a reachable `break` targeting it; a
 labeled statement also completes via a `break` to its label; a `try`
-completes only when its `finally` (if present) can complete.
+completes only when its `finally` (if present) can complete. Past a
+statement `J20001` reports, javac takes the end as reached only when a
+later statement starts a path of its own, a loop other than `do`, an
+`if` without `else` or a `switch`, and `BodyReachability::reaches_end`
+answers that; `J20006` reads it too.
 
 An exhaustive Java switch completes normally only through its arms
 (REQ-9730): every switch expression, and any enhanced switch statement
@@ -237,7 +244,7 @@ try-with-resources cleanup blocks after diverging bodies, which would
 otherwise make `try (lock) { yield x; }` appear to fall off the arm.
 Bare arrow-expression arms yield implicitly and are not checked.
 
-A rule block reports at the block
+A rule block marks the block and reports at its closing brace
 (`compiler.err.rule.completes.normally`). Colon-form groups fall into
 subsequent groups as in a switch statement, so control can only fall off
 past the last group: it reports once at the switch's closing brace
@@ -253,15 +260,16 @@ bodies containing `Expr::Missing` (`!clean_parse`).
 
 ### J20007 SwitchExpressionNoResultExpressions
 
-Fires when a switch expression's join block has no predecessor—meaning
-no arm yields, completes normally, or is a bare arrow
-expression—recorded in `Cfg::switch_no_result` (REQ-4956, JLS 15.28.1).
-Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
+Fires when no `yield` targets a switch expression and every arm is a
+block or a `throw`, so it has no result expression (REQ-4956, JLS
+15.28.1). `Cfg::switch_no_result` records it. Whether an arm completes
+normally doesn't matter: such a switch also reports `J20006`, as javac
+does. Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.switch.expression.no.result.expressions`
 - Message:
-  `"This switch expression has no result value — every arm throws. Make at least one arm 'yield' a value."`
+  `"This switch expression has no result value. Make at least one arm an expression or 'yield' a value."`
 
 ### J20008 FinallyCannotComplete
 
@@ -316,6 +324,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J20001` | `after-jump`                                             | a statement follows one that can't complete, and javac revives its liveness there                                                                                                                                                                                 |
 | `J20001` | `after-dead-initializer`                                 | a field declaration or block follows an initializer block that can't complete                                                                                                                                                                                     |
 | `J20001` | `empty-statement-after-jump`                             | an empty statement `;` follows a statement that can't complete                                                                                                                                                                                                    |
+| `J20001` | `each-dead-region`                                       | two dead regions of one body, a jump inside a dead region, an empty statement that revives nothing, and a loop never entered                                                                                                                                      |
+| `J20001` | `yield-outside-a-switch-expression`                      | a statement after a `yield` in no switch expression, in a method and in a lambda                                                                                                                                                                                  |
 | `J20001` | `pattern-shadows-constant-after-exhaustive-switch`       | near miss: a `Boolean` pattern variable introduced after an enhanced switch over a sealed interface shadows a `static final boolean` constant field, so `while (flag) {}` can complete and the statement after it is reachable (JLS 6.3.2, 14.11.2, 14.22, 15.29) |
 | `J20002` | `infinite-loop`                                          | an initializer block is a loop that nothing leaves                                                                                                                                                                                                                |
 | `J20002` | `return-in-initializer`                                  | an initializer block whose last statement is a `return`, which javac reports beside `ret.outside.meth`                                                                                                                                                            |
@@ -358,6 +368,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J20003` | `enhanced-switch-arms-only`                              | near miss: a value method ends in an enhanced switch whose arms all return: sealed and `Object` selectors, a `null` label, a sealed selector with qualified enum constants, and the colon form                                                                    |
 | `J20003` | `annotated-value-result`                                 | a generic value method with an annotation between its type parameters and its result returns only inside an `if`                                                                                                                                                  |
 | `J20003` | `annotated-void-result`                                  | near miss: generic `void` methods in a class and an interface with annotations targeting `METHOD`, `TYPE_USE` or both between their type parameters and `void`                                                                                                    |
+| `J20003` | `after-dead-code`                                        | after an unreachable statement, a loop, an `if` without `else`, a `switch` or a `catch` reaches the end; a plain statement, a `do` and an `if` whose branch returns don't                                                                                         |
 | `J20004` | `bare-return-in-non-void-method`                         | a `return;` in a method with a non-`void` return type                                                                                                                                                                                                             |
 | `J20004` | `bare-return-in-void-lambda`                             | near miss: a `return;` in a `Runnable` lambda inside a value method                                                                                                                                                                                               |
 | `J20005` | `value-return-in-void-method`                            | a `return` with a value in a `void` method                                                                                                                                                                                                                        |
@@ -369,8 +380,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J20006` | `every-rule-path-yields`                                 | near miss: every rule is an expression or a block that yields on every path                                                                                                                                                                                       |
 | `J20006` | `colon-group-falls-off-the-end`                          | a colon-form switch expression whose last group, empty or a statement that completes, ends the switch without a `yield`                                                                                                                                           |
 | `J20006` | `colon-group-falls-into-yield`                           | near miss: a colon-form group that completes falls into a later group that yields, and a label-only group shares the next group's statements                                                                                                                      |
+| `J20006` | `arm-after-dead-code`                                    | after a `yield`, a loop reaches the end of a rule block and of a colon group; a plain statement doesn't                                                                                                                                                           |
 | `J20007` | `every-arm-throws`                                       | every arm of a switch expression with a `default` throws                                                                                                                                                                                                          |
 | `J20007` | `sealed-arms-all-throw`                                  | every arm of a switch expression over a sealed type, with no `default`, throws                                                                                                                                                                                    |
+| `J20007` | `arms-complete-normally`                                 | rule blocks and a colon group complete without a `yield`, so the switch has no result beside `J20006`                                                                                                                                                             |
 | `J20008` | `finally-ends-abruptly`                                  | with `-Xlint:finally`, a `finally` that throws and one that breaks out of its loop                                                                                                                                                                                |
 | `J20008` | `finally-completes`                                      | near miss: a `finally` that only prints                                                                                                                                                                                                                           |
 | `J20008` | `after-failed-parse`                                     | a `finally` that throws, in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                   |

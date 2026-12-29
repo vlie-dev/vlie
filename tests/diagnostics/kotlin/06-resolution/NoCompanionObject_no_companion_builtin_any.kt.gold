@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=896b033688a4b8d2 NO_COMPANION_OBJECT@4:13 NO_COMPANION_OBJECT@6:13
+//! tests: K06009 no-companion-builtin-any
+fun f() {
+    val x = Any
+         // ^^^ K06009
+    val y = Comparable
+         // ^^^^^^^^^^ K06009
+}
+
+## Diagnostics
+  (count: 2)
+K06009    KNoCompanionObject                   Classifier 'Any' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  4:13..4:16    "Any"
+K06009    KNoCompanionObject                   Classifier 'Comparable' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.  6:13..6:23    "Comparable"

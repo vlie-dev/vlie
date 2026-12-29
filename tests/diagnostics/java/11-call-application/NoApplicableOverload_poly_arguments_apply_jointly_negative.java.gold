@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11002 poly-arguments-apply-jointly
 //! expect: none
-//! verdict: javac 25.0.5 accept h=91d1fdb933ff0bf0
+//! verdict: javac 27.0.1.1 accept h=91d1fdb933ff0bf0
 // Two generic calls passed to an overloaded generic method apply when solved
 // with it (JLS 18.5.1, 18.5.2): `T` is the collected `List<HistoricalBuild>`,
 // and `contains`'s `E` grows from `FreeStyleBuild` to `HistoricalBuild`,

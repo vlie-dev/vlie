@@ -1,6 +1,6 @@
 //! tests: J11002 functional-argument-result-shapes
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5cb966f61b317677
+//! verdict: javac 27.0.1.1 accept h=5cb966f61b317677
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;

@@ -1,5 +1,5 @@
 //! tests: J05016 constant-variable-capture
-//! verdict: javac 25.0.5 reject h=bce0adca43941869 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@8:5
+//! verdict: javac 27.0.1.1 reject h=bce0adca43941869 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@8:5
 class Outer {
     final int K = 1;
     static class Holder { Outer this$0; }

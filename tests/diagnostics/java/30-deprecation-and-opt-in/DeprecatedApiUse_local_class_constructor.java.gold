@@ -1,7 +1,7 @@
 ## Source
 //! tests: J30002 local-class-constructor
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=9291c5f467342904 compiler.warn.has.been.deprecated@23:9 compiler.warn.has.been.deprecated@27:24 compiler.warn.has.been.deprecated@37:13
+//! verdict: javac 27.0.1.1 accept h=9291c5f467342904 compiler.warn.has.been.deprecated@23:9 compiler.warn.has.been.deprecated@27:24 compiler.warn.has.been.deprecated@37:13
 // ===== file: lib/Publisher.java =====
 package lib;
 

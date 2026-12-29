@@ -210,14 +210,11 @@ fn string_octal_escape_ends_before_digit_8() {
 #[test]
 fn char_octal_escape_then_digit_8_is_two_characters() {
     // `'\78'` holds `\7` and `8`, two characters, which javac reports as an
-    // unclosed character literal.
+    // unclosed character literal, and then reads the last quote as another.
     let output = token_stream("'\\78'");
     assert_eq!(output.tokens[0].kind, vlie_common::SyntaxKind::CHAR_LITERAL);
-    assert_eq!(output.diagnostics.len(), 1);
-    assert_eq!(
-        output.diagnostics[0].kind,
-        vlie_parser::DiagnosticKind::JUnterminatedString
-    );
+    let kinds: Vec<_> = output.diagnostics.iter().map(|d| d.kind).collect();
+    assert_eq!(kinds, [vlie_common::DiagnosticKind::JUnterminatedString; 2]);
 }
 
 #[test]

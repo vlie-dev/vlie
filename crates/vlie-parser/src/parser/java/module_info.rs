@@ -199,7 +199,8 @@ fn skip_recovered_header_tail(p: &mut Parser) {
 /// `PrematureEOF_open_at_eof`).
 fn recover_missing_module_keyword(p: &mut Parser) -> HeaderRecovery {
     if p.at_end() {
-        p.expect_diagnostic(SyntaxKind::IDENT, DiagnosticKind::JUnexpectedInDeclaration);
+        // javac reports the keyword missing at the token found in its place.
+        p.error_diagnostic(DiagnosticKind::JPrematureEOF);
         return HeaderRecovery::Stop;
     }
     if p.at(SyntaxKind::L_BRACE) {
@@ -428,7 +429,9 @@ fn parse_qualified_name(p: &mut Parser, stop_idents: &[&str]) {
     } else {
         // javac reports the missing name at the end of the token before: a
         // point where the directive ends there, as in `requires ;`, or over
-        // the token standing in the name's place (ADR-0531).
+        // the token standing in the name's place (ADR-0531). It names the
+        // directive's module, package or service by an error value then.
+        p.start().complete(p, SyntaxKind::ERROR);
         if p.at(SyntaxKind::SEMICOLON) || p.at(SyntaxKind::R_BRACE) || p.at_end() {
             p.missing_token_diagnostic(DiagnosticKind::JExpectedIdent);
         } else {

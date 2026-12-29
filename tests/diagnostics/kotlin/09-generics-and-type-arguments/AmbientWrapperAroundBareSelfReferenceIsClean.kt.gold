@@ -1,7 +1,0 @@
-## Source
-//! expect: none
-open class A<T>
-class B<T> : A<A<B<T>>>()
-
-## Diagnostics
-  (count: 0)

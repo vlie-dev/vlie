@@ -1,6 +1,6 @@
 //! release: 21
 //! kotlin-module-name: probe
-//! verdict: javac 25.0.5 reject h=49ded1169e8c8e3f compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@47:32 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@49:22 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@51:40 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@53:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@55:38
+//! verdict: javac 27.0.1.1 reject h=49ded1169e8c8e3f compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@47:32 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@49:22 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@51:40 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@53:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@55:38
 // ===== file: main/p/Models.kt =====
 // MODULE: :main ->
 package p

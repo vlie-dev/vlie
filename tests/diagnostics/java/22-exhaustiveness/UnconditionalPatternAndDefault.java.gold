@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=750e4ff03b86cef6 compiler.err.unconditional.pattern.and.default@6:13 compiler.err.unconditional.pattern.and.default@13:18 compiler.err.unconditional.pattern.and.default@20:24 compiler.err.unconditional.pattern.and.default@27:13
+//! verdict: javac 27.0.1.1 reject h=750e4ff03b86cef6 compiler.err.unconditional.pattern.and.default@6:13 compiler.err.unconditional.pattern.and.default@13:18 compiler.err.unconditional.pattern.and.default@20:24 compiler.err.unconditional.pattern.and.default@27:13
 class T {
     void a(Object o) {
         switch (o) {

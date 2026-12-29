@@ -1,7 +1,7 @@
 //! tests: J43001 optional-as-return-type
 //! expect: none
 //! enable: J43001
-//! verdict: javac 25.0.5 accept h=24ea304479e71d33
+//! verdict: javac 27.0.1.1 accept h=24ea304479e71d33
 import java.util.Optional;
 import java.util.function.Function;
 

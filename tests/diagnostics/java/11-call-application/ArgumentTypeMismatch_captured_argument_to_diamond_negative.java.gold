@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11003 captured-argument-within-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6492873f6fc0783b
+//! verdict: javac 27.0.1.1 accept h=6492873f6fc0783b
 // A diamond's constructor takes a wildcard-typed argument whose capture its
 // class type parameters, inferred, accept: alone, in a cast, and as the arms
 // of a conditional passed to a generic method.

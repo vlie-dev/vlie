@@ -1,0 +1,10 @@
+## Source
+//! tests: K23001 unresolved-type
+fun f(e: MyError) {
+      // ^^^^^^^ K06001
+    throw e
+}
+
+## Diagnostics
+  (count: 1)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'MyError' in type position. Import the type, add the dependency, or correct the name.  2:10..2:17    "MyError"

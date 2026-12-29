@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                   |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                             |
-| Owning crates        | `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`), `vlie-store` (`lib.rs`), `vlie-parser` (`parser/reparse.rs`, `queries.rs`) |
+| Field                | Value                                                                                                                                                            |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                      |
+| Owning crates        | `vlie-common` (`fs.rs`), `vlie-stubs` (`disk_cache.rs`, `queries.rs`, `prefetch.rs`), `vlie-store` (`lib.rs`), `vlie-parser` (`parser/reparse.rs`, `queries.rs`) |
 
 ## Scope
 
@@ -44,6 +44,8 @@ body-level incremental subtree reparsing in `vlie-parser`. General
 persistent workspace storage is specified in SPC-0175 (persistent
 store), parse query semantics are specified in SPC-0470, and workspace
 warm-start benchmarking and CI gates are specified in SPC-0830.
+Standalone file publication for project sync and cache files is owned by
+`vlie-common::fs`.
 
 ## Boundary
 
@@ -61,8 +63,8 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 
 | Surface                                                        | Owning module            | Role                                                                                                                                                                                                 |
 | -------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read_class_stub_from_cache` / `write_class_stubs_to_cache`    | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 72`). Reading a missing directory returns `Ok(None)` without creating it.                              |
-| `read_archive_index` / `write_archive_indexes`                 | `vlie-stubs::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`CACHE_FORMAT_VERSION = 72`).                                                                                           |
+| `read_class_stub_from_cache` / `write_class_stubs_to_cache`    | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `ClassStub` entries in `Table::Stubs` (`CACHE_FORMAT_VERSION = 83`). Reading a missing directory returns `Ok(None)` without creating it.                              |
+| `read_archive_index` / `write_archive_indexes`                 | `vlie-stubs::disk_cache` | Reads and writes rkyv-encoded `JarClassIndex` entries in `Table::DeclIndex` (`CACHE_FORMAT_VERSION = 83`).                                                                                           |
 | `read_jdk_module_descriptors` / `write_jdk_module_descriptors` | `vlie-stubs::disk_cache` | Reads and writes rkyv-archived `Vec<ModuleDescriptor>` entries for one JDK archive in `Table::DeclIndex` (`DECL_INDEX_FORMAT_VERSION = 58`).                                                         |
 | `invalidate_stale_cache` / `clear_cache`                       | `vlie-stubs::disk_cache` | Drops stubs whose archive hash is absent from `valid_hashes` (REQ-1155) or clears the current store format under exclusive maintenance locks (SPC-0175).                                             |
 | `prefetch_archives` / `Prefetch::replace`                      | `vlie-stubs::prefetch`   | Warms archive class indexes in classpath order on a dedicated I/O thread pool (up to `MAX_PREFETCH_THREADS = 4`, capped by `analysis_jobs`); cancellable, and a replacement list reuses the workers. |
@@ -74,6 +76,28 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-2`
 | `edit_open_document`    | Updates the token snapshot via `TokenCache::edit` and records `ReparseBase` (previous full and diet green trees, diagnostics, language, old text, edit range, inserted text, and updated `tokens` snapshot) on `SourceFile` before updating `content` and `content_hash`. |
 | `incremental_reparse`   | Attempts body-scoped reparse and green-tree splicing for `ParseMode::Full` or `ParseMode::Diet`, returning `None` whenever equivalence to a fresh parse is not guaranteed (REQ-1157).                                                                                     |
 | `full_cst` / `diet_cst` | Consult `file.reparse_base(db)` via `reparse_from` (reusing `ReparseBase::tokens` when aligned); fall back to whole-file parsing over `lexed` (`SPC-0470`, `SPC-0420`) on decline or mismatch.                                                                            |
+
+## Standalone file publication
+
+The standalone project and sync files `.vlie/project.json`,
+`.vlie/sync-run.json`, `.vlie/captured.json`,
+`.vlie/sync-generation.json`, and the filtered Maven JARs under
+`.vlie/unpacked/` are written through `vlie_common::fs::write_atomic`
+(REQ-8627). The repository model template cache, its checkout-dependent
+marker, the bundled Bazel aspect repository files, and the per-user
+trust list use the same path.
+
+The helper creates a unique temporary file in the target directory using
+exclusive creation, writes the complete content through a buffered,
+seekable writer, flushes it, synchronizes the file, and renames it over
+the target. On Unix it attempts to synchronize the parent directory
+after rename. A directory that cannot be opened for reading due to
+permissions, or an operation rejected with `EINVAL` or `ENOTSUP`, is an
+exception to directory synchronization. Other I/O errors are reported.
+Concurrent writers publish whole files. An error before rename leaves
+the target intact and removes the temporary file. A directory
+synchronization error is reported after publication, when the
+replacement is visible but its durability is uncertain.
 
 ## Behaviour
 

@@ -1,6 +1,6 @@
 //! tests: J08026 kotlin-function-with-continuation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=53aa870d2e9e2deb
+//! verdict: javac 27.0.1.1 accept h=53aa870d2e9e2deb
 // A Java lambda for a `kotlin.jvm.functions.Function2` whose second argument
 // is a `Continuation` declares both of its parameters: Java sees the
 // `FunctionN` itself, not the Kotlin `suspend` function type it encodes

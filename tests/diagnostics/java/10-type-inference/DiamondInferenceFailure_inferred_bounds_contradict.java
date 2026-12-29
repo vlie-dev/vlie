@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=073d7f6eac957f9d compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@16:25 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@18:21
+//! verdict: javac 27.0.1.1 reject h=073d7f6eac957f9d compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@16:25 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@18:21
 import java.util.List;
 
 class Boxes {

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J15006 element-value-annotations
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4d60c5c413d168fe
+//! verdict: javac 27.0.1.1 accept h=4d60c5c413d168fe
 // JLS 9.7.5: repeatability constrains annotations on *the same declaration*.
 // Two classes each carrying one `@Mark`, and nested annotations appearing as
 // array element *values* of an annotation, are not repeats of each other.

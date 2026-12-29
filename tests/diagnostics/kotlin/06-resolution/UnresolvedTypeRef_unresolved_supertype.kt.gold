@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=d29f06fc0c70d8fb UNRESOLVED_REFERENCE@3:17 UNRESOLVED_REFERENCE@3:38
+//! tests: K06001 unresolved-supertype
+class Handler : AbstractProcessor(), Loggable {
+             // ^^^^^^^^^^^^^^^^^ K06001
+                                  // ^^^^^^^^ K06001
+    val id: Int = 0
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'AbstractProcessor' in type position. Import the type, add the dependency, or correct the name.  3:17..3:34    "AbstractProcessor"
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Loggable' in type position. Import the type, add the dependency, or correct the name.  3:38..3:46    "Loggable"

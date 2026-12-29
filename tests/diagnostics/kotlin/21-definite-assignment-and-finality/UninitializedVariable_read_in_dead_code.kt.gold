@@ -1,0 +1,19 @@
+## Source
+//! varies: the dead read is a call argument of its own statement
+//! tests: K21001 read-in-dead-code
+// The dead call after the `return` starts from the state the `return` left,
+// where `before` is still unassigned.
+fun use(value: Int) {}
+
+fun readInDeadCode(): Int {
+    val before: Int
+    return 1
+    use(before)
+ // ^ K20003
+ //     ^ K21001
+}
+
+## Diagnostics
+  (count: 2)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:5..10:16   "use(before)"
+K21001    KUninitializedVariable               Variable 'before' is read before it is assigned. Assign it on every path before this use.  10:9..10:15   "before"

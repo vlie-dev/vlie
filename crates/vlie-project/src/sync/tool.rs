@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use crate::wrapper::BuildSystem;
 
+use super::environment::SyncEnvironment;
 use super::options::{BuildTool, SyncError};
 
 /// How often a timed run checks whether the build tool exited. Short enough
@@ -70,6 +71,7 @@ pub(super) fn run_timed(
     options: &super::SyncOptions,
 ) -> Result<Option<Output>, SyncError> {
     options.check_cancelled()?;
+    options.sync_environment().apply(command);
     let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -87,8 +89,8 @@ pub(super) fn run_timed(
     };
     let output = Output {
         status,
-        stdout: collect(stdout),
-        stderr: collect(stderr),
+        stdout: options.redactor().redact_output(collect(stdout)),
+        stderr: options.redactor().redact_output(collect(stderr)),
     };
     Ok(Some(output))
 }
@@ -165,22 +167,30 @@ pub(super) fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<
     Ok(None)
 }
 
-/// Locate Maven Daemon only when the user explicitly opted in.
-pub(super) fn find_maven_daemon(preference: Option<bool>) -> Option<PathBuf> {
+/// Locate Maven Daemon on the `PATH` of `environment`, only when the user
+/// explicitly opted in.
+pub(super) fn find_maven_daemon(
+    preference: Option<bool>,
+    environment: &SyncEnvironment,
+    root: &Path,
+) -> Option<PathBuf> {
     if preference == Some(true) {
-        return which::which("mvnd").ok();
+        return environment.which("mvnd", root);
     }
     None
 }
 
-/// Locate the selected tool's system launcher.
-pub(super) fn find_system_tool(system: BuildSystem) -> Option<PathBuf> {
+/// Locate the selected tool's system launcher on the `PATH` of `environment`.
+pub(super) fn find_system_tool(
+    system: BuildSystem,
+    environment: &SyncEnvironment,
+    root: &Path,
+) -> Option<PathBuf> {
+    let on_path = |name| environment.which(name, root);
     match system {
-        BuildSystem::Gradle => which::which("gradle").ok(),
-        BuildSystem::Maven => which::which("mvn").ok(),
-        BuildSystem::Bazel => which::which("bazel")
-            .or_else(|_| which::which("bazelisk"))
-            .ok(),
+        BuildSystem::Gradle => on_path("gradle"),
+        BuildSystem::Maven => on_path("mvn"),
+        BuildSystem::Bazel => on_path("bazel").or_else(|| on_path("bazelisk")),
         BuildSystem::Unknown => None,
     }
 }
@@ -365,30 +375,6 @@ const NO_JVM: [&str; 8] = [
     "No Java runtime present",
 ];
 
-/// The words of a build tool that couldn't reach a repository, or that ran
-/// offline and found an artifact it never downloaded (REQ-1140).
-const NO_NETWORK: [&str; 19] = [
-    "UnknownHostException",
-    "Unknown host",
-    "Name or service not known",
-    "Temporary failure in name resolution",
-    "nodename nor servname provided",
-    "Could not resolve host",
-    "unable to resolve host",
-    "NoRouteToHostException",
-    "Network is unreachable",
-    "ConnectException",
-    "Connection refused",
-    "Failed to connect to",
-    "ConnectTimeoutException",
-    "SocketTimeoutException",
-    "connect timed out",
-    "Connect timed out",
-    "Read timed out",
-    "available for offline mode",
-    "in offline mode and the artifact",
-];
-
 /// Whether the launcher that ran in `output` found no JVM to start the
 /// build tool on.
 fn found_no_jvm(output: &Output) -> bool {
@@ -398,30 +384,6 @@ fn found_no_jvm(output: &Output) -> bool {
         .lines()
         .chain(stdout.lines())
         .any(|line| NO_JVM.iter().any(|words| line.contains(words)))
-}
-
-/// Maven's words for a goal prefix, such as `help`, whose plugin no
-/// repository could give it. Offline, that is a plugin it never downloaded;
-/// online, the build may name a prefix that doesn't exist.
-const NO_OFFLINE_PLUGIN: &str = "No plugin found for prefix";
-
-/// The network failure a build tool's `output` reports, from the first line
-/// that names one; `offline` says whether the sync ran offline, which
-/// changes what the failure suggests (REQ-1140). `None` when it names none.
-pub(super) fn network_failure(output: &Output, offline: bool) -> Option<SyncError> {
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let line = stderr.lines().chain(stdout.lines()).find(|line| {
-        NO_NETWORK.iter().any(|words| line.contains(words))
-            || offline && line.contains(NO_OFFLINE_PLUGIN)
-    })?;
-    let detail = line
-        .trim()
-        .trim_start_matches("[ERROR]")
-        .trim_start_matches("[WARNING]")
-        .trim()
-        .to_string();
-    Some(SyncError::NetworkUnavailable { detail, offline })
 }
 
 #[cfg(test)]
@@ -630,47 +592,5 @@ mod tests {
             &super::super::SyncOptions::new(Default::default()).timeout(Duration::from_secs(60)),
         );
         assert!(matches!(ran, Err(SyncError::NoJvm)), "{ran:?}");
-    }
-
-    /// REQ-1140: a repository the tool couldn't reach is a network failure
-    /// whose detail is the line that says so, and an unrelated failure is
-    /// none.
-    #[test]
-    fn an_unreachable_repository_is_a_network_failure() {
-        let stdout = "[INFO] building\n[ERROR] Failed to execute goal on project p: Could not \
-                      transfer artifact a:b:pom:1 from/to central: \
-                      java.net.UnknownHostException: repo.maven.apache.org\n";
-        let Some(SyncError::NetworkUnavailable { detail, offline }) =
-            network_failure(&output(stdout, ""), false)
-        else {
-            panic!("not a network failure");
-        };
-        assert!(
-            detail.starts_with("Failed to execute goal on project p"),
-            "{detail}"
-        );
-        assert!(!offline);
-        let gradle = "> Could not resolve com.x:y:1.\n   > No cached version of com.x:y:1 \
-                      available for offline mode.\n";
-        assert!(matches!(
-            network_failure(&output("", gradle), true),
-            Some(SyncError::NetworkUnavailable { offline: true, .. })
-        ));
-        let wrapper = "curl: (6) Could not resolve host: repo.maven.apache.org\n";
-        assert!(matches!(
-            network_failure(&output("", wrapper), false),
-            Some(SyncError::NetworkUnavailable { offline: false, .. })
-        ));
-        assert!(network_failure(&output("", "error: cannot find symbol\n"), false).is_none());
-        // Maven 3.10 offline on a repository that holds no plugin.
-        let prefix = "[ERROR] No plugin found for prefix 'help' in the current project and in the \
-                      plugin groups [org.apache.maven.plugins, org.codehaus.mojo] available from \
-                      the repositories [local (/tmp/repository), central \
-                      (https://repo.maven.apache.org/maven2)]\n";
-        assert!(matches!(
-            network_failure(&output(prefix, ""), true),
-            Some(SyncError::NetworkUnavailable { offline: true, .. })
-        ));
-        assert!(network_failure(&output(prefix, ""), false).is_none());
     }
 }

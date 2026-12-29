@@ -1,6 +1,6 @@
 //! tests: J30002 implicit-super-call
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=c6bcdc71258dde03 compiler.warn.has.been.deprecated@24:14 compiler.warn.has.been.deprecated@39:1
+//! verdict: javac 27.0.1.1 accept h=c6bcdc71258dde03 compiler.warn.has.been.deprecated@24:14 compiler.warn.has.been.deprecated@39:1
 // ===== file: lib/Publisher.java =====
 package lib;
 

@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=99640a3845517437 NULL_FOR_NONNULL_TYPE@4:21 INITIALIZER_TYPE_MISMATCH@9:20
+//! tests: K12002 recovery
+fun f() {
+    val s: String = null
+                 // ^^^^ K12002
+}
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K12002    KNullForNonNullType                  Null cannot be a value of the non-null type 'String'. Make the type nullable ('String?'), or provide a non-null value.  4:21..4:25    "null"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  9:22..9:28    ""text""

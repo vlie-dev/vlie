@@ -1,6 +1,6 @@
 //! tests: J08001 bare-enum-constant
 //! expect: none
-//! verdict: javac 25.0.5 accept h=61228a61efff3db3
+//! verdict: javac 27.0.1.1 accept h=61228a61efff3db3
 enum Color {
     RED {
         @Override

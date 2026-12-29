@@ -2,7 +2,7 @@
 //! from: openjdk-21/Headers.java, openjdk-25/Headers.java
 //! tests: J11003 collector-diamond-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=af6813c530ccb058
+//! verdict: javac 27.0.1.1 accept h=af6813c530ccb058
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;

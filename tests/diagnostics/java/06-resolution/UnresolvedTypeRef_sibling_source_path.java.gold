@@ -2,7 +2,7 @@
 //! tests: J06007 type-on-a-sibling-compilations-source-path
 //! module-options: :app -sourcepath sourcepath/app
 //! module-options: :other -sourcepath sourcepath/other
-//! verdict: javac 25.0.5 reject h=069a07043008b3d9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@49:6 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@53:21
+//! verdict: javac 27.0.1.1 reject h=069a07043008b3d9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@49:6 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@53:21
 // ===== file: sourcepath/app/p/Shared.java =====
 package p;
 

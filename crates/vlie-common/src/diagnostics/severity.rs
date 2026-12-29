@@ -3,7 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::diagnostics::{Category, Counterpart, DiagnosticGroup, DiagnosticKind};
+use crate::diagnostics::path_lints::Setting;
+use crate::diagnostics::{Category, Counterpart, DiagnosticGroup, DiagnosticKind, PathSettings};
 
 /// The level of a diagnostic, in the Language Server Protocol's four levels
 /// (REQ-3424). A configurable diagnostic's level can change at runtime through
@@ -47,6 +48,10 @@ pub enum DecidingTier {
     Fixed,
     /// The file is generated and `[lint].generated` is unset.
     Generated,
+    /// `[lint].exclude` selects the file.
+    Excluded,
+    /// A `[[lint.overrides]]` entry that selects the file.
+    PathOverride,
     /// A `[lint.rules]` entry for the code.
     Rule,
     /// A `[lint.categories]` entry for the code's theme.
@@ -69,12 +74,15 @@ pub struct SeverityDecision {
 }
 
 /// The configuration tiers a diagnostic's level resolves against, from the
-/// most specific to the least: per-code disables and level overrides,
+/// most specific to the least: the settings `.vlie.toml` gives the file by
+/// path, then the project's per-code disables and level overrides,
 /// per-category disables and level overrides, `[lint.groups]` overrides (by
 /// specificity: language-scoped/`xlint:` > tier > broad), and `.vlie.toml`'s
 /// `[lint].enabled` and `[lint].severity`.
 #[derive(Copy, Clone, Debug)]
 pub struct SeverityOverrides<'a> {
+    /// What `[lint].exclude` and `[[lint.overrides]]` say about the file.
+    pub path: &'a PathSettings,
     /// Codes `[lint.rules]` turns off.
     pub disabled_rules: &'a BTreeSet<String>,
     /// Themes the configuration turns off as a whole.
@@ -124,7 +132,7 @@ impl SeverityOverrides<'_> {
 
     /// [`resolve_group_setting`](Self::resolve_group_setting) with the group
     /// whose setting won. Of two groups that agree, the first is named.
-    fn winning_group(
+    pub(super) fn winning_group(
         group_overrides: &BTreeMap<DiagnosticGroup, Option<Severity>>,
         kind: DiagnosticKind,
     ) -> Option<(DiagnosticGroup, Option<Severity>)> {
@@ -154,13 +162,40 @@ impl SeverityOverrides<'_> {
         best
     }
 
+    /// The setting the file has by path for `kind`: a rule's, else its
+    /// theme's, else its group's.
+    fn path_override(&self, kind: DiagnosticKind) -> Option<Setting> {
+        self.path
+            .rule(kind)
+            .or_else(|| self.path.category(&kind.category()))
+            .or_else(|| self.path.group(kind))
+    }
+
+    /// Whether the configuration turns `kind` on where nothing else does, as
+    /// for a code that is off by default: a rule entry gives it a level, or
+    /// its winning group setting is one. A theme's level changes only the
+    /// level of a diagnostic that is on.
+    pub fn turns_on(&self, kind: DiagnosticKind) -> bool {
+        let level = |setting: Option<Setting>| setting.flatten().is_some();
+        let project_group = || Self::resolve_group_setting(self.group_overrides, kind);
+        level(self.path.rule(kind))
+            || self.severity_overrides.contains_key(kind.code())
+            || level(self.path.group(kind).or_else(project_group))
+    }
+
     /// Resolves the effective level of `kind` in a file where its level before
     /// any override is `base`, which the descriptor's level rule gives for the
     /// file's language features (REQ-3418). Returns `None` if the diagnostic
     /// is disabled.
     ///
-    /// The tiers apply in order of specificity, and a per-code entry decides
-    /// its code before any per-category entry: per-code disable, per-code
+    /// The settings the file has by path decide first: a file
+    /// `[lint].exclude` selects has no configurable diagnostic, and then a
+    /// `[[lint.overrides]]` rule, theme and group setting, in that order,
+    /// each outranks every project setting. Within one of these tiers the
+    /// last matching entry wins.
+    ///
+    /// The project tiers apply in order of specificity, and a per-code entry
+    /// decides its code before any per-category entry: per-code disable, per-code
     /// override, per-category disable, per-category override, `[lint.groups]`
     /// (language-scoped/`xlint:` > tier > broad), the global
     /// `[lint].enabled`/`severity` fallback, then `base`.
@@ -213,6 +248,13 @@ impl SeverityOverrides<'_> {
         }
         if origin == SourceOrigin::Generated && !self.lint_generated {
             return decided(None, DecidingTier::Generated);
+        }
+
+        if *self.path == PathSettings::Excluded {
+            return decided(None, DecidingTier::Excluded);
+        }
+        if let Some(setting) = self.path_override(kind) {
+            return decided(setting, DecidingTier::PathOverride);
         }
 
         let code = kind.code();

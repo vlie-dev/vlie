@@ -913,3 +913,22 @@ fn os_and_scope_full_matrix_path_resolution_and_shared_skills_dir() {
         })
     );
 }
+
+#[test]
+fn windsurf_prefers_existing_mcp_file_over_xdg_devin_probe_dir() {
+    let temp = tempfile::tempdir().unwrap();
+    let xdg = temp.path().join("xdg");
+    let mut env = HostEnv::new(TargetOs::Linux, temp.path(), Vec::new());
+    env.xdg_config_home = Some(xdg.clone());
+
+    std::fs::create_dir_all(xdg.join("devin")).unwrap();
+    let windsurf_mcp = temp.path().join(".codeium/windsurf/mcp_config.json");
+    std::fs::create_dir_all(windsurf_mcp.parent().unwrap()).unwrap();
+    std::fs::write(&windsurf_mcp, "{}\n").unwrap();
+
+    let adapter = find("windsurf").expect("windsurf adapter");
+    assert_eq!(
+        adapter.mcp_config_path(Scope::User, &env, None),
+        Some(windsurf_mcp)
+    );
+}

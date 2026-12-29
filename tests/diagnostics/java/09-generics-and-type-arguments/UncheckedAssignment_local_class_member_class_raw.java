@@ -1,6 +1,6 @@
 //! tests: J09011 local-class-member-class-raw
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=68803b37f744a5bc compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@17:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@20:38 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@23:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@31:35
+//! verdict: javac 27.0.1.1 accept h=68803b37f744a5bc compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@17:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@20:38 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@23:27 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@31:35
 import java.util.List;
 
 class Out<T> {

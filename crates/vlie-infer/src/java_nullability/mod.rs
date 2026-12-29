@@ -15,8 +15,10 @@
 //! mismatch and receiver helpers in [`checks`].
 
 mod checks;
+mod inherited;
 mod sam;
 mod source;
+mod source_scopes;
 
 use smol_str::SmolStr;
 use vlie_common::{
@@ -57,7 +59,10 @@ pub(crate) fn enhance_java_member_signature<'db>(
     params: &mut [Type<'db>],
     ret: &mut Option<Type<'db>>,
 ) {
-    if ctx.file_import_map.language == vlie_common::Language::Java {
+    if ctx.file_import_map.language == vlie_common::Language::Java
+        || vlie_def::declaring_language(ctx.db, ctx.view, owner)
+            != Some(vlie_common::Language::Java)
+    {
         return;
     }
     let settings = vlie_salsa::java_nullability_settings_of(ctx.db, ctx.file);
@@ -78,25 +83,35 @@ pub(crate) fn enhance_java_member_signature<'db>(
             let Some(member) = class_item.members.get(member_index as usize) else {
                 return;
             };
-            let (member_anns, param_anns): (&[Annotation], Vec<&[Annotation]>) = match member {
-                MemberItem::Method(m) => {
-                    let anns: &[Annotation] = if m.annotations.is_empty()
-                        && m.params.is_empty()
-                        && class_item.kind == vlie_def::ClassKind::Record
-                        && let Some(rc) = class_item
-                            .record_components
-                            .iter()
-                            .find(|c| c.name == m.name)
-                    {
-                        &rc.annotations
-                    } else {
-                        &m.annotations
-                    };
-                    (
-                        anns,
-                        m.params.iter().map(|p| p.annotations.as_ref()).collect(),
-                    )
+            // The component contributes type-use annotations to the implicit
+            // source accessor. Declaration annotations acquire an accessor
+            // target when javac writes the class-file signature.
+            let component_annotations: Vec<_> = match member {
+                MemberItem::Method(m)
+                    if class_item.kind == vlie_def::ClassKind::Record
+                        && m.ast_id == class_item.ast_id =>
+                {
+                    class_item
+                        .record_components
+                        .iter()
+                        .find(|c| c.name == m.name)
+                        .into_iter()
+                        .flat_map(|c| c.annotations.iter())
+                        .filter(|ann| source_scopes::is_type_use_annotation(ctx, &owner_fim, ann))
+                        .cloned()
+                        .collect()
                 }
+                _ => Vec::new(),
+            };
+            let (member_anns, param_anns): (&[Annotation], Vec<&[Annotation]>) = match member {
+                MemberItem::Method(m) => (
+                    if component_annotations.is_empty() {
+                        &m.annotations
+                    } else {
+                        &component_annotations
+                    },
+                    m.params.iter().map(|p| p.annotations.as_ref()).collect(),
+                ),
                 MemberItem::Constructor(c) => (
                     &c.annotations,
                     c.params.iter().map(|p| p.annotations.as_ref()).collect(),
@@ -126,38 +141,38 @@ pub(crate) fn enhance_java_member_signature<'db>(
         }
         DeclOrigin::Bytecode => {
             let decl = ctx.type_decl(owner);
-            let Some(info) = decl.java_member_nullability_info(member_index) else {
-                return;
-            };
-            for (i, param_ty) in params.iter_mut().enumerate() {
-                if info.params_are_primitive.get(i).copied().unwrap_or(false) {
-                    continue;
+            if let Some(info) = decl.java_member_nullability_info(ctx.db, member_index) {
+                for (i, param_ty) in params.iter_mut().enumerate() {
+                    if info.params_are_primitive.get(i).copied().unwrap_or(false) {
+                        continue;
+                    }
+                    let ann = info.params.get(i).and_then(Option::as_ref);
+                    *param_ty = enhance_bytecode_type(
+                        ctx,
+                        &settings,
+                        *param_ty,
+                        ann,
+                        info.class_default_fqn.as_deref(),
+                        info.params_default_fqn.as_deref(),
+                    );
                 }
-                let ann = info.params.get(i).and_then(Option::as_ref);
-                *param_ty = enhance_bytecode_type(
-                    ctx,
-                    &settings,
-                    *param_ty,
-                    ann,
-                    info.class_default_fqn.as_deref(),
-                    info.params_default_fqn.as_deref(),
-                );
-            }
-            if let Some(ret_ty) = ret.as_mut()
-                && !info.return_is_primitive
-            {
-                *ret_ty = enhance_bytecode_type(
-                    ctx,
-                    &settings,
-                    *ret_ty,
-                    info.member.as_ref(),
-                    info.class_default_fqn.as_deref(),
-                    None,
-                );
+                if let Some(ret_ty) = ret.as_mut()
+                    && !info.return_is_primitive
+                {
+                    *ret_ty = enhance_bytecode_type(
+                        ctx,
+                        &settings,
+                        *ret_ty,
+                        info.member.as_ref(),
+                        info.class_default_fqn.as_deref(),
+                        None,
+                    );
+                }
             }
         }
         _ => {}
     }
+    inherited::enhance(ctx, owner, member_index, params, ret);
 }
 
 /// Apply mode-aware Java nullability/mutability enhancement to a Java field's
@@ -216,7 +231,7 @@ pub(crate) fn enhance_java_field_type<'db>(
         }
         DeclOrigin::Bytecode => {
             let decl = ctx.type_decl(owner);
-            let Some(info) = decl.java_member_nullability_info(member_index) else {
+            let Some(info) = decl.java_member_nullability_info(ctx.db, member_index) else {
                 return ty;
             };
             if info.return_is_primitive {
@@ -288,8 +303,11 @@ fn enhance_bytecode_type<'db>(
         return ty;
     }
 
-    // First adapt nested type arguments / array elements if `@NullMarked`
-    // stamped `NotNull` on them at bytecode stub decode time.
+    // First adapt nested type arguments and nested array dimensions if
+    // `@NullMarked` stamped `NotNull` on them at bytecode stub decode time
+    // (or stamp `NotNull` on any remaining `Unknown` nested positions in
+    // `Strict` mode, e.g. when a bytecode array type reached Kotlin without
+    // pre-stamped array dimensions).
     let mut current = if let Some(default_fqn) = class_default_fqn {
         let level =
             settings.report_level_for(default_fqn, JavaAnnotationKind::JSpecifyDefault, None);
@@ -345,7 +363,9 @@ fn enhance_bytecode_type<'db>(
             };
             return Some((default_null, level));
         }
-        if let Some(c_fqn) = class_default_fqn {
+        if let Some(c_fqn) = class_default_fqn
+            && !matches!(current.kind(db), TypeKind::TypeParam { .. })
+        {
             let level = settings.report_level_for(c_fqn, JavaAnnotationKind::JSpecifyDefault, None);
             return Some((Nullability::NotNull, level));
         }
@@ -360,37 +380,62 @@ fn enhance_bytecode_type<'db>(
     current
 }
 
-/// For bytecode classes with `@NullMarked`, `BytecodeTypeDecl` stamped
-/// `NotNull` onto every nested type argument/array element. When `@NullMarked`
-/// is in `Warn` or `Ignore` mode, restore those nested types to flexible
-/// `Unknown` (with `WarningEnhancement` in `Warn` mode).
+/// Adapt nested type arguments and nested array dimensions under a `@NullMarked`
+/// scope according to its configured report level:
+/// - In `Strict` mode, stamp `NotNull` on any nested `Unknown` reference or
+///   array position (preserving explicit `Nullable` and `TypeParam` positions).
+/// - In `Warn` / `Ignore` mode, restore nested `NotNull` (and `Unknown` in
+///   `Warn`) positions to flexible `Unknown`, attaching `WarningEnhancement` in
+///   `Warn` mode.
 fn adapt_null_marked_children<'db>(
     db: &'db dyn Db,
     ty: Type<'db>,
     level: JavaAnnotationReportLevel,
 ) -> Type<'db> {
-    if level == JavaAnnotationReportLevel::Strict {
-        return ty;
-    }
     let adapt_child = |child: Type<'db>| -> Type<'db> {
         let child = adapt_null_marked_children(db, child, level);
-        if child.nullability(db) != Nullability::NotNull
-            || matches!(
-                child.kind(db),
-                TypeKind::Primitive(_) | TypeKind::Unit | TypeKind::Error | TypeKind::Never
-            )
-        {
+        if matches!(
+            child.kind(db),
+            TypeKind::Primitive(_)
+                | TypeKind::Unit
+                | TypeKind::Error
+                | TypeKind::Never
+                | TypeKind::TypeParam { .. }
+        ) {
             return child;
         }
-        let flex = child
-            .without_warning_enhancement(db)
-            .with_top_nullability(db, Nullability::Unknown);
+        let null = child.nullability(db);
         match level {
-            JavaAnnotationReportLevel::Warn => {
-                flex.with_warning_enhancement(db, child, WarningEnhancementOrigin::JavaAnnotation)
+            JavaAnnotationReportLevel::Strict => {
+                if null == Nullability::Unknown {
+                    child.with_top_nullability(db, Nullability::NotNull)
+                } else {
+                    child
+                }
             }
-            JavaAnnotationReportLevel::Ignore => flex,
-            JavaAnnotationReportLevel::Strict => child,
+            JavaAnnotationReportLevel::Warn => {
+                if null == Nullability::Nullable {
+                    return child;
+                }
+                let strict_child = child
+                    .without_warning_enhancement(db)
+                    .with_top_nullability(db, Nullability::NotNull);
+                let flex = strict_child.with_top_nullability(db, Nullability::Unknown);
+                flex.with_warning_enhancement(
+                    db,
+                    strict_child,
+                    WarningEnhancementOrigin::JavaAnnotation,
+                )
+            }
+            JavaAnnotationReportLevel::Ignore => {
+                if null == Nullability::NotNull {
+                    child
+                        .without_warning_enhancement(db)
+                        .with_top_nullability(db, Nullability::Unknown)
+                } else {
+                    child
+                }
+            }
         }
     };
     let kind = match ty.kind(db) {
@@ -477,7 +522,7 @@ fn apply_nullability<'db>(
     if nullability == Nullability::NotNull && matches!(ty.kind(db), TypeKind::TypeParam { .. }) {
         // `@NonNull T` in Kotlin is `T & Any` so substituting `T -> String?`
         // settles to non-null `String`.
-        return crate::kotlin_view::non_null(db, view, ty);
+        return crate::kotlin_view::definitely_non_null(db, view, ty);
     }
     ty.without_warning_enhancement(db)
         .with_top_nullability(db, nullability)

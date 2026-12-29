@@ -1,6 +1,6 @@
 //! tests: J43005 off-by-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9edecba98a3e44d2
+//! verdict: javac 27.0.1.1 accept h=9edecba98a3e44d2
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;

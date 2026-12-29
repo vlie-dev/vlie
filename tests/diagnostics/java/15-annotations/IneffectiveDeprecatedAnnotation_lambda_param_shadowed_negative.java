@@ -1,7 +1,7 @@
 //! tests: J15017 deprecated-annotation-not-java-lang-deprecated
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=43c7806bb022bfa3
+//! verdict: javac 27.0.1.1 accept h=43c7806bb022bfa3
 import java.util.function.Function;
 
 class Holder {

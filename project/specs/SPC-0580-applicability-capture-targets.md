@@ -131,7 +131,9 @@ in overload selection alongside members.
   call maps supplied arguments to their value parameters before
   applicability checks (`SPC-0550`). If the declaration has a vararg,
   the mapped types account for its arguments individually and the
-  candidate retains variable arity for specificity.
+  candidate retains variable arity for specificity. A generic extension
+  receiver contributes constraints even if no value parameter contains
+  the declaration's type parameters.
 
 ### Signature-polymorphic calls (JLS §15.12.3)
 
@@ -273,11 +275,15 @@ fixed.
 
 - **Type variables in reduction (JLS §18.2.3)**: A rigid type variable
   on the left of `S <: T` (where `T` is neither a variable nor proper)
-  reduces through its declared upper bounds; an unbounded type variable
-  has only `Object` as supertype (`U <: T[]` and `U <: Foo<α>` reduce to
-  `false`, `REQ-2439`). Reduction abstains only when a type fact is
-  missing (`Error`), letting nominal subtyping decide otherwise
-  (`REQ-2440`).
+  reduces through its declared upper bounds with their type arguments,
+  for both source and class-file owners. `declared_bounds` resolves
+  binary signature bounds in the reading class view with the method's
+  own type variables and those of its declaring class copy. The same
+  reader supplies Kotlin multi-bound reduction, unchecked conversion,
+  and member lookup. An unbounded type variable has only `Object` as
+  supertype (`U <: T[]` and `U <: Foo<α>` reduce to `false`,
+  `REQ-2439`). Reduction abstains only when a type fact is missing
+  (`Error`), letting nominal subtyping decide otherwise (`REQ-2440`).
 - **Method type-parameter ownership**:
 - Method, constructor, function, and generic property type parameters
   are owned by location-keyed `DeclOrigin`s (`MethodTypeParams`,
@@ -344,11 +350,17 @@ fixed.
   `InnerMethodTypeParams` through `declared_bounds_as_written`, which
   resolves inner-member bounds via `vlie_hir::inner_method_type_params`
   and `supertypes::body_class_signature_name`, and all other origins
-  through `type_decl`). `declared_bounds::function_type_params` routes
-  top-level generic functions and properties through slot 0 alongside
-  class and inner members and returns `None` when a body declares no
-  type parameters. `InnerMethodTypeParams` exists because `ItemTree`
-  does not index local and anonymous classes directly.
+  through `type_decl`). `declared_bounds_as_written` resolves source and
+  class-file upper bounds with their type arguments intact. Binary
+  bounds use `resolve_classfile_type_ref` in the reading class view; a
+  method's variables resolve ahead of the enclosing class variables of
+  the exact archive copy that declares the method. Java and Kotlin
+  consumers share this bound reader.
+  `declared_bounds::function_type_params` routes top-level generic
+  functions and properties through slot 0 alongside class and inner
+  members and returns `None` when a body declares no type parameters.
+  `InnerMethodTypeParams` exists because `ItemTree` does not index local
+  and anonymous classes directly.
 - Callee placeholders are substituted only in callee parameter, return,
   and bound types—never in argument types (`REQ-2442`), so a
   self-recursive bounded generic call preserves the caller's rigid type
@@ -367,7 +379,10 @@ fixed.
   (`select_best_candidate`), ambiguity checks (`J11006`, `K06008`),
   receiver member lookup, and method-reference compile-time declaration
   search (`ReferenceSite::declaration` in `walk/func.rs`) all share the
-  same phased `Candidate` search (`REQ-2443`, `REQ-5843`).
+  same phased `Candidate` search (`REQ-2443`, `REQ-5843`). Java
+  signature comparison, Kotlin override comparison, and member type
+  adaptation use the same positional declaration-variable renaming
+  operation (SPC-0500).
 - **`ReferenceSite` (`walk/func.rs`)**: Computed once per method
   reference during body inference and stored in
   `InferenceContext::reference_sites` (body-local rather than a Salsa
@@ -722,8 +737,11 @@ Capture conversion is implemented using
   in `UntilFirstLambda` with `use_target: false` so candidate callback
   inputs still resolve from the call's receiver and plain arguments. A
   builder receiver can carry `BuilderReceiver` inference variables while
-  its body supplies lower bounds. The final joint solve records nested
-  instantiations.
+  its body supplies lower bounds. Callback results supply lower bounds
+  through the same collection path. Each bound respects the occurrence
+  of the postponed variable in the formal type: for `S <: α?`, the lower
+  bound on `α` is the non-null part of `S` (`SPC-0570`). The final joint
+  solve records nested instantiations.
 
 ### Block-bodied lambda returns
 
@@ -821,9 +839,12 @@ and `switch` leaves) propagates its `NestedCall` context via
   retries without its target. Only assignment and return contexts use
   `Retry::WithoutTarget`: when a target contradicts an otherwise
   consistent argument solve, `solve_joint` retries without the target so
-  the mismatch reports once—either via assignment `J08001`
-  (`target_irreducible` or capture mismatch) or invocation `J10002`
-  (`target_contradicted`) (`REQ-2464`).
+  an applicable invocation's mismatch reports once, either via
+  assignment `J08001` (`target_irreducible` or capture mismatch) or
+  invocation `J10002` (`target_contradicted`) (REQ-2464). If overload
+  diagnosis already rejected the call, a contradictory recovery
+  inference supplies an erroneous result without a second diagnostic
+  (SPC-0550, SPC-1220).
 - **Array nullability**: Declared Java arrays default to
   `Nullability::Unknown` (platform nullability). For a source
   declaration, `context.rs` reads the outer array nullability from the

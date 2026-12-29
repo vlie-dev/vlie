@@ -1,5 +1,5 @@
 //! test-modules: :a-test
-//! verdict: javac 25.0.5 reject h=7ca7c3f55858dfc8 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@41:5
+//! verdict: javac 27.0.1.1 reject h=7ca7c3f55858dfc8 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@41:5
 // ===== file: a/module-info.java =====
 // MODULE: :a ->
 module a {

@@ -1,5 +1,6 @@
+//! release: 25
 //! xlint: try
-//! verdict: javac 25.0.5 accept h=09328632dc45d4f2 compiler.warn.try.resource.throws.interrupted.exc@4:12 compiler.warn.try.resource.throws.interrupted.exc@8:12 compiler.warn.try.resource.throws.interrupted.exc@12:21 compiler.warn.try.resource.throws.interrupted.exc@12:43
+//! verdict: javac 25.0.5 accept h=992a311ba5342c41 compiler.warn.try.resource.throws.interrupted.exc@5:12 compiler.warn.try.resource.throws.interrupted.exc@9:12 compiler.warn.try.resource.throws.interrupted.exc@13:21 compiler.warn.try.resource.throws.interrupted.exc@13:43
 class Resources {
     static class Sleepy implements AutoCloseable {
 //         ^ J23010 close-throws-interrupted

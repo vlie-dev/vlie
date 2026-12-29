@@ -16,6 +16,9 @@ mod fixpoint_queries_never_evict;
 mod gold_sidecars;
 mod markdown;
 mod projects;
+#[path = "../reachability_agreement/mod.rs"]
+mod reachability_agreement;
+mod reachability_agreement_checks;
 mod requirements;
 mod semantic_tier_reads_no_inference;
 mod template_arguments;

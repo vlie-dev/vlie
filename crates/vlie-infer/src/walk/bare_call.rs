@@ -10,7 +10,7 @@
 
 use smallvec::SmallVec;
 use vlie_hir::{ExprId, ScopeIdx};
-use vlie_resolve::ResolvedName;
+use vlie_resolve::{ConventionName, ResolvedName};
 use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
@@ -19,6 +19,8 @@ use super::call::{ReceiverCall, SelectionLookup};
 use super::candidate::{Candidate, Site};
 use super::kotlin_call::KotlinSelection;
 use super::kotlin_call::{ArityFallback, type_receiver_call};
+use super::narrow_places::CalledOn;
+use super::receivers::ScopedReceiver;
 
 /// Declarations of one name in one layer.
 pub(super) type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
@@ -42,7 +44,7 @@ fn literal_receivers<'db>(
     expr: ExprId<'db>,
     name: &str,
     takes: &dyn Fn(&ResolvedName<'db>) -> bool,
-) -> Vec<Type<'db>> {
+) -> Vec<ScopedReceiver<'db>> {
     let receivers = super::receivers::member_call_receivers(ctx, expr);
     let called = |name: &ResolvedName<'db>| {
         matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. }) && takes(name)
@@ -60,7 +62,7 @@ pub(super) fn literal_receivers_by_shape<'db>(
     expr: ExprId<'db>,
     name: &str,
     args: &[ExprId<'db>],
-) -> Vec<Type<'db>> {
+) -> Vec<ScopedReceiver<'db>> {
     literal_receivers(ctx, expr, name, &|name| {
         shape_applies(ctx, expr, args, &[], false, name)
     })
@@ -90,17 +92,18 @@ pub(super) fn on_literal_receiver<'db>(
             return Some(result);
         }
         if fallback == ArityFallback::Refused {
-            let names = super::extension::call_names(ctx, call, receiver, fallback);
+            let names = super::extension::call_names(ctx, call, receiver.ty, fallback);
             if let Some(result) =
-                super::invoke::extension_property_call(ctx, call, Some(receiver), &names, false)
+                super::invoke::extension_property_call(ctx, call, Some(receiver.ty), &names, false)
             {
                 return Some(result);
             }
             if !names.is_empty()
                 && let Some((name, result)) =
-                    super::extension::type_extension_call(ctx, call, receiver, true)
+                    super::extension::type_extension_call(ctx, call, receiver.ty, true)
             {
                 super::call::record_call_resolution(ctx, call.expr_id, &name);
+                super::call::record_dispatch_receiver(ctx, call.expr_id, &name, None);
                 return Some(result);
             }
         }
@@ -113,18 +116,23 @@ pub(super) fn on_literal_receiver<'db>(
 pub(super) fn on_receivers<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
-    receivers: Vec<Type<'db>>,
+    receivers: Vec<ScopedReceiver<'db>>,
     fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
     for receiver in receivers {
-        for class in super::receivers::member_classes(ctx, receiver) {
+        for class in super::receivers::member_classes(ctx, receiver.ty) {
             let Some(lookup) = SelectionLookup::at_site(ctx, call, class) else {
                 continue;
             };
             if let Some(result) = type_receiver_call(ctx, &lookup, fallback) {
                 return Some(super::call::finish_receiver_call(ctx, call, class, result));
             }
-            if let Some(result) = super::invoke::member_property_call(ctx, call, class) {
+            if let Some(result) = super::invoke::member_property_call(
+                ctx,
+                call,
+                class,
+                CalledOn::Implicit(receiver.id),
+            ) {
                 return Some(result);
             }
             if fallback == ArityFallback::Refused
@@ -160,7 +168,19 @@ pub(super) fn callees<'db>(
     let mut named = if nearest.is_empty() || applicable {
         nearest
     } else {
-        let further = in_call_scope(ctx, call, &applies);
+        // A value that only an extension `invoke` calls comes after every
+        // function that takes the arguments.
+        let extended = |name: &ResolvedName<'db>| {
+            matches!(
+                super::call::called_value_type(ctx, call.expr_id, name),
+                Some(InferTy::Resolved(value))
+                    if super::invoke::invoked_by_extension(ctx, call, value)
+            )
+        };
+        let mut further = in_call_scope(ctx, call, &applies);
+        if further.is_empty() {
+            further = in_call_scope(ctx, call, &extended);
+        }
         applicable = !further.is_empty();
         if applicable { further } else { nearest }
     };
@@ -236,15 +256,20 @@ fn nearer_extensions<'db>(
 }
 
 /// A name with no structural candidate can still denote a nominal value
-/// whose invoke operator is resolved by the value-call path.
+/// whose invoke operator is resolved by the value-call path. An `invoke` of
+/// its own that doesn't take the call is no such operator: only one that isn't
+/// known is.
+///
+/// An incomplete member closure cannot establish applicability in the
+/// Kotlin scope tower. The value remains available in the recovery search.
 fn unmapped_value_can_invoke<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &ResolvedName<'db>,
 ) -> bool {
-    super::call::value_callee_type(ctx, expr, name).is_none_or(|ty| {
-        !matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Function { .. }))
-            && !super::call::value_not_invokable(ctx, expr, &ty)
+    super::call::called_value_type(ctx, expr, name).is_none_or(|ty| match ty {
+        InferTy::Resolved(value) => super::invoke::may_have_unknown_invoke(ctx, value),
+        literal => !super::call::value_not_invokable(ctx, expr, &literal),
     })
 }
 
@@ -259,38 +284,30 @@ fn nominal_value_can_invoke<'db>(
         && unmapped_value_can_invoke(ctx, expr, name)
 }
 
+/// The ways the bare call `expr` with `args` can call the declaration
+/// `declared` by the mapped shape of its arguments: the function or function
+/// value it is, or the `invoke` of the class of the value it is.
 fn mapped_candidates_by_shape<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     args: &[ExprId<'db>],
-    known_arg_tys: &[Option<Type<'db>>],
-    name: &ResolvedName<'db>,
+    declared: &ResolvedName<'db>,
 ) -> Vec<Candidate<'db>> {
-    let candidates = candidates_for_bare(ctx, expr, name);
-    if candidates.is_empty()
-        && nominal_value_can_invoke(ctx, expr, name)
-        && let Some(InferTy::Resolved(ty)) = super::call::value_callee_type(ctx, expr, name)
-    {
-        let mut invokes =
-            super::func::invoke_callback_candidates(ctx, expr, ty, args, known_arg_tys);
-        if let TypeKind::Applied { base, .. } = ty.kind(ctx.db) {
-            invokes.retain(|candidate| {
-                candidate.accessible
-                    && !matches!(
-                        candidate.name,
-                        ResolvedName::Member { owner, member_index }
-                            if super::resolve::kotlin_member_hidden(ctx, *base, owner, member_index)
-                    )
-            });
-        }
-        return invokes;
-    }
-    candidates
+    let candidates: Vec<_> = candidates_for_bare(ctx, expr, declared)
         .into_iter()
         .filter_map(|c| map_candidate_for_shape(ctx, expr, args, c))
-        .collect()
+        .collect();
+    if candidates.is_empty()
+        && !super::flow::is_java(ctx)
+        && let Some(InferTy::Resolved(value)) = super::call::called_value_type(ctx, expr, declared)
+    {
+        return invoke_candidates(ctx, expr, value, args);
+    }
+    candidates
 }
 
+/// Whether the bare call `expr` can mean `name` by the shape of `args`, and
+/// where `require_known`, by the types `known_arg_tys` of those typed so far.
 fn shape_applies<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -299,27 +316,133 @@ fn shape_applies<'db>(
     require_known: bool,
     name: &ResolvedName<'db>,
 ) -> bool {
-    if nominal_value_can_invoke(ctx, expr, name) {
-        return value_takes(ctx, expr, name, |value| {
-            super::invoke::applicable_so_far(ctx, expr, value)
-        });
+    // What ruling a value out reads of its type makes nothing recursive.
+    ctx.reads_if(|| {
+        if super::property::is_recursive_property(ctx, name) {
+            return false;
+        }
+        if let Some(InferTy::Resolved(value)) = super::call::called_value_type(ctx, expr, name)
+            && super::invoke::scoped_extension_so_far(ctx, expr, value, known_arg_tys)
+        {
+            return true;
+        }
+        mapped_candidates_by_shape(ctx, expr, args, name)
+            .iter()
+            .any(|c| {
+                super::func::potentially_applicable(ctx, c, args)
+                    && (!require_known
+                        || super::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
+            })
+            && is_receiver_supplied(ctx, expr, name)
+    })
+}
+
+/// Keeps the functions among the declarations of one layer where it has any: a
+/// function comes before the call of a value beside it.
+fn functions_first<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    mut names: Names<'db>,
+) -> Names<'db> {
+    let is_function = |name: &ResolvedName<'db>| {
+        super::call::is_local_function_declaration(ctx, name)
+            || super::call::value_callee_type(ctx, expr, name).is_none()
+    };
+    if names.len() > 1 && names.iter().any(is_function) {
+        names.retain(|name| is_function(name));
     }
-    mapped_candidates_by_shape(ctx, expr, args, known_arg_tys, name)
-        .iter()
-        .any(|c| {
-            super::func::potentially_applicable(ctx, c, args)
-                && (!require_known
-                    || super::func::candidate_fits_known_args(ctx, c, args, known_arg_tys))
+    names
+}
+
+/// The `invoke` operators the class of `value` has that the body can access and
+/// that take the shape of `args`, the arguments of the call `expr` of the value.
+pub(super) fn invoke_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    value: Type<'db>,
+    args: &[ExprId<'db>],
+) -> Vec<Candidate<'db>> {
+    super::receivers::member_classes(ctx, value)
+        .into_iter()
+        .map(|class| {
+            let mut invokes = super::func::reachable_members(
+                ctx,
+                expr,
+                class,
+                ConventionName::Invoke.as_str(),
+                args,
+            );
+            invokes.retain(|invoke| super::func::potentially_applicable(ctx, invoke, args));
+            invokes
         })
-        && is_receiver_supplied(ctx, expr, name)
+        .find(|candidates| !candidates.is_empty())
+        .unwrap_or_default()
+}
+
+/// The ways the call `expr` with `args` can call the value of the property
+/// `name` that the implicit receiver `receiver` has as a `class`.
+pub(super) fn property_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    receiver: &ScopedReceiver<'db>,
+    class: Type<'db>,
+    name: &str,
+    args: &[ExprId<'db>],
+) -> Vec<Candidate<'db>> {
+    let scope = super::resolve::FieldScope::InstanceOnly;
+    if super::resolve::kotlin_property_hidden(ctx, class, name, scope) {
+        return Vec::new();
+    }
+    let Some((property, value)) = super::receivers::member_property(ctx, class, name, scope) else {
+        return Vec::new();
+    };
+    let on = CalledOn::Implicit(receiver.id);
+    let value = super::resolve::member_callee_type(ctx, expr, on, value);
+    if !matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
+        return invoke_candidates(ctx, expr, value, args);
+    }
+    function_value_forms(ctx, expr, &property, value)
+        .into_iter()
+        .filter_map(|form| map_candidate_for_shape(ctx, expr, args, form))
+        .collect()
+}
+
+/// The shapes in which a bare call can invoke the value `name` of the function
+/// type `ty`. An extension function type takes its receiver from the implicit
+/// tower, where one fits, or as the first written argument.
+fn function_value_forms<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &ResolvedName<'db>,
+    ty: Type<'db>,
+) -> Vec<Candidate<'db>> {
+    let Some(written) = Candidate::function_value(ctx, name, ty) else {
+        return Vec::new();
+    };
+    let mut forms = Vec::new();
+    if let TypeKind::Function {
+        receiver: Some(formal),
+        ..
+    } = ty.kind(ctx.db)
+        && super::receivers::implicit_receivers(ctx, expr)
+            .into_iter()
+            .any(|actual| super::extension::receiver_accepts(ctx, *formal, actual))
+    {
+        let mut implicit = written.clone();
+        implicit.params.remove(0);
+        forms.push(implicit);
+    }
+    forms.push(written);
+    forms
 }
 
 /// The candidates of the bare call `expr` to `name` with `args`, before the
-/// types of its lambda arguments are known: per the Kotlin Language
+/// types of its arguments are known: per the Kotlin Language
 /// Specification ("Overload resolution -> Scope tower"), those of the nearest
 /// layer that has one the call can invoke by the mapped shape of its arguments
 /// (and that accepts already-typed plain arguments in `known_arg_tys` when any
-/// layer does).
+/// layer does). A value hides nothing further out when its type has no
+/// `invoke` that takes them.
 pub(super) fn candidates_by_shape<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -327,8 +450,11 @@ pub(super) fn candidates_by_shape<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Vec<Candidate<'db>>> {
-    let select = |require_known: bool, judged: bool| -> Option<Vec<Candidate<'db>>> {
-        let known = if require_known { known_arg_tys } else { &[] };
+    let select = |known: Option<&[Option<Type<'db>>]>,
+                  judged: bool|
+     -> Option<Vec<Candidate<'db>>> {
+        let require_known = known.is_some();
+        let known = known.unwrap_or_default();
         let fits =
             |name: &ResolvedName<'db>| shape_applies(ctx, expr, args, known, require_known, name);
         // A call nothing takes is judged against a value of the name.
@@ -340,22 +466,28 @@ pub(super) fn candidates_by_shape<'db>(
                 || fits(name)
         });
         let chosen = choose_receiver(ctx, expr, names, &fits);
-        let chosen = nearer_extensions(ctx, expr, name, &chosen, &fits).unwrap_or(chosen);
-        let candidates: Vec<_> = chosen
-            .names
+        let callees = nearer_extensions(ctx, expr, name, &chosen, &fits).unwrap_or(chosen);
+        let names = functions_first(ctx, expr, callees.names);
+        let candidates: Vec<_> = names
             .iter()
-            .flat_map(|name| mapped_candidates_by_shape(ctx, expr, args, known, name))
+            .flat_map(|name| mapped_candidates_by_shape(ctx, expr, args, name))
             .collect();
         (!candidates.is_empty()
-            || chosen
-                .names
+            || names
                 .iter()
                 .any(|name| nominal_value_can_invoke(ctx, expr, name)))
         .then_some(candidates)
     };
     let has_known = known_arg_tys.iter().any(Option::is_some);
     let search = |judged: bool| {
-        select(has_known, judged).or_else(|| has_known.then(|| select(false, judged)).flatten())
+        let by_types = has_known
+            .then(|| {
+                super::unstable_smartcast::search_known(ctx, args, known_arg_tys, |known| {
+                    select(Some(known), judged)
+                })
+            })
+            .flatten();
+        by_types.or_else(|| select(None, judged))
     };
     search(false).or_else(|| search(true))
 }
@@ -555,24 +687,21 @@ pub(super) fn candidates_for_bare<'db>(
     let Some(InferTy::Resolved(ty)) = super::call::value_callee_type(ctx, expr, name) else {
         return candidate(ctx, expr, name).into_iter().collect();
     };
-    let TypeKind::Function {
-        receiver: Some(formal),
-        ..
-    } = ty.kind(ctx.db)
-    else {
+    let extends = matches!(
+        ty.kind(ctx.db),
+        TypeKind::Function {
+            receiver: Some(_),
+            ..
+        }
+    );
+    if !extends {
         return candidate(ctx, expr, name).into_iter().collect();
-    };
-    let mut candidates = Vec::new();
-    if super::receivers::implicit_receivers(ctx, expr)
-        .into_iter()
-        .any(|actual| super::extension::receiver_accepts(ctx, *formal, actual))
-    {
-        candidates.extend(candidate(ctx, expr, name));
     }
-    if !super::call::is_local_function_declaration(ctx, name) {
-        candidates.extend(Candidate::function_value(ctx, name, ty));
+    let mut forms = function_value_forms(ctx, expr, name, ty);
+    if super::call::is_local_function_declaration(ctx, name) {
+        forms.pop();
     }
-    candidates
+    forms
 }
 
 /// Projects `candidate`'s parameters into the order of `args` when the
@@ -596,60 +725,52 @@ fn map_candidate_for_shape<'db>(
 }
 
 /// Whether the bare call `call` can invoke `name`.
-fn is_applicable<'db>(
+pub(super) fn is_applicable<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     name: &ResolvedName<'db>,
 ) -> bool {
-    if let ResolvedName::Type(class) = *name {
-        let outer = super::call::kotlin_constructor_outer(ctx, call.expr_id, class);
-        return super::call::kotlin_constructors(ctx, class, outer)
-            .into_iter()
-            .any(|candidate| takes_arguments(ctx, call, candidate))
-            || super::call::classifier_fallback_applicable(ctx, call, class);
-    }
-    // A declared local function's own parameter names and defaults belong to
-    // its source, whereas a function value can also take a written receiver.
-    if let ResolvedName::Local(binding) = name
-        && super::call::is_local_function_declaration(ctx, name)
-        && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(binding)
-        && let TypeKind::Function {
-            receiver, params, ..
-        } = ty.kind(ctx.db)
-    {
-        let receiver_supplied = receiver.is_none_or(|formal| {
-            super::receivers::implicit_receivers(ctx, call.expr_id)
+    // What ruling a value out reads of its type makes nothing recursive.
+    ctx.reads_if(|| {
+        if super::property::is_recursive_property(ctx, name) {
+            return false;
+        }
+        if let ResolvedName::Type(class) = *name {
+            let outer = super::call::kotlin_constructor_outer(ctx, call.expr_id, class);
+            return super::call::kotlin_constructors(ctx, class, outer)
                 .into_iter()
-                .any(|actual| super::extension::receiver_accepts(ctx, formal, actual))
-        });
-        return receiver_supplied && super::call::local_accepts(ctx, *binding, params, call);
-    }
-    let candidates = candidates_for_bare(ctx, call.expr_id, name);
-    if candidates.is_empty() {
-        return unmapped_value_can_invoke(ctx, call.expr_id, name)
-            && value_takes(ctx, call.expr_id, name, |value| {
-                super::invoke::invoke_applicable(ctx, call, value)
+                .any(|candidate| takes_arguments(ctx, call, candidate))
+                || super::call::classifier_fallback_applicable(ctx, call, class);
+        }
+        // A declared local function's own parameter names and defaults belong to
+        // its source, whereas a function value can also take a written receiver.
+        if let ResolvedName::Local(binding) = name
+            && super::call::is_local_function_declaration(ctx, name)
+            && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(binding)
+            && let TypeKind::Function { receiver, .. } = ty.kind(ctx.db)
+        {
+            let receiver_supplied = receiver.is_none_or(|formal| {
+                super::receivers::implicit_receivers(ctx, call.expr_id)
+                    .into_iter()
+                    .any(|actual| super::extension::receiver_accepts(ctx, formal, actual))
             });
-    }
-    is_receiver_supplied(ctx, call.expr_id, name)
-        && candidates
-            .into_iter()
-            .any(|c| takes_arguments(ctx, call, c))
-}
-
-/// Whether an `invoke` of the value `name` takes the call `expr`.
-/// An incomplete member closure cannot establish applicability in the
-/// Kotlin scope tower. The value remains available in the recovery search.
-fn value_takes<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-    name: &ResolvedName<'db>,
-    applies: impl FnOnce(Type<'db>) -> bool,
-) -> bool {
-    let Some(InferTy::Resolved(value)) = super::call::value_callee_type(ctx, expr, name) else {
-        return false;
-    };
-    applies(value)
+            return receiver_supplied
+                && super::call::local_function_candidate(ctx, *binding, call).is_some();
+        }
+        let candidates = candidates_for_bare(ctx, call.expr_id, name);
+        if candidates.is_empty() {
+            return matches!(
+                super::call::called_value_type(ctx, call.expr_id, name),
+                Some(InferTy::Resolved(value))
+                    if super::invoke::invokes_itself(ctx, call, value)
+                        || super::invoke::invoked_by_scoped_extension(ctx, call, value)
+            );
+        }
+        is_receiver_supplied(ctx, call.expr_id, name)
+            && candidates
+                .into_iter()
+                .any(|c| takes_arguments(ctx, call, c))
+    })
 }
 
 /// Whether `candidate` takes the arguments of `call`. Selection reads

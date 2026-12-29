@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=c3d0575e37d1d3e4 compiler.err.unreported.exception.need.to.catch.or.throw@5:9
+//! verdict: javac 27.0.1.1 reject h=c3d0575e37d1d3e4 compiler.err.unreported.exception.need.to.catch.or.throw@5:9
 import java.io.*;
 class T {
     void m() {

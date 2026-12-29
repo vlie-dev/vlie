@@ -4,7 +4,7 @@
 //! expect: none
 //! preview: true
 //! xlint: preview
-//! verdict: javac 25.0.5 accept h=a3c26c23c15dc346
+//! verdict: javac 27.0.1.1 accept h=a3c26c23c15dc346
 import java.util.function.Function;
 class PreviewFeatureUse {
     void test(String t) {

@@ -67,6 +67,20 @@ pub fn inspect_model(root: &Path) -> ModelInspection {
     }
 }
 
+/// Whether automatic sync could invoke a build tool, before checking trust.
+/// A stale model needs a selectable tool; a first sync needs a descriptor.
+#[must_use]
+pub fn needs_automatic_sync(root: &Path) -> bool {
+    let inspection = inspect_model(root);
+    match (&inspection.model, &inspection.freshness) {
+        (Ok(Some(model)), Some(Freshness::Stale { .. })) => {
+            super::selected_build_system(root, None, Some(model)) != BuildSystem::Unknown
+        }
+        (Ok(None), _) => super::detect_build_system(root) != BuildSystem::Unknown,
+        _ => false,
+    }
+}
+
 /// A build launcher's origin and path.
 pub enum Launcher {
     /// The workspace wrapper selected by sync.
@@ -94,10 +108,13 @@ pub struct LauncherInspection {
 /// The launcher result carries an I/O error if a wrapper cannot be resolved.
 pub fn inspect_launcher(root: &Path, model: Option<&ProjectConfig>) -> LauncherInspection {
     let system = super::selected_build_system(root, None, model);
+    let environment = super::SyncEnvironment::of_process();
     let daemon = if system == BuildSystem::Maven {
         crate::config::load_sync_from(root)
             .ok()
-            .and_then(|settings| super::tool::find_maven_daemon(settings.maven.daemon))
+            .and_then(|settings| {
+                super::tool::find_maven_daemon(settings.maven.daemon, &environment, root)
+            })
     } else {
         None
     };
@@ -112,7 +129,7 @@ pub fn inspect_launcher(root: &Path, model: Option<&ProjectConfig>) -> LauncherI
             launchable: super::tool::launcher_ready(&path),
             path,
         }),
-        None => super::tool::find_system_tool(system).map(Launcher::System),
+        None => super::tool::find_system_tool(system, &environment, root).map(Launcher::System),
     });
     LauncherInspection { system, launcher }
 }
@@ -123,11 +140,33 @@ mod tests {
     use crate::sync::{PROJECT_CONFIG_VERSION, write_project_config};
 
     #[test]
+    fn automatic_sync_requires_a_tool_for_a_stale_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        assert!(!needs_automatic_sync(root));
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(
+            root.join(".vlie/project.json"),
+            r#"{"version": 4, "modules": [], "build_system": "maven"}"#,
+        )
+        .unwrap();
+        assert!(!needs_automatic_sync(root));
+        std::fs::write(root.join("mvnw"), "").unwrap();
+        assert!(needs_automatic_sync(root));
+        let mut model = crate::sync::load_project_config(root).unwrap().unwrap();
+        model.model_features = crate::sync::MODEL_FEATURES;
+        model.build_files = Some(crate::sync::collect_build_file_hashes(root, Some(&model)));
+        write_project_config(root, &model).unwrap();
+        assert!(!needs_automatic_sync(root));
+    }
+
+    #[test]
     fn published_writer_and_last_failed_run_are_visible_without_sync() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let model = serde_json::from_value(serde_json::json!({
             "version": PROJECT_CONFIG_VERSION,
+            "model_features": crate::sync::MODEL_FEATURES,
             "modules": [],
             "build_files": {}
         }))

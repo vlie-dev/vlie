@@ -1,6 +1,6 @@
 //! tests: J08001 single-import-shadows-package-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=87be4543d0304159
+//! verdict: javac 27.0.1.1 accept h=87be4543d0304159
 // ===== file: lib/Outer.java =====
 package lib;
 

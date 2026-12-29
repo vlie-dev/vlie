@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=893b9c9bffaed5ad
+//! verdict: javac 27.0.1.1 accept h=893b9c9bffaed5ad
 // ===== file: org/jspecify/annotations/NonNull.java =====
 package org.jspecify.annotations;
 

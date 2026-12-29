@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-val-takes-initializer-type
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8bf94ac8ed89f149
+//! verdict: javac 27.0.1.1 accept h=8bf94ac8ed89f149
 // ===== file: lombok/val.java =====
 package lombok;
 public @interface val {}

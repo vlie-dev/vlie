@@ -17,7 +17,7 @@ use serde::Deserialize;
 use vlie_config::sync::validate_workspace_relative_path;
 
 use vlie_common::{
-    DiagnosticKind, JavaVersion, KotlinVersion, ParseKotlinVersionError, RuleParamSpec,
+    DiagnosticKind, InvalidGlob, JavaVersion, KotlinVersion, ParseKotlinVersionError, RuleParamSpec,
 };
 pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserConfig};
 
@@ -37,7 +37,7 @@ pub(crate) use sync::{load_sync, load_sync_from};
 
 pub use compiler::{CompilerSection, JavaCompilerConfig, KotlinCompilerConfig};
 use lint::parse_setting;
-pub use lint::{LintSection, RuleSetting};
+pub use lint::{LintOverride, LintSection, RuleSetting};
 pub use refactor::{ExtractLocalSection, RefactorSection, RenameSection};
 pub use starlark::{
     MAX_SCRIPT_DEADLINE_SECONDS, MAX_SCRIPT_HEAP_MB, MAX_SCRIPT_TICKS, StarlarkSection,
@@ -75,6 +75,9 @@ pub struct Config {
     pub refactor: RefactorSection,
     /// Whether this workspace attempted to set user-only daemon settings.
     pub daemon_ignored: bool,
+    /// The folder of the file the configuration was [loaded](load) from, which
+    /// the globs of `[lint]` are relative to. `None` with no file.
+    pub folder: Option<PathBuf>,
 }
 
 /// The `[extensions]` table (ADR-0686): the extension ids to run on every
@@ -211,6 +214,19 @@ pub enum InvalidSetting {
         "invalid [lint.rules.{code:?}].level value {raw:?}: expected \"error\", \"warning\", \"information\", \"hint\", or \"off\""
     )]
     InvalidRuleLevel { code: String, raw: String },
+    #[error("in [lint].exclude: {0}")]
+    InvalidLintExclude(#[source] InvalidGlob),
+    /// An entry's own error, with its position in the file counted from one.
+    #[error("in [[lint.overrides]] entry {entry}: {source}")]
+    InvalidLintOverride {
+        entry: usize,
+        #[source]
+        source: Box<InvalidSetting>,
+    },
+    #[error("in `files`: {0}")]
+    InvalidOverrideFiles(#[source] InvalidGlob),
+    #[error("`files` must hold at least one glob")]
+    MissingOverrideFiles,
     #[error("invalid [lint.rules.{code:?}] parameter {param:?}: {reason}")]
     InvalidRuleParam {
         code: String,
@@ -375,6 +391,7 @@ fn interpret(
         sync: raw.sync,
         compiler,
         daemon_ignored: raw.daemon.is_some(),
+        folder: None,
         refactor: raw.refactor,
         schema_version,
         format,
@@ -403,7 +420,11 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
     if user_config_path()
         .is_some_and(|user| std::path::absolute(path).is_ok_and(|absolute| absolute == user))
     {
+        // The user configuration belongs to no project folder, so its globs
+        // are relative to the project's.
         config.daemon_ignored = false;
+    } else {
+        config.folder = path.parent().map(Path::to_path_buf);
     }
     Ok(config)
 }
@@ -805,6 +826,7 @@ mod tests {
 
         let config = load_from(&nested).unwrap();
         assert_eq!(config.project.java_version, Some(JavaVersion(21)));
+        assert_eq!(config.folder.as_deref(), Some(tmp.path()));
     }
 
     #[test]

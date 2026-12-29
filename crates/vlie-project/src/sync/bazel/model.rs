@@ -889,6 +889,7 @@ pub(super) fn prepare_project_config(
     }
 
     let mut project = ProjectConfig {
+        model_features: 0,
         version: PROJECT_CONFIG_VERSION,
         synced_at: None,
         build_system: Some("bazel".to_owned()),

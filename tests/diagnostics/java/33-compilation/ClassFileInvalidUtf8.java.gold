@@ -2,7 +2,7 @@
 //! tests: J33050 malformed-string-below-release-22
 //! release: 21
 //! compilation: J33050
-//! verdict: javac 25.0.5 accept h=3c49fc72064ff7e1 compiler.warn.invalid.utf8.in.classfile(compiler.misc.bad.utf8.byte.sequence.at,-)@0:0
+//! verdict: javac 27.0.1.1 accept h=3c49fc72064ff7e1 compiler.warn.invalid.utf8.in.classfile(compiler.misc.bad.utf8.byte.sequence.at,-)@0:0
 // A class file whose `SourceFile` string holds the byte 0xF8, which javac
 // reads leniently, with a warning, below source level 22.
 // ===== file: classfiles/Lib.class =====

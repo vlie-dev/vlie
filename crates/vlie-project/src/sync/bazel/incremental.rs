@@ -34,6 +34,7 @@ pub(super) struct Snapshot {
     major_version: Option<u32>,
     settings: Option<String>,
     offline: bool,
+    environment_digest: String,
     hashes: BTreeMap<String, String>,
 }
 
@@ -72,7 +73,8 @@ impl Snapshot {
     ) -> Self {
         Self {
             version: format!(
-                "1-{}-{}",
+                "1-{}-{}-{}",
+                crate::sync::MODEL_FEATURES,
                 env!("CARGO_PKG_VERSION"),
                 blake3::hash(super::BUNDLED_ASPECT_BODY.as_bytes())
             ),
@@ -82,6 +84,7 @@ impl Snapshot {
             major_version: info.major_version,
             settings: options.settings_digest(),
             offline: options.offline,
+            environment_digest: options.sync_environment().digest(),
             // Persist the pre-extraction digests alongside the resolved targets.
             hashes: hashes.clone(),
         }
@@ -153,7 +156,10 @@ impl Snapshot {
             return None;
         }
         let published = load_project_config(root).ok().flatten()?;
-        if !published.is_complete() || published.build_system.as_deref() != Some("bazel") {
+        if !published.is_complete()
+            || published.model_features < crate::sync::MODEL_FEATURES
+            || published.build_system.as_deref() != Some("bazel")
+        {
             return None;
         }
         let cache: Cache = serde_json::from_slice(&fs::read(root.join(CACHE_PATH)).ok()?).ok()?;
@@ -176,6 +182,7 @@ impl Snapshot {
             || self.major_version != old.major_version
             || self.settings != old.settings
             || self.offline != old.offline
+            || self.environment_digest != old.environment_digest
         {
             return None;
         }

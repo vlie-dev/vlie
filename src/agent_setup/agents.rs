@@ -786,3 +786,6 @@ fn is_unix_executable(path: &Path) -> bool {
         true
     }
 }
+
+#[cfg(test)]
+mod tests;

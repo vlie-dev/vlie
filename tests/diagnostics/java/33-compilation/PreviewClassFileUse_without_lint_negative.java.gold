@@ -2,7 +2,7 @@
 //! tests: J33052 preview-class-file-without-lint
 //! expect: none
 //! preview: true
-//! verdict: javac 25.0.5 accept h=4ebf65b282c0624d
+//! verdict: javac 27.0.1.1 accept h=4ebf65b282c0624d
 // With preview features on and no `-Xlint:preview`, javac reads a preview
 // class file silently.
 // ===== file: classfiles/Lib.class =====

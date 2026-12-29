@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=9fdc4aea9a843b2e compiler.err.not.exhaustive@10:16
+//! verdict: javac 27.0.1.1 reject h=9fdc4aea9a843b2e compiler.err.not.exhaustive.details@10:16
 sealed interface Shape {}
 
 final class Circle implements Shape {}

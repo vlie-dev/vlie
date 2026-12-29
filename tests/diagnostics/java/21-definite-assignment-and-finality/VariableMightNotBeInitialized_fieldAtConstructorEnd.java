@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=8d2de731947d1af1 compiler.err.var.might.not.have.been.initialized@7:5
+//! verdict: javac 27.0.1.1 reject h=8d2de731947d1af1 compiler.err.var.might.not.have.been.initialized@7:5
 class A {
     final int x;
 

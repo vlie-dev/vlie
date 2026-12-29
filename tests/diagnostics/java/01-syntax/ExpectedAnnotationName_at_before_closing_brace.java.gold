@@ -1,0 +1,12 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=f0b0d6693394a645 compiler.err.expected@2:14 compiler.err.illegal.start.of.type@4:1
+class Foo { @
+         // ^ J01018 at-before-closing-brace
+}
+//~^ J01033
+
+## Diagnostics
+  (count: 2)
+J01018    JExpectedAnnotationName              An annotation name is required after '@'. Provide the name of the annotation type.  2:13..2:14    "@"
+          reported  2:14
+J01033    JUnexpectedInClassBody               This token cannot appear directly in a class body. Remove it or wrap it in a valid member declaration.  4:1..4:2      "}"

@@ -2,7 +2,7 @@
 id: SPC-1600
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-29
 states:
   [
     REQ-6001,
@@ -31,15 +31,17 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively
-  emitted with `Counterpart::Kotlinc`, with 86 gold fixtures total:
-- **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold
-  fixture: `ReifiedWithoutInlineIsFlagged.kt`).
+  emitted with `Counterpart::Kotlinc`, with source and class-file
+  fixtures under the theme directory:
+- **17 errors (`K09001`–`K09017`):** all `Error`.
 - **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and
-  `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])` (11 gold fixtures).
+  `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])` with suppression and
+  configured-off fixtures.
 - **Emitting crates:**
 - `vlie-parser` (`analysis/kotlin/function.rs`): `K09001`, `K09004`,
   `K09005`.
 - `vlie-analysis` (`semantic/kotlin/generics.rs`,
+  `semantic/kotlin/companion_extensions.rs`,
   `semantic/kotlin/expansive_inheritance.rs`): `K09002`, `K09003`,
   `K09006`–`K09015`, `K09017`, `K09018`.
 - `vlie-infer` (`lib.rs`, `type_parameter_misuse_diagnostics`):
@@ -110,26 +112,26 @@ severity `Warning` with `DiagnosticTag::Unnecessary`. All 18 descriptors
 carry `Counterpart::Kotlinc` in
 `crates/vlie-common/src/diagnostics/kind.rs`.
 
-| Code     | Descriptor                                    | Level   | Counterpart                                                                      | Stage             | Status  |
-| -------- | --------------------------------------------- | ------- | -------------------------------------------------------------------------------- | ----------------- | ------- |
-| `K09001` | `KReifiedWithoutInline`                       | Error   | `kotlinc["REIFIED_TYPE_PARAMETER_NO_INLINE"]`                                    | Syntax analysis   | Emitted |
-| `K09002` | `KWrongNumberOfTypeArguments`                 | Error   | `kotlinc["WRONG_NUMBER_OF_TYPE_ARGUMENTS"]`                                      | Semantic analysis | Emitted |
-| `K09003` | `KTypeArgumentsNotAllowed`                    | Error   | `kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED"]`                                          | Semantic analysis | Emitted |
-| `K09004` | `KVarianceOnTypeParameterNotAllowed`          | Error   | `kotlinc["VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED"]`                              | Syntax analysis   | Emitted |
-| `K09005` | `KLocalVariableWithTypeParameters`            | Error   | `kotlinc["LOCAL_VARIABLE_WITH_TYPE_PARAMETERS"]`                                 | Syntax analysis   | Emitted |
-| `K09006` | `KUpperBoundViolated`                         | Error   | `kotlinc["UPPER_BOUND_VIOLATED"]`                                                | Semantic analysis | Emitted |
-| `K09007` | `KProjectionConflict`                         | Error   | `kotlinc["CONFLICTING_PROJECTION"]`                                              | Semantic analysis | Emitted |
-| `K09008` | `KConflictingUpperBounds`                     | Error   | `kotlinc["CONFLICTING_UPPER_BOUNDS"]`                                            | Semantic analysis | Emitted |
-| `K09009` | `KCyclicUpperBound`                           | Error   | `kotlinc["CYCLIC_GENERIC_UPPER_BOUND"]`                                          | Semantic analysis | Emitted |
-| `K09010` | `KNameInConstraintIsNotATypeParameter`        | Error   | `kotlinc["NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER"]`                          | Semantic analysis | Emitted |
-| `K09011` | `KBoundedByTypeParameterWithAdditionalBounds` | Error   | `kotlinc["BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER"]`                     | Semantic analysis | Emitted |
-| `K09012` | `KUpperBoundIsExtensionFunctionType`          | Error   | `kotlinc["UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE"]`                   | Semantic analysis | Emitted |
-| `K09013` | `KNullableTypeParameterInKClassSignature`     | Error   | `kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE"]`                    | Semantic analysis | Emitted |
-| `K09014` | `KTypeParameterInCatchClause`                 | Error   | `kotlinc["TYPE_PARAMETER_IN_CATCH_CLAUSE"]`                                      | Semantic analysis | Emitted |
-| `K09015` | `KCompanionExtensionReceiverIsTypeParameter`  | Error   | `kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER"]`                      | Semantic analysis | Emitted |
-| `K09016` | `KTypeParameterNotAValue`                     | Error   | `kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT"]` | Inference         | Emitted |
-| `K09017` | `KExpansiveInheritance`                       | Error   | `kotlinc["EXPANSIVE_INHERITANCE"]`                                               | Semantic analysis | Emitted |
-| `K09018` | `KRedundantProjection`                        | Warning | `kotlinc["REDUNDANT_PROJECTION"]`                                                | Semantic analysis | Emitted |
+| Code     | Descriptor                                    | Level   | Counterpart                                                                                                   | Stage             | Status  |
+| -------- | --------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------- | ----------------- | ------- |
+| `K09001` | `KReifiedWithoutInline`                       | Error   | `kotlinc["REIFIED_TYPE_PARAMETER_NO_INLINE"]`                                                                 | Syntax analysis   | Emitted |
+| `K09002` | `KWrongNumberOfTypeArguments`                 | Error   | `kotlinc["WRONG_NUMBER_OF_TYPE_ARGUMENTS"]`                                                                   | Semantic analysis | Emitted |
+| `K09003` | `KTypeArgumentsNotAllowed`                    | Error   | `kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED", "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED"]`              | Semantic analysis | Emitted |
+| `K09004` | `KVarianceOnTypeParameterNotAllowed`          | Error   | `kotlinc["VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED"]`                                                           | Syntax analysis   | Emitted |
+| `K09005` | `KLocalVariableWithTypeParameters`            | Error   | `kotlinc["LOCAL_VARIABLE_WITH_TYPE_PARAMETERS"]`                                                              | Syntax analysis   | Emitted |
+| `K09006` | `KUpperBoundViolated`                         | Error   | `kotlinc["UPPER_BOUND_VIOLATED"]`                                                                             | Semantic analysis | Emitted |
+| `K09007` | `KProjectionConflict`                         | Error   | `kotlinc["CONFLICTING_PROJECTION"]`                                                                           | Semantic analysis | Emitted |
+| `K09008` | `KConflictingUpperBounds`                     | Error   | `kotlinc["CONFLICTING_UPPER_BOUNDS", "ONLY_ONE_CLASS_BOUND_ALLOWED"]`                                         | Semantic analysis | Emitted |
+| `K09009` | `KCyclicUpperBound`                           | Error   | `kotlinc["CYCLIC_GENERIC_UPPER_BOUND"]`                                                                       | Semantic analysis | Emitted |
+| `K09010` | `KNameInConstraintIsNotATypeParameter`        | Error   | `kotlinc["NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER"]`                                                       | Semantic analysis | Emitted |
+| `K09011` | `KBoundedByTypeParameterWithAdditionalBounds` | Error   | `kotlinc["BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER"]`                                                  | Semantic analysis | Emitted |
+| `K09012` | `KUpperBoundIsExtensionFunctionType`          | Error   | `kotlinc["UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE"]`                                                | Semantic analysis | Emitted |
+| `K09013` | `KNullableTypeParameterInKClassSignature`     | Error   | `kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE", "UPPER_BOUND_VIOLATED"]`                         | Semantic analysis | Emitted |
+| `K09014` | `KTypeParameterInCatchClause`                 | Error   | `kotlinc["TYPE_PARAMETER_IN_CATCH_CLAUSE"]`                                                                   | Semantic analysis | Emitted |
+| `K09015` | `KCompanionExtensionReceiverIsTypeParameter`  | Error   | `kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER", "UNRESOLVED_REFERENCE"]`                           | Semantic analysis | Emitted |
+| `K09016` | `KTypeParameterNotAValue`                     | Error   | `kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT", "TYPE_PARAMETER_AS_REIFIED"]` | Inference         | Emitted |
+| `K09017` | `KExpansiveInheritance`                       | Error   | `kotlinc["EXPANSIVE_INHERITANCE"]`                                                                            | Semantic analysis | Emitted |
+| `K09018` | `KRedundantProjection`                        | Warning | `kotlinc["REDUNDANT_PROJECTION"]`                                                                             | Semantic analysis | Emitted |
 
 ### K09001 ReifiedWithoutInline
 
@@ -142,7 +144,7 @@ carry `Counterpart::Kotlinc` in
   (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR
   `REIFIED_TYPE_PARAMETER_NO_INLINE`.
 - Gold fixture:
-  `tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInlineIsFlagged.kt`.
+  `tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInline_non-inline-function.kt`.
 
 ### K09002 WrongNumberOfTypeArguments
 
@@ -172,6 +174,7 @@ carry `Counterpart::Kotlinc` in
 - Emission: semantic analysis
   (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
   `TYPE_ARGUMENTS_NOT_ALLOWED`.
+- Gold fixture: `TypeArgumentsNotAllowed_type-parameter-head.kt`.
 
 ### K09004 VarianceOnTypeParameterNotAllowed
 
@@ -200,11 +203,14 @@ carry `Counterpart::Kotlinc` in
 ### K09006 UpperBoundViolated
 
 - Trigger: `KotlinTypeArgBoundsCheck` on `KT_USER_TYPE` resolves the
-  head's `ClassItem`; when argument and parameter counts match, it
-  resolves each argument and bound to a `TypeId` and reports when
-  `SubtypeChecker::is_subtype(arg, bound)` returns `false`. Intersection
-  bounds are flattened and each conjunct is checked; unbounded
-  parameters and unresolved arguments or bounds are skipped. (REQ-6006)
+  head's declaration type parameters; when argument and parameter counts
+  match, it resolves each argument to a `TypeId`, reads each bound's
+  class from the head's declaration (`type_param_bounds`, which resolves
+  it in that declaration's header scope, without its own nested
+  classifiers) and reports when `SubtypeChecker::is_subtype(arg, bound)`
+  returns `false`. Intersection bounds are flattened and each conjunct
+  is checked; unbounded parameters and unresolved arguments or bounds
+  are skipped. (REQ-6006)
 - Message:
   `"Type argument '{0}' is not within the bound of type parameter '{1}': it must be a subtype of '{2}'. Use a conforming type."`
 - Emission: semantic analysis
@@ -214,11 +220,12 @@ carry `Counterpart::Kotlinc` in
 ### K09007 ProjectionConflict
 
 - Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves
-  the head through `class_item_of` and finds a use-site `in` projection
-  on a declared-`out` parameter or `out` on a declared-`in` parameter;
-  invariant parameters permit any projection. It inspects direct
-  class-type arguments and skips typealias expansions, non-class
-  arguments, qualifiers, and immediate supertype arguments. (REQ-6007)
+  the head through the shared class declaration reader and finds a
+  use-site `in` projection on a declared-`out` parameter or `out` on a
+  declared-`in` parameter; invariant parameters permit any projection.
+  It inspects direct class-type arguments and skips typealias
+  expansions, non-class arguments, qualifiers, and immediate supertype
+  arguments. (REQ-6007)
 - Message:
   `"Use-site projection '{0}' conflicts with the declaration-site variance '{1}' of type parameter '{2}'. Remove the projection."`
 - Emission: semantic analysis
@@ -312,15 +319,45 @@ carry `Counterpart::Kotlinc` in
 
 ### K09015 CompanionExtensionReceiverIsTypeParameter
 
-- Trigger: `KotlinCompanionExtensionReceiverCheck` on `KT_FUN_DECL` or
-  `KT_PROPERTY_DECL` finds a `KT_RECEIVER_TYPE` equal to an outer
-  class's type-parameter name when the nearest class-like container is a
-  `companion object`. (REQ-6015)
+- Trigger: `KotlinCompanionExtensionReceiverCheck` inspects direct
+  member `KT_FUN_DECL` and `KT_PROPERTY_DECL` declarations of a
+  `companion object` body (treating `KT_OBJECT_LITERAL` as a class-like
+  container alongside `KT_CLASS_DECL` and `KT_OBJECT_DECL`, so members
+  of anonymous object expressions and local functions are excluded). For
+  a bare `KT_RECEIVER_TYPE` name, it checks that the companion object
+  body declares no shadowing classifier or type alias of that name and
+  resolves the nearest enclosing type-parameter owner in lexical scope;
+  it reports `K09015` only when that owner is the companion object's
+  owning class, accepting companion members that bind the receiver to
+  their own type parameter. (REQ-6015, REQ-9716)
 - Message:
   `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
 - Emission: semantic analysis
-  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
-  `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
+  (`crates/vlie-analysis/src/semantic/kotlin/companion_extensions.rs`);
+  FIR `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
+- Quick fix: none; there is no evident automated repair because fixing
+  the receiver depends on whether the author intended a concrete type, a
+  member-scoped type parameter, or a member on the enclosing class
+  rather than its companion object.
+
+### Conditions
+
+Conditions and exclusions for `K09015` (`REQ-3435`, `REQ-9433`):
+
+| Code     | Condition                                      | Kind        | What the fixture shows / exclusion reason                                                                                                                                    |
+| -------- | ---------------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K09015` | `unrelated-own-type-param`                     | `fires`     | Companion extension declares its own `<U>` while using the outer class's `T` as receiver (`CompanionExtensionWithOwnUnrelatedTypeParamIsFlagged.kt`)                         |
+| `K09015` | `annotated-receiver`                           | `fires`     | Companion extension with a type-use-annotated outer type parameter receiver (`CompanionExtensionAnnotatedReceiverIsFlagged.kt`)                                              |
+| `K09015` | `factory-object-expression-override`           | `near-miss` | Anonymous object expression inside a generic companion factory overrides an extension on the factory's `<T>` (`CompanionFactoryObjectExpressionExtensionReceiverIsClean.kt`) |
+| `K09015` | `own-type-parameter`                           | `near-miss` | Companion extension function and property declare their own shadowing `<T>` (`CompanionExtensionReceiverIsOwnTypeParamIsClean.kt`)                                           |
+| `K09015` | `local-extension-in-companion-method`          | `near-miss` | Local extension function inside a generic companion method uses the method's `<T>` (`CompanionLocalExtensionReceiverIsClean.kt`)                                             |
+| `K09015` | `companion-class-shadows-outer-type-param`     | `near-miss` | Nested class `T` declared in the companion object shadows the outer type parameter (`CompanionExtensionReceiverShadowedByCompanionClassIsClean.kt`)                          |
+| `K09015` | `companion-object-shadows-outer-type-param`    | `near-miss` | Nested object `T` declared in the companion object shadows the outer type parameter (`CompanionExtensionReceiverShadowedByCompanionObjectIsClean.kt`)                        |
+| `K09015` | `companion-typealias-shadows-outer-type-param` | `near-miss` | Nested type alias `T` declared in the companion object shadows the outer type parameter (`CompanionExtensionReceiverShadowedByCompanionTypeAliasIsClean.kt`)                 |
+| `K09015` | -                                              | `unknown`   | Rule checks bare receiver names against lexical type-parameter declarations and direct companion classifiers in the same file; unrelated unresolved names stay silent        |
+| `K09015` | -                                              | `gate`      | Companion objects never bring the enclosing class's type parameters into scope in any supported Kotlin language version                                                      |
+| `K09015` | -                                              | `binary`    | Rule inspects source-level companion declarations in the analyzed file; compiled class files cannot declare an outer-type-parameter companion extension                      |
+| `K09015` | `continues-after-companion-receiver`           | `recovery`  | Reports `K09015` once on the invalid receiver and continues analyzing subsequent companion members (`CompanionExtensionAnnotatedReceiverIsFlagged.kt`)                       |
 
 ### K09016 TypeParameterNotAValue
 
@@ -368,9 +405,9 @@ carry `Counterpart::Kotlinc` in
 ### K09018 RedundantProjection
 
 - Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves
-  the head through `class_item_of` and finds a use-site projection whose
-  variance matches the declaration-site variance of a non-invariant type
-  parameter. (REQ-6041)
+  the head through the shared class declaration reader and finds a
+  use-site projection whose variance matches the declaration-site
+  variance of a non-invariant type parameter. (REQ-6041)
 - Level: `Warning`, `DiagnosticTag::Unnecessary`.
 - Message:
   `"Projection '{0}' is redundant: type parameter '{1}' is already declared '{0}'. Remove the projection."`
@@ -381,6 +418,195 @@ carry `Counterpart::Kotlinc` in
   `REDUNDANT_PROJECTION` ignoring ASCII case (`SPC-0240`). Gold fixtures
   cover declaration, expression, file, property, accessor, and parameter
   scopes, plus code-only comment matching.
+
+### Conditions
+
+The conditions below identify the diagnostic rule and its fixture
+coverage (`REQ-9433`).
+
+| Code     | Condition                                                          | Kind       | What the fixture shows                                                                            |
+| -------- | ------------------------------------------------------------------ | ---------- | ------------------------------------------------------------------------------------------------- |
+| `K09001` | -                                                                  | binary     | A reified modifier is checked on the source declaration.                                          |
+| `K09001` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09001` | -                                                                  | unknown    | The syntax check reads the written modifiers rather than types or names.                          |
+| `K09001` | `inline-reified`                                                   | near-miss  | An inline function declares a reified type parameter.                                             |
+| `K09001` | `non-inline-function`                                              | fires      | A non-inline function declares a reified type parameter.                                          |
+| `K09001` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09002` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09002` | `binary-nongeneric-type`                                           | binary     | The Kotlin Int classifier takes zero type arguments.                                              |
+| `K09002` | `non-generic-recovery`                                             | recovery   | A later independent initializer is checked after a non-generic classifier arity error.            |
+| `K09002` | `binary-map-arity`                                                 | binary     | The stdlib Map declaration supplies its two type parameters.                                      |
+| `K09002` | `correct-arity`                                                    | near-miss  | Correct Arity.                                                                                    |
+| `K09002` | `outer-class-type-arguments`                                       | fires      | Outer Class Type Arguments.                                                                       |
+| `K09002` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09002` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
+| `K09002` | `wrong-arity-on-map`                                               | binary     | Wrong Arity On Map.                                                                               |
+| `K09002` | `wrong-arity-on-user-type`                                         | fires      | Wrong Arity On User Type.                                                                         |
+| `K09002` | `outer-arity`                                                      | fires      | The qualified outer class has the wrong number of type arguments.                                 |
+| `K09003` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09003` | `binary-nongeneric-type`                                           | binary     | A binary non-generic classifier reports K09002; a type-parameter head reports K09003.             |
+| `K09003` | `generic-head`                                                     | near-miss  | A generic classifier accepts its type arguments.                                                  |
+| `K09003` | `outer-class-type-arguments`                                       | fires      | Outer Class Type Arguments.                                                                       |
+| `K09003` | `recovery`                                                         | recovery   | A type-parameter violation reports after an independent classifier arity error.                   |
+| `K09003` | `type-parameter-head`                                              | fires      | A type parameter cannot take type arguments.                                                      |
+| `K09003` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
+| `K09003` | `nested-class-has-no-outer`                                        | fires      | A nested class does not permit type arguments on its outer qualifier.                             |
+| `K09004` | -                                                                  | binary     | Variance modifier placement is source syntax.                                                     |
+| `K09004` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09004` | -                                                                  | unknown    | The syntax check reads variance modifiers and the declaration kind.                               |
+| `K09004` | `invariant-function-type-parameter`                                | near-miss  | Invariant Function Type Parameter.                                                                |
+| `K09004` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09004` | `variance-on-class-and-interface`                                  | near-miss  | Variance On Class And Interface.                                                                  |
+| `K09004` | `variance-on-extension-property-type-parameter`                    | fires      | Variance On Extension Property Type Parameter.                                                    |
+| `K09004` | `variance-on-function-type-parameter`                              | fires      | Variance On Function Type Parameter.                                                              |
+| `K09004` | `variance-on-local-class`                                          | near-miss  | Variance On Local Class.                                                                          |
+| `K09005` | -                                                                  | binary     | Local type-parameter declarations occur in source bodies.                                         |
+| `K09005` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09005` | -                                                                  | unknown    | The syntax check reads whether the local declaration writes a type-parameter list.                |
+| `K09005` | `local-val-type-parameter`                                         | fires      | A local val declaration writes a type parameter.                                                  |
+| `K09005` | `local-var-with-multiple-type-parameters`                          | fires      | Local Var With Multiple Type Parameters.                                                          |
+| `K09005` | `plain-local-variable`                                             | near-miss  | Plain Local Variable.                                                                             |
+| `K09005` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09006` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09006` | `binary-bound`                                                     | binary     | The declared upper bound comes from a JDK class.                                                  |
+| `K09006` | `class-bound`                                                      | fires      | A type argument fails the class’s declared numeric upper bound.                                   |
+| `K09006` | `in-where-clause`                                                  | fires      | Upper Bound Violated In Where Clause.                                                             |
+| `K09006` | `members-through-multi-bound-type-param-are`                       | near-miss  | Members Through Multi Bound Type Param Are.                                                       |
+| `K09006` | `on-second-arg`                                                    | fires      | Upper Bound Violated On Second Arg.                                                               |
+| `K09006` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09006` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
+| `K09006` | `upper-bound-satisfied`                                            | near-miss  | Upper Bound Satisfied.                                                                            |
+| `K09007` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09007` | `binary-variance`                                                  | binary     | The declaration-site variance comes from a Kotlin library class.                                  |
+| `K09007` | `declared-variance-argument-against-variance`                      | near-miss  | Declared Variance Argument Against Variance.                                                      |
+| `K09007` | `declared-variance-argument`                                       | near-miss  | Declared Variance Argument.                                                                       |
+| `K09007` | `declared-variance-of-mapped-collection-argument-against-variance` | near-miss  | Declared Variance Of Mapped Collection Argument Against Variance.                                 |
+| `K09007` | `declared-variance-of-mapped-collection-argument`                  | near-miss  | Declared Variance Of Mapped Collection Argument.                                                  |
+| `K09007` | `in-param-out-use`                                                 | fires      | Projection Conflict In Param Out Use.                                                             |
+| `K09007` | `out-param-in-use`                                                 | fires      | Projection Conflict Out Param In Use.                                                             |
+| `K09007` | `projection-on-invariant-param`                                    | near-miss  | Projection On Invariant Param.                                                                    |
+| `K09007` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09007` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
+| `K09008` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09008` | `binary-bounds`                                                    | binary     | Both upper bounds resolve to JDK class declarations.                                              |
+| `K09008` | `class-bound-with-interface-bound`                                 | near-miss  | Class Bound With Interface Bound.                                                                 |
+| `K09008` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09008` | `two-class-bounds-among-multiple-type-params`                      | fires      | Two Class Bounds Among Multiple Type Params.                                                      |
+| `K09008` | `two-class-bounds-on-class-type-param`                             | fires      | Two Class Bounds On Class Type Param.                                                             |
+| `K09008` | `two-class-bounds-on-function-type-param`                          | fires      | Two Class Bounds On Function Type Param.                                                          |
+| `K09008` | `unknown-bound`                                                    | unknown    | An unresolved class bound cannot establish a second class bound.                                  |
+| `K09009` | -                                                                  | binary     | Only the declaration’s own written sibling bounds participate.                                    |
+| `K09009` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09009` | -                                                                  | unknown    | The cycle follows written sibling type-parameter names alone.                                     |
+| `K09009` | `ambient-wrapper-around-bare-self-reference`                       | near-miss  | Ambient Wrapper Around Bare Self Reference.                                                       |
+| `K09009` | `crtp-self-reference`                                              | near-miss  | Crtp Self Reference.                                                                              |
+| `K09009` | `direct-cyclic-type-parameter-bound`                               | fires      | Direct Cyclic Type Parameter Bound.                                                               |
+| `K09009` | `indirect-cyclic-type-parameter-bound`                             | fires      | Indirect Cyclic Type Parameter Bound.                                                             |
+| `K09009` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09009` | `self-cyclic-type-parameter-bound`                                 | fires      | Self Cyclic Type Parameter Bound.                                                                 |
+| `K09009` | `unbounded-type-param`                                             | near-miss  | Unbounded Type Param.                                                                             |
+| `K09010` | -                                                                  | binary     | The constraint name is compared with the declaration’s own written parameter list.                |
+| `K09010` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09010` | -                                                                  | unknown    | Membership in the declaration’s own type-parameter list is a syntactic fact.                      |
+| `K09010` | `name-in-constraint-matching`                                      | near-miss  | Name In Constraint Matching.                                                                      |
+| `K09010` | `name-in-constraint-mixed-matched-and-unmatched`                   | fires      | Name In Constraint Mixed Matched And Unmatched.                                                   |
+| `K09010` | `name-in-constraint-not-a-type-parameter-on-class`                 | fires      | Name In Constraint Not A Type Parameter On Class.                                                 |
+| `K09010` | `name-in-constraint-not-a-type-parameter-on-function`              | fires      | Name In Constraint Not A Type Parameter On Function.                                              |
+| `K09010` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09011` | -                                                                  | binary     | Only the written bounds and sibling parameters of this declaration participate.                   |
+| `K09011` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09011` | -                                                                  | unknown    | The rule counts written bounds when a bound names a sibling parameter.                            |
+| `K09011` | `bounded-by-type-parameter-with-additional-bound`                  | fires      | Bounded By Type Parameter With Additional Bound.                                                  |
+| `K09011` | `bounded-by-type-parameter-with-additional-interface-bound`        | fires      | Bounded By Type Parameter With Additional Interface Bound.                                        |
+| `K09011` | `class-bounded-by-type-parameter-with-additional-bound`            | fires      | Class Bounded By Type Parameter With Additional Bound.                                            |
+| `K09011` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09011` | `type-parameter-bounded-by-another`                                | near-miss  | Type Parameter Bounded By Another.                                                                |
+| `K09012` | -                                                                  | binary     | The written bound syntax is the input.                                                            |
+| `K09012` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09012` | -                                                                  | unknown    | The rule reads the written extension-function type shape.                                         |
+| `K09012` | `among-multiple-bounds`                                            | fires      | Upper Bound Is Extension Function Type Among Multiple Bounds.                                     |
+| `K09012` | `on-class`                                                         | fires      | Upper Bound Is Extension Function Type On Class.                                                  |
+| `K09012` | `on-function`                                                      | fires      | Upper Bound Is Extension Function Type On Function.                                               |
+| `K09012` | `plain-function-type-bound`                                        | near-miss  | Plain Function Type Bound.                                                                        |
+| `K09012` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09013` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09013` | `binary-kclass`                                                    | binary     | The stdlib KClass declaration supplies the classifier.                                            |
+| `K09013` | `non-nullable-type-argument-to-k-class`                            | near-miss  | Non Nullable Type Argument To K Class.                                                            |
+| `K09013` | `nullable-type-argument-to-k-class-on-property`                    | binary     | Nullable Type Argument To K Class On Property.                                                    |
+| `K09013` | `nullable-type-argument-to-k-class-via-import`                     | binary     | Nullable Type Argument To K Class Via Import.                                                     |
+| `K09013` | `nullable-type-argument-to-k-class`                                | fires      | Nullable Type Argument To K Class.                                                                |
+| `K09013` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09013` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
+| `K09014` | -                                                                  | binary     | The catch clause and its type parameter are declared in source.                                   |
+| `K09014` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09014` | -                                                                  | unknown    | The rule reports only when the catch type binds to a known type parameter.                        |
+| `K09014` | `concrete-throwable-catch`                                         | near-miss  | Concrete Throwable Catch.                                                                         |
+| `K09014` | `nested-try`                                                       | fires      | Type Parameter In Catch Clause Nested Try.                                                        |
+| `K09014` | `on-class-method`                                                  | fires      | Type Parameter In Catch Clause On Class Method.                                                   |
+| `K09014` | `on-function`                                                      | fires      | Type Parameter In Catch Clause On Function.                                                       |
+| `K09014` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09014` | `nested-class-outer-parameter-name`                                | near-miss  | A non-inner nested class resolves the catch type to the class instead of an outer type parameter. |
+| `K09015` | -                                                                  | binary     | The companion extension’s written receiver is checked against source type parameters.             |
+| `K09015` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09015` | -                                                                  | unknown    | The rule reports only a receiver bound to a known enclosing type parameter.                       |
+| `K09015` | `companion-extension-property-receiver-is-outer-type-param`        | fires      | Companion Extension Property Receiver Is Outer Type Param.                                        |
+| `K09015` | `companion-extension-receiver-is-concrete-type`                    | near-miss  | Companion Extension Receiver Is Concrete Type.                                                    |
+| `K09015` | `companion-extension-receiver-is-outer-type-param`                 | fires      | Companion Extension Receiver Is Outer Type Param.                                                 |
+| `K09015` | `named-companion-extension-receiver-is-outer-type-param`           | fires      | Named Companion Extension Receiver Is Outer Type Param.                                           |
+| `K09015` | `non-companion-object-extension-receiver`                          | near-miss  | Non Companion Object Extension Receiver.                                                          |
+| `K09015` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09015` | `top-level-extension-property-type-param`                          | near-miss  | Top Level Extension Property Type Param.                                                          |
+| `K09016` | -                                                                  | binary     | The type-parameter-as-value rule concerns a parameter in the source lexical scope.                |
+| `K09016` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09016` | `class-type-parameter-used-in-method-body`                         | fires      | Class Type Parameter Used In Method Body.                                                         |
+| `K09016` | `ordinary-identifier-use`                                          | near-miss  | Ordinary Identifier Use.                                                                          |
+| `K09016` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09016` | `reified-class-literal`                                            | fires      | Reified Class Literal.                                                                            |
+| `K09016` | `type-parameter-shadowed-by-local`                                 | near-miss  | Type Parameter Shadowed By Local.                                                                 |
+| `K09016` | `type-parameter-shadowed-by-parameter`                             | near-miss  | Type Parameter Shadowed By Parameter.                                                             |
+| `K09016` | `type-parameter-used-as-argument`                                  | fires      | Type Parameter Used As Argument.                                                                  |
+| `K09016` | `type-parameter-used-as-receiver`                                  | fires      | Type Parameter Used As Receiver.                                                                  |
+| `K09016` | `type-parameter-used-as-standalone-expression`                     | fires      | Type Parameter Used As Standalone Expression.                                                     |
+| `K09016` | `unknown-name`                                                     | unknown    | An unresolved expression name does not bind to a type parameter.                                  |
+| `K09016` | `erased-type-parameter`                                            | fires      | A non-reified type parameter cannot supply a class literal.                                       |
+| `K09017` | -                                                                  | binary     | The rule reads written source supertype trees.                                                    |
+| `K09017` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09017` | -                                                                  | unknown    | The expansive edge test reads written supertype trees without resolving types.                    |
+| `K09017` | `doubled-self-reference-via-interface`                             | fires      | Doubled Self Reference Via Interface.                                                             |
+| `K09017` | `doubled-self-reference-via-superclass`                            | fires      | Doubled Self Reference Via Superclass.                                                            |
+| `K09017` | `identity-supertype-substitution`                                  | near-miss  | Identity Supertype Substitution.                                                                  |
+| `K09017` | `recovery`                                                         | recovery   | A later independent initializer is checked after the reported error.                              |
+| `K09017` | `triple-nested-self-reference`                                     | fires      | Triple Nested Self Reference.                                                                     |
+| `K09017` | `wrapped-but-non-cyclic-supertype`                                 | near-miss  | Wrapped But Non Cyclic Supertype.                                                                 |
+| `K09018` | -                                                                  | gate       | The rule has no language-level gate in the supported Kotlin versions.                             |
+| `K09018` | `binary-variance`                                                  | binary     | The declaration-site variance comes from a Kotlin library class.                                  |
+| `K09018` | `in-param-in-use`                                                  | fires      | Redundant Projection In Param In Use.                                                             |
+| `K09018` | `invariant-parameter`                                              | near-miss  | An invariant parameter permits a use-site projection.                                             |
+| `K09018` | `invariant-projection`                                             | near-miss  | Projection is useful on an invariant type parameter.                                              |
+| `K09018` | `kotlinc-name-for-file`                                            | suppressed | Redundant Projection Kotlinc Name For File.                                                       |
+| `K09018` | `kotlinc-name-on-accessors`                                        | suppressed | Redundant Projection Kotlinc Name On Accessors.                                                   |
+| `K09018` | `kotlinc-name-on-declaration`                                      | suppressed | Redundant Projection Kotlinc Name On Declaration.                                                 |
+| `K09018` | `kotlinc-name-on-expression`                                       | suppressed | Redundant Projection Kotlinc Name On Expression.                                                  |
+| `K09018` | `kotlinc-name-on-parameters`                                       | suppressed | Redundant Projection Kotlinc Name On Parameters.                                                  |
+| `K09018` | `nowarn`                                                           | configured | The compiler warning is disabled by the nowarn option.                                            |
+| `K09018` | `out-param-out-use`                                                | fires      | Redundant Projection Out Param Out Use.                                                           |
+| `K09018` | `suppressed-by-comment`                                            | suppressed | Redundant Projection Suppressed By Comment.                                                       |
+| `K09018` | `suppressed-for-file`                                              | suppressed | Redundant Projection Suppressed For File.                                                         |
+| `K09018` | `suppressed-on-declaration`                                        | suppressed | Redundant Projection Suppressed On Declaration.                                                   |
+| `K09018` | `suppressing-another-code`                                         | suppressed | Redundant Projection Suppressing Another Code.                                                    |
+| `K09018` | `unknown-head`                                                     | unknown    | An unresolved classifier head cannot establish a type-argument violation.                         |
+| `K09018` | `compiler-name-in-comment`                                         | fires      | A compiler diagnostic name in a comment does not suppress the projection warning.                 |
+| `K09018` | `getter-outside-setter-scope`                                      | fires      | A setter-only suppression leaves the getter warning.                                              |
+| `K09018` | `off-in-generated-source`                                          | configured | Generated-source configuration disables this warning.                                             |
+| `K09018` | `property-outside-accessor-and-field-scopes`                       | fires      | A property warning is outside accessor and field suppression scopes.                              |
+| `K09018` | `property-outside-setter-parameter-scope`                          | fires      | The property warning survives suppression of a setter parameter.                                  |
+| `K09018` | `setter-body-outside-setter-parameter-scope`                       | fires      | The setter body lies outside its parameter suppression scope.                                     |
+| `K09018` | `setter-outside-getter-scope`                                      | fires      | A getter-only suppression leaves the setter warning.                                              |
+| `K09018` | `sibling-constructor-parameter`                                    | fires      | Suppression on one constructor parameter leaves its sibling warning.                              |
+| `K09018` | `suppression-names-another-code`                                   | fires      | A suppression naming a different diagnostic leaves the warning.                                   |
+| `K09018` | `unannotated-expression`                                           | fires      | The warning on an unannotated expression survives a neighboring suppression.                      |
+| `K09018` | `unsuppressed-sibling`                                             | fires      | A sibling outside the suppression scope still reports.                                            |
+| `K09018` | `vlie-code-remains-case-sensitive`                                 | fires      | A differently cased Vlie code does not suppress the warning.                                      |
 
 ## Failure paths
 

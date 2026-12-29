@@ -1,6 +1,6 @@
 //! tests: J08001 explicit-lambda-picks-the-more-specific-function
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fabe270a35f805d5
+//! verdict: javac 27.0.1.1 accept h=fabe270a35f805d5
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 

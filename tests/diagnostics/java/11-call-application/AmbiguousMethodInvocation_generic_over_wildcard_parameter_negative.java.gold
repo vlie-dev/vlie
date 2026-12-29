@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 generic-over-wildcard-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e353e7048c143e32
+//! verdict: javac 27.0.1.1 accept h=e353e7048c143e32
 // ===== file: t/Truth.java =====
 package t;
 public final class Truth {

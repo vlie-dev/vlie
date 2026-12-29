@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08034 reference-fits-a-candidate
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6ec90012b1f07c0e
+//! verdict: javac 27.0.1.1 accept h=6ec90012b1f07c0e
 // JLS 15.13: a constructor reference (`ClassType::new`) always resolves its
 // qualifier in the type namespace, even when an enum constant, local variable,
 // or field of the same name is in scope.

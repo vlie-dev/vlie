@@ -1,6 +1,6 @@
 //! tests: J33056 enum-constant-found
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2f2949e04356b9cd
+//! verdict: javac 27.0.1.1 accept h=2f2949e04356b9cd
 // A class file whose annotation names `Level.HIGH`, read against the `Level`
 // that declares it.
 // ===== file: classfiles/p/Mark.class =====

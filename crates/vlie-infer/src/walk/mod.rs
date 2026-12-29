@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod assign_operator;
+mod assign_plugin;
 mod bare_call;
 mod bare_type;
+mod branch_join;
 mod branches;
 mod call;
 mod callable_ref;
@@ -44,6 +46,7 @@ mod named_arguments;
 mod narrow_places;
 mod nullable_inference;
 mod operator_call;
+mod operator_report;
 mod operator_selection;
 mod overload;
 mod processor_facts;
@@ -55,6 +58,7 @@ mod serial_access;
 mod setter_access;
 mod solve;
 mod switch_labels;
+mod unstable_smartcast;
 mod when_facts;
 
 #[cfg(test)]

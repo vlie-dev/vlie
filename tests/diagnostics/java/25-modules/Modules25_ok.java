@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=41fc422c2a6a6187
+//! verdict: javac 27.0.1.1 accept h=41fc422c2a6a6187
 // ===== file: com.app/p/S1.java =====
 package p; public interface S1 {}
 // ===== file: com.app/p/S2.java =====

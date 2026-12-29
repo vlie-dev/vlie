@@ -1,7 +1,7 @@
 //! tests: J30002 deprecated-class-imported-by-name
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=8ff5ebb8b9b077cf
+//! verdict: javac 27.0.1.1 accept h=8ff5ebb8b9b077cf
 // ===== file: p/Dep.java =====
 package p;
 

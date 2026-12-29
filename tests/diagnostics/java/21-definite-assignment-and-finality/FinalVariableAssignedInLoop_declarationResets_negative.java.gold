@@ -1,7 +1,7 @@
 ## Source
 //! tests: J21003 declaration-resets-each-iteration
 //! expect: none
-//! verdict: javac 25.0.5 accept h=01fa2e6cef755fab
+//! verdict: javac 27.0.1.1 accept h=01fa2e6cef755fab
 class T {
     boolean c() { return true; }
     void use(int i) {}

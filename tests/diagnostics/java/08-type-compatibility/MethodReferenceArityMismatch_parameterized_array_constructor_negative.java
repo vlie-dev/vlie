@@ -1,6 +1,6 @@
 //! tests: J08034 reference-fits-a-candidate
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9d9f8d22b89fe584
+//! verdict: javac 27.0.1.1 accept h=9d9f8d22b89fe584
 // An array constructor reference to the array of a parameterized class,
 // `Class<?>[]::new`, takes one `int` (JLS 15.13.1), never a constructor of
 // the class itself, and creates the array type it names.

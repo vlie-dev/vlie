@@ -1,6 +1,6 @@
 //! tests: J11003 raw-type-generic-constructor-erased
 //! expect: none
-//! verdict: javac 25.0.5 accept h=892952d69ef2fce8
+//! verdict: javac 27.0.1.1 accept h=892952d69ef2fce8
 // Near miss: a raw creation calls the erasure of a generic constructor (JLS
 // 4.8), so a `String` meets `<U extends T> Box(U u)` as `CharSequence`, and a
 // parameterized creation infers `U` from its argument.

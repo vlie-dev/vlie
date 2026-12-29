@@ -1,6 +1,6 @@
 //! tests: J13020 inaccessible-member-type-in-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=631ae8be8cc5d823
+//! verdict: javac 27.0.1.1 accept h=631ae8be8cc5d823
 // A class of another package does not inherit the package-private member
 // type `Base.Entry`, which hides `Table.Entry`, so `Entry` in the body is the
 // import and the override of `evict` is a real override.

@@ -1,6 +1,6 @@
 //! tests: J04006 public-or-same-package-type-by-qualified-name
 //! expect: none
-//! verdict: javac 25.0.5 accept h=960ad25abb411787
+//! verdict: javac 27.0.1.1 accept h=960ad25abb411787
 // ===== file: shop/Cart.java =====
 package shop;
 

@@ -18,8 +18,8 @@ pub(crate) use class_file::{ClassCursor, loaded_strings, read_class};
 
 use crate::class_stub::{
     ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation, FqName, MemberKind,
-    MemberSignature, MemberStub, Modality, PreviewApi, ProcessorSupport, TypeRef, Visibility,
-    is_signature_polymorphic,
+    MemberSignature, MemberStub, Modality, PreviewApi, ProcessorSupport, TypeRef, UnreadableClass,
+    Visibility, is_signature_polymorphic,
 };
 
 #[derive(Debug, Error)]
@@ -110,6 +110,10 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
         .unwrap_or(visibility);
     stub.is_inner = member_flags
         .is_some_and(|f| !f.contains(cafebabe::attributes::InnerClassAccessFlags::STATIC));
+    stub.enclosing_class = member_info
+        .as_ref()
+        .map(|(_, outer)| outer.clone())
+        .or_else(|| enclosing_method_class(&class_file));
     let inner_outer_fqn = stub
         .is_inner
         .then(|| member_info.as_ref().map(|(_, outer)| outer.as_str()))
@@ -127,6 +131,7 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     stub.value_based = value_based(&class_file.attributes);
     stub.documented = documented(&class_file.attributes);
     stub.annotation_targets = annotation_targets(&class_file.attributes);
+    stub.class_annotations = class_annotations(&class_file.attributes);
     stub.preview = preview_api(&class_file.attributes);
     stub.profile = profile(&class_file.attributes);
     stub.superclass = class_file
@@ -212,8 +217,10 @@ pub fn parse_class_from_bytes(bytes: &[u8]) -> Result<ClassStub, ParseError> {
     stub.field_constants = field_constants(&class_file);
     stub.processor_support = processor_support(&class_file.attributes);
     stub.constant_name = constant_name(&class_file, read);
-    stub.unreadable =
-        bad_constant_value(&class_file).or_else(|| method_in_old_interface(&class_file));
+    stub.member_classes = member_classes(&class_file);
+    stub.unreadable = bad_constant_value(&class_file)
+        .or_else(|| method_in_old_interface(&class_file))
+        .map(UnreadableClass::Rejected);
     stub.read_notes = crate::class_stub::ReadNotes {
         major,
         minor,
@@ -391,13 +398,21 @@ fn extract_kotlin_metadata(class_file: &ClassFile, stub: &mut ClassStub) {
                     .intersects(MethodAccessFlags::SYNTHETIC | MethodAccessFlags::BRIDGE)
                     && m.name != "<clinit>"
             })
-            .map(|m| crate::kotlin_metadata::DiscardedJvmMethod {
-                name: SmolStr::new(m.name.as_ref()),
-                jvm_descriptor: SmolStr::new(m.descriptor.to_string()),
-                deprecated: m
+            .map(|m| {
+                let deprecated = m
                     .attributes
                     .iter()
-                    .any(|a| matches!(a.data, AttributeData::Deprecated)),
+                    .any(|a| matches!(a.data, AttributeData::Deprecated));
+                let mut annotations = Vec::new();
+                if deprecated {
+                    merge_binary_annotations(&m.attributes, &mut annotations);
+                }
+                crate::kotlin_metadata::DiscardedJvmMethod {
+                    name: SmolStr::new(m.name.as_ref()),
+                    jvm_descriptor: SmolStr::new(m.descriptor.to_string()),
+                    deprecated,
+                    annotations,
+                }
             })
             .collect();
         crate::kotlin_metadata::enrich_class_stub_with_kotlin_metadata_with_discarded(
@@ -427,16 +442,34 @@ fn read_kotlin_binary_annotations(class_file: &ClassFile, stub: &mut ClassStub) 
                 &mut constructor.annotations,
             ),
             Some(KotlinMemberInfo::Property(property)) => {
-                for signature in [&property.jvm.synthetic_method, &property.jvm.getter]
-                    .into_iter()
-                    .flatten()
-                {
-                    if let Some(method) = class_file.methods.iter().find(|method| {
+                if let Some(signature) = &property.jvm.synthetic_method
+                    && let Some(method) = class_file.methods.iter().find(|method| {
                         method.name.as_ref() == signature.name.as_str()
                             && method.descriptor.to_string() == signature.desc.as_str()
-                    }) {
-                        merge_binary_annotations(&method.attributes, &mut property.annotations);
-                    }
+                    })
+                {
+                    merge_binary_annotations(&method.attributes, &mut property.annotations);
+                }
+                if let Some(signature) = &property.jvm.getter
+                    && let Some(method) = class_file.methods.iter().find(|method| {
+                        method.name.as_ref() == signature.name.as_str()
+                            && method.descriptor.to_string() == signature.desc.as_str()
+                    })
+                {
+                    let target = property
+                        .getter
+                        .as_mut()
+                        .map_or(&mut property.annotations, |getter| &mut getter.annotations);
+                    merge_binary_annotations(&method.attributes, target);
+                }
+                if let Some(signature) = &property.jvm.setter
+                    && let Some(setter) = property.setter.as_mut()
+                    && let Some(method) = class_file.methods.iter().find(|method| {
+                        method.name.as_ref() == signature.name.as_str()
+                            && method.descriptor.to_string() == signature.desc.as_str()
+                    })
+                {
+                    merge_binary_annotations(&method.attributes, &mut setter.annotations);
                 }
                 if let Some(signature) = &property.jvm.field
                     && let Some(field) = class_file.fields.iter().find(|field| {
@@ -963,6 +996,28 @@ fn identity_params(
     out
 }
 
+/// The member classes the class's `InnerClasses` entries (JVM Spec 4.7.6)
+/// name it the outer class of, by simple name, as javac's `ClassReader`
+/// enters them.
+fn member_classes(class_file: &cafebabe::ClassFile<'_>) -> Vec<SmolStr> {
+    use cafebabe::attributes::{AttributeData, InnerClassAccessFlags};
+    let this = class_file.this_class.to_string();
+    class_file
+        .attributes
+        .iter()
+        .filter_map(|attr| match &attr.data {
+            AttributeData::InnerClasses(entries) => Some(entries),
+            _ => None,
+        })
+        .flatten()
+        .filter(|e| {
+            !e.access_flags.contains(InnerClassAccessFlags::SYNTHETIC)
+                && e.outer_class_info.as_ref().is_some_and(|o| *o == this)
+        })
+        .filter_map(|e| e.inner_name.as_ref().map(|n| SmolStr::new(n.as_ref())))
+        .collect()
+}
+
 /// A member type's declared flags and outer class FQN, from the `InnerClasses`
 /// entry that names the class itself with its outer class (JVM Spec §4.7.6);
 /// `None` for a top-level, local or anonymous class.
@@ -981,6 +1036,22 @@ fn member_type_info(
                 .then(|| (e.access_flags, SmolStr::from(outer.replace('/', "."))))
         })
     })
+}
+
+/// The enclosing class binary FQN (dotted) from the `EnclosingMethod`
+/// attribute (JVM Spec §4.7.7) for local or anonymous classes; `None`
+/// otherwise.
+fn enclosing_method_class(class_file: &cafebabe::ClassFile<'_>) -> Option<SmolStr> {
+    use cafebabe::attributes::AttributeData;
+    class_file
+        .attributes
+        .iter()
+        .find_map(|attr| match &attr.data {
+            AttributeData::EnclosingMethod { class_name, .. } => {
+                Some(SmolStr::from(class_name.replace('/', ".")))
+            }
+            _ => None,
+        })
 }
 
 /// Whether the class's own `InnerClasses` entry (JVM Spec 4.7.6) has no
@@ -1067,6 +1138,7 @@ fn parse_field(field: &FieldInfo) -> Option<MemberStub> {
         nullability_annotation,
         param_nullability_annotations: Vec::new(),
         jvm_descriptor: SmolStr::new(field.descriptor.to_string()),
+        kotlin_only: false,
         kotlin_info: None,
         deprecation: deprecation(&field.attributes),
         preview: preview_api(&field.attributes),
@@ -1158,9 +1230,11 @@ fn annotation_notes(class_file: &cafebabe::ClassFile<'_>) -> crate::class_stub::
     fn annotation(a: &cafebabe::attributes::Annotation<'_>, notes: &mut ReadNotes) {
         // `ct.sym` writes the JDK's internal markers, such as
         // `jdk/internal/javac/PreviewFeature+Annotation`, which javac reads
-        // into flags and never completes as annotations.
+        // into flags and never completes as annotations. A class of the JDK
+        // image names the marker itself, which javac always finds in
+        // `java.base`.
         let descriptor = a.type_descriptor.to_string();
-        if descriptor.ends_with("+Annotation;") {
+        if descriptor.ends_with("+Annotation;") || descriptor.starts_with("Ljdk/internal/") {
             return;
         }
         let owner = binary(&descriptor);
@@ -1400,6 +1474,26 @@ fn annotation_targets(
             single => constant(single).into_iter().collect(),
         })
     })
+}
+
+/// The dotted names of a class's annotations, those kept for run time and
+/// those only the class file keeps.
+fn class_annotations(attributes: &[cafebabe::attributes::AttributeInfo<'_>]) -> Vec<SmolStr> {
+    use cafebabe::attributes::AttributeData;
+    attributes
+        .iter()
+        .filter_map(|attr| match &attr.data {
+            AttributeData::RuntimeVisibleAnnotations(annotations)
+            | AttributeData::RuntimeInvisibleAnnotations(annotations) => Some(annotations),
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|annotation| {
+            let descriptor = annotation.type_descriptor.to_string();
+            let name = descriptor.strip_prefix('L')?.strip_suffix(';')?;
+            Some(SmolStr::new(name.replace(['/', '$'], ".")))
+        })
+        .collect()
 }
 
 /// Whether a class carries `@java.lang.annotation.Documented`, a
@@ -1655,6 +1749,7 @@ fn parse_method(
         nullability_annotation,
         param_nullability_annotations: Vec::new(),
         jvm_descriptor: SmolStr::new(desc_str),
+        kotlin_only: false,
         kotlin_info: None,
         deprecation: deprecation(&method.attributes),
         preview: preview_api(&method.attributes),
@@ -2355,12 +2450,20 @@ mod tests {
         let interface = 0x0601;
         let default = parse_class_from_bytes(&class_bytes(51, interface, 0x0001, None, &[]));
         assert_eq!(
-            default.unwrap().unreadable.as_deref(),
+            default
+                .unwrap()
+                .unreadable
+                .as_ref()
+                .map(|reason| reason.reason().as_str()),
             Some("default method found in version 51.0 classfile")
         );
         let static_method = parse_class_from_bytes(&class_bytes(51, interface, 0x0009, None, &[]));
         assert_eq!(
-            static_method.unwrap().unreadable.as_deref(),
+            static_method
+                .unwrap()
+                .unreadable
+                .as_ref()
+                .map(|reason| reason.reason().as_str()),
             Some("static method found in version 51.0 classfile")
         );
         let abstract_method =

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11006 functional-interface-subtype-is-more-specific
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c32dd90addb38da9
+//! verdict: javac 27.0.1.1 accept h=c32dd90addb38da9
 // AssertJ's `satisfies` takes a `Consumer` or a `ThrowingConsumer`, and
 // `ThrowingConsumer` extends `Consumer`. The implicitly typed lambda leaves
 // both applicable and is compared by subtyping, so the `ThrowingConsumer`

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J23001 precise-rethrow-past-nested-catch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2a3124fe6150209c
+//! verdict: javac 27.0.1.1 accept h=2a3124fe6150209c
 // A rethrown catch parameter throws only what its try block can throw
 // (JLS 11.2.2), and a nested try in that block throws none of what its own
 // catches catch: the `IOException` of `transferTo`, and of a try-with-

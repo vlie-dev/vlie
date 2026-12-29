@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun increment(p: Int) {
+    val x = 1
+    x++ //~ K21002 increment
+    --p //~ K21002 increment
+}
+
+## Diagnostics
+  (count: 2)
+K21002    KValReassignment                     'x' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  5:5..5:8      "x++"
+K21002    KValReassignment                     'p' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  6:5..6:8      "--p"

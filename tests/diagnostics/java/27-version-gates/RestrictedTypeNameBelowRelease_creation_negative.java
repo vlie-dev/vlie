@@ -1,6 +1,6 @@
 //! tests: J27015 created-or-literal-type-below-release-10
 //! release: 9
-//! verdict: javac 25.0.5 accept h=93aae30a9d364e04 compiler.warn.restricted.type.not.allowed@7:7
+//! verdict: javac 27.0.1.1 accept h=93aae30a9d364e04 compiler.warn.restricted.type.not.allowed@7:7
 import java.util.function.IntFunction;
 import java.util.function.Supplier;
 

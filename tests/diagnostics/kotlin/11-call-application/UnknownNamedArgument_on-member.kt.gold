@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=4bdc5a1d5dd8eca5 NO_VALUE_FOR_PARAMETER@6:9 NAMED_PARAMETER_NOT_FOUND@6:11
+//! tests: K11004 on-member
+class C {
+    fun f(a: Int) {}
+    fun g() {
+        f(c = 1)
+           // ^ K11004
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K11004    KUnknownNamedArgument                No parameter named 'c' found on 'f'. Use the correct parameter name, or a positional argument.  6:15..6:16    "1"

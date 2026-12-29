@@ -5,7 +5,7 @@
 //! expect: none
 //! tests: J06005 kotlin-internal-overload
 //! tests: J13008 kotlin-internal-overload
-//! verdict: javac 25.0.5 accept h=71d539b03a18522f
+//! verdict: javac 27.0.1.1 accept h=71d539b03a18522f
 // ===== file: Base.kt =====
 abstract class Base {
     internal abstract fun read(): Int

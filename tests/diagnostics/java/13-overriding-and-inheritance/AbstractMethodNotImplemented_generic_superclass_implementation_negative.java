@@ -1,6 +1,6 @@
 //! tests: J13008 generic-superclass-implementation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=10dad9b687bd777a
+//! verdict: javac 27.0.1.1 accept h=10dad9b687bd777a
 import java.util.function.IntConsumer;
 
 interface Prim<T, C> {

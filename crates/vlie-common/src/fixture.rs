@@ -73,7 +73,8 @@ pub fn build_modules(files: &[FixtureFile]) -> Option<Vec<(&str, Vec<&str>)>> {
 }
 
 /// The name of the module that build module `id`'s `module-info.java`
-/// declares, the dotted name after its `module` keyword.
+/// declares, the dotted name after its `module` keyword. A comment, such as
+/// the fixture's own at the top of its first file, names none.
 pub fn declared_module<'a>(files: &'a [FixtureFile], id: &str) -> Option<&'a str> {
     let descriptor = files.iter().find(|f| {
         f.module_id.as_deref() == Some(id)
@@ -81,12 +82,29 @@ pub fn declared_module<'a>(files: &'a [FixtureFile], id: &str) -> Option<&'a str
                 .as_deref()
                 .is_some_and(|n| n.ends_with("module-info.java"))
     })?;
-    let mut words = descriptor
-        .content
-        .split(|c: char| c.is_whitespace() || c == '{')
+    let mut words = outside_comments(&descriptor.content)
+        .flat_map(|code| code.split(|c: char| c.is_whitespace() || c == '{'))
         .filter(|w| !w.is_empty());
     words.find(|w| *w == "module")?;
     words.next()
+}
+
+/// The text of a module descriptor between its comments, which holds no
+/// literal a comment could seem to open in.
+fn outside_comments(text: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(text);
+    std::iter::from_fn(move || {
+        let current = rest?;
+        let line = current.find("//");
+        let block = current.find("/*");
+        let Some(start) = line.into_iter().chain(block).min() else {
+            return rest.take();
+        };
+        let (code, comment) = current.split_at(start);
+        let close = if line == Some(start) { "\n" } else { "*/" };
+        rest = comment[2..].split_once(close).map(|(_, after)| after);
+        Some(code)
+    })
 }
 
 /// The directory whose files a fixture compiles onto the module path.
@@ -112,6 +130,19 @@ impl FixtureFile {
             return None;
         }
         Some((path, hex_bytes(&self.content)?))
+    }
+
+    /// A JAR the fixture puts on the class path as its bytes are: the file
+    /// name of a `classpath/<name>.jar` file, with the bytes its content
+    /// spells as hexadecimal pairs, or `None` for content that spells none.
+    /// It holds what no source compiles into, such as an entry whose data no
+    /// reader can decompress. `None` for any other file.
+    pub fn prebuilt_jar(&self) -> Option<(&str, Option<Vec<u8>>)> {
+        let name = self.name.as_deref()?.strip_prefix(CLASS_PATH_DIR)?;
+        if name.contains('/') || !name.ends_with(".jar") {
+            return None;
+        }
+        Some((name, hex_bytes(&self.content)))
     }
 
     /// The bytes a class path JAR holds for this file when it is no Java
@@ -142,6 +173,7 @@ impl FixtureFile {
                 && !n.ends_with(".class")
                 && self.module_path_jar().is_none()
                 && self.class_path_jar().is_none()
+                && self.prebuilt_jar().is_none()
         })
     }
 
@@ -502,6 +534,18 @@ mod tests {
     }
 
     #[test]
+    fn a_comment_names_no_module() {
+        let source = "// ===== file: module-info.java =====\n// MODULE: :app\n\
+                      // a module line\n/** The module of\n * many. */\n\
+                      open /* module b */ module a.b { }\n";
+        let files = split_multi_file_fixture(source, Language::Java);
+        assert_eq!(declared_module(&files, ":app"), Some("a.b"));
+        let source = "// ===== file: module-info.java =====\n// MODULE: :app\n/* module c";
+        let files = split_multi_file_fixture(source, Language::Java);
+        assert_eq!(declared_module(&files, ":app"), None);
+    }
+
+    #[test]
     fn split_single_file_no_markers() {
         let files = split_multi_file_fixture("class Foo {}", Language::Java);
         assert_eq!(files.len(), 1);
@@ -579,6 +623,24 @@ mod tests {
         );
     }
 
+    /// A `classpath/<name>.jar` file is a JAR of its own bytes, never a
+    /// project file or a JAR compiled from sources.
+    #[test]
+    fn a_prebuilt_jar_is_read_from_its_hexadecimal_bytes() {
+        let src = "// ===== file: classpath/lib.jar =====\n50 4b\n0506\n\
+                   // ===== file: classpath/bad.jar =====\nzz\n\
+                   // ===== file: classpath/lib/p/A.java =====\nclass A {}\n";
+        let files = split_multi_file_fixture(src, Language::Java);
+        assert_eq!(
+            files[0].prebuilt_jar(),
+            Some(("lib.jar", Some(vec![0x50, 0x4b, 0x05, 0x06])))
+        );
+        assert!(!files[0].is_project_file());
+        assert_eq!(files[0].class_path_jar(), None);
+        assert_eq!(files[1].prebuilt_jar(), Some(("bad.jar", None)));
+        assert_eq!(files[2].prebuilt_jar(), None);
+    }
+
     #[test]
     fn split_unknown_extension_uses_default() {
         let src = "// ===== file: data.txt =====\nhello\n";
@@ -588,6 +650,18 @@ mod tests {
 
     /// A fixture compiles one build module at a time only when every file
     /// names its module and its dependencies and an order exists.
+    #[test]
+    fn a_comment_declares_no_module() {
+        let files = split_multi_file_fixture(
+            "// The test root repeats the module name of the main one.\n\
+             // ===== file: a/module-info.java =====\n// MODULE: :main ->\n\
+             module a.b { exports p; } // the module every test reads\n",
+            Language::Java,
+        );
+        assert_eq!(declared_module(&files, ":main"), Some("a.b"));
+        assert_eq!(declared_module(&files, ":test"), None);
+    }
+
     #[test]
     fn build_modules_come_in_dependency_order_or_not_at_all() {
         let order = |source: &str| {

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J32005 local-type-declaration-in-case-group
 //! xlint: dangling-doc-comments
-//! verdict: javac 25.0.5 accept h=76affe57ab033b8d compiler.warn.dangling.doc.comment@10:13 compiler.warn.dangling.doc.comment@13:17 compiler.warn.dangling.doc.comment@25:22 compiler.warn.dangling.doc.comment@39:17
+//! verdict: javac 27.0.1.1 accept h=76affe57ab033b8d compiler.warn.dangling.doc.comment@10:13 compiler.warn.dangling.doc.comment@13:17 compiler.warn.dangling.doc.comment@25:22 compiler.warn.dangling.doc.comment@39:17
 // No statement or brace precedes the first statement of a `case L:` group,
 // so a local type there also saves the comments from before it, and a local
 // variable saves the ones after its name as in a block.

@@ -1,6 +1,6 @@
 //! tests: J06005 member-of-standalone-switch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=11a6d786e1c937e0
+//! verdict: javac 27.0.1.1 accept h=11a6d786e1c937e0
 // A standalone switch expression has its results' least upper bound as its
 // type (JLS 15.28.1), so a `var` it initializes has that type's members
 // (error-prone's `AssertThrowsMinimizer.needsHoisting`).

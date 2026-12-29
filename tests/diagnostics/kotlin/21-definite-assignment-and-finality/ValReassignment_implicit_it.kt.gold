@@ -1,0 +1,12 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun each(items: List<Int>) {
+    items.forEach {
+        it = 2 //~ K21002 implicit-it
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K21002    KValReassignment                     'it' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  5:9..5:11     "it"

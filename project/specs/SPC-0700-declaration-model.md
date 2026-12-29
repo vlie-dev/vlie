@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-3005,
@@ -81,6 +81,10 @@ rather than inspecting raw source trees or `.class` files directly
   providers are `SourceTypeDecl`, `BytecodeTypeDecl`,
   `SourceFacadeDecl`, `KotlinBuiltinDecl`, `MethodTypeParamsDecl`,
   `BytecodeMethodTypeParamsDecl`, and `ErrorDecl`.
+  `TypeDecl::bytecode_method_class_type_params` exposes a bytecode
+  method's declaring class identity and type parameters from the method
+  owner's exact archive copy, so its generic bounds resolve against that
+  class.
 - **View-scoped reads (`ClassViewKey`):** Every declaration read that
   depends on classpath shadowing or source language passes a
   `ClassViewKey`, combining:
@@ -93,7 +97,7 @@ rather than inspecting raw source trees or `.class` files directly
   bound, and supertype lookups preserve the reader's platform, and
 - a `SourceView` (`Declared` for each file's own declarations and for
   all Kotlin callers; `Jvm` for Java files reading Kotlin source through
-  `jvm_projection`).
+  `jvm_projection` and bytecode without Kotlin-only members).
 - **Mixed-compilation memoization trade-off**: Java and Kotlin files in
   a mixed compilation carry distinct `ClassViewKey`s (`SourceView::Jvm`
   vs. `SourceView::Declared`), duplicating view-keyed memoized reads of
@@ -385,13 +389,15 @@ transactions; `SPC-0175`):
   `supertypes_in_view(B)` when an edit leaves class `B`'s slice
   unchanged.
 - **Compact `MemberIndex` & property mutability:**
-  `MemberIndex::by_name`, `by_kotlin_name`, and `by_index` store indices
-  into `Arc<[MemberDecl]>` (avoiding duplicate member storage).
-  `TypeDecl::members_named_in` serves Kotlin lookups from
-  `by_kotlin_name` (mapping renamed Kotlin functions to their source
-  names and excluding JVM `Field` entries on compiled Kotlin classes
-  with decoded `@Metadata`) while Java lookups and `members` / `member`
-  / `members_by_name` preserve the raw class-file member list.
+  `MemberIndex::by_name`, `by_kotlin_name`, `by_java_name`, and
+  `by_index` store indices into `Arc<[MemberDecl]>` (avoiding duplicate
+  member storage). `TypeDecl::members_named_in` serves Kotlin lookups
+  from `by_kotlin_name` (mapping renamed Kotlin functions to their
+  source names and excluding JVM `Field` entries on compiled Kotlin
+  classes with decoded `@Metadata`), serves Java lookups from
+  `by_java_name` (filtering positions for names that include Kotlin-only
+  members, falling back to `by_name`), and `members` / `member` /
+  `members_by_name` preserve the raw class-file member list.
   `MemberDeclKind::Property` carries `is_var` uniformly for both source
   and bytecode declarations.
 - **Classpath facade index:**
@@ -401,7 +407,9 @@ transactions; `SPC-0175`):
   classpath index supplies the facade candidates (`SPC-0740`). The
   package lookup checks that index before interning the package name or
   creating the facade memo, including Kotlin packages whose facades have
-  relocated JVM names.
+  relocated JVM names. The lookup returns the whole matching range, so
+  every compilation reads the same declaration facts; use sites filter
+  it by the reader's Kotlin API version (`SPC-0720`).
 
 ## Failure paths
 

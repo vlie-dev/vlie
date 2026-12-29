@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13023 inner-class-of-a-generic-superclass
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b72f50df6ef2ecc3
+//! verdict: javac 27.0.1.1 accept h=b72f50df6ef2ecc3
 // `TreeRow` extends `Row`, an inner class of `Tree`'s generic superclass
 // `Standard`, which `Tree` reaches as `Standard<R, C, V>`: `Row.put(C, V)`
 // read as a member of `TreeRow` takes `Tree`'s `C` and `V` (JLS 8.1.3,

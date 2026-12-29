@@ -2,7 +2,7 @@
 id: SPC-1140
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-5826,
@@ -63,7 +63,7 @@ including negative cases.
 | `J06002` | `JUndefinedLabel`                  | Error | 5        | `vlie-parser`                                 |
 | `J06003` | `AmbiguousReference`               | Error | 18       | `vlie-infer`, `vlie-analysis`                 |
 | `J06004` | `UnresolvedName`                   | Error | 51       | `vlie-infer`, `vlie-analysis`                 |
-| `J06005` | `UnresolvedMethod`                 | Error | 93       | `vlie-infer` (aggregated in `vlie-analysis`)  |
+| `J06005` | `UnresolvedMethod`                 | Error | 98       | `vlie-infer` (aggregated in `vlie-analysis`)  |
 | `J06006` | `UnresolvedField`                  | Error | 10       | `vlie-infer`, `vlie-analysis`                 |
 | `J06007` | `UnresolvedTypeRef`                | Error | 110      | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
@@ -396,20 +396,22 @@ expressions, and module directives:
   (`JavaUnresolvedDeclarationTypeCheck` in
   `vlie-analysis/src/semantic/java/resolution.rs`): reports any
   unresolved class type in a field, method, or constructor signature,
-  record component, supertype clause (`extends`, `implements`,
-  `permits`), `throws` clause, type-parameter bound, local variable,
-  `catch` clause, enhanced `for` variable, explicit lambda parameter,
-  type argument, or an array type standing in a value position
-  (`Nope[] + 1`, REQ-6813). The check skips types and their arguments
-  when the parser wraps a malformed expression operand in `ERROR`, as in
-  `a < b > [0]`. Unqualified names report where javac emits
-  `compiler.err.cant.resolve`. For a qualified name `a.b.C` whose
+  record component, supertype clause (`extends`, `implements`, and
+  `permits` where `JavaFeature::SealedClasses.parsed_in` holds for the
+  file's release), `throws` clause, type-parameter bound, local
+  variable, `catch` clause, enhanced `for` variable, explicit lambda
+  parameter, type argument, or an array type standing in a value
+  position (`Nope[] + 1`, REQ-6813). The check skips types and their
+  arguments when the parser wraps a malformed expression operand in
+  `ERROR`, as in `a < b > [0]`. Unqualified names report where javac
+  emits `compiler.err.cant.resolve`. For a qualified name `a.b.C` whose
   qualifier has no prefix naming a type in scope (JLS 6.5.5.2), `a.b` is
   read as a package: when that package declares a type of its own,
   exists on the source path, or ends in `java`, `C` reports `J06007`
   with `reported_at` on the `.` before `C` (REQ-5546); otherwise the
   qualifier reports `J06001` (REQ-5544). A qualifier with a prefix
-  naming a type is left to type-member lookup.
+  naming a type is looked up as that type's member types, and a name no
+  member type has reports `J06007` as an unresolved name in a body does.
 - **Pre-Java 10 `var`** (`resolution.rs`): below release 10, `var` is an
   ordinary type name (JLS 3.9), so a `VAR_TYPE` on a local variable,
   `for` variable, try resource, or lambda parameter reports `J06007` at
@@ -465,7 +467,8 @@ parsing.
 javac rejects as unreadable (REQ-6835). For a multi-release dependency,
 the importing compilation's archive view determines which entry the
 reader validates (SPC-0740). Other entries in the same JAR have no
-effect on that use.
+effect on that use. Parse failures report `J04005` through the
+class-load check (SPC-1100).
 
 - At a single-type import in `vlie-resolve/src/import_map.rs` (with
   `reported_at` on the `.` selecting the class name).
@@ -538,9 +541,11 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                                                       | What the fixture shows                                                                                                                                                                                                                                                                                                                                            |
 | -------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `J06003` | `release-on-demand-type`                                        | near miss: Only types available in the compilation's JDK API participate in on-demand import ambiguity.                                                                                                                                                                                                                                                           |
+| `J06005` | `kotlin-jvm-projection`                                         | near miss: Java calls Kotlin source through its projected facade methods, property accessors, overloads, and companion declarations.                                                                                                                                                                                                                              |
 | `J06005` | `kotlin-internal-module-name`                                   | near miss: A Java call uses the Kotlin member or accessor's normalized module-suffixed JVM name.                                                                                                                                                                                                                                                                  |
 | `J06005` | `kotlin-internal-overload`                                      | near miss: An internal overload has the module suffix and the public overload retains its name and covariant return type.                                                                                                                                                                                                                                         |
 | `J06005` | `kotlin-internal-unknown-module`                                | near miss: A Kotlin member with no known module name retains its unsuffixed name.                                                                                                                                                                                                                                                                                 |
+| `J06005` | `kotlin-value-class`                                            | `new` of a Kotlin value class, with and without its argument: its constructors are synthetic on the JVM                                                                                                                                                                                                                                                           |
 | `J06005` | `enum-super-method`                                             | near miss: In an enum `E`, `super` exposes the instance methods of `Enum<E>`.                                                                                                                                                                                                                                                                                     |
 | `J06006` | `array-switch-length`                                           | near miss: A switch joining unrelated reference arrays retains the array member `length`.                                                                                                                                                                                                                                                                         |
 | `J06001` | `leading-segment-neither-type-nor-package`                      | the first segment of a qualified name is neither a type nor a package                                                                                                                                                                                                                                                                                             |
@@ -631,6 +636,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06004` | `pattern-after-abrupt-compound-statement`                       | near miss: the then branch ends in a returning `try`, `synchronized` or exhaustive `switch`, or a `while` on a constant `true` (JLS 14.22)                                                                                                                                                                                                                        |
 | `J06004` | `pattern-after-exhaustive-switch`                               | near miss: `str` is read after an `if` or `else` whose abrupt branch ends in an enhanced switch over a sealed interface with qualified enum constant labels, including chained introductions, field shadowing, and lambda or anonymous-class capture (JLS 6.3.2, 14.11.2, 14.22)                                                                                  |
 | `J06004` | `pattern-after-completing-switch`                               | `str` is read after an `if` whose branch ends in a legacy enum switch without `default` or an enhanced switch with a completing arm or reachable `break` (JLS 6.3.2, 14.11.2, 14.22)                                                                                                                                                                              |
+| `J06004` | `enum-constant-outside-a-case-label`                            | an arm's body and a statement of a `case` group name a constant of the selector's enum without the enum, which only a label may do                                                                                                                                                                                                                                |
 | `J06004` | `pattern-after-loop-without-break`                              | near miss: `s` is read after loops with no reachable `break` to them, and in a loop body and `for` update                                                                                                                                                                                                                                                         |
 | `J06005` | `interface-static-method-through-subtype`                       | `Square.unit()`, `square.unit()`, `Polygon.unit()` and a bare `unit()` in `Square`, where only the interface `Shape` that `Square` and `Polygon` extend declares the static `unit`; `Shape.unit()` resolves                                                                                                                                                       |
 | `J06005` | `method-missing-on-source-type`                                 | a call's source receiver type has no method of that name                                                                                                                                                                                                                                                                                                          |
@@ -757,6 +763,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06007` | `package-on-source-path`                                        | `p.Nope` where the source path holds `p/A.java`, so package `p` exists and `Nope` is the missing type                                                                                                                                                                                                                                                             |
 | `J06007` | `type-on-a-sibling-compilations-source-path`                    | `p.Only`, which lies on the source path of another compilation of the project alone; a class both paths hold is each compilation's own (REQ-9509)                                                                                                                                                                                                                 |
 | `J06007` | `type-on-own-source-path`                                       | near miss: `p.Only` and the class it extends lie on the compilation's own source path, beside a sibling given another (REQ-9509)                                                                                                                                                                                                                                  |
+| `J06007` | `type-without-a-platform-library`                               | `String` in a compilation with no platform library (`J33062`)                                                                                                                                                                                                                                                                                                     |
 | `J06007` | `comment-before-type-parameter`                                 | near miss: `</** invalid */E extends CharSequence>` and `</* first */ A, /* second */ B>`, a comment before a type parameter's name, which the parameters' types still name                                                                                                                                                                                       |
 | `J06008` | `var-with-type-arguments`                                       | `var<String>` as a return type, a field type, a parameter type and a local's type                                                                                                                                                                                                                                                                                 |
 | `J06009` | `constant-on-a-class-typed-field`                               | a static qualifier names a class whose `final Object` field has a `String` constant                                                                                                                                                                                                                                                                               |
@@ -764,7 +771,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06009` | `int-constant-out-of-the-field-type-range`                      | a static qualifier names a class whose `final byte` field has the constant 200                                                                                                                                                                                                                                                                                    |
 | `J06009` | `a-constant-the-field-type-allows`                              | near miss: a class whose `final int` field has an `int` constant                                                                                                                                                                                                                                                                                                  |
 | `J06009` | `a-constant-on-a-field-that-is-not-final`                       | near miss: a class whose `Object` field that isn't `final` has a `String` constant                                                                                                                                                                                                                                                                                |
-| `J06009` | `class-file-two-major-versions-newer`                           | a static call on a class whose class file has major version 71, which javac 25 rejects as `wrong.version`, so the class is kept and each use reports, not `J06007`                                                                                                                                                                                                |
+| `J06009` | `class-file-two-major-versions-newer`                           | a static call on a class whose class file has major version 73, which javac 27 rejects as `wrong.version`, so the class is kept and each use reports, not `J06007`                                                                                                                                                                                                |
 | `J06009` | `readable-base-class`                                           | a Java 8 compilation imports and uses a Java 7 base class without an unreadable-class diagnostic                                                                                                                                                                                                                                                                  |
 | `J06009` | `versioned-entry-above-the-release`                             | a Java 8 compilation imports a class of a multi-release archive whose `META-INF/versions/26` entry has major version 71, and reads its base entry, as `javac --release 8` does                                                                                                                                                                                    |
 | `J06009` | `malformed-string-from-release-22`                              | a static call on a class whose class file holds a string that isn't modified UTF-8, which javac rejects from source level 22 (`Feature.WARN_ON_ILLEGAL_UTF8`)                                                                                                                                                                                                     |

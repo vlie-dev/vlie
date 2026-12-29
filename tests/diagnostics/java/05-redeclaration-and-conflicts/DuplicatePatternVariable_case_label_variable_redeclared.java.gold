@@ -1,6 +1,6 @@
 ## Source
 //! tests: J05011 case-label-variable-redeclared
-//! verdict: javac 25.0.5 reject h=07507885dfb7e865 compiler.err.match.binding.exists@12:41 compiler.err.match.binding.exists@22:52 compiler.err.match.binding.exists@30:50
+//! verdict: javac 27.0.1.1 reject h=07507885dfb7e865 compiler.err.match.binding.exists@12:41 compiler.err.match.binding.exists@22:52 compiler.err.match.binding.exists@30:50
 // JLS 6.3.3: a case label's pattern variables are in scope in its guard and
 // in its rule's body or its group's statements, and a pattern variable of
 // the same name declared there, outside any block, is javac's

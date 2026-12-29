@@ -1,5 +1,5 @@
-//! expect: none
-//! verdict: javac 25.0.5 reject h=5d0d85514560550a compiler.err.abstract.cant.be.accessed.directly(-,kindname.method)@19:62
+//! tests: J07005 binary-abstract-member
+//! verdict: javac 27.0.1.1 reject h=28e8900fffbb73ca compiler.err.abstract.cant.be.accessed.directly(-,kindname.method)@19:62
 class Use {
     void use() {
         class Base<T> {
@@ -16,7 +16,7 @@ class Use {
             @Override String get() { return super.get().trim(); }
         };
         record Point(int x) {
-            @Override public String toString() { return super.toString(); }
+            @Override public String toString() { return super.toString(); } //~ J07005 binary-abstract-member
         }
     }
 }

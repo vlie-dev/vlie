@@ -1,7 +1,7 @@
 //! tests: J13006 overload-in-supertype
 //! expect: none
 //! from: spring-framework AbstractJsonHttpMessageConverter, checkstyle InputUnusedImportsShadowed
-//! verdict: javac 25.0.5 accept h=dc65582d3f856288
+//! verdict: javac 27.0.1.1 accept h=dc65582d3f856288
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.Writer;

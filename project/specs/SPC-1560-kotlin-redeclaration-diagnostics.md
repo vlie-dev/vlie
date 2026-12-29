@@ -39,7 +39,11 @@ signatures. The whole-catalog contract lives in `SPC-1500`.
   `ItemTree` summaries (`file_top_level_summary`). Each colliding
   top-level declaration is reported in its own declaring file.
   `expect`/`actual` pairs are excluded from top-level redeclaration
-  checks.
+  checks. A file's compilation scope is its recorded compilation, its
+  known build module when no compilation is recorded, or the workspace
+  when neither is known (`SPC-0150`). The diagnostic composition stage
+  drops errors in files outside the default build, including nested
+  inactive-profile modules (`SPC-0240`, REQ-9760).
 - Member-level, local, and Kotlin script (`.kts`) declarations for
   `K05001` and `K05002`, as well as all `K05003` checks, run as
   single-file semantic analysis checks in
@@ -148,13 +152,14 @@ change, or delete, which has no single evident edit.
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs
-(`REQ-9433`). A near miss is a condition `kotlinc` accepts, tested by a
-fixture that names it with `//! tests:` and expects nothing.
+Each named condition has a fixture that targets it (`REQ-9433`). The
+kind states the branch, valid boundary, missing fact, classpath case,
+recovery path, or language gate that the fixture checks (`REQ-3435`).
 
 | Code     | Condition                                    | Kind         | What the fixture shows                                                                                                   |
 | -------- | -------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------ |
 | `K05001` | `duplicate-top-level-property`               | `fires`      | two top-level properties of one name in the same file collide at both sites                                              |
+| `K05001` | `duplicate-top-level-mutable-property`       | `fires`      | two top-level mutable properties of one name collide at both sites                                                       |
 | `K05001` | `duplicate-member-property`                  | `fires`      | two member properties of one name in one class body collide                                                              |
 | `K05001` | `cross-file-property`                        | `fires`      | two top-level properties of one name in different files of one package collide in the later file                         |
 | `K05001` | `cross-file-property-reversed`               | `fires`      | two top-level properties of one name in different files of one package collide in the earlier file                       |
@@ -166,7 +171,8 @@ fixture that names it with `//! tests:` and expects nothing.
 | `K05001` | `member-renamed-imported-typealias`          | `fires`      | two member extension properties where one receiver uses a renamed import of a nested `typealias` collide                 |
 | `K05001` | `member-renamed-imported-typealias-distinct` | `near-miss`  | two member extension properties on renamed imports of nested `typealias`es with distinct targets do not collide          |
 | `K05001` | `duplicate-local-property`                   | `fires`      | two local properties of one name in one block collide at both sites, with or without backticks                           |
-| `K05001` | `unnamed-local-properties`                   | `near-miss`  | local or `.kts` properties spelled `_` do not collide                                                                    |
+| `K05001` | `unnamed-local-properties`                   | `near-miss`  | local properties spelled `_` do not collide                                                                              |
+| `K05001` | `unnamed-script-properties`                  | `near-miss`  | script properties spelled `_` do not collide                                                                             |
 | `K05001` | `underscore-member-property`                 | `fires`      | two class members spelled `_` keep that name and collide                                                                 |
 | `K05001` | `script-top-level-property`                  | `fires`      | duplicate top-level properties inside a `.kts` script collide per file while ignoring `.kt` files of the same package    |
 | `K05001` | `recovery-after-redeclaration`               | `recovery`   | code after a colliding top-level property continues to analyze cleanly and reports the fault once per site               |
@@ -180,9 +186,11 @@ fixture that names it with `//! tests:` and expects nothing.
 | `K05001` | `shadowed-typealias-in-class`                | `near-miss`  | a nested class shadowing a file-level `typealias` is not expanded to the alias's target in member receiver comparison    |
 | `K05001` | `type-parameter-receiver`                    | `unknown`    | extension properties whose receiver contains an unresolvable type parameter stay silent rather than guessing a collision |
 | `K05001` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
-| `K05001` | -                                            | `binary`     | redeclaration applies only to source declarations in the current compilation                                             |
+| `K05001` | `binary-receiver-signature`                  | `binary`     | Extension receiver signatures resolve to the standard-library `Int` type and collide.                                    |
+| `K05001` | `jdk-receiver-signature`                     | `binary`     | Extension properties whose receivers resolve to the same JDK `File` declaration collide.                                 |
 | `K05001` | -                                            | `configured` | fixed `Error` severity; not configurable                                                                                 |
 | `K05001` | -                                            | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
+| `K05001` | `distinct-property-names`                    | `near-miss`  | No redeclaration leaves the reference or declaration free of this diagnostic.                                            |
 | `K05002` | `duplicate-class-and-typealias`              | `fires`      | a `class` and a `typealias` of one name in the same file collide at both sites                                           |
 | `K05002` | `duplicate-top-level-class`                  | `fires`      | two top-level classes of one name in the same file collide at both sites                                                 |
 | `K05002` | `duplicate-object-and-class`                 | `fires`      | an `object` and a `class` of one name in the same file collide at both sites                                             |
@@ -209,12 +217,14 @@ fixture that names it with `//! tests:` and expects nothing.
 | `K05003` | `bounds-alone-differ`                        | `fires`      | two functions whose type-parameter bounds alone differ conflict                                                          |
 | `K05003` | `deeply-nested-generic-params`               | `fires`      | two functions with deeply nested resolved generic parameter types (>8 levels) still conflict                             |
 | `K05003` | `distinct-overloads`                         | `near-miss`  | functions with distinct parameter types, arity, nullability, or expanded function alias signatures do not conflict       |
-| `K05003` | -                                            | `unknown`    | functions with unresolved or type-parameter signatures are skipped                                                       |
 | `K05003` | -                                            | `gate`       | applies at every Kotlin language level; no version gate                                                                  |
-| `K05003` | -                                            | `binary`     | single-file check inspects only source declarations in the current file                                                  |
-| `K05003` | -                                            | `recovery`   | reported overloads stay active for resolution                                                                            |
+| `K05003` | `binary-generic-signature`                   | `binary`     | Matching generic signatures read `List` from the Kotlin standard library.                                                |
+| `K05003` | `binary-distinct-signatures`                 | `binary`     | Standard-library `Int` and `String` parameter types distinguish overloads.                                               |
+| `K05003` | `jdk-parameter-signature`                    | `binary`     | Overloads whose resolved parameter types both name the JDK `Instant` class collide.                                      |
 | `K05003` | -                                            | `configured` | fixed `Error` severity; not configurable                                                                                 |
 | `K05003` | -                                            | `suppressed` | fixed `Error` severity; not suppressible as a warning                                                                    |
+| `K05003` | `recovery-after-conflict`                    | `recovery`   | Other declarations after conflicting overloads remain analyzable.                                                        |
+| `K05003` | `unknown-signature`                          | `unknown`    | An unresolved parameter type cannot establish a matching signature.                                                      |
 
 ## Failure paths
 

@@ -15,7 +15,8 @@
 //! assignment writes its target local, and the function it calls is recorded
 //! with those of the other operators.
 
-use vlie_common::DiagnosticKind;
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{MemberDeclKind, Modifiers};
 use vlie_hir::{BinaryOp, CompoundAssignOperator, Expr, ExprId};
 use vlie_resolve::{ConventionName, ResolvedName};
@@ -27,7 +28,8 @@ use crate::subtype_checker::SubtypeChecker;
 
 use super::call::ReceiverCall;
 use super::operator_call::{self, IndexedWrite, WriteKind};
-use super::operator_selection::{self, Miss, Reported, Selected, Selection};
+use super::operator_report::{self, Reported};
+use super::operator_selection::{self, Miss, Selected, Selection};
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
 /// value`, selects. Nothing is recorded when neither operator applies or
@@ -61,6 +63,12 @@ pub(super) fn record_kotlin_compound_assignment<'db>(
     let diagnostics = ctx.in_progress.diagnostics.len();
     let stored =
         if operator_call::is_built_in(ctx, value_name, &assignment.receiver, &assignment.args) {
+            operator_call::settle_built_in_operands(
+                ctx,
+                value_name,
+                &assignment.receiver,
+                &assignment.args,
+            );
             Some(assignment.take_built_in(ctx))
         } else {
             assignment.take_declared(ctx, assign_name, value_name)
@@ -90,6 +98,7 @@ impl<'db> Assignment<'db> {
             args: &self.args,
             arg_tys: &self.arg_tys,
             type_args: &[],
+            pass: super::call::Pass::Final,
         }
     }
 
@@ -149,10 +158,10 @@ impl<'db> Assignment<'db> {
         }
         match (assign, value) {
             (Some(Selection::Unique(assign)), Some(Selection::Unique(value))) => {
-                self.take_applicable(ctx, &assign, assign_name, *value, &value_call);
+                self.take_applicable(ctx, *assign, assign_name, *value, &value_call);
             }
             (Some(Selection::Unique(function)), _) => {
-                self.take_assign(ctx, &function, assign_name);
+                self.take_assign(ctx, *function, assign_name);
             }
             (_, Some(Selection::Unique(function))) => {
                 let function = function
@@ -174,7 +183,7 @@ impl<'db> Assignment<'db> {
             // operator's name resolves.
             (Some(assign), value) => {
                 let unresolved = |call: &ReceiverCall<'_, 'db>, missed: &Selection<'db>| {
-                    operator_selection::is_unresolved(ctx, call, target_ty, missed)
+                    operator_report::is_unresolved(ctx, call, target_ty, missed)
                 };
                 let (call, missed) = match &value {
                     Some(value)
@@ -198,7 +207,7 @@ impl<'db> Assignment<'db> {
     fn take_applicable(
         &self,
         ctx: &mut InferenceContext<'db>,
-        assign: &Selected<'db>,
+        assign: Selected<'db>,
         assign_name: ConventionName,
         value: Selected<'db>,
         value_call: &ReceiverCall<'_, 'db>,
@@ -227,14 +236,15 @@ impl<'db> Assignment<'db> {
     fn take_assign(
         &self,
         ctx: &mut InferenceContext<'db>,
-        function: &Selected<'db>,
+        function: Selected<'db>,
         assign_name: ConventionName,
     ) {
         let base = function.settle_update_receiver(ctx, &self.call(assign_name), self.target);
-        let function = base.as_deref().unwrap_or(function);
+        let function = base.map_or(function, |base| *base);
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Assign);
-        operator_call::record(ctx, self.expr_id, function);
+        function.settle_arguments(ctx, &self.call(assign_name));
+        operator_call::record(ctx, self.expr_id, &function);
         if let Some(resolved) = function.resolved_name() {
             let receiver = ctx.expr_ty(self.target);
             crate::java_nullability::check_enhanced_dispatch_receiver(
@@ -248,6 +258,43 @@ impl<'db> Assignment<'db> {
                     arity: 1,
                     is_property: false,
                 },
+            );
+        }
+        let call = self.call(assign_name);
+        let java = operator_selection::is_java_method(ctx, &function);
+        let result = operator_call::result_type(ctx, &call, &self.receiver, function);
+        self.check_assign_result(ctx, assign_name, &result, java);
+    }
+
+    /// K18001 at the assignment operator `assign_name` whose function
+    /// returns `result`, a known type other than `Unit`.
+    fn check_assign_result(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        assign_name: ConventionName,
+        result: &InferTy<'db>,
+        java: bool,
+    ) {
+        if operator_selection::is_unknown(ctx.db, result) {
+            return;
+        }
+        let result = super::overload::arg_type(ctx, result);
+        let range = operator_call::operator_range(ctx, self.expr_id);
+        if range.is_empty() || crate::kotlin_view::is_unit(ctx.db, ctx.view, result) {
+            return;
+        }
+        let found = ctx.type_printer().display_type(result);
+        ctx.in_progress.diagnostics.push(Diagnostic::with_args(
+            DiagnosticKind::KAssignmentOperatorReturnsUnit,
+            range,
+            [SmolStr::new(assign_name.as_str()), SmolStr::new(found)],
+        ));
+        if java {
+            super::kotlin_call::report_kotlin_overload(
+                ctx,
+                DiagnosticKind::KOperatorModifierRequired,
+                range,
+                assign_name.as_str(),
             );
         }
     }

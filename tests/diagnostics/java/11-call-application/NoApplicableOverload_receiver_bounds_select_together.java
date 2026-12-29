@@ -1,5 +1,5 @@
 //! tests: J11002 receiver-bounds-select-together
-//! verdict: javac 25.0.5 reject h=6dac3b5a4a3f0402 compiler.err.cant.apply.symbols(-,kindname.method)@12:10 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:13
+//! verdict: javac 27.0.1.1 reject h=6dac3b5a4a3f0402 compiler.err.cant.apply.symbols(-,kindname.method)@12:10 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:13
 // A receiver typed by a type variable with two bounds has the members of
 // both (JLS 4.4, 4.9): a call no method of either takes is one selection
 // among them all, javac's `cant.apply.symbols`, and a call only one of them

@@ -1,6 +1,6 @@
 //! tests: J11003 classpath-super-wildcard-return
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c01ee08ec0d3416a
+//! verdict: javac 27.0.1.1 accept h=c01ee08ec0d3416a
 import java.util.Comparator;
 import java.util.NavigableMap;
 import java.util.TreeSet;

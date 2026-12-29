@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=25e50e521d2fa2b8 UNSUPPORTED@2:23
+typealias Callback = (vararg x: Int, y: String) -> Unit
+                   // ^^^^^^ K02003 continues-after-modifier
+val ok: Int = 1
+
+## Diagnostics
+  (count: 1)
+K02003    KModifierNotAllowedInFunType         This modifier is not valid in a function-type parameter. Only 'suspend' applies to function types — remove the modifier.  2:23..2:29    "vararg"

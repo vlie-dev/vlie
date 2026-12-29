@@ -17,7 +17,7 @@
 //! tests: J08046 unresolved-qualifier
 //! tests: J08047 unresolved-qualifier
 //! tests: J08048 unresolved-target
-//! verdict: javac 25.0.5 reject h=47dd2a4e7d636aaf compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@27:12 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@31:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@33:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@35:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@37:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@39:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@41:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@43:25 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@44:32 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@46:40 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@49:14
+//! verdict: javac 27.0.1.1 reject h=9c1b974cc642a6b7 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@27:12 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@31:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@33:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@35:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@37:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@39:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@41:9 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@43:25 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@45:32 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@47:40 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@50:14
 import java.util.function.Function;
 import java.util.function.IntSupplier;
 import java.util.function.Supplier;
@@ -41,6 +41,7 @@ class FunctionalExpressionUnresolved {
         Missing<?> t6 = (String x) -> {};
 //      ^ J06007
         Object inter = (Missing & Runnable) () -> {};
+//                      ^ J06007
         Supplier<Integer> r1 = Missing::get;
 //                             ^ J06004
         Function<Integer, String> r2 = Missing::toString;

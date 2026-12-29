@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=bb1bc7410cbadc18 UNRESOLVED_REFERENCE@5:20 INACCESSIBLE_OUTER_CLASS_RECEIVER@7:22
+//! tests: K07004 unresolved-nearer-supertype
+class Outer {
+    val value = 1
+    class Nested : Missing() {
+    //             ^^^^^^^ K06001
+        fun read() = value //~ K07004
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Missing' in type position. Import the type, add the dependency, or correct the name.  5:20..5:27    "Missing"
+K07004    KInaccessibleOuterClassReceiver      The outer class 'Outer' of a non-inner class cannot be used as a receiver. Mark 'Nested' as 'inner', or pass the outer instance explicitly.  7:22..7:27    "value"

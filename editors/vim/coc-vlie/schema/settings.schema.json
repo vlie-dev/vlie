@@ -40,6 +40,16 @@
       ],
       "type": "string"
     },
+    "vlie.syncEnvironmentFile": {
+      "default": "",
+      "description": "A file of NAME=value lines that a project sync adds to the editor's environment, such as proxy settings or JAVA_HOME. A relative path starts at the workspace root. Only the variables that pass to a build tool take effect.",
+      "type": "string"
+    },
+    "vlie.syncLoginShell": {
+      "default": false,
+      "description": "Add the environment of your login shell to a project sync, for an editor started from the desktop, which doesn't have it. Not available on Windows.",
+      "type": "boolean"
+    },
     "vlie.telemetry": {
       "default": false,
       "description": "Send the editor telemetry events, such as how many files indexing read and how long it took.",

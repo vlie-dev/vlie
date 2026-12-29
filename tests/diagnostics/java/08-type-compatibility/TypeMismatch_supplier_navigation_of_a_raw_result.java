@@ -1,4 +1,5 @@
-//! verdict: javac 25.0.5 reject h=2996a1ae10d59206 compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@26:24
+//! release: 25
+//! verdict: javac 25.0.5 reject h=cc57eaac1eb2c4bf compiler.err.prob.found.req(compiler.misc.inferred.do.not.conform.to.upper.bounds,-)@27:24
 import java.util.function.Supplier;
 
 // AssertJ's `AbstractBigDecimalAssert` navigation: the supplier lambda

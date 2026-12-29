@@ -22,7 +22,7 @@ fn stub<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Arc<ClassStub>> {
     let copy = vlie_def::class_copy_in(db, ClassViewKey::POOL, owner)?;
     let entry = db.classpath()?.jars(db).get(copy.jar_index as usize)?;
     let path = vlie_salsa::InternedPath::new(db, copy.class_path);
-    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path)
+    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path).filter(|stub| !stub.parse_failed())
 }
 
 fn binary_owner<'db>(db: &'db dyn Db, binary: &str) -> TypeId<'db> {

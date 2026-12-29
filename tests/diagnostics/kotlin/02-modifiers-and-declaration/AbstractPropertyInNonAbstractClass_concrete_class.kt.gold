@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=945743582a4df018 ABSTRACT_PROPERTY_IN_NON_ABSTRACT_CLASS@3:5
+class Concrete {
+    abstract val x: Int //~ K02019 concrete-class
+}
+
+## Diagnostics
+  (count: 1)
+K02019    KAbstractPropertyInNonAbstractClass  An 'abstract' property is only allowed in an 'abstract' class, interface, sealed class, or enum class. Make the enclosing class 'abstract', or give the property a body and initializer.  3:5..3:24     "abstract val x: Int"

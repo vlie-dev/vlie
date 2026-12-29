@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=98adfd9f430c9619 compiler.err.anon.class.impl.intf.no.qual.for.new@5:23
+//! verdict: javac 27.0.1.1 reject h=98adfd9f430c9619 compiler.err.anon.class.impl.intf.no.qual.for.new@5:23
 class Outer {
     interface Listener {}
     Outer other;

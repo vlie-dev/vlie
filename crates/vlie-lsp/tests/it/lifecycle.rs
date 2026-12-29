@@ -448,7 +448,10 @@ async fn a_sync_of_every_folder_reports_each_folder() {
 async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
     for init_opts in [Some(json!({"trusted": false})), None] {
         let trust_dir = tempfile::tempdir().unwrap();
-        let workspace = tempfile::tempdir().unwrap();
+        let workspace = tempfile::Builder::new()
+            .prefix("vlie ws ")
+            .tempdir()
+            .unwrap();
         let root = workspace.path();
         let marker = root.join("wrapper-ran.marker");
         std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
@@ -460,6 +463,16 @@ async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
         .unwrap();
 
         let mut params = json!({"rootUri": vlie_lsp::uri::from_path(root).0});
+        // An editor's own distrust overrides the trust list, so only the
+        // editor can lift it.
+        let remedy = if init_opts.is_some() {
+            "trust the folder in your editor, then sync again".to_owned()
+        } else {
+            format!(
+                "to trust it, pass this directory to 'vlie trust --grant': {}",
+                root.display()
+            )
+        };
         if let Some(opts) = init_opts {
             params["initializationOptions"] = opts;
         }
@@ -488,7 +501,10 @@ async fn an_untrusted_workspace_refuses_vlie_sync_without_running_a_build() {
         .await
         .expect("untrusted vlie.sync must log the trust refusal");
         let text = logged["params"]["message"].as_str().unwrap();
-        assert!(text.contains("vlie sync --trust"), "{text}");
+        assert!(
+            text.ends_with(&format!("Gradle build won't run; {remedy}")),
+            "{text}"
+        );
         assert!(
             !marker.exists(),
             "untrusted LSP vlie.sync must never execute gradlew"
@@ -582,7 +598,10 @@ async fn a_file_deleted_on_disk_republishes_the_open_documents() {
     let workspace = tempfile::tempdir().unwrap();
     // A project model, because a bare folder reports no unresolved name.
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": []
@@ -637,7 +656,10 @@ async fn the_server_watches_the_disk_for_a_client_that_cant() {
     for registers in [false, true] {
         let workspace = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
-        let model = json!({"version": 2, "modules": [{
+        let model = json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
             "dependencies": []
@@ -699,7 +721,10 @@ async fn an_open_document_under_a_deleted_directory_keeps_its_text() {
     let workspace = base.path().join("link");
     std::fs::create_dir_all(real.join(".vlie")).unwrap();
     std::os::unix::fs::symlink(&real, &workspace).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": []
@@ -750,7 +775,10 @@ async fn an_open_document_under_a_deleted_directory_keeps_its_text() {
 async fn a_directory_deleted_and_created_on_disk_reaches_the_workspace() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": []
@@ -889,7 +917,10 @@ async fn on_type_formatting_edits_no_library_document() {
 async fn the_background_scanner_delivers_unreported_disk_changes_to_salsa() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": []
@@ -1061,6 +1092,8 @@ fn write_working_set_model(root: &std::path::Path, modules: &[(&str, &str)], wor
         .collect();
     let model: vlie_project::ProjectConfig = serde_json::from_value(json!({
         "version": 4,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "build_system": "gradle",
         "working_set": working_set,
         "modules": module_entries,

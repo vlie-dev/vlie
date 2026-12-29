@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=3cb537e868902c6c compiler.err.attribute.value.must.be.constant@5:12
+//! verdict: javac 27.0.1.1 reject h=3cb537e868902c6c compiler.err.attribute.value.must.be.constant@5:12
 @interface Count { int value(); }
 class Holder {
     static int mutable = 2;

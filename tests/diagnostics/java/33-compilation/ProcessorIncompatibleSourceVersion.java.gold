@@ -2,7 +2,7 @@
 //! tests: J33039 supported-source-version-below-the-source-level
 //! options: -proc:only -processor p.Old
 //! compilation: J33039
-//! verdict: javac 25.0.5 accept h=ed4ceffc83f1b354 compiler.warn.proc.processor.incompatible.source.version@0:0
+//! verdict: javac 27.0.1.1 accept h=ed4ceffc83f1b354 compiler.warn.proc.processor.incompatible.source.version@0:0
 // ===== file: classpath/procs/p/Old.java =====
 package p;
 
@@ -29,4 +29,4 @@ class Use {
   (count: 0)
 
 ## Compilation diagnostics
-J33039 Annotation processor 'p.Old' supports source version RELEASE_6, older than source level 25 of this compilation, so it may not read every construct of the code. Update the processor, or its @SupportedSourceVersion.
+J33039 Annotation processor 'p.Old' supports source version RELEASE_6, older than source level 27 of this compilation, so it may not read every construct of the code. Update the processor, or its @SupportedSourceVersion.

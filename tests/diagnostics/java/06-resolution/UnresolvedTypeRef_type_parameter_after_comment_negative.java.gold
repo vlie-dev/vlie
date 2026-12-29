@@ -2,7 +2,7 @@
 //! tests: J06007 type-parameter-after-comment
 //! expect: none
 //! from: pmd AbstractNode, checkstyle InputInvalidJavadocPosition
-//! verdict: javac 25.0.5 accept h=79b960fd9a290d8b
+//! verdict: javac 27.0.1.1 accept h=79b960fd9a290d8b
 interface Node {}
 
 interface GenericNode<N> extends Node {

@@ -58,10 +58,18 @@ class C {
     void switchPattern(Object o) { switch (o) { case String s -> { return; } case Object p -> { return; } } }
     void emptySwitch() { switch (n) { } }
     void afterReturn() { return; n++; }
+    void loopAfterDead() { return; while (n > 0) { } }
+    void elseAfterDead() { return; if (n > 0) n++; else return; }
+    void deadBranches() { if (n > 0) { return; n++; } else { return; } }
+    void doAfterDead() { return; do { n++; } while (n > 0); }
+    void ruleAfterDead() { switch (n) { default -> { return; n++; } } }
+    void groupAfterDead() { switch (n) { default: return; n++; } }
 }
 "#;
 
-fn method_body_completes(name: &str) -> (bool, usize) {
+/// Whether the body of `name` can complete normally, whether javac takes its
+/// end as reached, and how many statements 14.22 makes unreachable.
+fn method_body_reachability(name: &str) -> (bool, bool, usize) {
     let mut db = TestDb::new();
     let (sf, _) = db.add_java(SOURCE);
     db.add_java("package java.lang; public class RuntimeException { }");
@@ -83,7 +91,16 @@ fn method_body_completes(name: &str) -> (bool, usize) {
     let bwsm = function_body(db, func);
     let fim = file_import_map(db, sf);
     let reach = body_reachability(db, &fim, func, &bwsm, &FxHashSet::default());
-    (reach.can_complete_normally, reach.unreachable.len())
+    (
+        reach.can_complete_normally,
+        reach.reaches_end,
+        reach.unreachable.len(),
+    )
+}
+
+fn method_body_completes(name: &str) -> (bool, usize) {
+    let (completes, _, unreachable) = method_body_reachability(name);
+    (completes, unreachable)
 }
 
 fn completes(name: &str) -> bool {
@@ -239,4 +256,23 @@ fn nested_abrupt_finallies_are_walked_once_per_judgement() {
         // strict walk and javac's each visit them once.
         assert_eq!(nested_finally_work(depth), (2 * (depth + 1), depth));
     }
+}
+
+/// javac asks for a missing `return` past a statement it reports as
+/// unreachable only when a later statement starts a path of its own.
+#[test]
+fn the_end_is_reached_past_dead_code_only_by_a_new_path() {
+    for name in ["loopAfterDead", "ruleAfterDead"] {
+        assert_eq!(method_body_reachability(name), (false, true, 1), "{name}");
+    }
+    for name in [
+        "afterReturn",
+        "elseAfterDead",
+        "deadBranches",
+        "doAfterDead",
+        "groupAfterDead",
+    ] {
+        assert_eq!(method_body_reachability(name), (false, false, 1), "{name}");
+    }
+    assert_eq!(method_body_reachability("exprStmt"), (true, true, 0));
 }

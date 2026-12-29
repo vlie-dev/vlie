@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11003 reference-waits-for-its-input-variables
-//! verdict: javac 25.0.5 reject h=e3810cd083448b1f compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@20:41
+//! verdict: javac 27.0.1.1 reject h=e3810cd083448b1f compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@20:41
 import java.util.List;
 import java.util.function.Function;
 

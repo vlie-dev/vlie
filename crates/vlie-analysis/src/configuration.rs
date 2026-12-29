@@ -4,11 +4,10 @@
 //! Positionless advisories about the workspace's installed classpath.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
 use smol_str::SmolStr;
-use vlie_common::{Diagnostic, DiagnosticKind, Language};
-use vlie_salsa::{CompilationId, Db};
+use vlie_common::{Diagnostic, DiagnosticKind, Language, Severity};
+use vlie_salsa::{CheckedFiles, CompilationId, Db};
 
 use crate::CompilationDiagnostic;
 
@@ -17,8 +16,11 @@ use crate::CompilationDiagnostic;
 pub fn configuration_diagnostics(db: &dyn Db) -> Vec<CompilationDiagnostic> {
     let mut out = Vec::new();
     incomplete_classpath(db, &mut out);
-    if vlie_salsa::check_enabled_by(db, None, DiagnosticKind::MissingPlatformLibrary, || true) {
-        missing_platform(db, &mut out);
+    let kind = DiagnosticKind::MissingPlatformLibrary;
+    if let Some(severity) =
+        vlie_salsa::compilation_level_by(db, CheckedFiles::Workspace, kind, || true)
+    {
+        missing_platform(db, severity, &mut out);
     }
     out
 }
@@ -31,7 +33,9 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
     };
     let kind = DiagnosticKind::IncompleteClasspath;
     let mut checked = false;
-    let mut roots = BTreeMap::<SmolStr, BTreeSet<SmolStr>>::new();
+    // The incomplete files of each root, and the most severe level one of
+    // them gives the finding.
+    let mut roots = BTreeMap::<SmolStr, (Severity, BTreeSet<SmolStr>)>::new();
     for &id in workspace.files(db).iter() {
         let Some(file) = db.lookup_file(id) else {
             continue;
@@ -47,32 +51,33 @@ fn incomplete_classpath(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
                     .cloned()
             })
             .unwrap_or_else(|| SmolStr::new("."));
-        let config = vlie_salsa::diagnostics_config_for_path(db, Path::new(root.as_str()));
-        if config.is_some_and(|config| {
-            !config.runs(db, kind, kind.default_severity(), Default::default, || true)
-        }) {
+        let files = CheckedFiles::Files(std::slice::from_ref(&id));
+        let Some(level) = vlie_salsa::compilation_level_by(db, files, kind, || true) else {
             continue;
-        }
+        };
         checked = true;
         if completeness.is_incomplete(db, id) {
-            roots.entry(root).or_default().insert(path.clone());
+            let (severity, files) = roots.entry(root).or_insert((level, BTreeSet::new()));
+            *severity = level.min(*severity);
+            files.insert(path.clone());
         }
     }
     if checked {
         vlie_common::counters::record_check(kind);
     }
-    for (root, files) in roots {
+    for (root, (severity, files)) in roots {
         out.push(CompilationDiagnostic {
             module: descriptor_module(db, &root),
             diagnostic: Diagnostic::of_compilation(
                 DiagnosticKind::IncompleteClasspath,
                 [root, smol_str::format_smolstr!("{}", files.len())],
             ),
+            severity,
         });
     }
 }
 
-fn missing_platform(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
+fn missing_platform(db: &dyn Db, severity: Severity, out: &mut Vec<CompilationDiagnostic>) {
     // Bootstrap installs both inputs, including an empty archive pool if no
     // platform is found. Synthetic databases without a workspace classpath
     // configuration have no installation to diagnose.
@@ -136,6 +141,7 @@ fn missing_platform(db: &dyn Db, out: &mut Vec<CompilationDiagnostic>) {
             DiagnosticKind::MissingPlatformLibrary,
             [label, SmolStr::new(missing)],
         ),
+        severity,
     });
 }
 
@@ -294,6 +300,60 @@ mod tests {
                 (Some("synced".into()), vec![SmolStr::new(&two), "2".into()]),
             ]
         );
+    }
+
+    /// A root's incomplete class path has the level of the files that lack
+    /// it, and not that of a complete file beside them.
+    #[test]
+    fn an_incomplete_classpath_has_the_level_of_its_incomplete_files() {
+        use std::sync::Arc;
+        use vlie_common::{LevelTable, PathGlobs, PathLints, PathOverride};
+
+        let kind = DiagnosticKind::IncompleteClasspath;
+        let globs = |glob: &str| PathGlobs::compile(vec![glob.to_owned()]).unwrap();
+        let entry = |glob: &str, level| PathOverride {
+            files: globs(glob),
+            levels: Arc::new(LevelTable {
+                rules: BTreeMap::from([(kind.code().to_owned(), Some(level))]),
+                ..LevelTable::default()
+            }),
+        };
+        let mut fixture = TestDb::new();
+        let [lacking, _, excluded] = ["/w/a/A.java", "/w/b/B.java", "/w/c/C.java"]
+            .map(|path| fixture.add_file_at(path, "class A {}", Language::Java).1);
+        fixture.seal_workspace();
+        let db = fixture.db_mut();
+        let completeness = ClasspathCompleteness::new(db, BTreeSet::from([lacking, excluded]));
+        db.set_classpath_completeness(completeness);
+        let classpath = ClasspathInput::new(db, Vec::new().into());
+        db.set_classpath(classpath);
+        let overrides = [
+            entry("a/**", Severity::Hint),
+            entry("b/**", Severity::Error),
+        ];
+        let config = vlie_salsa::DiagnosticsConfig::builder(
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            None,
+        )
+        .path_lints(PathLints::new(
+            "/w".into(),
+            "".into(),
+            globs("c/**"),
+            overrides.into(),
+        ))
+        .new(db);
+        db.set_diagnostics_config(config);
+        let found: Vec<_> = configuration_diagnostics(db)
+            .into_iter()
+            .filter(|found| found.diagnostic.kind == kind)
+            .map(|found| (found.diagnostic.args[1].clone(), found.severity))
+            .collect();
+        assert_eq!(found, [("1".into(), Severity::Hint)]);
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13005 class-file-method-kept-or-widened
 //! expect: none
-//! verdict: javac 25.0.5 accept h=98a5b5d9e3ee8352
+//! verdict: javac 27.0.1.1 accept h=98a5b5d9e3ee8352
 import java.util.ArrayList;
 interface Ordered extends Comparable<Ordered> {
     int compareTo(Ordered other);

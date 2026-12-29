@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 method-ref-explicit-type-args-shadowing
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b004f8089b394529
+//! verdict: javac 27.0.1.1 accept h=b004f8089b394529
 // JLS 6.4.1, 15.13.1: an explicit-type-argument method reference to a generic
 // method whose type parameter shadows the receiver class's type parameter
 // resolves the method's return type against the method's own type parameter,

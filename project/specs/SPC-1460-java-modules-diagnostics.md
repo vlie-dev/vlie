@@ -2,7 +2,7 @@
 id: SPC-1460
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-29
 states:
   [
     REQ-6838,
@@ -155,7 +155,8 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
   one `J01039`. Any other file is an ordinary compilation unit whose
   module declaration, parsed by the same production, draws `J25033` at
   its `module` word, unless a modifier on it draws `J02010` instead, as
-  javac reports only that.
+  javac reports only that. Only the first declaration of the file draws
+  `J25033`, also when a second one draws `J25015`.
 - **Module ownership and graph degradation**: `module_graph` attributes
   each source file to the module whose descriptor its recorded
   compilation compiles, else by longest-prefix match of its
@@ -198,16 +199,17 @@ analysis across 47 implemented codes (`J25001` through `J25047`).
   isn't observable — and `--add-modules` adds roots. The
   `DO_NOT_RESOLVE_BY_DEFAULT` flag comes from the descriptor of the
   release the compilation reads, as javac takes it: `ct.sym` keeps
-  `jdk.incubator.vector`'s `ModuleResolution` attribute at releases 16
-  through 24, so the unnamed module doesn't read it at `--release 21`,
-  and drops it at release 25, so the unnamed module reads it at
-  `--release 25`. Which module a file compiles into — named, unnamed, or
-  unknown — follows theme `04`'s module membership rule (`SPC-1100`): a
-  source compiled beside one `--patch-module` places is of the patched
-  module, and a file of an unknown module, such as one outside every
-  module directory in a workspace with a named module, no recorded
-  compilation, and no module path, which the build may patch, is skipped
-  by `J25012`, `J25016`, and `J25045`.
+  `jdk.incubator.vector`'s `ModuleResolution` attribute at releases
+  older than its JDK's own, from 16 on, so the unnamed module doesn't
+  read it at `--release 21`, and drops it at the JDK's own release, so
+  on JDK 27 the unnamed module reads it at `--release 27`. Which module
+  a file compiles into — named, unnamed, or unknown — follows theme
+  `04`'s module membership rule (`SPC-1100`): a source compiled beside
+  one `--patch-module` places is of the patched module, and a file of an
+  unknown module, such as one outside every module directory in a
+  workspace with a named module, no recorded compilation, and no module
+  path, which the build may patch, is skipped by `J25012`, `J25016`, and
+  `J25045`.
 - **Automatic and deprecated modules**: An automatic module is a
   classpath/module-path JAR lacking `module-info.class`
   (`classpath_automatic_module_names`). Deprecation comes from
@@ -412,6 +414,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                                                       | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `J25001` | `requires-unknown-module`                                       | a `requires` names a module that is neither in the workspace nor in the JDK                                                                                                                                                                                                                                                                                                                                                         |
+| `J25001` | `after-a-directive-without-a-name`                              | a `requires` without its module name stands before one that names an unknown module; only the second is reported                                                                                                                                                                                                                                                                                                                    |
 | `J25001` | `requires-platform-module`                                      | near miss: `requires` names JDK modules outside `java.se`                                                                                                                                                                                                                                                                                                                                                                           |
 | `J25002` | `two-module-cycle`                                              | two modules require each other                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `J25002` | `three-module-cycle`                                            | three modules require each other in a ring                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -504,7 +507,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J25045` | `module-path-module-not-added`                                  | `import module api;` in the unnamed module, with `api` on the module path and no `--add-modules`                                                                                                                                                                                                                                                                                                                                    |
 | `J25045` | `module-path-module-added`                                      | near miss: `--add-modules api`, and a default root `java.sql`                                                                                                                                                                                                                                                                                                                                                                       |
 | `J25045` | `module-within-limit-modules`                                   | near miss: `--limit-modules java.sql` and imports of `java.sql` and of `java.logging`, which it requires                                                                                                                                                                                                                                                                                                                            |
-| `J25045` | `incubator-module-at-release`                                   | near miss: `import module jdk.incubator.vector;` at release 25, whose `ct.sym` descriptor sets no `DO_NOT_RESOLVE_BY_DEFAULT`                                                                                                                                                                                                                                                                                                       |
+| `J25045` | `incubator-module-at-release`                                   | near miss: `import module jdk.incubator.vector;` at release 25                                                                                                                                                                                                                                                                                                                                                                      |
 | `J25046` | `file-outside-every-module-directory`                           | a file at the fixture root beside module `m`'s directory on the module source path, and a test root's file outside the module's directory                                                                                                                                                                                                                                                                                           |
 | `J25046` | `single-module-compilation`                                     | near miss: the same layout with `module-source-path: none`                                                                                                                                                                                                                                                                                                                                                                          |
 | `J25047` | `descriptor-on-source-path`                                     | a compiled file outside a source path whose root holds `module-info.java`                                                                                                                                                                                                                                                                                                                                                           |
@@ -527,7 +530,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J25014` | `package-less-file-under-module-root`                           | a file with no `package` declaration sits in the directory of a module's `module-info`                                                                                                                                                                                                                                                                                                                                              |
 | `J25014` | `single-module-compilation`                                     | near miss: a file with no `package` declaration sits beside its module's descriptor, compiled with no module source path                                                                                                                                                                                                                                                                                                            |
 | `J25014` | `package-less-file-outside-module-root`                         | near miss: a file with no `package` declaration sits outside every module's directory                                                                                                                                                                                                                                                                                                                                               |
-| `J25015` | `two-declarations-in-one-file`                                  | one compilation unit holds two or more `module` declarations                                                                                                                                                                                                                                                                                                                                                                        |
+| `J25015` | `two-declarations-in-one-file`                                  | one compilation unit holds two or more `module` declarations, also with a qualified first name and a third declaration                                                                                                                                                                                                                                                                                                              |
 | `J25017` | `component-ends-in-digit`                                       | two components of `com.app2.core3` end in a digit                                                                                                                                                                                                                                                                                                                                                                                   |
 | `J25017` | `digit-inside-component`                                        | near miss: `com.v2app.core` has a digit inside a component only                                                                                                                                                                                                                                                                                                                                                                     |
 | `J25018` | `opened-package-has-no-sources`                                 | an unqualified and a qualified `opens` name packages no source file declares                                                                                                                                                                                                                                                                                                                                                        |

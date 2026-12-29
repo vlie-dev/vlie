@@ -17,7 +17,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -25,7 +24,6 @@ use serde_json::Value;
 use super::capture_policy;
 use super::config::ProjectConfig;
 use super::fingerprint::{BuildFingerprint, Inputs};
-use super::hashes::collect_build_file_hashes;
 use super::model_file::write_synced;
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::run::SyncLockGuard;
@@ -38,8 +36,6 @@ const ROOT_TOKEN: &str = "${vlie:root}";
 /// What stands for the root as the sync was given it, where a link makes it
 /// differ from the canonical one.
 const GIVEN_ROOT_TOKEN: &str = "${vlie:given-root}";
-
-static TEMPLATE_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// What a template file holds for one fingerprint.
 #[derive(Serialize, Deserialize)]
@@ -287,25 +283,16 @@ impl Entry {
 
     /// Keep `template`, or for `None` that the build depends on its checkout.
     fn write(&self, template: Option<&Template>) -> std::io::Result<()> {
-        let Some(parent) = self.model.parent() else {
-            return Ok(());
-        };
-        fs::create_dir_all(parent)?;
         let Some(template) = template else {
-            fs::write(&self.checkout_dependent, [])?;
+            vlie_common::fs::write_atomic(&self.checkout_dependent, |_| {
+                Ok::<(), std::io::Error>(())
+            })?;
             let _ = fs::remove_file(&self.model);
             return Ok(());
         };
-        let seq = TEMPLATE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp = parent.join(format!(".template.{}.{seq}.tmp", std::process::id()));
-        let written = serde_json::to_vec(template)
-            .map_err(std::io::Error::from)
-            .and_then(|bytes| fs::write(&tmp, bytes))
-            .and_then(|()| fs::rename(&tmp, &self.model));
-        if written.is_err() {
-            let _ = fs::remove_file(&tmp);
-        }
-        written
+        vlie_common::fs::write_atomic(&self.model, |file| {
+            serde_json::to_writer(file, template).map_err(std::io::Error::from)
+        })
     }
 }
 
@@ -519,7 +506,7 @@ fn materialize(root: &Path, template: Template) -> Option<ProjectConfig> {
         *path = roots.absolute(path);
     }
     // The build files the model names, beyond those the fingerprint covers.
-    if config.build_files.as_ref()? != &collect_build_file_hashes(root, Some(&config))
+    if super::model_freshness(root, &config) != super::Freshness::Current
         || source_layout(root, &config) != template.layout
         || !roots.contains_writes(&config)
     {
@@ -643,6 +630,25 @@ mod tests {
                 model.modules
             );
         }
+    }
+
+    #[test]
+    fn an_old_feature_level_cannot_materialize_a_template() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let roots = Roots::of(root).unwrap();
+        let mut model: ProjectConfig = serde_json::from_value(serde_json::json!({
+            "version": super::super::PROJECT_CONFIG_VERSION,
+            "model_features": super::super::MODEL_FEATURES,
+            "modules": [],
+            "build_files": {},
+        }))
+        .unwrap();
+        let template = template_of(root, &roots, &model).unwrap();
+        assert!(materialize(root, template).is_some());
+        model.model_features -= 1;
+        let template = template_of(root, &roots, &model).unwrap();
+        assert!(materialize(root, template).is_none());
     }
 
     /// Syncs of sibling worktrees write one entry under their own locks: a

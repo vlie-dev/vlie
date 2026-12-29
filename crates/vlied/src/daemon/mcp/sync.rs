@@ -22,7 +22,7 @@ use super::{Agent, cancellation};
 use crate::mcp::{Failure, ensure_synced};
 
 impl Agent {
-    /// Syncs the model of `root` when its build files changed (REQ-0678).
+    /// Syncs a stale model of `root` when a tool is available (REQ-0678).
     pub(super) fn sync(&self, root: &Path, cancelled: &Arc<AtomicBool>) -> Result<(), Failure> {
         if !needs_build(root) {
             return ensure_synced(root, cancelled);

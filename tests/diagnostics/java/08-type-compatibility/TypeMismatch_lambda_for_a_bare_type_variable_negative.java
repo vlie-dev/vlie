@@ -1,6 +1,6 @@
 //! tests: J08001 lambda-for-a-bare-type-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6d4f80cf0f2a8dee
+//! verdict: javac 27.0.1.1 accept h=6d4f80cf0f2a8dee
 import static java.util.Collections.singleton;
 
 import java.util.Set;

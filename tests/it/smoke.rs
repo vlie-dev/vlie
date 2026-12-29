@@ -45,11 +45,57 @@ fn an_out_of_range_stack_size_is_ignored_with_a_warning() {
     }
 }
 
+/// REQ-0757: the `vlie check` refusal names both `vlie sync --trust` and
+/// `--no-sync`; `vlie sync` has no `--no-sync`, so its refusal names only the
+/// trust command.
+#[test]
+fn untrusted_refusals_name_only_the_options_of_the_command() {
+    let config = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    // A model synced from an older `pom.xml`, so `vlie check` needs a sync.
+    let model = serde_json::json!({
+        "version": 2,
+        "build_system": "maven",
+        "build_files": {"pom.xml": "stale"},
+        "modules": [{"id": ":app", "path": ".", "source_roots": [], "dependencies": []}]
+    });
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+
+    let refusal = |args: &[&str]| {
+        let output = crate::vlie_command()
+            .env("XDG_CONFIG_HOME", config.path())
+            .env("VLIE_STORE", "0")
+            .args(args)
+            .current_dir(root)
+            .output()
+            .expect("failed to run vlie binary");
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        String::from_utf8_lossy(&output.stderr).trim().to_string()
+    };
+
+    assert_eq!(
+        refusal(&["check", "--all"]),
+        "vlie: this workspace isn't trusted, so its Maven build won't run; \
+         run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model"
+    );
+    assert_eq!(
+        refusal(&["sync"]),
+        "vlie: this workspace isn't trusted, so its Maven build won't run; \
+         run 'vlie sync --trust' to trust it"
+    );
+    assert_eq!(refusal(&["sync", "--if-stale"]), refusal(&["sync"]));
+}
+
 /// A synced Java project whose source layout has a complete classpath.
 pub(crate) fn configured_java_project() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
-    let model = serde_json::json!({"version": 2, "modules": [{
+    let model = serde_json::json!({
+        "version": 2, "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {}, "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "java"}], "dependencies": []
     }]});
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
@@ -259,6 +305,8 @@ fn check_reports_only_the_working_set_and_resolves_past_it() {
     };
     let model = serde_json::json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "modules": [module(":core", "core"), module(":web", "web")],
         "working_set": [":core"]
     });
@@ -321,6 +369,8 @@ fn check_compilation_diagnostics_respect_working_set() {
     let write_model = |working_set: &[&str], core_args: &[&str], web_args: &[&str]| {
         let model = serde_json::json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(root, None),
             "build_system": "maven",
             "working_set": working_set,
             "modules": [
@@ -465,6 +515,8 @@ fn check_warns_of_a_missing_archive_on_stderr_apart_from_json() {
     let missing = root.join("libs/missing-1.0.jar");
     let model = serde_json::json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "modules": [{
             "id": ":app",
             "path": ".",
@@ -781,7 +833,10 @@ pub(crate) fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
     .unwrap();
     std::fs::write(root.join("A.java"), "class A { Single s; }\n").unwrap();
     std::fs::write(root.join(".vlie.toml"), vlie_toml).unwrap();
-    let model = serde_json::json!({"version": 2, "modules": [{
+    let model = serde_json::json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": []
@@ -883,7 +938,10 @@ fn check_json_import_work(qualify: bool) {
         }
         source.push_str("}\n");
         std::fs::write(root.join(format!("A.{extension}")), &source).unwrap();
-        let model = serde_json::json!({"version": 2, "modules": [{
+        let model = serde_json::json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [{"path": ".", "kind": "source", "language": language}],
             "dependencies": []
@@ -2491,6 +2549,7 @@ fn check_watch_reports_a_stale_model_once() {
             "source_roots":[{"path":".","kind":"source","language":"java"}]}]}"#,
     )
     .unwrap();
+    model.model_features = vlie_project::MODEL_FEATURES;
     model.build_files = Some(vlie_project::collect_build_file_hashes(root, Some(&model)));
     vlie_project::write_project_config(root, &model).unwrap();
     std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
@@ -2845,6 +2904,8 @@ fn project_with_missing_archive() -> (tempfile::TempDir, std::path::PathBuf) {
     write_jar(&present, 0);
     let model = serde_json::json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "modules": [{
             "id": ":app",
             "path": ".",
@@ -4479,7 +4540,10 @@ fn check_whole_workspace_fallbacks_print_reason_on_stderr() {
     // 3. Change to a Kotlin `operator` function.
     let kt_tmp = tempfile::tempdir().unwrap();
     let kt_root = kt_tmp.path();
-    let model = serde_json::json!({"version": 2, "modules": [{
+    let model = serde_json::json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "kotlin"}], "dependencies": []
     }]});
     std::fs::create_dir_all(kt_root.join(".vlie")).unwrap();
@@ -4784,6 +4848,8 @@ fn check_bare_intersects_dependents_with_working_set() {
     let root = tmp.path();
     let model = serde_json::json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "working_set": [":a"],
         "modules": [
             {

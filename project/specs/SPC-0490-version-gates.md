@@ -2,7 +2,7 @@
 id: SPC-0490
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1980,
@@ -28,11 +28,11 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 10 Kotlin version-gate checks (`K27001`–`K27018`, of which flow analysis reports `K27013`) |
-| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/analysis/java/version_gates.rs`, `restricted.rs`, `modifier.rs`, `analysis/kotlin/version_gates.rs`, `feature_gates.rs`), `vlie-cfg` (`kotlin_jumps.rs`), `vlie-common` (`crates/vlie-common/src/version.rs`)                                    |
-| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0480` (CST validator), `SPC-0180` (target language versions)                                                                                                                                                                                        |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                  |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | **Implemented** — `TargetVersions`, the 27-entry `JAVA_FEATURES` table, 9 Java version-gate checks (`J27001`–`J27014`), 5 Java restricted-identifier release checks (`J27015`–`J27018`), and 10 Kotlin version-gate codes (`K27005`, `K27006`, `K27009`, `K27011`, `K27013`–`K27018`, of which flow analysis reports `K27013`) |
+| Owning crates  | `vlie-parser` (`crates/vlie-parser/src/analysis/java/version_gates.rs`, `restricted.rs`, `modifier.rs`, `analysis/kotlin/version_gates.rs`, `feature_gates.rs`), `vlie-cfg` (`kotlin_jumps.rs`), `vlie-common` (`crates/vlie-common/src/version.rs`)                                                                           |
+| Related specs  | `SPC-0400` (parsing pipeline), `SPC-0480` (CST validator), `SPC-0180` (target language versions)                                                                                                                                                                                                                               |
 
 ## Scope
 
@@ -41,7 +41,7 @@ a file's resolved target Java or Kotlin version: the `J27NNN` and
 `K27NNN` version-gate diagnostics, Java restricted-identifier release
 warnings, and release-dependent conditions on other syntax checks. The
 validator runner belongs to `SPC-0480`, and the supported release ranges
-(Java 8–27, Kotlin 1.0–2.5) and project-model version resolution belong
+(Java 8–27, Kotlin 2.0–2.5) and project-model version resolution belong
 to `SPC-0180`.
 
 ## Boundary
@@ -53,7 +53,7 @@ compilation settings per file:
 | Field                | Type            | Meaning                                                                                    |
 | -------------------- | --------------- | ------------------------------------------------------------------------------------------ |
 | `java`               | `JavaVersion`   | Target Java language level (`MIN = 8`, `LATEST = 27`, default `27`)                        |
-| `kotlin`             | `KotlinVersion` | Target Kotlin language level (`MIN = 1.0`, `LATEST = 2.5`, default `2.5`)                  |
+| `kotlin`             | `KotlinVersion` | Target Kotlin language level (`MIN = 2.0`, `LATEST = 2.5`, default `2.5`)                  |
 | `java_preview`       | `bool`          | Whether `--enable-preview` enables preview features of the compiling JDK’s feature version |
 | `java_force_preview` | `bool`          | Whether `-XDforcePreview` treats final Java features as preview                            |
 | `java_release`       | `bool`          | Whether `--release N` (rather than `-source N` alone) governs JDK API visibility           |
@@ -120,9 +120,8 @@ single table defining every gated `JavaFeature`'s finalizing `release`,
 
 Dedicated `J27NNN` checks in
 `crates/vlie-parser/src/analysis/java/version_gates.rs`. The sealed
-class check also reports `J01021` for a `permits` clause on a
-declaration with neither `sealed` nor `non-sealed` where
-`JavaFeature::parsed_in` says the release reads no clause:
+class check also reports `J01021` for a `permits` clause where
+`JavaFeature::parsed_in` says the release reads none:
 
 | Code   | Name                                        | Trigger node / shape                                                                                                                                      | Final in | Preview in |
 | ------ | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ---------- |
@@ -187,26 +186,18 @@ syntax shapes gate at the stable feature's release (for example,
 advances, gates sitting at `LATEST` are re-checked for newly eligible
 features.
 
-| Code   | Name                                                | Trigger node / shape                                                                                                                                          | Fires when target is                            | Req        |
-| ------ | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- | ---------- |
-| K27001 | `KSealedInterfaceBelowMinVersion`                   | `KT_CLASS_DECL` (interface, `sealed`)                                                                                                                         | Kotlin < 1.5                                    | `REQ-6851` |
-| K27002 | `KValueClassBelowMinVersion`                        | `KT_CLASS_DECL` (`value`)                                                                                                                                     | Kotlin < 1.5                                    | `REQ-6852` |
-| K27003 | `KFunInterfaceBelowMinVersion`                      | `KT_CLASS_DECL` (interface, `fun`)                                                                                                                            | Kotlin < 1.4                                    | `REQ-6853` |
-| K27004 | `KDataObjectBelowMinVersion`                        | `KT_OBJECT_DECL` (`data`)                                                                                                                                     | Kotlin < 1.9                                    | `REQ-6854` |
-| K27005 | `KWhenGuardBelowMinVersion`                         | `KT_WHEN_GUARD`                                                                                                                                               | Kotlin < 2.2, no `-Xwhen-guards`                | `REQ-6855` |
-| K27006 | `KContextReceiverBelowMinVersion`                   | `KT_CONTEXT_RECEIVER_LIST`                                                                                                                                    | Kotlin < 2.4, no matching opt-in                | `REQ-6856` |
-| K27007 | `KDefinitelyNonNullTypeBelowMinVersion`             | `KT_DEFINITELY_NON_NULL_TYPE`                                                                                                                                 | Kotlin < 1.7                                    | `REQ-6857` |
-| K27008 | `KRangeUntilOperatorBelowMinVersion`                | `KT_RANGE_EXPR` with a `RANGE_UNTIL` token (`..<`)                                                                                                            | Kotlin < 1.8                                    | `REQ-6858` |
-| K27009 | `KNestedTypeAliasBelowMinVersion`                   | `KT_TYPEALIAS_DECL` under `KT_CLASS_BODY`                                                                                                                     | Kotlin < 2.3, no `-Xnested-type-aliases`        | `REQ-6859` |
-| K27010 | `KTrailingCommaBelowMinVersion`                     | trailing `COMMA` in a parameter, argument, type, destructuring, index, context, collection-literal, lambda, or `when`-condition list                          | Kotlin < 1.4                                    | `REQ-6862` |
-| K27011 | `KMultiDollarInterpolationBelowMinVersion`          | `INTERPOLATION_PREFIX` under `KT_STRING_TEMPLATE_EXPR`                                                                                                        | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `REQ-6863` |
-| K27012 | `KJvmAnnotationInInterfaceCompanionBelowMinVersion` | `@JvmStatic` or `@JvmField` annotation (any entry of a bracketed list) on a direct member or property accessor of a companion object declared in an interface | Kotlin < 1.3                                    | `REQ-6877` |
-| K27013 | `KBreakContinueInInlineLambdaBelowMinVersion`       | A jump that crosses only inline lambdas (`vlie-cfg`)                                                                                                          | Kotlin < 2.2, no `-Xnon-local-break-continue`   | `REQ-6850` |
-| K27014 | `KExplicitBackingFieldBelowMinVersion`              | `KT_BACKING_FIELD`                                                                                                                                            | Kotlin < 2.4, no `-Xexplicit-backing-fields`    | `REQ-6957` |
-| K27015 | `KLocalTypeAliasNotEnabled`                         | `KT_TYPEALIAS_DECL` in a body                                                                                                                                 | No `-Xlocal-type-aliases`                       | `REQ-6879` |
-| K27016 | `KCollectionLiteralNotEnabled`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation                                                                                                            | No `-Xcollection-literals`                      | `REQ-6881` |
-| K27017 | `KContractSyntaxNotEnabled`                         | The `[...]` of a `contract` clause                                                                                                                            | No `-XXLanguage:+ContractSyntaxV2`              | `REQ-6883` |
-| K27018 | `KNameBasedDestructuringBelowMinVersion`            | `KT_DESTRUCTURING_DECL` with `[` or parenthesized `val`/`var` components                                                                                      | Kotlin < 2.5, no `-Xname-based-destructuring`   | `REQ-8175` |
+| Code   | Name                                          | Trigger node / shape                                                     | Fires when target is                            | Req        |
+| ------ | --------------------------------------------- | ------------------------------------------------------------------------ | ----------------------------------------------- | ---------- |
+| K27005 | `KWhenGuardBelowMinVersion`                   | `KT_WHEN_GUARD`                                                          | Kotlin < 2.2, no `-Xwhen-guards`                | `REQ-6855` |
+| K27006 | `KContextReceiverBelowMinVersion`             | `KT_CONTEXT_RECEIVER_LIST`                                               | Kotlin < 2.4, no matching opt-in                | `REQ-6856` |
+| K27009 | `KNestedTypeAliasBelowMinVersion`             | `KT_TYPEALIAS_DECL` under `KT_CLASS_BODY`                                | Kotlin < 2.3, no `-Xnested-type-aliases`        | `REQ-6859` |
+| K27011 | `KMultiDollarInterpolationBelowMinVersion`    | `INTERPOLATION_PREFIX` under `KT_STRING_TEMPLATE_EXPR`                   | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `REQ-6863` |
+| K27013 | `KBreakContinueInInlineLambdaBelowMinVersion` | A jump that crosses only inline lambdas (`vlie-cfg`)                     | Kotlin < 2.2, no `-Xnon-local-break-continue`   | `REQ-6850` |
+| K27014 | `KExplicitBackingFieldBelowMinVersion`        | `KT_BACKING_FIELD`                                                       | Kotlin < 2.4, no `-Xexplicit-backing-fields`    | `REQ-6957` |
+| K27015 | `KLocalTypeAliasNotEnabled`                   | `KT_TYPEALIAS_DECL` in a body                                            | No `-Xlocal-type-aliases`                       | `REQ-6879` |
+| K27016 | `KCollectionLiteralNotEnabled`                | `KT_COLLECTION_LITERAL_EXPR` outside an annotation                       | No `-Xcollection-literals`                      | `REQ-6881` |
+| K27017 | `KContractSyntaxNotEnabled`                   | The `[...]` of a `contract` clause                                       | No `-XXLanguage:+ContractSyntaxV2`              | `REQ-6883` |
+| K27018 | `KNameBasedDestructuringBelowMinVersion`      | `KT_DESTRUCTURING_DECL` with `[` or parenthesized `val`/`var` components | Kotlin < 2.5, no `-Xname-based-destructuring`   | `REQ-8175` |
 
 `CompanionObjectInInvalidContext` (`K14002`) has no version condition
 and accepts companion objects inside interfaces at every Kotlin target
@@ -214,8 +205,9 @@ and accepts companion objects inside interfaces at every Kotlin target
 
 ### Release-dependent conditions on other checks
 
-- `VarCheck` (`analysis/java/var.rs`) applies `J02001`–`J02003` from
-  Java 10+ (`JavaVersion::restricts_type_name("var")`).
+- `VarCheck` (`analysis/java/var.rs`) applies `J02001`–`J02003`, and
+  `J01001` after a declaration they reject, from Java 10+
+  (`JavaVersion::restricts_type_name("var")`).
 - `ModifierListCheck` reports `abstract strictfp` (`J02014`) and
   `native strictfp` (`J02009`) on methods at every Java release (JLS
   8.4.3).
@@ -235,7 +227,8 @@ and accepts companion objects inside interfaces at every Kotlin target
   in `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and
   `feature_gates.rs`, and gold fixtures under
   `tests/diagnostics/kotlin/27-version-gates/`, a rejecting and an
-  accepting one for each of `K27001`–`K27014` and `K27018` (`SPC-1780`).
+  accepting one for each of `K27005`, `K27006`, `K27009`, `K27011`,
+  `K27013`, `K27014`, and `K27018` (`SPC-1780`).
 - **Default-target fixture rule**: Default-target fixtures run at the
   recorded javac’s feature version when a javac verdict is present,
   otherwise `JavaVersion::LATEST`, and `KotlinVersion::LATEST`.

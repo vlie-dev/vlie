@@ -1,10 +1,10 @@
 ## Source
-//! source: 25
+//! source: 27
 //! module-options: :lib --add-exports java.base/sun.nio.ch=ALL-UNNAMED
 //! module-options: :app --add-exports java.base/sun.nio.ch=ALL-UNNAMED
 //! tests: J04012 class-path-signature-class-visible
 //! expect: none
-//! verdict: javac 25.0.5 accept h=05d32b6edff4818c
+//! verdict: javac 27.0.1.1 accept h=6640f5d7f46da25e
 // ===== file: lib/api/Api.java =====
 // MODULE: :lib ->
 // Both build modules export sun.nio.ch to their unnamed module, so :app

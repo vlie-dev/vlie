@@ -10,14 +10,19 @@ use crate::parser::diagnostic::DiagnosticKind;
 /// Parse the expression a position requires, reporting a missing one. A
 /// position that may stay empty tests for the token that ends it first.
 pub(crate) fn parse_expr(p: &mut Parser) {
-    parse_operand(p, 0);
+    if p.at_end() {
+        let missing = p.start();
+        missing.complete(p, SyntaxKind::ERROR);
+    } else if !parse_operand_of_stray_operator(p, DiagnosticKind::JUnexpectedInExpression) {
+        parse_operand(p, 0);
+    }
 }
 
 /// Parse a variable initializer after `=` in a field, local variable, `for`
 /// header, or `try`-with-resources declarator.
 ///
 /// Parses `{...}` array initializers via [`parse_array_init_expr`], reports a
-/// missing initializer through [`missing_expr`] without consuming the token
+/// missing initializer as [`missing_expr`] does, without consuming the token
 /// that ends it, and at the end of the file, and emits
 /// [`DiagnosticKind::JUnexpectedInExpression`] when a non-delimiter token
 /// cannot start an expression.
@@ -25,7 +30,9 @@ pub(crate) fn parse_variable_initializer(p: &mut Parser) {
     if p.at(SyntaxKind::L_BRACE) {
         parse_array_init_expr(p);
     } else if ends_expr(p.current()) || p.at_end() {
-        missing_expr(p, DiagnosticKind::JUnexpectedInExpression);
+        let em = p.start();
+        p.missing_operand_diagnostic(DiagnosticKind::JExpectedExpr);
+        em.complete(p, SyntaxKind::ERROR);
     } else if expr_bp(p, 0).is_none()
         && !parse_operand_of_stray_operator(p, DiagnosticKind::JUnexpectedInExpression)
         && !p.at_end()
@@ -36,19 +43,20 @@ pub(crate) fn parse_variable_initializer(p: &mut Parser) {
 }
 
 /// At an infix or assignment operator where an expression should start, as
-/// `>> 5` or `= 5`, report `kind` at the operator and read the operator with
-/// its right operand as one erroneous expression, the way javac's parser
-/// reads it. A missing operand is a second fault, at its own token. Returns
-/// `false`, consuming nothing, at any other token.
+/// `>> 5` or `= 5`, report `kind` at the operator and read the operation with
+/// its left operand missing, an empty `ERROR` node, the way javac's parser
+/// reads it: a right operand is attributed as written, and a missing one is a
+/// second fault, at its own token. Returns `false`, consuming nothing, at any
+/// other token.
 pub(crate) fn parse_operand_of_stray_operator(p: &mut Parser, kind: DiagnosticKind) -> bool {
     if !(is_infix_op(p.current()) || is_assignment_op(p.current())) || is_expr_start(p.current()) {
         return false;
     }
-    let m = p.start();
+    let start = p.current_pos();
+    let missing = p.start();
     p.error_diagnostic(kind);
-    p.bump();
-    parse_expr(p);
-    m.complete(p, SyntaxKind::ERROR);
+    let missing = missing.complete(p, SyntaxKind::ERROR);
+    parse_operators_after(p, missing, start, 0);
     true
 }
 
@@ -74,8 +82,18 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
         return None;
     };
     let start = p.current_pos();
-    let mut lhs = parse_prefix(p)?;
+    let lhs = parse_prefix(p)?;
+    Some(parse_operators_after(p, lhs, start, min_bp))
+}
 
+/// Parse the operators of binding power `min_bp` or more after the operand
+/// `lhs`, which starts at the token position `start`.
+fn parse_operators_after(
+    p: &mut Parser,
+    mut lhs: CompletedMarker,
+    start: usize,
+    min_bp: u8,
+) -> CompletedMarker {
     loop {
         lhs = match parse_postfix_or_infix(p, lhs, min_bp) {
             PostfixResult::Continue(cm) => cm,
@@ -85,7 +103,7 @@ pub(crate) fn expr_bp(p: &mut Parser, min_bp: u8) -> Option<CompletedMarker> {
                 if p.current_pos() > start {
                     p.refuel();
                 }
-                return Some(cm);
+                return cm;
             }
         };
     }
@@ -278,16 +296,11 @@ pub(crate) fn parse_postfix_or_infix(
                     DiagnosticKind::JExpectedIdent,
                 );
             } else {
-                // Invalid token after method reference
+                // The name is missing. javac leaves the token to what
+                // follows the reference, such as an operator applied to it.
+                let missing_name = p.start();
                 p.error_diagnostic(DiagnosticKind::JUnexpectedAfterMethodRef);
-                // Don't consume statement terminators — leave them for the enclosing parser
-                if !p.at_end()
-                    && !p.at(SyntaxKind::SEMICOLON)
-                    && !p.at(SyntaxKind::R_BRACE)
-                    && !p.at(SyntaxKind::R_PAREN)
-                {
-                    p.bump_any();
-                }
+                missing_name.complete(p, SyntaxKind::ERROR);
             }
             return PostfixResult::Continue(m.complete(p, SyntaxKind::METHOD_REF_EXPR));
         }
@@ -374,8 +387,11 @@ pub(crate) fn require_expr_or_skip(p: &mut Parser, unexpected: DiagnosticKind) {
         if ends_expr(p.current()) {
             missing_expr(p, unexpected);
         } else {
+            // The token is what stands in the expression's place.
+            let missing = p.start();
             p.error_diagnostic(unexpected);
             p.bump_any();
+            missing.complete(p, SyntaxKind::ERROR);
         }
     }
 }

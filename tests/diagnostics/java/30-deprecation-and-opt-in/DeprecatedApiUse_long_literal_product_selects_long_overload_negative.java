@@ -1,7 +1,7 @@
 //! tests: J30002 long-literal-product-selects-long-overload
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=26f8fe7cf88dd91f
+//! verdict: javac 27.0.1.1 accept h=26f8fe7cf88dd91f
 // elasticsearch's parquet `withRowGroupSize(64L * 1024 * 1024)`: a product
 // of a `long` literal and `int` literals is a `long` (JLS 5.6), so the call
 // selects `withRowGroupSize(long)`, not the deprecated `(int)` overload.

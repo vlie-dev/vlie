@@ -1,6 +1,6 @@
 //! tests: J04001 accessible-overload-applies
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cb40d6ae39a5f3cc
+//! verdict: javac 27.0.1.1 accept h=cb40d6ae39a5f3cc
 // ===== file: icons/IconSet.java =====
 package icons;
 public class IconSet {

@@ -1,7 +1,7 @@
 //! tests: J33023 two-path-modules-export-distinct-packages
 //! options: --add-modules ALL-MODULE-PATH
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cbe7f7179e8593da
+//! verdict: javac 27.0.1.1 accept h=cbe7f7179e8593da
 // ===== file: modulepath/lib1x/module-info.java =====
 module lib1x {
     exports one;

@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=b763673141e53430 ABSTRACT_FUNCTION_IN_NON_ABSTRACT_CLASS@3:5
+class Concrete {
+    abstract fun f() //~ K02022 continues-after-abstract
+    fun ok(): Int = 1
+}
+
+## Diagnostics
+  (count: 1)
+K02022    KAbstractFunctionInNonAbstractClass  An 'abstract' function is only allowed in an 'abstract' class, interface, sealed class, or enum class. Make the enclosing class 'abstract', or give the function a body.  3:5..3:21     "abstract fun f()"

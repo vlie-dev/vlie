@@ -1,7 +1,7 @@
 ## Source
 //! expect: none
 //! tests: J08001 lambda-argument-of-overloaded-call-types
-//! verdict: javac 25.0.5 accept h=350d6b38a27a0ebc
+//! verdict: javac 27.0.1.1 accept h=350d6b38a27a0ebc
 // Near miss: self-typed calls (`new Box<T>(...)`, `this(...)`, `super(...)`,
 // `other.accept(...)`), non-diamond generic constructors (standalone, nested
 // in argument position, and via `this(...)`), and diamonds with generic

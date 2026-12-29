@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=1cf42b5012414b17 compiler.err.var.might.already.be.assigned@7:13 compiler.err.var.might.already.be.assigned@13:13 compiler.err.var.might.already.be.assigned@20:9
+//! verdict: javac 27.0.1.1 reject h=1cf42b5012414b17 compiler.err.var.might.already.be.assigned@7:13 compiler.err.var.might.already.be.assigned@13:13 compiler.err.var.might.already.be.assigned@20:9
 class C {
     final int x;
 

@@ -1,6 +1,6 @@
 //! tests: J25023 requires-static
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=c6cd052e4487ebf0 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@23:12
+//! verdict: javac 27.0.1.1 accept h=c6cd052e4487ebf0 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@23:12
 // ===== file: lib/module-info.java =====
 module lib {
     exports lib.pub;

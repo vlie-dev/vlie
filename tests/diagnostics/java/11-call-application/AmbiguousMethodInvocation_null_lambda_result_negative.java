@@ -1,6 +1,6 @@
 //! tests: J11006 null-lambda-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6b08baa28f42080f
+//! verdict: javac 27.0.1.1 accept h=6b08baa28f42080f
 interface MutableEntry<K, V> {
     void setValue(V value);
 }

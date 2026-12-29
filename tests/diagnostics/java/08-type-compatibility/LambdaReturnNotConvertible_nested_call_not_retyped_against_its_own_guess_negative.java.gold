@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08009 nested-call-not-retyped-against-its-own-guess
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ca1eec46dec10329
+//! verdict: javac 27.0.1.1 accept h=ca1eec46dec10329
 // `toMap`'s variables and `collect`'s join one inference context, so the
 // nested call is never retyped against an outer target built from its own
 // first answer, and `v -> v` keeps a `String` parameter (micronaut's

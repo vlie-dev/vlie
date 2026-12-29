@@ -96,9 +96,10 @@ pub(super) fn receiver_class<'db>(
     ))
 }
 
-/// Whether a function type's `receiver` takes a value of type `value`,
-/// compared by class, type arguments and nullability left out. What can't be
-/// read is never ruled out.
+/// Whether a function type's `receiver` takes a value of type `value`, type
+/// arguments included and the nullability of the value itself left out,
+/// which the call's own checks report. What can't be read is never ruled
+/// out, and a type still being inferred is compared by class alone.
 pub(super) fn receiver_accepts<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
@@ -117,6 +118,12 @@ pub(super) fn receiver_accepts<'db>(
     else {
         return true;
     };
+    let mut checker = SubtypeChecker::with_rigid(
+        ctx.db,
+        ctx.view,
+        super::resolve::rigid_type_param_owners(ctx).clone(),
+    );
+    let unread = |ty: Type<'db>| ty.has_error(ctx.db) || ty.has_solver_state(ctx.db);
     let class = Type::new(
         ctx.db,
         TypeKind::Applied {
@@ -126,10 +133,13 @@ pub(super) fn receiver_accepts<'db>(
         },
         Nullability::Nullable,
     );
-    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    classes
-        .into_iter()
-        .any(|bound| checker.is_subtype(bound, class))
+    classes.into_iter().any(|bound| {
+        if unread(receiver) || unread(bound) {
+            return checker.is_subtype(bound, class);
+        }
+        let bound = Type::new(ctx.db, bound.kind(ctx.db).clone(), Nullability::NotNull);
+        checker.is_assignable(bound, receiver)
+    })
 }
 
 /// Whether the extension function `name`, found for the class of `receiver`,
@@ -249,14 +259,7 @@ pub(super) fn call_names_with_applicability<'db>(
         receiver,
         &|name| {
             receiver_matched.set(true);
-            if let ResolvedName::Local(binding) = *name {
-                return super::call::local_extension_result(ctx, binding, call).is_some();
-            }
-            if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
-                candidate.called_on = Some(receiver);
-                return super::bare_call::takes_arguments(ctx, call, candidate);
-            }
-            super::call::value_callee_type(ctx, call.expr_id, name).is_some()
+            name_applies(ctx, call, receiver, name)
         },
     );
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
@@ -274,6 +277,75 @@ pub(super) fn call_names_with_applicability<'db>(
     (names, applicable)
 }
 
+/// Check the argument applicability of an extension candidate whose receiver
+/// has already been checked by the lexical lookup.
+pub(super) fn name_applies<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    if super::call::is_lexical_function_value(ctx, name) {
+        return super::call::value_callee_type(ctx, call.expr_id, name).is_some_and(|value| {
+            super::invoke::extension_value_applies(ctx, call, &value, receiver)
+        });
+    }
+    if receiver.nullability(ctx.db) == Nullability::Nullable
+        && !super::flow::extension_accepts_nullable_receiver(ctx, call.expr_id, name, receiver)
+    {
+        return false;
+    }
+    if let ResolvedName::Local(binding) = *name {
+        return super::call::local_extension(ctx, binding, call).is_some();
+    }
+    if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
+        candidate.called_on = Some(receiver);
+        return super::bare_call::takes_arguments(ctx, call, candidate);
+    }
+    super::call::value_callee_type(ctx, call.expr_id, name).is_some()
+}
+
+/// Whether a function takes `call` on a value of type `receiver` as it is: a
+/// member of its type, or an extension in scope. Neither takes a value that
+/// may be null unless it says so.
+pub(super) fn takes_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> bool {
+    let member = || {
+        receiver.nullability(ctx.db) == Nullability::NotNull
+            && super::func::receiver_member_candidates(
+                ctx,
+                call.expr_id,
+                receiver,
+                call.method_name,
+                call.args,
+            )
+            .into_iter()
+            .any(|member| super::bare_call::takes_arguments(ctx, call, member))
+    };
+    let extension = |name: &ResolvedName<'db>| match name {
+        ResolvedName::Local(binding) => match ctx.binding_types.get(binding) {
+            Some(InferTy::Resolved(function)) => match function.kind(ctx.db) {
+                TypeKind::Function {
+                    receiver: Some(formal),
+                    ..
+                } => SubtypeChecker::new(ctx.db, ctx.view).is_subtype(receiver, *formal),
+                _ => false,
+            },
+            _ => false,
+        },
+        _ => Candidate::extension_function(ctx, name).is_some_and(|function| {
+            super::delegate::extension_probe(ctx, &function, receiver).is_some()
+        }),
+    };
+    member()
+        || call_names(ctx, call, receiver, ArityFallback::Refused)
+            .iter()
+            .any(extension)
+}
+
 /// The function that the Kotlin call `call` on a value of type `receiver`
 /// means, as an extension in scope, with the call's type. `None` when no
 /// extension of the name takes the value and the arguments.
@@ -284,9 +356,25 @@ pub(super) fn type_extension_call<'db>(
     diagnose: bool,
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
     let names = call_names(ctx, call, receiver, ArityFallback::Refused);
+    if let [name] = names.as_slice()
+        && super::call::is_lexical_function_value(ctx, name)
+        && let Some(value) = super::call::value_callee_type(ctx, call.expr_id, name)
+    {
+        let result = super::invoke::extension_value_call(
+            ctx,
+            call,
+            Some(&value),
+            receiver,
+            ArityFallback::Refused,
+        )?;
+        return Some((name.clone(), result));
+    }
     if let [name @ ResolvedName::Local(binding)] = &names[..] {
-        let result = super::call::local_extension_result(ctx, *binding, call)?;
-        return Some((name.clone(), InferTy::Resolved(result)));
+        let function = super::call::local_extension(ctx, *binding, call)?;
+        return Some((
+            name.clone(),
+            super::call::type_value_call(ctx, call, &function),
+        ));
     }
     let type_args = super::overload::explicit_type_arg_types(
         ctx,
@@ -328,12 +416,13 @@ pub(super) fn type_extension_call<'db>(
         super::call::check_self_recursion(ctx, call.expr_id, &function);
     }
     if let ResolvedName::Local(binding) = function {
-        let result = super::call::local_extension_result(ctx, binding, call)?;
-        return Some((function, InferTy::Resolved(result)));
+        let selected = super::call::local_extension(ctx, binding, call)?;
+        return Some((function, super::call::type_value_call(ctx, call, &selected)));
     }
 
     if matches!(function, ResolvedName::Captured { .. }) {
-        return Some((function, InferTy::Resolved(selected.result.read(ctx))));
+        let result = super::call::type_value_call(ctx, call, selected);
+        return Some((function, result));
     }
 
     let result = super::call::infer_call_result(
@@ -469,7 +558,11 @@ pub fn implicit_receivers_at<'db>(
             receivers.extend(super::receivers::companions_of(&ctx, class));
         }
     }
-    receivers.extend(super::receivers::receivers_around_class(&ctx));
+    receivers.extend(
+        super::receivers::receivers_around_class(&ctx)
+            .into_iter()
+            .map(|around| around.ty),
+    );
     receivers.retain(|ty| !ty.has_error(db));
     receivers
 }

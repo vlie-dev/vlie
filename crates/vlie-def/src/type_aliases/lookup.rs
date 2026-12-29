@@ -37,6 +37,20 @@ pub struct ClassifierScope<'a, 'db> {
     /// Lexical type parameters in scope (for example, a typealias's own
     /// type parameters).
     pub type_params: &'a [Name],
+    /// The class whose header contains the name, when resolving a header.
+    pub header: Option<TypeId<'db>>,
+}
+
+/// The companion classifier scope visible from `class`. Kotlin's class
+/// body sees its companion's classifiers before inherited classifiers;
+/// the companion's own header does not see that scope.
+pub fn companion_classifier_scope<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    header: Option<TypeId<'db>>,
+) -> Option<TypeId<'db>> {
+    companion_type_id_in(db, view, class).filter(|&companion| Some(companion) != header)
 }
 
 /// What a written Kotlin classifier name resolves to in a [`ClassifierScope`].
@@ -126,9 +140,10 @@ impl<'db> QualifiedLookup<'db> {
 /// 1. `scope.type_params` (lexical type parameters of the declaration itself).
 /// 2. `scope.enclosing`, innermost first: each class's own type parameters
 ///    (while still inside the innermost class or an `inner` class chain), own
-///    declared classifiers, own companion object's declared classifiers, and
-///    superclass chain's accessible declared classifiers (interfaces pass no
-///    classifiers on to subtypes).
+///    declared classifiers, own companion object's declared classifiers
+///    (unless the name is in the header of that companion,
+///    `scope.header`), and superclass chain's accessible declared
+///    classifiers (interfaces pass no classifiers on to subtypes).
 /// 3. File scopes in `scope.file`: explicit named imports (including renamed
 ///    imports), same-package declarations, default named imports, user star
 ///    imports (rejecting conflicting matches as [`ClassifierLookup::Ambiguous`]),
@@ -206,20 +221,24 @@ fn lookup_kotlin_classifier_inner<'db>(
 /// parameters or file scopes).
 pub(super) fn lookup_enclosing_simple<'db>(
     db: &'db dyn Db,
-    file: FileId,
-    enclosing: &[TypeId<'db>],
+    scope: ClassifierScope<'_, 'db>,
     name: &str,
 ) -> ClassifierLookup<'db> {
-    lookup_enclosing_simple_inner(db, file, enclosing, name, false)
+    lookup_enclosing_simple_inner(db, scope, name, false)
 }
 
 fn lookup_enclosing_simple_inner<'db>(
     db: &'db dyn Db,
-    file: FileId,
-    enclosing: &[TypeId<'db>],
+    scope: ClassifierScope<'_, 'db>,
     name: &str,
     include_inaccessible: bool,
 ) -> ClassifierLookup<'db> {
+    let ClassifierScope {
+        file,
+        enclosing,
+        header,
+        ..
+    } = scope;
     if enclosing.is_empty() || name.is_empty() {
         return ClassifierLookup::Unresolved;
     }
@@ -251,7 +270,7 @@ fn lookup_enclosing_simple_inner<'db>(
             return found;
         }
         // 3. Class's own companion object's visible declared classifiers.
-        if let Some(companion) = companion_type_id_in(db, view, class)
+        if let Some(companion) = companion_classifier_scope(db, view, class, header)
             && let Some(found) =
                 declared_classifier_visible(db, view, own_site, companion, name, Some(companion))
         {
@@ -300,8 +319,7 @@ fn lookup_simple<'db>(
             index: index as u16,
         };
     }
-    let in_enclosing =
-        lookup_enclosing_simple_inner(db, scope.file, scope.enclosing, name, include_inaccessible);
+    let in_enclosing = lookup_enclosing_simple_inner(db, scope, name, include_inaccessible);
     if in_enclosing.is_resolved() {
         return in_enclosing;
     }

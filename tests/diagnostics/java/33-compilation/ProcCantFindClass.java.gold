@@ -1,8 +1,9 @@
 ## Source
+//! release: 25
 //! tests: J33045 class-name-operand-that-names-no-class
 //! options: -processor p.Any -proc:only UnknownClass
 //! compilation: J33045
-//! verdict: javac 25.0.5 reject h=e9b4958170068ce1 compiler.err.proc.cant.find.class@0:0
+//! verdict: javac 25.0.5 reject h=ae470414450ee984 compiler.err.proc.cant.find.class@0:0
 // ===== file: classpath/procs/p/Any.java =====
 package p;
 

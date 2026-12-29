@@ -1,6 +1,6 @@
 //! tests: J11006 nullable-override-is-one-signature
 //! expect: none
-//! verdict: javac 25.0.5 accept h=47fc1bfa26050ca7
+//! verdict: javac 27.0.1.1 accept h=47fc1bfa26050ca7
 // ===== file: org/jspecify/annotations/Nullable.java =====
 package org.jspecify.annotations;
 

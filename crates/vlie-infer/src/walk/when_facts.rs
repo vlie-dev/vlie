@@ -114,17 +114,25 @@ fn of_condition<'db>(
                 _ => {
                     facts.matched_non_null =
                         equality_non_null_subject(ctx, &subject, value) == Some(subject);
+                    let case = crate::when_case::case_in_progress(ctx, *value);
+                    facts.failed.extend(
+                        target
+                            .zip(case)
+                            .map(|(t, case)| (t.clone(), Narrowing::NotEqualTo(case))),
+                    );
                 }
             }
         }
         Pat::TypeTest {
             type_ref, negated, ..
         } => {
-            let written = super::resolve::resolve_type_ref_in_body_scope(
-                ctx,
-                type_ref,
-                ctx.pat_position(pat),
-            );
+            let recorded = ctx
+                .in_progress
+                .type_ref_resolutions
+                .get(&vlie_hir::TypeRefSource::Pattern { pat });
+            let written = recorded.copied().unwrap_or_else(|| {
+                super::resolve::resolve_type_ref_in_body_scope(ctx, type_ref, ctx.pat_position(pat))
+            });
             let tested = super::bare_type::complete(ctx, &ctx.expr_ty(subject), written);
             let non_null = excludes_null(ctx.db, ctx.view, tested);
             if *negated {

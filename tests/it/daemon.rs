@@ -961,7 +961,10 @@ fn changed_classpath_content_invalidates_the_daemon_session() {
         )
         .unwrap();
         std::fs::create_dir(root.path().join(".vlie")).unwrap();
-        let model = serde_json::json!({"version": 2, "modules": [{
+        let model = serde_json::json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": "java", "generated": false}],
             "dependencies": [{"id": "dep:library:1", "group": "dep", "artifact": "library", "version": "1", "path": archive, "scope": "compile"}]
         }]});
@@ -1102,7 +1105,10 @@ fn hook_checks_source(
     let src = dir.join("src");
     std::fs::create_dir(&src).unwrap();
     std::fs::create_dir(dir.join(".vlie")).unwrap();
-    let model = serde_json::json!({"version": 2, "modules": [{
+    let model = serde_json::json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": language, "generated": false}], "dependencies": []
     }]});
     let api = src.join(format!("Api.{extension}"));
@@ -1227,7 +1233,10 @@ fn agent_hook_git_baseline_keeps_other_working_tree_edits() {
     let src = dir.join("src");
     std::fs::create_dir(&src).unwrap();
     std::fs::create_dir(dir.join(".vlie")).unwrap();
-    let model = serde_json::json!({"version": 2, "modules": [{
+    let model = serde_json::json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": "java", "generated": false}], "dependencies": []
     }]});
     std::fs::write(dir.join(".vlie/project.json"), model.to_string()).unwrap();
@@ -1332,4 +1341,57 @@ fn agent_hook_git_baseline_keeps_other_working_tree_edits() {
     assert!(
         timed_out.status.success() && timed_out.stdout.is_empty() && timed_out.stderr.is_empty()
     );
+}
+
+/// REQ-1140: a sync runs with the environment of the client that asked for
+/// it, not with that of the daemon another client started, and only the
+/// allowed and the named variables reach the build tool.
+#[cfg(unix)]
+#[test]
+fn a_sync_runs_with_its_clients_allowed_environment() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    std::fs::write(root.join("settings.gradle"), "").unwrap();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[sync]\nenvironment = ['REPO_TOKEN']\n",
+    )
+    .unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+         env > env.log\nmkdir -p .vlie\n\
+         printf '{\"version\":2,\"build_system\":\"gradle\",\"modules\":[]}' \
+         > .vlie/sync-output.json\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for client in ["terminal", "editor"] {
+        let output = home
+            .vlie()
+            .env("HTTPS_PROXY", format!("http://{client}:3128"))
+            .env("REPO_TOKEN", format!("token-of-{client}"))
+            .env("UNLISTED", "left-out")
+            .args(["sync", "--trust", "--project-dir"])
+            .arg(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let seen = std::fs::read_to_string(root.join("env.log")).unwrap();
+        assert!(
+            seen.contains(&format!("HTTPS_PROXY=http://{client}:3128\n")),
+            "{seen}"
+        );
+        assert!(
+            seen.contains(&format!("REPO_TOKEN=token-of-{client}\n")),
+            "{seen}"
+        );
+        assert!(!seen.contains("UNLISTED"), "{seen}");
+    }
+    // Both ran through one daemon.
+    home.only_daemon();
 }

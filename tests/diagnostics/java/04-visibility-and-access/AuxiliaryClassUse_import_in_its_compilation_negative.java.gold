@@ -2,7 +2,7 @@
 //! tests: J04007 auxiliary-class-imported-in-its-compilation
 //! expect: none
 //! xlint: auxiliaryclass
-//! verdict: javac 25.0.5 accept h=4640f14508ca9c00 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@20:9 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@20:9 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@21:9
+//! verdict: javac 27.0.1.1 accept h=4640f14508ca9c00 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@20:9 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@20:9 compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file@21:9
 // javac checks an import before any header of its file's classes, and marks
 // a class of the same compilation auxiliary only once its header completes,
 // so whether an import of it warns depends on whether the auxiliary class's

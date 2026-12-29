@@ -1,6 +1,6 @@
 //! tests: J08001 local-class-signature-names-method-type-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=59240ba5ca613359
+//! verdict: javac 27.0.1.1 accept h=59240ba5ca613359
 // ===== file: p/T.java =====
 package p;
 

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Type Inference requirements
@@ -160,14 +160,15 @@ the anonymous class, not the top-level enclosing class.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNegativeIsElse.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/ThisTypeCheckSmartCastsReceivers.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ThisReceiverFactsFollowTheReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ThisSmartCastKeepsReceiverPriority.kt]
+- tests: [crates/vlie-infer/src/refinements/tests.rs,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_else_stays_nullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_implicit_receiver_outside_type_check.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_check_on_inner_label_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_on_one_path_only.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt]
 
 When a condition is an `is` check against type `T`, inference MUST
 narrow the binding to `T` in the `then` branch and record that it is not
@@ -175,50 +176,57 @@ narrow the binding to `T` in the `then` branch and record that it is not
 implicit receiver, both where `this` is written and where a name without
 a receiver reaches its members and extensions.
 
+For a bare generic class or type alias in a Kotlin type test or cast,
+including an `is` entry of `when`, inference MUST complete the target's
+type arguments from the operand's type, using star projections for
+arguments that the operand cannot determine.
+
 ## REQ-2251
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CastStatementSmartCastsItsOperandIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberKeepsStableSmartCastsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/WhenBranchesNarrowInOrderIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ElvisExitSmartCastsItsOperandIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ElvisFallbackThatCompletesKeepsNullable.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CastSmartCastsStableMemberIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallSelectorSmartCastsReceiverIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallSmartCastEndsWithTheCall.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastsReceiverIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualityNonLiteralIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastEndsWithTheChain.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
-  crates/vlie-infer/tests/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
+- tests: [crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_capture_without_smart_cast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_stable_capture_in_object_member.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_stable_path.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_of_stable_member.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_cast_statement.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_elvis_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard_escaped.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_origins.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_after_chain.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_after_safe_call.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_exit_operand.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_elvis_fallback_completes.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop_not_null_assertion_continuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result_safe_call_result_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_chain_link.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_equality_non_literal.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_safe_call_selector.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branches_in_order.kt,
+  crates/vlie-infer/src/refinements/tests.rs]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
@@ -244,17 +252,16 @@ guarantees that the lambda runs.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
-  tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCallEqualitySmartCastsReceiver.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsWrites.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  crates/vlie-infer/tests/refinements.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastElvisWriteIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt]
+- tests: [crates/vlie-infer/src/refinements/tests.rs,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_null_result.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_elvis_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_qualified_leaf_safe_cast.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_intermediate_chain.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  crates/vlie-infer/tests/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
 recorded for that binding and for every property read through it.
@@ -265,17 +272,18 @@ recorded for that binding and for every property read through it.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileBreakExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileConditionExit.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileReachableExits.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDoWhileExitNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsFlagged.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_reassigned_local.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_inline_loop_exit_after_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_do_while_reachable_exits.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_inline_loop_exit_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion_do_while_skipped_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_break_before_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  crates/vlie-infer/src/refinements/tests.rs]
 
 On loop entry, inference MUST clear narrowings only for bindings
 assigned somewhere in the loop body, so a binding the loop never writes
@@ -295,18 +303,18 @@ is inline-transparent and the language feature is enabled.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
-  crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_when_branch.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_empty_loop_not_null_assertion_continuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_dead_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
+  crates/vlie-infer/src/refinements/tests.rs]
 
 After an `if` with or without an `else`, inference MUST keep facts
 common to the continuing paths. If one branch diverges with non-null
@@ -318,17 +326,18 @@ common to the continuing paths. If one branch diverges with non-null
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileTypeDisjunction.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeConditionFacts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastNonCompletingOperands.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt,
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_disjunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_alternative.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_loop_compound_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard_escaped.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_null_guard.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnreachableCode_unreachable_after_condition.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_unrelated_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_alternative_type_join.kt,
   crates/vlie-infer/tests/refinements.rs]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
@@ -348,10 +357,10 @@ operand's boolean value unchanged MUST retain its outcomes.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNullBranchDoesNotDiverge.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt]
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_conditional_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_finally_sees_early_exit.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nested_null.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt]
 
 A branch-specific narrowing MUST reach the continuation only if every
 other path diverges with non-null `Never`. A null literal completes
@@ -363,25 +372,24 @@ normally.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastStdlibContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastShadowedContractNames.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastUserSourceContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastExtensionPropertyGetterContract.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGenericGetterContractIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastMemberGetterContractsAreClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastKmpGetterContractIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathGetterContractsAreClean.kt,
-  crates/vlie-hir/src/contracts.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathJarContracts.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastContractWrongBranch.kt,
-  tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt,
+- tests: [crates/vlie-hir/src/contracts.rs,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_classpath_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_extension_getter_contract_else.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InapplicableCandidate_member_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_classpath_function_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_generic_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_multiplatform_getter_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_nested_safe_cast_proves_nothing.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_non_null_proofs.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_safe_cast_selector_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_source_function_contract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnresolvedReference_wrong_branch_returns_true.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_contract_on_property.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_run_assertion.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_shadowed_contract_name.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_stdlib_contract.kt,
+  tests/diagnostics/kotlin/12-nullability/UnsafeCall_infer-check-not-null-stdlib.kt,
   crates/vlie-infer/tests/refinements.rs]
 
 Inference MUST read Kotlin `returns(...) implies (...)` and
@@ -400,20 +408,19 @@ establish stdlib contracts).
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
-  crates/vlie-infer/tests/refinements.rs,
+- tests: [crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_read_in_earlier_closure_member_read_order.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_breaking_write_completed_types.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible_type_preserving_write.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_common_non_null_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_guarded_assignment_in_loop.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_join.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_nullable_value.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_increment_result_smart_cast.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/TypeMismatch_initializer_type.kt,
   crates/vlie-infer/src/refinements/tests.rs,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt,
   tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
-  tests/layers/types/kotlin/OperatorSelection.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinNearMiss.kt]
+  tests/layers/types/kotlin/OperatorSelection.kt]
 
 When Kotlin code writes a value of a known type to a local variable that
 no closure reassigns, by an assignment, a compound assignment that
@@ -430,13 +437,19 @@ declared type when the post-write narrowing is unstable.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [tests/layers/types/kotlin/OperatorSelection.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/FunctionBoundExtensionReceiverResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionTypeExtensionReceiverResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasBodyTypesKeepArgumentsIsClean.kt,
+  tests/layers/types/kotlin/OperatorSelection.kt]
 
 A member that the body of a Kotlin extension function names without a
 receiver MUST have its type with the type arguments of the extension's
-receiver type substituted.
+receiver type substituted. This includes the parameters and return type
+of a function-typed receiver, whether written directly, through a type
+alias or as a type parameter's bound.
 
 ## REQ-2260
 
@@ -469,12 +482,12 @@ phase and re-analyze it if its variable is resolved by then.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-infer/tests/kotlin_operators.rs,
-  crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt,
-  tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsClean.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_operator-results-are-typed-from-their-functions.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_index-operator-gives-the-value-type.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_binary-index-result-compatible.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 An index read `a[i]` MUST type as the return of the receiver's `get`
 operator, found through the receiver's supertypes, with the receiver's
@@ -500,8 +513,9 @@ the erased `Object` return, so `runBlocking { 42 }` types as `Int`.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/10-type-inference/ClasspathSuspendLambdaReceiversAreClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_classpath-suspend-lambda-receivers-are.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 A suspend function type recognized from its JVM encoding MUST surface as
 a function type marked `suspend`, the same representation a source
@@ -513,8 +527,9 @@ a function type marked `suspend`, the same representation a source
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/11-call-application/TrailingLambdaAfterArgumentsIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_trailing-lambda-after-arguments.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 A Kotlin trailing lambda MUST bind to the callee's last parameter with
 the defaulted parameters before it omitted, for classpath callees as for
@@ -528,9 +543,9 @@ source callees.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/BinaryMultifileOptionConvertDelegatesAreClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionWithInapplicableReceiverIsNotSelected.kt,
-  tests/diagnostics/kotlin/06-resolution/GenericExtensionOnOtherTypeArgumentIsNotTaken.kt,
-  tests/diagnostics/kotlin/10-type-inference/ExtensionWinsOverAnEnclosingMemberOnAReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_equally_specific_extensions.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_receiver_type_argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_extension-wins-over-an-enclosing-member-on-a-receiver.kt,
   tests/diagnostics/kotlin/16-delegation/GenericGetValueOnOtherTypeArgumentIsMissing.kt,
   tests/pipeline/kotlin/01-expressions/MultiIndex.kt,
   tests/pipeline/kotlin/03-declarations/Lambda.kt]
@@ -644,8 +659,8 @@ method's own signature.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs,
-  tests/diagnostics/java/01-syntax/TypeArgumentContinuations.java]
+  tests/diagnostics/java/01-syntax/UnexpectedInExpression_type_arguments_in_method_references_and_calls.java,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
 A method-reference qualifier written with explicit type arguments, such
 as `ArrayList<Double>::new`, MUST keep those type arguments in the
@@ -734,7 +749,9 @@ target infers against that target (JLS 18.5.2).
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
 
 Receiver-directed method lookup MUST choose among every applicable
 candidate by the JLS 15.12.2.5 most-specific comparison, never by
@@ -857,16 +874,16 @@ no `CharSequence`.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_postponed-atom-receiver-missing-member.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_postponed-atom-covariant-and-receiver-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-no-information.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
   crates/vlie-testsuite/tests/it/projects.rs,
-  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsNoInformation.kt,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
-  tests/layers/types/kotlin/PostponedAtomReview.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt]
+  tests/layers/types/kotlin/PostponedAtomReview.kt]
 
 A type parameter solvable from a plain argument MUST inform the expected
 type of a later lambda or method-reference argument of the same call,
@@ -879,17 +896,17 @@ whatever their lexical order.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_postponed-atom-covariant-and-receiver-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-partial-instantiation.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-no-information.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-unresolved-member.kt,
   crates/vlie-testsuite/tests/it/projects.rs,
-  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsUnresolvedMember.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsNoInformation.kt,
   tests/layers/types/kotlin/PostponedCallAtoms.kt,
-  tests/layers/types/kotlin/PostponedAtomReview.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomCovariantAndReceiverAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomPartialInstantiation.kt]
+  tests/layers/types/kotlin/PostponedAtomReview.kt]
 
 A type parameter that appears only in a callback argument's return
 position MUST be solved from that callback body's inferred return type,
@@ -1051,17 +1068,23 @@ K10004), by where the contradiction arose.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/JavaGenericTargetFallbackMismatch.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableResultIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_java-generic-nullable-result.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-target-fallback-mismatch.kt,
+  tests/diagnostics/kotlin/06-resolution/MapNotNullInferredElementIsNonNull.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullablePostponedReceiverAndSamBounds.kt,
+  tests/diagnostics/kotlin/12-nullability/NestedResultInSequenceMapNotNull.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableCallbackOccurrenceBounds.kt,
   crates/vlie-testsuite/tests/layers.rs]
 
 Under the Kotlin policy, reduction MUST keep nullability and apply no
-boxing conversion.
+boxing conversion. A subtype constraint against a nullable inference
+variable occurrence MUST bound the variable from below by the non-null
+part of the actual type, including in postponed callback constraints.
 
 ## REQ-2413
 
@@ -1334,7 +1357,10 @@ each more specific than the other.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
+  tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
+  crates/vlie-testsuite/tests/layers.rs]
 
 A type variable on the left of `S <: T`, where `T` is neither an
 inference variable nor proper, MUST reduce through its declared upper
@@ -1364,8 +1390,8 @@ decides.
   crates/vlie-infer/src/walk/tests.rs,
   tests/diagnostics/java/10-type-inference/KotlinJvmNameAndGenericPropertyBounds.java,
   tests/diagnostics/java/10-type-inference/MethodTypeParamOwnerAndBounds.java,
-  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionAndGenericPropertyOwners.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/GenericOverloadedIndexGet.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_object-expression-generic-method-bound.kt]
 
 Every method's type parameters MUST have an owner that identifies that
 method's declaration and answers their declared bounds.
@@ -1390,10 +1416,19 @@ variables.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests:
-  [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
+- tests: [crates/vlie-infer/src/context.rs,
+  tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
-  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
+  tests/diagnostics/kotlin/06-resolution/ContravariantCallableReferenceConjunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaEnumSetFixedArityOfIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CallableReferencesInStringParsingAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
+  tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
+  tests/diagnostics/kotlin/06-resolution/CallableReferenceExtensionReceiverSpecificity.kt,
+  tests/diagnostics/kotlin/06-resolution/LocalCallableReferenceReceiverSpecificity.kt,
+  tests/diagnostics/kotlin/06-resolution/TrimReferencesOnInferredCollectionReceivers.kt,
+  tests/layers/types/kotlin/LocalGenericExtensionReferenceResult.kt]
 
 Candidate selection, the ambiguity diagnostics J11006 and K06008, the
 classpath member scan, and method-reference resolution MUST run the same
@@ -1563,8 +1598,9 @@ declared bound MUST satisfy that bound.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When a call's target contradicts its arguments and the arguments alone
@@ -1723,8 +1759,9 @@ applicability leaks a guess into all of them.
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 When an implicitly typed lambda or an inexact method reference is an
@@ -1910,7 +1947,7 @@ one on its own source path, MUST NOT give it, because javac 25's
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_inner_class_file_member.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_inner_class_with_type_parameters.java,
   tests/diagnostics/java/23-exceptions/UnreportedCheckedException_inner_class_file_thrown_outer_variable.java,
-  tests/diagnostics/kotlin/11-call-application/JavaInnerClassMemberTypeArguments.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_java-inner-class-member-type-arguments.kt,
   tests/diagnostics/java/10-type-inference/InferredTypeViolatesBounds_enclosing_class_variable.java]
 
 A Java call of a member of an inner class MUST read each type variable
@@ -2012,7 +2049,13 @@ inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/BinaryRecursiveBoundOverloadsAreClean.kt,
+  tests/diagnostics/java/11-call-application/BinaryRecursiveBoundOverloadsAreClean.java,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_enclosing_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java]
 
 Except where REQ-5888 follows javac in reading a class file's thrown
 type variables otherwise than source, a Java invocation of a method Vlie
@@ -2098,9 +2141,11 @@ to `Serializable` and to `Comparable<?>` (JLS 4.10.4).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/GenericBuilderResultCast.java,
+  crates/vlie-testsuite/tests/layers.rs]
 
 When resolving a set of Java inference variables from their proper
 bounds gives an instantiation that contradicts the bound set, Vlie MUST
@@ -2213,11 +2258,12 @@ Java overload resolution MUST treat a `T...` parameter as variadic and a
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/layers/types/kotlin/SamConversion.kt,
+- tests:
+  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_implicit-it-sam.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_sam-constructor-lambdas-take-the-interfaces-parameters.kt,
+  tests/layers/types/kotlin/SamConversion.kt,
   tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java,
-  tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt,
-  tests/layers/types/kotlin/ImplicitIt.kt,
-  tests/diagnostics/kotlin/10-type-inference/SamConstructorLambdasTakeTheInterfacesParameters.kt]
+  tests/layers/types/kotlin/ImplicitIt.kt]
 
 SAM conversion MUST type the converted lambda as the SAM interface type,
 for any interface with exactly one abstract method.
@@ -2255,8 +2301,8 @@ type parameters the same way.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs,
-  crates/vlie-infer/src/walk/tests.rs,
-  tests/diagnostics/kotlin/18-operators-and-conventions/GenericOverloadedIndexGet.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/InapplicableCandidate_generic_overloaded_index_get.kt,
+  crates/vlie-infer/src/walk/tests.rs]
 
 A class-level and a method-level type parameter at the same positional
 index, such as `Optional<T>`'s `T` and `orElseThrow`'s `X`, MUST be
@@ -2312,7 +2358,8 @@ walk.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/UnsafeCall_smart_cast_flow.kt]
 
 When a guard's failing branch always diverges, as in
 `if (x == null) return`, inference MUST keep the guard's narrowing for
@@ -2347,8 +2394,11 @@ cleanly with javac and kotlinc.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/08-type-compatibility/LocalFunctionSignatures.kt,
-  tests/diagnostics/kotlin/10-type-inference/FunctionValueTypesItsCallbacks.kt,
+  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_local-function-result.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_function-value-types-its-callbacks.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheNearestLayerTypesLambdas.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueOfTheReceiverThatSuppliesIt.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueThatTakesNoArgumentLeavesTheFunction.kt,
   tests/layers/types/kotlin/ImplicitIt.kt]
 
 A call to a Kotlin local function, from its own body too, and a call
@@ -2362,7 +2412,7 @@ result as its type.
 - revised: 2026-12-22
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/08-type-compatibility/ClassReferences.kt]
+  [tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_class-reference-result.kt]
 
 Kotlin's `X::class` MUST have the type `KClass<X>` and `X::class.java`
 the type `Class<X>`, for a simple, nested or qualified name `X`, with a
@@ -2375,9 +2425,9 @@ non-null `X`.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/SafeCallReceiverIsNonNullIsClean.kt,
-  tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_safe_receiver.kt,
-  tests/diagnostics/kotlin/10-type-inference/ExpectedTypeOfConstructorLambdaIsClean.kt]
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_expected-type-of-constructor-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_safe-call-receiver-is-non-null.kt,
+  tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_safe_receiver.kt]
 
 The receiver of a Kotlin safe method call `x?.f()` or property access
 `x?.field` MUST have the type of `x` without its null, so `it` in
@@ -2396,9 +2446,31 @@ parameter types and no receiver.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/11-call-application/ExplicitTypeArgumentsTypeALambda.kt]
+  [tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_explicit-type-arguments-type-a-lambda.kt]
 
 When a Kotlin call writes as many type arguments as the callee declares
 type parameters, the type inference MUST use them as the type
 parameters' types to select the callee and to type the call's lambda
 arguments.
+
+## REQ-6961
+
+- class: functional
+- status: approved
+- revised: 2026-12-29
+- verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/BranchPairsWithEmptyListIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BranchesWithOpenTypeArgumentJoinKnownOnes.kt,
+  tests/diagnostics/kotlin/10-type-inference/ComplementaryBranchesCompleteEachOther.kt,
+  tests/layers/types/kotlin/BranchOfUnknownType.kt,
+  tests/layers/types/kotlin/BranchOpenTypeArguments.kt]
+
+When one branch of a Kotlin `if`, `when`, `try` or `?:` leaves a type
+argument of its value unknown, the type of the whole expression MUST
+take that argument from the branches that know it, also where each
+branch knows an argument that another one leaves unknown. A branch whose
+own type is an error MUST leave the type of an `if`, a `when` or a `?:`
+to the other branches, in any order. A constructor call with a class
+type argument that nothing decides MUST keep the ones that are known,
+because Kotlin has no raw types.

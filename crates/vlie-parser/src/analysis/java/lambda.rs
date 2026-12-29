@@ -5,7 +5,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
 use crate::parser::SyntaxNode;
 
 pub(super) struct MixedLambdaParameterTypes;
@@ -17,10 +17,11 @@ enum ParamStyle {
     Inferred,
 }
 
-fn classify_param(param: &SyntaxNode) -> ParamStyle {
+fn classify_param(param: &SyntaxNode, release: vlie_common::JavaVersion) -> ParamStyle {
     for child in param.children() {
         match child.kind() {
-            SyntaxKind::VAR_TYPE => return ParamStyle::Var,
+            SyntaxKind::VAR_TYPE if release.restricts_type_name("var") => return ParamStyle::Var,
+            SyntaxKind::VAR_TYPE => return ParamStyle::Explicit,
             SyntaxKind::CLASS_TYPE
             | SyntaxKind::PRIMITIVE_TYPE
             | SyntaxKind::ARRAY_TYPE
@@ -52,6 +53,25 @@ impl SyntaxCheck for MixedLambdaParameterTypes {
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
+        self.visit_with_context(
+            node,
+            _parent_map,
+            &SyntaxContext::new(Default::default()),
+            _file,
+            _language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
+        _parent_map: &ParentMap,
+        context: &SyntaxContext,
+        _file: FileId,
+        _language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
         if node.kind() != SyntaxKind::LAMBDA_EXPR {
             return;
         }
@@ -64,9 +84,9 @@ impl SyntaxCheck for MixedLambdaParameterTypes {
         let Some(first_param) = params.next() else {
             return;
         };
-        let first_style = classify_param(&first_param);
+        let first_style = classify_param(&first_param, context.java_version());
         for param in params {
-            if classify_param(&param) != first_style {
+            if classify_param(&param, context.java_version()) != first_style {
                 out.push(Diagnostic::new(
                     DiagnosticKind::JMixedLambdaParameterTypes,
                     param_list.text_range(),

@@ -13,31 +13,32 @@ revised: 2026-12-29
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_002.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_003.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePropertyRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePropertyRedeclarationFirst.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePrivateAndPublicPropertyRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePublicAndPrivatePropertyClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileHiddenPropertyClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileTypeAliasReceiverPropertyRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileContextTypeAliasPropertyRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFilePrivatePropertyClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileDifferentPackagesClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileSeparateModulesClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileExpectActualClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberTypeAliasReceiverRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberTypeAliasShadowedByNestedClassClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/MemberRenamedImportedTypeAliasRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/UnnamedLocalsAreNotRedeclarations.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/LocalPropertyRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/UnderscoreMemberRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/UnnamedScriptPropertiesAreNotRedeclarations.kt]
+  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_bounds_alone_differ.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_jdk_parameter_signature.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_cross_file_private_collides_with_public.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_cross_file_private_properties.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_cross_file_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_cross_file_property_reversed.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_distinct_modules.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_distinct_packages.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_duplicate_local_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_duplicate_member_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_duplicate_top_level_mutable_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_duplicate_top_level_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_expect_actual_pair.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_hidden_by_deprecation.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_member_renamed_imported_typealias.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_member_renamed_imported_typealias_distinct.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_member_scoped_typealias_receiver.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_public_ignores_other_file_private.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_recovery_after_redeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_script_top_level_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_shadowed_typealias_in_class.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_typealias_expanded_context.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_typealias_expanded_receiver.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_underscore_member_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_unnamed_local_properties.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_unnamed_script_properties.kt]
 
 When two Kotlin callable or property declarations in one scope share a
 name, the semantic analysis MUST report K05001 Redeclaration at every
@@ -52,19 +53,20 @@ name and MUST NOT collide.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_002.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_003.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileClassifierRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileTypeAliasAndClassRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileClassAndTypeAliasRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileDifferentPackagesClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileSeparateModulesClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/CrossFileExpectActualClean.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/NestedClassifierRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/QuotedClassifierRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ScriptTopLevelRedeclaration.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/RedeclarationRecovery.kt]
+  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_script_top_level_property.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_recovery_after_redeclaration.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_expect_actual_pair.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_distinct_packages.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/Redeclaration_distinct_modules.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_quoted_nested_classifier.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_duplicate_top_level_class.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_duplicate_object_and_class.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_duplicate_nested_classifier.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_duplicate_class_and_typealias.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_cross_file_typealias_and_class.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_cross_file_class_and_typealias.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ClassifierRedeclaration_cross_file_class.kt,
+  crates/vlie-workspace/src/bootstrap/model_tests.rs]
 
 When two Kotlin classifiers among classes, objects, and typealiases
 share a name in one scope, the semantic analysis MUST report K05002
@@ -77,17 +79,18 @@ ClassifierRedeclaration at every colliding site.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsGenericAndNullable.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsInClass.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloadsSameParams.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DeeplyNestedGenericOverload.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctDeclarationsOfOneName.kt,
+  [tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_bounds_alone_differ.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_deeply_nested_generic_params.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_generic_and_nullable.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_in_class.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_jdk_parameter_signature.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_quoted_member_overload.kt,
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ConflictingOverloads_same_params.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/DistinctFunctionAliasExtensionOverloads.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasParameterOverloads.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasShadowedByTypeParameter.kt,
   tests/diagnostics/kotlin/05-redeclaration-and-conflicts/FunctionAliasTargetShadowedInClass.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ImportedGenericFunctionAliasOverloads.kt,
-  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/QuotedConflictingOverloads.kt]
+  tests/diagnostics/kotlin/05-redeclaration-and-conflicts/ImportedGenericFunctionAliasOverloads.kt]
 
 When two Kotlin functions in one scope share a name, the number of their
 type parameters, and a fully resolved parameter-type and receiver

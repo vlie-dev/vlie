@@ -1,6 +1,6 @@
 //! tests: J11001 applicable-record-and-object-calls
 //! expect: none
-//! verdict: javac 25.0.5 accept h=23d7e4cc8fd8618f
+//! verdict: javac 27.0.1.1 accept h=23d7e4cc8fd8618f
 // ===== file: classpath/lib/lib/Binary.java =====
 package lib;
 public record Binary(int x) {}

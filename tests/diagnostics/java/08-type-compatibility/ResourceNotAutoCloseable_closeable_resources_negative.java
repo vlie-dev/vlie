@@ -1,6 +1,6 @@
 //! tests: J08015 autocloseable-resources
 //! expect: none
-//! verdict: javac 25.0.5 accept h=885cfb47f58d6751
+//! verdict: javac 27.0.1.1 accept h=885cfb47f58d6751
 import java.io.IOException;
 import java.io.StringReader;
 

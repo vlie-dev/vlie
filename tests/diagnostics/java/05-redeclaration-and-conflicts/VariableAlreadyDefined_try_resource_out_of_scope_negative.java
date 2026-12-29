@@ -1,6 +1,6 @@
 //! tests: J05005 try-resource-out-of-scope
 //! expect: none
-//! verdict: javac 25.0.5 accept h=54a11ac4da285f0e
+//! verdict: javac 27.0.1.1 accept h=54a11ac4da285f0e
 import java.io.IOException;
 
 class Resources {

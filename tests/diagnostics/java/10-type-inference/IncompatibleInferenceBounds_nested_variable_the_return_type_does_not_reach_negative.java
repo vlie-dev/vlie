@@ -1,6 +1,6 @@
 //! tests: J10002 nested-variable-the-return-type-does-not-reach
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a4b36c582cde139c
+//! verdict: javac 27.0.1.1 accept h=a4b36c582cde139c
 // `keep`'s `E` and the diamond's variable are reached by nothing `keep`
 // returns, so the nested context joins each `take` candidate minimized to `R`
 // (javac's `InferenceContext.min`): only `take(String)` applies, and `E`,

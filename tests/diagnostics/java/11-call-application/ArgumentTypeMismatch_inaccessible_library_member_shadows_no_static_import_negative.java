@@ -1,6 +1,6 @@
 //! tests: J11003 inaccessible-library-member-shadows-no-static-import
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c3122e1cc568ee06
+//! verdict: javac 27.0.1.1 accept h=c3122e1cc568ee06
 // ===== file: classpath/base/a/Base.java =====
 package a;
 

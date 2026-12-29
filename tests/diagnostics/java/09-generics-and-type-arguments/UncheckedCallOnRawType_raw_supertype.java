@@ -1,6 +1,6 @@
 //! tests: J09013 member-through-raw-supertype
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=c97da877e551866e compiler.warn.unchecked.call.mbr.of.raw.type@16:27 compiler.warn.unchecked.call.mbr.of.raw.type@25:26
+//! verdict: javac 27.0.1.1 accept h=c97da877e551866e compiler.warn.unchecked.call.mbr.of.raw.type@16:27 compiler.warn.unchecked.call.mbr.of.raw.type@25:26
 interface Visitor<P, R> {
     default R visit(Object node, P data) {
         return null;

@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 accept h=89f11adde2af4e97 REDUNDANT_PROJECTION@6:19 REDUNDANT_PROJECTION@8:19
+//! tests: K09018 suppressed-by-comment
+class Consumer<in T>
+
+// noinspection K09018
+fun f(): Consumer<in String>? = null
+
+fun g(): Consumer<in String>? = null
+//                ^^^^^^^^^ K09018 unsuppressed-sibling
+
+## Diagnostics
+  (count: 1)
+K09018    KRedundantProjection                 Projection 'in' is redundant: type parameter 'T' is already declared 'in'. Remove the projection.  8:19..8:28    "in String"

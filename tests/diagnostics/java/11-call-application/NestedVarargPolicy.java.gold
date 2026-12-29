@@ -2,7 +2,7 @@
 //! from: failsafe/DelayableRetryPolicyTest.java
 //! tests: J11002 throwing-switch-lambda
 //! expect: none
-//! verdict: javac 25.0.5 accept h=16616005d66bf3cd
+//! verdict: javac 27.0.1.1 accept h=16616005d66bf3cd
 import java.util.List;
 
 class NestedVarargPolicy {

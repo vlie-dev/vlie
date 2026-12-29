@@ -112,10 +112,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `write.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/command.rs`, `src/lib.rs`, `src/worker_client.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `write.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -147,7 +147,10 @@ the engine and links every analysis crate; it depends on the root
 package's library for the command line the two share (`src/cli.rs`), so
 both parse one surface, report usage errors in one form and take one
 color decision. No `vlie-cli` crate exists. An installation is the pair,
-side by side in one directory, built from one build.
+side by side in one directory, built from one build. Engine startup and
+process exit live in `crates/vlied/src/main.rs`; parsed command dispatch
+lives in `crates/vlied/src/command.rs` and serves standalone runs and
+compatible in-process daemon calls.
 
 ### The client
 
@@ -499,9 +502,14 @@ a refusal with exit `2` that names the option that answers it
 `vlie lsp`, and `vlie mcp` read stdin as their input or protocol channel
 (`REQ-0735`).
 
-The top-level help fits the 1,200-character bound (`REQ-0721`). Each
-verb's own `--help` carries the full description of every option it
-accepts, global ones included.
+The top-level help fits the 1,200-character bound (`REQ-0721`) with
+lines at or under 80 columns. Each verb's own `--help` carries the full
+description of every option it accepts, global ones included. `clap` is
+built without `wrap_help`, so help text does not depend on terminal
+width and leaves line wrapping to the terminal emulator; usage errors
+likewise emit two unwrapped lines (`vlie: <what was wrong>` and
+`usage: ...`) so paths and flags are never split across lines on narrow
+terminals.
 
 | Environment variable            | Scope                                                                                  | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -529,7 +537,7 @@ accepts, global ones included.
 | `VLIE_STORE`                    | `check`                                                                                | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>`).                                                                                                                                                                                                                                                                                                                                             |
 | `VLIE_STORE`                    | `bench workspace`                                                                      | The benchmark requires the workspace store and exits `2` when `VLIE_STORE=0`.                                                                                                                                                                                                                                                                                                                                                                                              |
 | `VLIE_PHASES`                   | `check`, `lsp`                                                                         | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                                                                               |
-| `VLIE_TIMINGS`                  | `check`                                                                                | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there.                                                                                                                                                                                                                                                                                                                          |
+| `VLIE_TIMINGS`                  | `check`                                                                                | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there. File creation, write and flush failures are reported on stderr.                                                                                                                                                                                                                                                          |
 | `VLIE_MEMORY`                   | `check`                                                                                | `VLIE_MEMORY=1` walks Salsa memo tables after analysis and reports inline memo counts and bytes on stderr.                                                                                                                                                                                                                                                                                                                                                                 |
 | `VLIE_ALLOC_STATS`              | `check`                                                                                | `VLIE_ALLOC_STATS=1` prints global allocation totals on stderr when compiled with `--features alloc-stats`.                                                                                                                                                                                                                                                                                                                                                                |
 
@@ -743,25 +751,27 @@ their plain output independently of the environment filter.
 0. **Pre-answer build-file freshness check
    (`vlie_project::ensure_model_current`):** Unless `--no-sync` is
    passed, compares xxHash3 digests of current build files against
-   `build_files` in `.vlie/project.json`, or their modification times
-   against `synced_at` for a model without them (`SPC-0160`). Under
-   `--no-sync` the same comparison runs and starts nothing. A run that
-   answers from a stale model (`--no-sync`, a failed or a cached-failed
-   sync) reports `J33063` once, on a changed build file (`REQ-1132`).
-   For a Maven, Gradle, or Bazel build descriptor with no model, a
-   trusted workspace runs its first sync through the same locked path.
-   An untrusted workspace continues with an incomplete classpath
-   (`SPC-0150`) and emits one hint on stderr, including under `--quiet`:
+   `build_files` in `.vlie/project.json` and checks `model_features`.
+   Missing hashes or a lower feature level make the model stale
+   (`SPC-0160`). Under `--no-sync` the same comparison runs and starts
+   nothing. A run that answers from a stale model (`--no-sync`, no
+   available build tool, a failed or a cached-failed sync) reports
+   `J33063` once, on a changed build file or the model itself
+   (`REQ-1132`). For a Maven, Gradle, or Bazel build descriptor with no
+   model, a trusted workspace runs its first sync through the same
+   locked path. An untrusted workspace continues with an incomplete
+   classpath (`SPC-0150`) and emits one hint on stderr, including under
+   `--quiet`:
    `vlie: <tool> project has no synced model; run 'vlie sync --trust' to resolve its dependencies`.
    With `--format agent`, the hint is a JSON record on stderr
    (`SPC-0760`). When the model is stale or first-synced in a trusted
    workspace, runs a `.vlie/sync.lock`-serialized sync and reports its
    progress on stderr: when stderr is a terminal (and `--quiet` is off
    and `--format` is not `agent`), prints the start line
-   (`vlie: build files changed; syncing <tool> model…`, or
+   (`vlie: project model is stale; syncing <tool> model…`, or
    `vlie: syncing <tool> model…` for a first sync), relays the same
    ANSI-stripped progress lines as `vlie sync`, and prints the end line
-   (`Build files changed; synced <N> module(s) to .vlie/project.json.`
+   (`Project model was stale; synced <N> module(s) to .vlie/project.json.`
    or `Synced <N> module(s) to .vlie/project.json.`); when stderr is not
    a terminal, prints only the start and end lines without relaying
    build-tool progress. `--quiet` suppresses both the progress lines and
@@ -775,10 +785,11 @@ their plain output independently of the environment filter.
    warning on stderr without starting a build tool). The warning carries
    the sync's own reason, and when the failure couldn't be recorded for
    the next check, the reason it couldn't. When it is stale in an
-   untrusted workspace and `--no-sync` is not passed, prints the refusal
-   on stderr and exits `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a
-   failure to take `.vlie/sync.lock` routes to the general failure exit
-   (`project_cli::report_sync_failure`, exit `2`, `REQ-3227`).
+   untrusted workspace with a build tool and `--no-sync` is not passed,
+   prints the refusal on stderr and exits `2` (`REQ-0669`, `REQ-0678`,
+   `REQ-0757`); a failure to take `.vlie/sync.lock` routes to the
+   general failure exit (`project_cli::report_sync_failure`, exit `2`,
+   `REQ-3227`).
 1. **Workspace and store bootstrap:** Calls
    `vlie_workspace::bootstrap_workspace` to discover and intern source
    files, opens the workspace LMDB store (unless `VLIE_STORE=0`) and
@@ -787,7 +798,7 @@ their plain output independently of the environment filter.
    `ClasspathWarning` it returns, an unreadable toolchain JDK or a
    dependency archive left off the classpath such as
    `JAR not found: <path>`, delivering it immediately to the caller's
-   warning sink so `crates/vlied/src/main.rs` prints
+   warning sink so `crates/vlied/src/command.rs` prints
    `warning: <message>` on stderr even if `.vlie.toml` subsequently
    fails to load, and retaining it in `CheckOutcome::warnings`, apart
    from the diagnostics on stdout). A finite check with an incomplete
@@ -1196,11 +1207,12 @@ exists and BUILD or Starlark macro files change.
 
 In an untrusted workspace without `--trust`, `vlie sync` refuses
 immediately on stderr without prompting and exits `2` (`REQ-0669`,
-`REQ-0756`, `REQ-0757`). A sync that fails and leaves no model, such as
-a wrapper that exits with an error before writing one, prints
-`Error: <reason>` with the build tool's own reason and also exits `2`,
-because exit `1` is reserved for a check that reported diagnostics
-(`REQ-0729`).
+`REQ-0756`, `REQ-0757`). The refusal names `vlie sync --trust` alone;
+that of a command with `--no-sync` names both. A sync that fails and
+leaves no model, such as a wrapper that exits with an error before
+writing one, prints `Error: <reason>` with the build tool's own reason
+and also exits `2`, because exit `1` is reserved for a check that
+reported diagnostics (`REQ-0729`).
 
 | Option                           | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | -------------------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1246,9 +1258,10 @@ structured events through `tracing` at `warn` level.
 
 The hidden `--if-stale` is for the daemon (`SPC-0755`) and conflicts
 with every other option of the command but `--project-dir`. It does what
-`vlie check` does before it answers (`REQ-0678`): it syncs a build that
-changed or has no model with the capture choice of the last sync, prints
-only warnings and errors, and exits `0` when the caller can go on.
+`vlie check` does before it answers (`REQ-0678`): it syncs a missing
+model or one stale from changed build files, missing hashes, or an older
+feature level, using the capture choice of the last sync. It prints only
+warnings and errors, and exits `0` when the caller can go on.
 
 ### `vlie init [OPTIONS]`
 
@@ -1259,14 +1272,15 @@ only warnings and errors, and exits `0` when the caller can go on.
 documents, and every key of it with a default, appears commented out at
 that default (a line beginning `# `; notes begin `## `), including the
 empty `[lint.groups]`, `[lint.categories]`, and `[lint.rules]` tables.
-`[lint].severity` has no default, so it appears only in a note. Removing
-the `# ` from every such line sets each default explicitly. A unit test
-parses that uncommented template with `vlie_project::config::parse` and
-compares each table, including `[format]`, `[format.java]` and
-`[format.kotlin]` separately, with `FormatSettings::default()` and the
-`vlie_common::config_defaults` constants the resolvers apply, so a
-changed default or an added key fails it. The test also checks that the
-template omits the user-only `[daemon]` table.
+`[lint].severity` and `[[lint.overrides]]` have no default, so they
+appear only in a note. Removing the `# ` from every such line sets each
+default explicitly. A unit test parses that uncommented template with
+`vlie_project::config::parse` and compares each table, including
+`[format]`, `[format.java]` and `[format.kotlin]` separately, with
+`FormatSettings::default()` and the `vlie_common::config_defaults`
+constants the resolvers apply, so a changed default or an added key
+fails it. The test also checks that the template omits the user-only
+`[daemon]` table.
 
 | Option                                | Effect                                                                                                                               |
 | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1357,8 +1371,8 @@ needed.
 - **Model** reports the published model's path, writer version when
   recorded, freshness, failed builds, and any failure from the last sync
   run record. A model without writer metadata shows `unknown` in text
-  and `null` in JSON. It distinguishes current, stale, unrecorded (no
-  build-file hashes and no readable sync time), missing, and invalid.
+  and `null` in JSON. It distinguishes current, stale, missing, and
+  invalid. A model without recorded hashes is stale.
 - **Workspace store** and **Shared library store** give the store
   directories and byte counts summed over regular files. An absent store
   has size zero.
@@ -1366,17 +1380,22 @@ needed.
   result. It honors `--config`; otherwise the nearest file above the
   workspace is used, then the user configuration, or built-in defaults.
   A workspace daemon table produces a warning.
+- **Downloads** gives the settings file that applies to the build tool,
+  the proxy the tool is configured with and the file or variable that
+  sets it, chosen by the precedence in `SPC-0160`, and the proxy the
+  environment's variables name, each without credentials. It warns when
+  a variable names a proxy and Maven or Gradle has none configured.
 - **Daemon configuration** gives the effective per-user daemon settings
   and any warnings from loading them (`SPC-0770`).
 
 `--format json` prints one JSON object with `workspace` and the section
 objects `analysis_jdk`, `sync_jdk`, `kotlin_stdlib`, `build_tool`,
-`trust`, `model`, `workspace_store`, `library_store`, `configuration`,
-and `daemon`. Each section contains `status`, `summary`, a nullable
-`hint`, and structured findings. `--format text` selects plain text.
-Doctor performs no builds or filesystem writes. It reads store metadata
-without opening the stores, and inspects model hashes without taking the
-sync lock.
+`network`, `trust`, `model`, `workspace_store`, `library_store`,
+`configuration`, and `daemon`. Each section contains `status`,
+`summary`, a nullable `hint`, and structured findings. `--format text`
+selects plain text. Doctor performs no builds or filesystem writes. It
+reads store metadata without opening the stores, and inspects model
+hashes without taking the sync lock.
 
 ### `vlie agent <COMMAND>`
 
@@ -1452,7 +1471,8 @@ command delegates analysis to the daemon. The command group accepts
 - **Failures.** A file or directory that can't be read, parsed or
   written is reported on stderr and left alone. The other changes are
   still previewed and applied, and the command exits `2`. An unreadable
-  record stops a mutating command before any change.
+  record stops `detect`, `status` and mutating commands before any
+  change, prints the error on stderr and exits `2`.
 - **The record** is `vlie/agent-setup.json` in the user's configuration
   directory (`$XDG_CONFIG_HOME` or `~/.config`, `%APPDATA%` on Windows).
   For each configuration file whose `vlie` entry Vlie added, it keeps

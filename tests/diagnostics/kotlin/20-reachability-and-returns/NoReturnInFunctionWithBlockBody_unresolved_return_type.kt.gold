@@ -1,0 +1,11 @@
+## Source
+//! at: K06001@4:13
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun make(): Gone {
+} //~ K20001 unresolved-return-type
+
+## Diagnostics
+  (count: 2)
+K06001    KUnresolvedTypeRef                   Unresolved reference 'Gone' in type position. Import the type, add the dependency, or correct the name.  4:13..4:17    "Gone"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'make' return a 'Gone'. Add a 'return' on the fall-through path.  5:1..5:2      "}"

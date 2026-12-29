@@ -2,7 +2,7 @@
 //! tests: J30002 inherited-primitive-overload
 //! xlint: deprecation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=485cfaa160e86556
+//! verdict: javac 27.0.1.1 accept h=485cfaa160e86556
 // A subinterface declares no `put` of its own, so its methods of the name
 // come from two depths: the deprecated boxed overloads its superinterface
 // declares and the `long` ones that superinterface inherits. The strict

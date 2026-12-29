@@ -1,5 +1,5 @@
 //! tests: J15028 local-kinds
-//! verdict: javac 25.0.5 reject h=a83a0820437ee83f compiler.err.attribute.value.must.be.constant@20:12 compiler.err.attribute.value.must.be.constant@23:16 compiler.err.attribute.value.must.be.constant@27:16 compiler.err.attribute.value.must.be.constant@33:20 compiler.err.attribute.value.must.be.constant@38:16
+//! verdict: javac 27.0.1.1 reject h=a83a0820437ee83f compiler.err.attribute.value.must.be.constant@20:12 compiler.err.attribute.value.must.be.constant@23:16 compiler.err.attribute.value.must.be.constant@27:16 compiler.err.attribute.value.must.be.constant@33:20 compiler.err.attribute.value.must.be.constant@38:16
 @interface A {
     int value();
 }

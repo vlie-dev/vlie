@@ -1,7 +1,7 @@
 ## Source
 //! tests: J04003 star-import-of-package-two-modules-hold
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5785e2bac6934861
+//! verdict: javac 27.0.1.1 accept h=5785e2bac6934861
 // ===== file: a/module-info.java =====
 // Modules `a` and `b` both hold package `p`. `c` reads `b` alone and `d`
 // reads `a` alone, so each star import names the copy its module reads,

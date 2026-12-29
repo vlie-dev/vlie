@@ -82,6 +82,13 @@ const REVIEWED: &[(&str, &str)] = &[
          pure function of them",
     ),
     (
+        "PathGlobs",
+        "holds a compiled `globset::GlobSet`, which has no `PartialEq`; \
+         compares the patterns the set is compiled from, in order, which is \
+         sound because every set is compiled from them with the same options, \
+         so a change to what a path matches changes the patterns",
+    ),
+    (
         "BitSet",
         "a dataflow state that counts the nodes a comparison visits, which a \
          derive can't do and the body-scaling gate measures; compares the \

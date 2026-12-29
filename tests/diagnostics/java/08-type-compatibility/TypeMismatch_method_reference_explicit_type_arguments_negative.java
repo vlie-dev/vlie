@@ -1,6 +1,6 @@
 //! tests: J08001 method-reference-explicit-type-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c6497afaa99b9823
+//! verdict: javac 27.0.1.1 accept h=c6497afaa99b9823
 import java.util.List;
 import java.util.stream.Collectors;
 

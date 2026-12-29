@@ -1,6 +1,6 @@
 //! tests: J09018 constructor-type-arguments-of-a-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=184b07992573dca4
+//! verdict: javac 27.0.1.1 accept h=184b07992573dca4
 class Factory {
     static class Part {
         <T> Part(T seed) {

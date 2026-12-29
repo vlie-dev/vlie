@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=2f52adc7a26d4d56 compiler.err.unreachable.stmt@9:17
+//! verdict: javac 27.0.1.1 reject h=2f52adc7a26d4d56 compiler.err.unreachable.stmt@9:17
 class N {
     void use(int i) {}
 

@@ -1,0 +1,80 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=ce101452a4ff815b compiler.err.illegal.start.of.expr@5:13 compiler.err.illegal.start.of.expr@7:16 compiler.err.illegal.start.of.expr@9:26 compiler.err.illegal.start.of.expr@11:37 compiler.err.illegal.start.of.expr@13:26 compiler.err.illegal.start.of.expr@15:16 compiler.err.illegal.start.of.expr@17:23 compiler.err.illegal.start.of.expr@19:23 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@21:21 compiler.err.unexpected.type@21:27 compiler.err.dot.class.expected@21:29 compiler.err.illegal.start.of.expr@25:26 compiler.err.illegal.start.of.expr@27:33 compiler.err.illegal.start.of.expr@29:22 compiler.err.illegal.start.of.expr@31:29 compiler.err.illegal.start.of.expr@33:32 compiler.err.illegal.start.of.expr@35:31 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@37:21 compiler.err.illegal.start.of.expr@42:17 compiler.err.illegal.start.of.expr@45:32
+// Every construct that takes an expression reports a missing one.
+class Order {
+    void conditions(int[] prices, boolean open) {
+        if () run();
+//          ^ J01008 missing-where-one-is-required
+        while () run();
+//             ^ J01008
+        do run(); while ();
+//                       ^ J01008
+        for (int i = 0; i < 3; i++, ) run();
+//                                  ^ J01008
+        for (int price : ) run();
+//                       ^ J01008
+        assert ;
+//             ^ J01008
+        assert open : ;
+//                    ^ J01008
+        synchronized () { run(); }
+//                    ^ J01008
+        int first = prices[];
+//                  ^ J06007
+//                  ^ J01089
+//                  ^ J08006
+        int[] all = { 1, , 2 };
+//                       ^ J01008
+        Runnable action = () -> ;
+//                              ^ J01008
+        submit(() -> );
+//                   ^ J01008
+        int chosen = open ? : 2;
+//                          ^ J01008
+        int other = open ? 1 : ;
+//                             ^ J01008
+        int converted = (int) ;
+//                            ^ J01008
+        int after = "text";
+//                  ^ J08001
+    }
+
+    int select(Object value) {
+        switch () { default -> run(); }
+//              ^ J01008
+        return switch (value) {
+            case String s when -> 1;
+//                             ^ J01008
+            default -> 2;
+        };
+    }
+
+    void run() {}
+
+    void submit(Runnable action) {}
+}
+
+## Diagnostics
+  (count: 20)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  5:13..5:14    ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  7:16..7:17    ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  9:26..9:27    ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  11:37..11:38  ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  13:26..13:27  ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  15:16..15:17  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  17:23..17:24  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  19:23..19:24  ")"
+J06007    UnresolvedTypeRef                    Cannot resolve type 'prices'. Import it, add the dependency, or correct the name.  21:21..21:27  "prices"
+J01089    JDotClassExpected                    A type here needs '.class' to form a class literal. Add '.class', or use a value.  21:21..21:29  "prices[]"
+          reported  21:29
+J08006    UnexpectedType                       Unexpected type: 'prices[]' is a type, but a value is required here. Reference a static member, or use '.class'.  21:21..21:29  "prices[]"
+          reported  21:27
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  25:26..25:27  ","
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  27:33..27:34  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  29:22..29:23  ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  31:29..31:30  ":"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  33:32..33:33  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  35:31..35:32  ";"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  37:21..37:27  ""text""
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  42:17..42:18  ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  45:32..45:34  "->"

@@ -2,7 +2,7 @@
 //! tests: J09011 constructor-reference-result
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=4eed9631a0eeab52
+//! verdict: javac 27.0.1.1 accept h=4eed9631a0eeab52
 import static java.util.stream.Collectors.toMap;
 
 import java.util.List;

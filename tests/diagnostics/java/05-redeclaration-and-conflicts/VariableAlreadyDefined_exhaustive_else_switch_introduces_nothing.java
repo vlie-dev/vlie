@@ -1,5 +1,5 @@
 //! tests: J05005 exhaustive-else-switch-introduces-nothing
-//! verdict: javac 25.0.5 reject h=a5b890a3ad642e20 compiler.err.unreachable.stmt@19:13
+//! verdict: javac 27.0.1.1 reject h=a5b890a3ad642e20 compiler.err.unreachable.stmt@19:13
 // JLS 6.3.2.2: an `if` introduces nothing when neither branch can complete
 // normally, so the local after it is only unreachable.
 sealed interface S permits E {}

@@ -1,6 +1,6 @@
 //! tests: J08009 block-lambda-results-checked-each
 //! expect: none
-//! verdict: javac 25.0.5 accept h=025edcea73f00c55
+//! verdict: javac 27.0.1.1 accept h=025edcea73f00c55
 // A block lambda's result expressions are each checked against the function
 // type's result and each bounds `U`; no common type of the results is formed,
 // so a result that is a capture doesn't turn the lambda `void` (JLS 15.27.3,

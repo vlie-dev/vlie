@@ -216,7 +216,14 @@ fn check<'db>(
 
     if !init.delegates {
         let candidates: Vec<_> = init.fields.iter().map(|(b, _)| *b).collect();
-        for b in crate::definite_assignment::unassigned_at_normal_completion(&cfg, &candidates) {
+        // A compact constructor assigns each component its body leaves alone,
+        // so only one it assigns on some paths is reported.
+        let unassigned = if init.compact {
+            crate::definite_assignment::partly_assigned_at_normal_completion(&cfg, &candidates)
+        } else {
+            crate::definite_assignment::unassigned_at_normal_completion(&cfg, &candidates)
+        };
+        for b in unassigned {
             let declared = init.fields.iter().find(|(f, _)| *f == b).map(|(_, r)| *r);
             let (code, at) = match kind {
                 FieldInit::Constructor(_) | FieldInit::PluginConstructor(_) => {

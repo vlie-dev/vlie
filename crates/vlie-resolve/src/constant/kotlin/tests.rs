@@ -123,7 +123,7 @@ fn operators_and_members_fold_as_kotlinc_folds_them() {
 #[test]
 fn primitive_and_string_compare_to_follow_jvm_ordering() {
     use Constant as C;
-    let v14 = versions_for(KotlinVersion::V1_4, &[]);
+    let v20 = versions_for(KotlinVersion::V2_0, &[]);
     for (written, expected) in [
         (r#" = "abc".compareTo("abd")"#, C::Int(-1)),
         (r#" = "abc".compareTo("abc")"#, C::Int(0)),
@@ -154,15 +154,14 @@ fn primitive_and_string_compare_to_follow_jvm_ordering() {
             C::Int(-1),
         ),
     ] {
-        assert_eq!(top_level_at(written, v14), Some(expected), "{written}");
+        assert_eq!(top_level_at(written, v20), Some(expected), "{written}");
     }
 }
 
 #[test]
-fn floor_div_and_mod_cover_overloads_gates_and_shadowing() {
+fn floor_div_and_mod_cover_overloads_and_shadowing() {
     use Constant as C;
-    let v14 = versions_for(KotlinVersion::V1_4, &[]);
-    let v15 = versions_for(KotlinVersion::V1_5, &[]);
+    let v20 = versions_for(KotlinVersion::V2_0, &[]);
 
     for (written, expected) in [
         (" = (-7).toByte().floorDiv(3.toByte())", C::Int(-3)),
@@ -180,20 +179,19 @@ fn floor_div_and_mod_cover_overloads_gates_and_shadowing() {
         (" = (-7.5f).mod(2.0)", C::Double(0.5)),
         (" = (-7.5).mod(2.0f)", C::Double(0.5)),
     ] {
-        assert_eq!(top_level_at(written, v15), Some(expected), "1.5: {written}");
-        assert_eq!(top_level_at(written, v14), None, "1.4 gated: {written}");
+        assert_eq!(top_level_at(written, v20), Some(expected), "{written}");
     }
 
-    assert_eq!(top_level_at(" = 1.floorDiv(0)", v15), None);
-    assert_eq!(top_level_at(" = 1L.floorDiv(0L)", v15), None);
-    assert_eq!(top_level_at(" = 1.mod(0)", v15), None);
+    assert_eq!(top_level_at(" = 1.floorDiv(0)", v20), None);
+    assert_eq!(top_level_at(" = 1L.floorDiv(0L)", v20), None);
+    assert_eq!(top_level_at(" = 1.mod(0)", v20), None);
 
     // Shadowed extension must not fold; explicit alias to `kotlin.floorDiv` folds.
     let shadowed = "fun Int.floorDiv(other: Int): Int = 0\nconst val X = (-7).floorDiv(3)\n";
-    assert_eq!(constant_with(shadowed, None, None, "X", v15), None);
+    assert_eq!(constant_with(shadowed, None, None, "X", v20), None);
     let aliased = "import kotlin.floorDiv as fdiv\nconst val X = (-7).fdiv(3)\n";
     assert_eq!(
-        constant_with(aliased, None, None, "X", v15),
+        constant_with(aliased, None, None, "X", v20),
         Some(C::Int(-3))
     );
 }

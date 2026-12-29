@@ -1,0 +1,21 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+open class Holder {
+    open val value: String? = null
+
+    fun read(): Int {
+        if (value != null) {
+            val length: Int = value.length
+                           // ^^^^^ K17004 reported-once
+            val wrong: String = length //~ K08001
+            return length
+        }
+        return 0
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K17004    KOpenPropertySmartcastImpossible     Smart cast to 'String' is impossible because 'value' is an open property that a subclass could override. Copy it to a local 'val' first, then use that.  8:31..8:36    "value"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  10:33..10:39  "length"

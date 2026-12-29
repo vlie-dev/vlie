@@ -1,6 +1,6 @@
 //! tests: J21007 qualified-anonymous-class-inherited-field
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8c3e01e840e13a91
+//! verdict: javac 27.0.1.1 accept h=8c3e01e840e13a91
 class Generic<T> {
     class Nested {
         int anotherVar = 2;

@@ -1,5 +1,5 @@
 //! tests: J04003 qualified-service-of-module-not-read
-//! verdict: javac 25.0.5 reject h=be3e3b4f0630ead2 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@12:14 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@14:18 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@16:42
+//! verdict: javac 27.0.1.1 reject h=be3e3b4f0630ead2 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@12:14 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@14:18 compiler.err.package.not.visible(compiler.misc.not.def.access.does.not.read,-)@16:42
 // ===== file: m/impl/MyDriver.java =====
 package impl;
 

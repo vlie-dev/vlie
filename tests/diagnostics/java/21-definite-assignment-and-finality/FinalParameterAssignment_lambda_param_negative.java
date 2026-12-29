@@ -1,6 +1,6 @@
 //! tests: J21005 mutable-lambda-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2c8d3071d642e353
+//! verdict: javac 27.0.1.1 accept h=2c8d3071d642e353
 import java.util.function.Function;
 import java.util.function.IntUnaryOperator;
 

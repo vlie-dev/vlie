@@ -2,7 +2,7 @@
 id: SPC-1300
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-29
 states:
   [
     REQ-6875,
@@ -86,7 +86,7 @@ by `J01075`.
 | `J14039` | `PermitsSelf`                              | Error | `Semantic` | `vlie-analysis` | 1        |
 | `J14040` | `PermitsNonSubtype`                        | Error | `Semantic` | `vlie-analysis` | 2        |
 | `J14016` | `IllegalSealedSubtype`                     | Error | `Semantic` | `vlie-analysis` | 10       |
-| `J14017` | `SealedTypeWithoutSubtypes`                | Error | `Semantic` | `vlie-analysis` | 2        |
+| `J14017` | `SealedTypeWithoutSubtypes`                | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14018` | `PermittedSubtypeNotClosed`                | Error | `Semantic` | `vlie-analysis` | 3        |
 | `J14019` | `JInitializerInInterface`                  | Error | `Parser`   | `vlie-parser`   | 2        |
 | `J14020` | `JRecordComponentModifier`                 | Error | `Parser`   | `vlie-parser`   | 2        |
@@ -157,13 +157,16 @@ handled by `J14024`.
 
 ### J14001 JEnumWithExtendsClause
 
-`TypeDeclCheck` on `ENUM_DECL` fires on any direct `EXTENDS_LIST` child,
-reported over the clause starting at `extends` (`REQ-4800`). Types named
-in the clause are not resolved, matching `javac`'s parser dropping the
-clause.
+The parser reports an `extends` clause of an enum over the clause,
+starting at `extends` (`REQ-4800`), beside `J01021` for the `{` missing
+at the end of the enum's name. An `ERROR` node holds the keyword, and no
+`EXTENDS_LIST` is built: as in `javac`'s parser, the enum's body opens
+at the token after the keyword, so the type the clause names reads as
+the first constant of the `ENUM_BODY` and isn't resolved.
 
 - **Level:** Error
-- **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
+- **Stage:** `Syntax` (`vlie-parser`:
+  `parser/java/declarations/03_type_declarations.rs`)
 - **javac ref:** `compiler.err.enum.constant.expected`,
   `compiler.err.expected`, `compiler.err.premature.eof`
 - **Message:** `"enum types may not be subclassed"`
@@ -222,7 +225,8 @@ is `RECORD_DECL` and the block has no `STATIC_KW` (`REQ-4804`).
 `RECORD_DECL` and the `MODIFIER_LIST` has no `STATIC_KW` (`REQ-4805`).
 This fires on any non-`static` record field, including `final` instance
 fields, matching JLS 8.10.3 and `javac`'s
-`record.cannot.declare.instance.fields`.
+`record.cannot.declare.instance.fields`. `javac` checks a field once it
+has read its `;`, so a missing `;` (`J01001`) hides the code.
 
 - **Level:** Error
 - **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
@@ -399,10 +403,11 @@ same type match.
 ### J14015 PermitsClauseOnUnsealedType
 
 A type that is not sealed has a `permits` clause (`REQ-6023`,
-`REQ-6024`). A release that reads no `permits` clause, below 17 and not
-the compiler's own preview release, reports `J01021` instead
-(`REQ-5252`). At such a release the clause's entries aren't checked
-either: `J14015` and `J14037`–`J14040` stay silent on a sealed type too.
+`REQ-6024`). A release that reads no `permits` clause, where
+`JavaFeature::SealedClasses.parsed_in` is false (below 17 and not the
+compiler's own preview release), reports `J01021` instead (`REQ-5252`).
+At such a release `InvalidPermitsClauseCheck` (`J14015`, `J14027`,
+`J14037`–`J14041`) stays silent on a sealed type too.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
@@ -457,7 +462,10 @@ Semantic analysis fires over the subtype's declaration header when a
 type extends or implements a `sealed` supertype that does not permit it
 via its explicit `permits` clause, its compilation-unit implicit
 permitted list, or a class file's `PermittedSubclasses` attribute
-(`REQ-4813`).
+(`REQ-4813`). Where `JavaFeature::SealedClasses.parsed_in` is false for
+the declaring file, the implied compilation-unit list replaces any
+written `permits` clause, and where it is false for the consuming file,
+`vlie_resolve::permitted_subtypes` returns `None`.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`,
@@ -470,7 +478,10 @@ permitted list, or a class file's `PermittedSubclasses` attribute
 
 Semantic analysis fires over the declaration header of a `sealed` class
 or interface whose permitted list (explicit or implied) is empty
-(`REQ-9758`).
+(`REQ-9758`). At a release that reads no `permits` clause, `javac` still
+keeps the `sealed` modifier it reports, so the type permits what its
+compilation unit implies (`vlie_def::implied_permits`), whatever a
+written clause names (`REQ-6830`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
@@ -732,6 +743,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J14016` | `supertype-shadowed-by-own-member`               | near miss: `class Shapes extends Shape` declares a sealed member class `Shape`; the `extends` clause, outside the body, names the top-level `Shape` (JLS 6.3)                                                  |
 | `J14016` | `qualified-permits-entry-names-a-member-type`    | near miss: `permits Ingredient.Item` names a member type through its enclosing type, which resolves in the declaring class's scope (JLS 6.5.5.2)                                                               |
 | `J14017` | `sealed-class-without-subclass`                  | a `sealed` class with no `permits` clause has no subclass in its compilation unit                                                                                                                              |
+| `J14017` | `permits-clause-below-release-17`                | `sealed class Shape permits Shape, Unrelated {}` at release 16, where the clause is unread and no class of the file extends `Shape`                                                                            |
 | `J14017` | `implicitly-permitted-nested-subtypes`           | near miss: a sealed interface's own member types implement it                                                                                                                                                  |
 | `J14018` | `permitted-class-not-closed`                     | a class a sealed interface permits is neither `final`, `sealed` nor `non-sealed`                                                                                                                               |
 | `J14018` | `closed-permitted-subtypes`                      | near miss: the permitted subtypes are `final`, `non-sealed` or a record                                                                                                                                        |

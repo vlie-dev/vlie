@@ -1,6 +1,6 @@
 ## Source
 //! tests: J27024 reflective-preview-type-without-preview
-//! verdict: javac 25.0.5 accept h=82ad214b41651cfc compiler.warn.is.preview.reflective@6:5 compiler.warn.is.preview.reflective@10:41
+//! verdict: javac 27.0.1.1 accept h=82ad214b41651cfc compiler.warn.is.preview.reflective@6:5 compiler.warn.is.preview.reflective@10:41
 import javax.lang.model.util.ElementScannerPreview;
 
 class R {

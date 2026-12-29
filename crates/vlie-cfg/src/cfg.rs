@@ -71,8 +71,8 @@ pub struct Cfg<'db> {
     /// colon-form group's arm is a block with no source of its own, because
     /// it runs the groups it falls into after its own.
     pub switch_arm_blocks: Box<[(ExprId<'db>, ExprId<'db>)]>,
-    /// Switch-*expression* nodes with no yielding arm (every arm throws/returns)
-    /// — `SwitchExpressionNoResultExpressions`.
+    /// Switch-*expression* nodes with no `yield` and no expression arm:
+    /// `SwitchExpressionNoResultExpressions`.
     pub switch_no_result: Box<[ExprId<'db>]>,
     /// The graphs of the lambda bodies this body contains, each reached by a
     /// [`CfgOp::Nested`] at the point the lambda appears. A lambda body runs

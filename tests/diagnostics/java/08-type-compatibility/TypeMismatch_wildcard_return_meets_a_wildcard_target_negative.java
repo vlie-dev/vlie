@@ -1,6 +1,6 @@
 //! tests: J08001 wildcard-return-meets-a-wildcard-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=928e63717d29067b
+//! verdict: javac 27.0.1.1 accept h=928e63717d29067b
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;

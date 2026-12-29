@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=7e8c248292eeee7a compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@11:18 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@13:19 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@15:18
+//! verdict: javac 27.0.1.1 reject h=7e8c248292eeee7a compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@11:18 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@13:19 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@15:18
 class LiteralNarrowing {
     void fits() {
         byte b = 1;

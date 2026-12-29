@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=1c652ae916e059ed compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:18
+//! verdict: javac 27.0.1.1 reject h=1c652ae916e059ed compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:21 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@15:18
 import java.util.List;
 
 class Lookup {

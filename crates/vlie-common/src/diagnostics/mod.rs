@@ -20,8 +20,10 @@ mod category;
 mod descriptor;
 mod diagnostic;
 mod groups;
+mod keymap;
 mod kind;
 mod meta;
+mod path_lints;
 mod severity;
 mod suppression_index;
 #[cfg(test)]
@@ -37,7 +39,9 @@ pub use diagnostic::{
     debug_assert_declared_codes,
 };
 pub use groups::{DiagnosticGroup, GroupLanguage, Tier, UnknownGroup, XlintCategory};
+pub use keymap::CompilerKeyMap;
 pub use kind::DiagnosticKind;
 pub use meta::javac_default_lint;
+pub use path_lints::{InvalidGlob, LevelTable, PathGlobs, PathLints, PathOverride, PathSettings};
 pub use severity::{DecidingTier, Severity, SeverityDecision, SeverityOverrides, SourceOrigin};
 pub use suppression_index::SuppressionIndex;

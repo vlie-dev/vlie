@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11003 type-variable-receiver-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ecebd62c1c8b2afe
+//! verdict: javac 27.0.1.1 accept h=ecebd62c1c8b2afe
 // Near miss: a receiver typed by a type variable takes each argument its
 // bound's member takes (JLS 4.4, 4.9), a raw bound's member erased (JLS 4.8),
 // and a bound written with the method's own type variables substitutes them.

@@ -1,6 +1,6 @@
 //! tests: J13020 inaccessible-member-type-in-parameter
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9ab1258012cc606b
+//! verdict: javac 27.0.1.1 accept h=9ab1258012cc606b
 // A class that extends a local class inherits, through it, the public member
 // type of a superclass in another package, so `Inner` in the body is that
 // type and not the same-named class of the using package. This holds for a

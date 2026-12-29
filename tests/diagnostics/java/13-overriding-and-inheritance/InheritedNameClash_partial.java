@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=8605379fa02f817d compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:14 compiler.err.name.clash.same.erasure.no.override@8:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:25
+//! verdict: javac 27.0.1.1 reject h=8605379fa02f817d compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:14 compiler.err.name.clash.same.erasure.no.override@8:10 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:25
 class Pair<A, B> {}
 class Base {
     void put(Pair<String, Integer> pair) {}

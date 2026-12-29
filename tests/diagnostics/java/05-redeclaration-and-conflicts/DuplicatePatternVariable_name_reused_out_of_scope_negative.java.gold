@@ -1,7 +1,7 @@
 ## Source
 //! tests: J05011 name-reused-out-of-scope
 //! expect: none
-//! verdict: javac 25.0.5 accept h=734d49432b775c66
+//! verdict: javac 27.0.1.1 accept h=734d49432b775c66
 // JLS 6.3.1, 6.3.3: a name may be reused by a pattern variable that is never
 // in scope together with the first: in a later case group, in a sibling
 // rule, and on the outcomes of `?:` the rule doesn't pair.

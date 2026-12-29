@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=1db550fdbca493db BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY@7:16 BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY@8:18
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun f(c: Boolean) {
+    while (c) {
+        lazy { break } //~ K19010 binary-non-inline
+        Thread { break } //~ K19010 binary-non-inline
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K19010    KNonLocalBreakInNonInlineLambda      'break' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.  7:16..7:21    "break"
+K19010    KNonLocalBreakInNonInlineLambda      'break' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.  8:18..8:23    "break"

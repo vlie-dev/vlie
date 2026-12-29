@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: parser
-revised: 2026-12-23
+revised: 2026-12-29
 ---
 
 # Parser requirements
@@ -864,8 +864,7 @@ stale inline and file snapshot.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
-  tests/diagnostics/java/01-syntax/UnexpectedInModule_after_the_module.java,
-  tests/diagnostics/java/01-syntax/ExtraneousSemicolon_before_module.java,
+  tests/diagnostics/java/01-syntax/ExtraneousSemicolon_semicolon_before_module.java,
   tests/diagnostics/java/01-syntax/PrematureEOF_open_at_eof.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_malformed_open_module_header_semicolon.java,
@@ -874,6 +873,7 @@ stale inline and file snapshot.
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_before_semicolon.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_name_trailing_dot.java,
   tests/diagnostics/java/01-syntax/UnexpectedInDeclaration_open_without_module.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInModule_type_after_the_module.java,
   tests/diagnostics/java/25-modules/ModuleInfoWithoutModule_declares_a_type_negative.java]
 
 One parse error MUST NOT cascade into diagnostics on unrelated code.
@@ -1273,11 +1273,12 @@ diagnostic.
 - status: approved
 - revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/parser_recovery_budgets.rs,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedListKeepsNextBody.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeader.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UnclosedArgumentListKeepsNextDeclaration.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeaderKeepsNextDeclaration.kt]
+- tests:
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_unclosed_list.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_catch_header.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_declaration_after_argument_list.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt,
+  crates/vlie-parser/tests/it/parser_recovery_budgets.rs]
 
 Kotlin parser recovery MUST NOT swallow valid code across a line break.
 
@@ -1710,15 +1711,14 @@ the glued identifier run without an unrelated cascade.
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_opt_in_below_25.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_short_and_positional_near_miss.kt,
   tests/diagnostics/kotlin/27-version-gates/NameBasedDestructuringBelowMinVersion_stable_at_25.kt,
-  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt,
-  tests/diagnostics/kotlin/27-version-gates/TrailingCommaBelowStable.kt]
+  tests/diagnostics/kotlin/27-version-gates/NestedTypeAliasBelowMinVersion_nested_type_alias_without_opt_in.kt]
 
 When the target Kotlin version predates a syntax feature, the validator
-SHOULD report the feature's use for trailing commas (1.4, K27010),
-multi-dollar interpolation (2.2, K27011), nested type aliases (2.3,
-K27009), and the 2.5 name-based destructuring forms `(val x = y) = ...`
-and `val [x, y] = ...` (2.5, K27018). The short form `val (x = y) = ...`
-has no stable version and is outside the 2.5 obligation.
+SHOULD report the feature's use for multi-dollar interpolation (2.2,
+K27011), nested type aliases (2.3, K27009), and the 2.5 name-based
+destructuring forms `(val x = y) = ...` and `val [x, y] = ...` (2.5,
+K27018). The short form `val (x = y) = ...` has no stable version and is
+outside the 2.5 obligation.
 
 ## REQ-8176
 
@@ -1797,8 +1797,8 @@ undefined behavior.
 - tests: [crates/vlie-parser/src/parser/java/mod.rs,
   crates/vlie-parser/src/parser/reparse.rs,
   crates/vlie-service/src/structure.rs,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_public.java,
-  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_annotated_member.java,
+  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_annotated_member.java,
+  tests/diagnostics/java/01-syntax/ExpectedRBrace_open_member_body_before_access_modifier_public_member.java,
   crates/vlie-def/src/collector/mod.rs,
   crates/vlie-service/src/hover.rs,
   tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java,

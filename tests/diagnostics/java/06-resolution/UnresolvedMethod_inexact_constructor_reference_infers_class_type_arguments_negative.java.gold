@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06005 inexact-constructor-reference-infers-class-type-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cd51d398a4aeb578
+//! verdict: javac 27.0.1.1 accept h=cd51d398a4aeb578
 // `LinkedHashMap::new` is inexact, and it gives the class's type arguments
 // fresh inference variables (JLS 15.13.1, 18.2.1), so `R` is a
 // `LinkedHashMap` before the accumulator lambda is typed and `map.put`

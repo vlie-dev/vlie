@@ -1,6 +1,6 @@
 //! tests: J25039 provider-returns-a-subtype
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8d1cd6f3281f7cd8
+//! verdict: javac 27.0.1.1 accept h=8d1cd6f3281f7cd8
 // ===== file: m/svc/S.java =====
 package svc;
 

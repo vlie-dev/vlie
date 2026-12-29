@@ -1,6 +1,6 @@
 ## Source
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=ac0ca4191e7ccbbe compiler.warn.serializable.missing.access.no.arg.ctor@8:1
+//! verdict: javac 27.0.1.1 accept h=ac0ca4191e7ccbbe compiler.warn.serializable.missing.access.no.arg.ctor@8:1
 import java.io.*;
 class Base {
     public Base(int foo) { }

@@ -210,8 +210,9 @@ The section holds one table, with one row per invariant:
 - **Requirement:** the `REQ-NNNN` that governs the invariant, or `—`
   when none does.
 - **Test:** `module::tests::name` for a test in `src/`,
-  `tests/it/file.rs::name` for a test in a file of the crate, or a gold
-  tree such as `tests/layers/cst/` when a gold fixture guards the
+  `tests/it/file.rs::name` for a test in a file of the crate,
+  `../../tests/it/file.rs::name` for a workspace integration test, or a
+  gold tree such as `tests/layers/cst/` when a gold fixture guards the
   invariant.
 
 A worked row, as it reads in a crate's root module doc:
@@ -293,9 +294,7 @@ same change.
   and without it the harness takes whichever stdlib `KOTLIN_HOME`,
   `kotlinc` on `PATH` or a common install root holds
   (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches
-  CI's only with the same jar. The test of the standard library function
-  table also reads `<jar name>-sources.jar` beside that jar, and skips
-  locally without it.
+  CI's only with the same jar.
 - Cargo and nextest test executables run with a temporary per-process
   `XDG_CONFIG_HOME` through the target runner in `.cargo/config.toml`.
   Tests that need particular user settings may supply their own root to

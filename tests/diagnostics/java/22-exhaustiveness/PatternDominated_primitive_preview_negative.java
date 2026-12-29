@@ -1,7 +1,8 @@
+//! release: 25
 //! tests: J22003 primitive-pattern-not-dominated
 //! preview: true
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8721f5a912b17843
+//! verdict: javac 25.0.5 accept h=93ade0a5f9161bc0
 class PrimitiveSwitchLabelsValid {
     void nonDominated(long l, Integer wi, int x, float f, double d) {
         switch (l) {

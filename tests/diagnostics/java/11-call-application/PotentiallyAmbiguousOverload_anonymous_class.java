@@ -1,6 +1,6 @@
 //! tests: J11009 anonymous-class
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=1c3243d313a59334 compiler.warn.potentially.ambiguous.overload@15:14 compiler.warn.potentially.ambiguous.overload@22:18 compiler.warn.potentially.ambiguous.overload@26:81 compiler.warn.potentially.ambiguous.overload@34:14
+//! verdict: javac 27.0.1.1 accept h=1c3243d313a59334 compiler.warn.potentially.ambiguous.overload@15:14 compiler.warn.potentially.ambiguous.overload@22:18 compiler.warn.potentially.ambiguous.overload@26:81 compiler.warn.potentially.ambiguous.overload@34:14
 import java.util.function.Consumer;
 import java.util.function.Function;
 

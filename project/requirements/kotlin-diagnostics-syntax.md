@@ -292,8 +292,8 @@ ExpectedConstructorDelegation.
   tests/diagnostics/kotlin/01-syntax/ExpectedEq_full_form_destructuring.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedEq_typealias_bounds.kt,
   tests/diagnostics/kotlin/01-syntax/ExpectedEq_typealias_missing.kt,
-  tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt,
-  tests/diagnostics/kotlin/06-resolution/TypealiasRecoveryResolvesNothing.kt]
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_typealias_recovery_resolves_nothing.kt,
+  tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt]
 
 When a Kotlin typealias name and its optional type parameters are not
 followed by an equals sign, the parser MUST report K01018 ExpectedEq.
@@ -578,7 +578,7 @@ MUST report K01043 UnexpectedInTryBlock.
 - revised: 2026-12-27
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorInCatchHeader.kt]
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body_syntax_error_in_catch_header.kt]
 
 When the parameter of a Kotlin catch clause fails to parse, the parser
 MUST report K01044 UnexpectedInCatchClause.
@@ -799,8 +799,8 @@ clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt,
-  tests/diagnostics/kotlin/07-context-and-receivers/SyntaxErrorKeepsReceiverChecks.kt]
+  [tests/diagnostics/kotlin/07-context-and-receivers/NoThis_syntax-recovery.kt,
+  tests/diagnostics/kotlin/01-syntax/ExpectedGt_super_comparison.kt]
 
 When a Kotlin super token stands alone as a value instead of being the
 receiver of a qualified access or of an operator that calls a member on

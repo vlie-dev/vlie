@@ -1,6 +1,6 @@
 //! tests: J11006 method-reference-primitive-or-reference-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c949172fa89978b9
+//! verdict: javac 27.0.1.1 accept h=c949172fa89978b9
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;

@@ -1,0 +1,15 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val size get() = if (true) return 1 else 0 //~ K20002 getter
+
+val typed: Int get() = return 1
+
+class Box {
+    val count get() = if (true) return 1 else 0 //~ K20002 getter
+}
+
+## Diagnostics
+  (count: 2)
+K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  3:28..3:36    "return 1"
+K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  8:33..8:41    "return 1"

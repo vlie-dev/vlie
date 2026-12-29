@@ -1,7 +1,7 @@
 ## Source
 //! tests: J23001 throws-variable-from-a-lambda-body-handled
 //! expect: none
-//! verdict: javac 25.0.5 accept h=51c55899136b8a68
+//! verdict: javac 27.0.1.1 accept h=51c55899136b8a68
 import java.io.IOException;
 
 class T {

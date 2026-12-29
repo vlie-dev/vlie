@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=2815d91aae5b9af1 compiler.err.name.clash.same.erasure.no.override@8:14 compiler.err.name.clash.same.erasure.no.override@9:35
+//! verdict: javac 27.0.1.1 reject h=2815d91aae5b9af1 compiler.err.name.clash.same.erasure.no.override@8:14 compiler.err.name.clash.same.erasure.no.override@9:35
 class Parent {
     void take(Object x) {}
     <T extends Number> void put(java.util.List<T> x) {}

@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-api-v1-method-return-types
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=72f3f5ace3c3b755
+//! verdict: javac 27.0.1.1 accept h=72f3f5ace3c3b755
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

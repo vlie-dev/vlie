@@ -283,12 +283,39 @@ pub fn unassigned_at_normal_completion<'db>(
         .collect()
 }
 
+/// The bindings among `candidates` that are assigned on some path to a normal
+/// completion of the body and not on every one.
+pub fn partly_assigned_at_normal_completion<'db>(
+    cfg: &Cfg<'db>,
+    candidates: &[BindingId<'db>],
+) -> Vec<BindingId<'db>> {
+    let mut possibly = BitSet::new_empty(cfg.num_locals());
+    for_each_normal_completion(cfg, &PossiblyAssigned::new(cfg), |state| {
+        possibly.union_with(state);
+    });
+    let mut partly = unassigned_at_normal_completion(cfg, candidates);
+    partly.retain(|b| cfg.local_idx(*b).is_some_and(|i| possibly.contains(i)));
+    partly
+}
+
 /// The locals `analysis` finds definitely assigned on every normal completion
-/// of the graph: falling off its end or a `return`. A graph that never
-/// completes normally assigns every local.
+/// of the graph. A graph that never completes normally assigns every local.
 fn assigned_at_normal_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignment) -> BitSet {
-    let results = solve(analysis, cfg);
     let mut assigned = BitSet::new_full(cfg.num_locals());
+    for_each_normal_completion(cfg, analysis, |state| {
+        assigned.intersect_with(state);
+    });
+    assigned
+}
+
+/// Gives `visit` the state `analysis` finds at each normal completion of the
+/// graph: falling off its end or a `return`.
+fn for_each_normal_completion<'db>(
+    cfg: &Cfg<'db>,
+    analysis: &impl Analysis<'db, State = BitSet>,
+    mut visit: impl FnMut(&BitSet),
+) {
+    let results = solve(analysis, cfg);
     // Dead code completes no body, normally or otherwise.
     for &pred in cfg
         .predecessors(cfg.exit)
@@ -308,10 +335,9 @@ fn assigned_at_normal_completion<'db>(cfg: &Cfg<'db>, analysis: &DefiniteAssignm
                 .any(|(_, block)| *block == pred)
             && let Some(state) = results.block_exit.get(pred)
         {
-            assigned.intersect_with(state);
+            visit(state);
         }
     }
-    assigned
 }
 
 /// The set of local indices definitely assigned on every path reaching the CFG

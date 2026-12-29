@@ -1,6 +1,6 @@
 //! tests: J21006 pattern-variable-without-final
 //! expect: none
-//! verdict: javac 25.0.5 accept h=155d3873ecaee78f
+//! verdict: javac 27.0.1.1 accept h=155d3873ecaee78f
 // JEP 394 (Pattern Matching for instanceof, final in Java 16) dropped the
 // implicit finality that the preview gave pattern variables: a pattern
 // variable is an ordinary local and may be reassigned. Only an explicit

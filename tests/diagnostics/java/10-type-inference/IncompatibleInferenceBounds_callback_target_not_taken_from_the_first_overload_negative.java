@@ -1,6 +1,6 @@
 //! tests: J10002 callback-target-not-taken-from-the-first-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d094c1609f439f4c
+//! verdict: javac 27.0.1.1 accept h=d094c1609f439f4c
 // Two generic overloads of the same arity take `Consumer<Builder<T>>`, each
 // with its own `T`. The implicitly typed lambda isn't pertinent to
 // applicability, so no candidate's parameter types it before selection: the

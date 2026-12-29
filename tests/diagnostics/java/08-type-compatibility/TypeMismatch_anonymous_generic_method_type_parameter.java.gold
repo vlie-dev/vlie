@@ -1,6 +1,6 @@
 ## Source
 //! tests: J08001 anonymous-generic-method-type-parameter
-//! verdict: javac 25.0.5 reject h=c6657b5f7f863193 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:39 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:46
+//! verdict: javac 27.0.1.1 reject h=c6657b5f7f863193 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@13:39 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:46
 import java.util.function.Supplier;
 
 class Tester<A> {

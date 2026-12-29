@@ -1,0 +1,15 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=4fa8726fcf70cf32 ABSTRACT_DELEGATED_PROPERTY@3:36 ABSTRACT_PROPERTY_WITH_GETTER@5:34 ABSTRACT_PROPERTY_WITH_SETTER@6:34
+abstract class Base {
+    abstract val delegated: Int by lazy { 1 } //~ K02015 abstract-with-delegate-or-accessor
+    //~^ K16008
+    abstract val withGetter: Int get() = 1 //~ K02015 abstract-with-delegate-or-accessor
+    abstract var withSetter: Int set(v) {} //~ K02015 abstract-with-delegate-or-accessor
+}
+
+## Diagnostics
+  (count: 4)
+K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.  3:5..3:46     "abstract val delegated: Int by lazy { 1 }"
+K16008    KAbstractDelegatedProperty           Property 'delegated' is abstract, so it cannot be delegated. Remove 'abstract' or the 'by' clause.  3:33..3:46    "by lazy { 1 }"
+K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.  5:5..5:43     "abstract val withGetter: Int get() = 1"
+K02015    KAbstractPropertyWithInitializer     An 'abstract' property cannot have an initializer, a delegate, or accessor bodies. Remove them, or drop 'abstract'.  6:5..6:43     "abstract var withSetter: Int set(v) {}"

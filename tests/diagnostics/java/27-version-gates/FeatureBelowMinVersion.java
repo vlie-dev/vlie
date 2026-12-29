@@ -1,6 +1,6 @@
 //! release: 8
 //! compilation: J33005 J33006 J33007
-//! verdict: javac 25.0.5 reject h=291b101a45a9228e compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.private.intf.methods,-)@7:23 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.var.in.try.with.resources,-)@13:20 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.multiple.case.labels,-)@21:21 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.switch.rules,-)@31:20
+//! verdict: javac 27.0.1.1 reject h=291b101a45a9228e compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.private.intf.methods,-)@7:23 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.var.in.try.with.resources,-)@13:20 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.multiple.case.labels,-)@21:21 compiler.err.feature.not.supported.in.source.plural(compiler.misc.feature.switch.rules,-)@31:20
 import java.io.StringReader;
 
 interface Helper {

@@ -1,6 +1,6 @@
 //! tests: J21007 inner-class-captures
 //! expect: none
-//! verdict: javac 25.0.5 accept h=548eb367e6556211
+//! verdict: javac 27.0.1.1 accept h=548eb367e6556211
 class Base {
     int inherited = 3;
 }

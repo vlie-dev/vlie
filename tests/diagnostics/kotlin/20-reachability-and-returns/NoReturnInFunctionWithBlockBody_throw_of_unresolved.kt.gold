@@ -1,0 +1,12 @@
+## Source
+//! tests: K20001 throw-of-unresolved
+//! at: K06004@6:11
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun value(): Int {
+    throw gone()
+}
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'gone'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  6:11..6:17    "gone()"

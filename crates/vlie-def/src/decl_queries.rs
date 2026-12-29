@@ -469,6 +469,42 @@ pub(crate) fn compilation_distance(
     compilation_id_distance(db, db.file_compilations()?, from, declaring)
 }
 
+/// The declarations of each physically shared file, indexed by declaring
+/// view. A refining view declares through its source set's original view.
+/// The index depends on file paths and compilation membership, not file text.
+#[salsa::tracked(returns(ref))]
+fn shared_source_compilations(
+    db: &dyn Db,
+    table: vlie_salsa::FileCompilations,
+) -> FxHashMap<FileId, Arc<[FileId]>> {
+    let mut by_path: FxHashMap<&str, SmallVec<[FileId; 1]>> = FxHashMap::default();
+    for &file in table.by_file(db).keys() {
+        let Some(source) = db.lookup_file(file) else {
+            continue;
+        };
+        let path = source.path(db);
+        if !path.is_empty() {
+            by_path.entry(path).or_default().push(file);
+        }
+    }
+    let mut shared = FxHashMap::default();
+    for views in by_path.values().filter(|views| views.len() > 1) {
+        let declarations: Vec<_> = views
+            .iter()
+            .copied()
+            .filter(|file| vlie_salsa::declaring_file(db, *file) == *file)
+            .collect();
+        if declarations.len() < 2 {
+            continue;
+        }
+        let files: Arc<[_]> = declarations.into();
+        for &file in files.iter() {
+            shared.insert(file, Arc::clone(&files));
+        }
+    }
+    shared
+}
+
 /// Compilation distance from `from` to `declaring`'s compilation (ADR-0437):
 /// `Some(0)` within the same compilation, `Some(depth)` along `depends_on`
 /// edges in BFS order within the same module, `Some(u32::MAX)` across modules
@@ -481,6 +517,31 @@ pub(crate) fn compilation_distance(
 /// the module that sees it and before another module's declaration, because
 /// nothing says which compilation it is in.
 fn compilation_id_distance(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    file: FileId,
+) -> Option<u32> {
+    let distance = unshadowed_compilation_distance(db, compilations, from, file)?;
+    if distance == 0 {
+        return Some(distance);
+    }
+    if let Some(views) = shared_source_compilations(db, compilations).get(&file) {
+        let rank = shared_view_rank(db, compilations, from, file, distance);
+        if views.iter().copied().any(|other| {
+            other != file
+                && unshadowed_compilation_distance(db, compilations, from, other).is_some_and(
+                    |distance| shared_view_rank(db, compilations, from, other, distance) < rank,
+                )
+        }) {
+            return None;
+        }
+    }
+    Some(distance)
+}
+
+/// The ordinary visibility distance, without comparing other views of a file.
+fn unshadowed_compilation_distance(
     db: &dyn Db,
     compilations: vlie_salsa::FileCompilations,
     from: &vlie_salsa::CompilationId,
@@ -505,6 +566,37 @@ fn compilation_id_distance(
         sees_other_module(db, compilations, from, &declaring).then_some(u32::MAX)
     };
     compiled.or_else(|| crate::source_path::own_distance(db, from, file))
+}
+
+/// Compare views of the same physical file using the ordinary source/module
+/// precedence, then the nearest classpath edge and its declaring module's
+/// order. Unknown edges give no preference between external views.
+fn shared_view_rank(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    file: FileId,
+    distance: u32,
+) -> (u32, u32, u32) {
+    if distance != u32::MAX {
+        return (distance, 0, 0);
+    }
+    let Some(declaring) = compilations.compilation_of(db, file) else {
+        return (distance, u32::MAX, u32::MAX);
+    };
+    let edge_distance =
+        other_module_distance(db, compilations, from, &declaring).unwrap_or(u32::MAX);
+    let module_rank = db
+        .module_assignments()
+        .and_then(|assignments| {
+            module_visibility(db, assignments)
+                .ranks
+                .get(&from.module)?
+                .get(&declaring.module)
+                .copied()
+        })
+        .unwrap_or(u32::MAX);
+    (distance, edge_distance, module_rank)
 }
 
 /// The compilations of `from`'s own module that `from` reads, itself at
@@ -563,19 +655,59 @@ pub(crate) fn sees_other_module(
     from: &vlie_salsa::CompilationId,
     declaring: &vlie_salsa::CompilationId,
 ) -> bool {
+    visible_other_module_edges(db, compilations, from, declaring)
+        .is_none_or(|mut edges| edges.next().is_some())
+}
+
+/// Distance through the nearest visible classpath edge from the reader's
+/// module. Unknown module edges remain visible without a known distance.
+fn other_module_distance(
+    db: &dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &vlie_salsa::CompilationId,
+    declaring: &vlie_salsa::CompilationId,
+) -> Option<u32> {
+    let Some(edges) = visible_other_module_edges(db, compilations, from, declaring) else {
+        return Some(u32::MAX);
+    };
+    let table = compilations.compilations(db);
+    let refinement = compilations.refinement(db);
+    edges
+        .map(|(edge, depth)| {
+            let refinement_depth = if refinement.refines(edge, declaring) {
+                own_module_closure(table, edge)
+                    .into_iter()
+                    .find_map(|(id, depth)| (id == declaring).then_some(depth))
+                    .unwrap_or(1)
+            } else {
+                u32::from(edge != declaring)
+            };
+            depth.saturating_add(1).saturating_add(refinement_depth)
+        })
+        .min()
+}
+
+/// Visible classpath edges and the depth of the compilation reading them.
+/// Unknown module edges give no iterator: visibility is unrestricted.
+fn visible_other_module_edges<'db>(
+    db: &'db dyn Db,
+    compilations: vlie_salsa::FileCompilations,
+    from: &'db vlie_salsa::CompilationId,
+    declaring: &'db vlie_salsa::CompilationId,
+) -> Option<impl Iterator<Item = (&'db vlie_salsa::CompilationId, u32)> + 'db> {
     let table = compilations.compilations(db);
     let stated = |module: &SmolStr| {
         db.module_assignments()
             .is_some_and(|assignments| assignments.dependencies(db).contains_key(module))
     };
     if !table.contains_key(from) || !stated(&from.module) || !stated(&declaring.module) {
-        return true;
+        return None;
     }
     let tests = compilations.tests(db);
     let refinement = compilations.refinement(db);
-    let reads = |reader: &vlie_salsa::CompilationId,
-                 platform: vlie_common::TargetPlatform,
-                 edge: &vlie_salsa::CompilationId| {
+    let reads = move |reader: &vlie_salsa::CompilationId,
+                      platform: vlie_common::TargetPlatform,
+                      edge: &vlie_salsa::CompilationId| {
         if edge == declaring || !table.contains_key(edge) || refinement.refines(edge, declaring) {
             return true;
         }
@@ -589,16 +721,22 @@ pub(crate) fn sees_other_module(
             && refinement.is_shared(declaring)
             && refinement.covers((reader, platform), declaring)
     };
-    own_module_closure(table, from)
-        .into_iter()
-        .filter_map(|(id, _)| Some((id, table.get(id)?)))
-        .any(|(id, compilation)| {
-            compilation
-                .depends_on
-                .iter()
-                .filter(|edge| edge.module == declaring.module)
-                .any(|edge| reads(id, compilation.target_platform, edge))
-        })
+    Some(
+        own_module_closure(table, from)
+            .into_iter()
+            .flat_map(move |(id, depth)| {
+                table.get(id).into_iter().flat_map(move |compilation| {
+                    compilation
+                        .depends_on
+                        .iter()
+                        .filter(move |edge| {
+                            edge.module == declaring.module
+                                && reads(id, compilation.target_platform, edge)
+                        })
+                        .map(move |edge| (edge, depth))
+                })
+            }),
+    )
 }
 
 /// Why javac can't read the class file of `tid` in the compilation of the
@@ -1178,14 +1316,14 @@ fn compilation_class_view<'db>(
     }
 }
 
-/// Which view of a Kotlin source file a read takes (ADR-0679).
+/// Which declaration view a source reader takes (ADR-0679).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub enum SourceView {
     /// Each source file as its own language declares it, as Kotlin reads
     /// Kotlin.
     Declared,
-    /// A Kotlin file as the Kotlin compiler's class files show it, as Java
-    /// reads it (ADR-0417).
+    /// Kotlin source through its JVM projection (ADR-0417), and library
+    /// bytecode without Kotlin-only members, as Java reads it.
     Jvm,
 }
 
@@ -1222,25 +1360,12 @@ pub struct CompilationView {
 pub struct ClassViewKey<'db> {
     library: LibraryView<'db>,
     source: SourceView,
-    enum_entries: bool,
-}
-
-/// Whether the Kotlin language level of compilation `id` reads the generated
-/// enum `entries` property.
-fn compilation_has_enum_entries(db: &dyn Db, id: &vlie_salsa::CompilationId) -> bool {
-    let version = db
-        .file_compilations()
-        .and_then(|table| table.compilations(db).get(id))
-        .and_then(|compilation| compilation.kotlinc.as_ref())
-        .and_then(|options| options.language_version)
-        .unwrap_or_else(|| {
-            db.language_versions()
-                .map_or_else(vlie_common::TargetVersions::default, |versions| {
-                    versions.default(db)
-                })
-                .kotlin
-        });
-    version >= vlie_common::KotlinVersion::V1_9
+    /// The reader is Kotlin, which resolves a member class by its class file
+    /// alone. Every other reader also sees one that the enclosing class file
+    /// declares and no class file supplies, as javac does. A file's declared
+    /// view equals the view of its compilation for its language, which the
+    /// override walk compares.
+    kotlin: bool,
 }
 
 impl<'db> ClassViewKey<'db> {
@@ -1249,7 +1374,7 @@ impl<'db> ClassViewKey<'db> {
     pub const POOL: Self = ClassViewKey {
         library: LibraryView::Pool,
         source: SourceView::Declared,
-        enum_entries: true,
+        kotlin: false,
     };
 
     /// Prefer the named archive's copy, with the rest of the pool available
@@ -1260,7 +1385,7 @@ impl<'db> ClassViewKey<'db> {
         Some(Self {
             library: LibraryView::Copies(ArchiveSelection::new(db, scope, &[archive][..])),
             source: SourceView::Declared,
-            enum_entries: true,
+            kotlin: false,
         })
     }
 
@@ -1268,9 +1393,9 @@ impl<'db> ClassViewKey<'db> {
     /// language declares it.
     pub fn of_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {
         ClassViewKey {
-            enum_entries: compilation_has_enum_entries(db, &id),
             library: LibraryView::Compilation(CompilationKey::new(db, id)),
             source: SourceView::Declared,
+            kotlin: false,
         }
     }
 
@@ -1278,15 +1403,14 @@ impl<'db> ClassViewKey<'db> {
     /// source file as its language declares it.
     pub fn of_kotlin_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {
         ClassViewKey {
-            enum_entries: compilation_has_enum_entries(db, &id),
             library: LibraryView::KotlinCompilation(CompilationKey::new(db, id)),
             source: SourceView::Declared,
+            kotlin: true,
         }
     }
 
     /// Rebuilds a [`ClassViewKey`] from a stored [`CompilationView`].
     pub fn of_compilation_view(db: &'db dyn Db, view: CompilationView) -> Self {
-        let enum_entries = compilation_has_enum_entries(db, &view.id);
         let key = CompilationKey::new(db, view.id);
         let library = if view.kotlin {
             LibraryView::KotlinCompilation(key)
@@ -1296,7 +1420,7 @@ impl<'db> ClassViewKey<'db> {
         ClassViewKey {
             library,
             source: SourceView::Declared,
-            enum_entries,
+            kotlin: view.kotlin,
         }
     }
 
@@ -1312,19 +1436,22 @@ impl<'db> ClassViewKey<'db> {
             Some(vlie_salsa::Language::Java) => SourceView::Jvm,
             _ => SourceView::Declared,
         };
-        let library = match (compilation, language) {
-            (
-                Some(key),
-                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript),
-            ) => LibraryView::KotlinCompilation(key),
-            (Some(key), _) => LibraryView::Compilation(key),
-            (None, _) => LibraryView::Pool,
+        let kotlin = matches!(
+            language,
+            Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
+        );
+        let library = match compilation {
+            Some(key) if kotlin => LibraryView::KotlinCompilation(key),
+            Some(key) => LibraryView::Compilation(key),
+            None => LibraryView::Pool,
         };
+        // In a workspace with compilations, a file in none of them reads the
+        // pool as every other such file does.
+        let kotlin = kotlin && (compilation.is_some() || db.file_compilations().is_none());
         ClassViewKey {
             library,
             source,
-            enum_entries: vlie_salsa::resolve_target_versions(db, from).kotlin
-                >= vlie_common::KotlinVersion::V1_9,
+            kotlin,
         }
     }
 
@@ -1369,7 +1496,7 @@ impl<'db> ClassViewKey<'db> {
             .unwrap_or_default()
     }
 
-    /// The view of Kotlin source this key reads.
+    /// The source reader's declaration view.
     pub fn source_view(self) -> SourceView {
         self.source
     }
@@ -1842,11 +1969,18 @@ pub fn type_decl_from<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> A
     if !copies_differ(db, tid)
         && kotlin_source_file(db, tid).is_none()
         && (!matches!(tid.origin(db), DeclOrigin::Bytecode)
-            || (vlie_salsa::target_platform_of(db, from).uses_jvm()
-                && vlie_salsa::resolve_target_versions(db, from).kotlin
-                    >= vlie_common::KotlinVersion::V1_9))
+            || vlie_salsa::target_platform_of(db, from).uses_jvm())
     {
-        return type_decl(db, tid);
+        let decl = type_decl(db, tid);
+        return if matches!(tid.origin(db), DeclOrigin::Bytecode)
+            && db
+                .lookup_file(from)
+                .is_some_and(|file| file.language(db) == vlie_salsa::Language::Java)
+        {
+            decl.with_jvm_view()
+        } else {
+            decl
+        };
     }
     type_decl_in(db, ClassViewKey::of_file(db, from), tid)
 }
@@ -1869,10 +2003,9 @@ pub fn type_decl_in<'db>(
             _ => type_decl(db, tid),
         }
     };
-    let base = if key.source == SourceView::Declared && !key.enum_entries {
-        base.without_generated_enum_entries()
-    } else {
-        base
+    let base = match key.source {
+        SourceView::Jvm => base.with_jvm_view(),
+        SourceView::Declared => base,
     };
     match key.compilation_view(db) {
         Some(_)
@@ -1954,7 +2087,7 @@ fn class_copy_decl<'db>(
     else {
         return Arc::new(TypeDecl::error(0));
     };
-    match vlie_stubs::lookup_class_stub(db, jar, path) {
+    match vlie_stubs::lookup_class_stub(db, jar, path).filter(|stub| !stub.parse_failed()) {
         Some(stub) => Arc::new(TypeDecl::bytecode(
             stub,
             tid.origin(db),
@@ -2051,7 +2184,10 @@ pub fn classpath_package_member<'db>(
     classpath_package_members(db, ClassViewKey::POOL, package, name).next()
 }
 
-/// All facade overloads, in classpath order, for receiver-sensitive Kotlin lookup.
+/// All public facade overloads, in classpath order, for receiver-sensitive
+/// Kotlin lookup, including those the reader's Kotlin API version hides:
+/// import existence is independent of that version, and a use of the name
+/// filters by [`TypeDecl::member_kotlin_api_availability`].
 pub fn classpath_package_members<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -2152,29 +2288,67 @@ fn classpath_facade_members<'db>(
     members.into_boxed_slice()
 }
 
-/// Whether the copy of the classpath class `tid` the file `from` reads is
-/// **present but unparseable** (corrupt or truncated) — the fact
-/// `CannotAccessClassFile` (J04005) needs. A compilation reads its own copy
-/// of a class, such as the base or a `META-INF/versions/N` entry of a
-/// multi-release archive (ADR-0571), so only that copy decides. Returns
-/// `false` when no classpath is set, `from` reads no copy, or it loads
-/// cleanly.
-pub fn classpath_class_corrupt(db: &dyn Db, from: FileId, tid: TypeId<'_>) -> bool {
+/// Whether javac, completing the classpath class `tid` for the file `from`,
+/// finds no class file it can load — the fact `CannotAccessClassFile`
+/// (J04005) needs. The copy the file's compilation reads is **present but
+/// unloadable** (unreadable, corrupt or truncated), or `tid` is a member class
+/// that a Java reader sees declared and **no copy** supplies. A compilation
+/// reads its own copy of a class, such as the base or a `META-INF/versions/N`
+/// entry of a multi-release archive (ADR-0571), so only that copy decides.
+/// Returns `false` when no classpath is set or the copy loads cleanly.
+pub fn classpath_class_unloadable(db: &dyn Db, from: FileId, tid: TypeId<'_>) -> bool {
     let Some(classpath) = db.classpath() else {
         return false;
     };
     let Some(copy) = class_copy_from(db, from, tid) else {
-        return false;
+        return is_unsupplied_member_class(db, ClassViewKey::of_file(db, from), tid);
     };
     let Some(jar_id) = jar_id_at(db, classpath, copy.jar_index) else {
         return false;
     };
-    // The class is indexed on the classpath; if its stub nonetheless fails to
-    // load it is corrupt/truncated/unreadable — J04005. `lookup_class_stub` is
+    // The class is indexed on the classpath. An absent stub or a stub that
+    // records a parse failure means the indexed class cannot be loaded.
+    // `lookup_class_stub` is
     // salsa-memoized and disk-cached, so the common (loadable) case is not
     // re-parsed on every import.
     let interned = vlie_salsa::InternedPath::new(db, copy.class_path);
-    vlie_stubs::lookup_class_stub(db, jar_id, interned).is_none()
+    vlie_stubs::lookup_class_stub(db, jar_id, interned).is_none_or(|stub| stub.parse_failed())
+}
+
+/// Whether `tid`, of which the view reads no copy, is a member class that the
+/// class file enclosing it declares.
+fn is_unsupplied_member_class(db: &dyn Db, view: ClassViewKey<'_>, tid: TypeId<'_>) -> bool {
+    if !matches!(tid.origin(db), DeclOrigin::Bytecode) {
+        return false;
+    }
+    let fqn = tid.fqn(db);
+    let Some((name, enclosing)) = fqn.class_path.split_last() else {
+        return false;
+    };
+    if enclosing.is_empty() {
+        return false;
+    }
+    let parent = TypeId::new(
+        db,
+        DeclOrigin::Bytecode,
+        FqName::new(fqn.package, enclosing.into()),
+    );
+    declares_member_class(db, view, parent, name)
+}
+
+/// Whether the class file of `parent` a Java reader's view reads declares a
+/// member class `name`. kotlinc resolves a member class by its class file
+/// alone, so no other reader sees one that is only declared.
+fn declares_member_class(
+    db: &dyn Db,
+    view: ClassViewKey<'_>,
+    parent: TypeId<'_>,
+    name: &str,
+) -> bool {
+    !view.kotlin
+        && class_copy_in(db, view, parent)
+            .and_then(|copy| bytecode_class_stub(db, copy.jar_index, &copy.class_path))
+            .is_some_and(|stub| stub.member_classes.iter().any(|member| member == name))
 }
 
 /// The `JarId` for the archive at `jar_index` on `classpath`.
@@ -2208,11 +2382,8 @@ pub fn classpath_class_missing_dependency(
     from: FileId,
     tid: TypeId<'_>,
 ) -> Option<SmolStr> {
-    let classpath = db.classpath()?;
     let copy = class_copy_from(db, from, tid)?;
-    let jar_id = jar_id_at(db, classpath, copy.jar_index)?;
-    let interned = vlie_salsa::InternedPath::new(db, copy.class_path);
-    let stub = vlie_stubs::lookup_class_stub(db, jar_id, interned)?;
+    let stub = bytecode_class_stub(db, copy.jar_index, &copy.class_path)?;
     stub.superclass
         .iter()
         .chain(stub.interfaces.iter())
@@ -2250,7 +2421,7 @@ fn bytecode_class_stub(
     let jars = classpath.jars(db);
     let jar_id = jars.get(jar_index as usize)?.jar_id(db);
     let interned_path = vlie_salsa::InternedPath::new(db, SmolStr::clone(class_path));
-    vlie_stubs::lookup_class_stub(db, jar_id, interned_path)
+    vlie_stubs::lookup_class_stub(db, jar_id, interned_path).filter(|stub| !stub.parse_failed())
 }
 
 /// The owner of the type parameters of the method, constructor, or property
@@ -2816,8 +2987,10 @@ pub fn declared_nested_type_id<'db>(
 }
 
 /// [`declared_nested_type_id`] as the view `view` sees the classpath
-/// (ADR-0571, ADR-0702): a bytecode nested type resolves only when an archive
-/// `view` reads holds `Outer$Inner`.
+/// (ADR-0571, ADR-0702): a bytecode nested type resolves when an archive
+/// `view` reads holds `Outer$Inner`, or, for a Java reader, when the class
+/// file of `Outer` it reads declares the member class, which javac then fails
+/// to complete (see [`classpath_class_unloadable`]).
 pub fn declared_nested_type_id_in<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
@@ -2849,7 +3022,11 @@ pub fn declared_nested_type_id_in<'db>(
             // archive holds it (ADR-0571), checked against `view` so hidden
             // archives cannot leak removed nested types (ADR-0702).
             let binary = format!("{}${name}", binary_name(&fqn));
-            class_copy_named(db, view, &binary)?;
+            if class_copy_named(db, view, &binary).is_none()
+                && !declares_member_class(db, view, parent, name)
+            {
+                return None;
+            }
             let mut segs: Vec<SmolStr> = fqn.class_path.to_vec();
             segs.push(SmolStr::new(name));
             let child = FqName::new(fqn.package, segs.into_boxed_slice());
@@ -3179,6 +3356,212 @@ mod tests {
         assert!(compilation_sees(db.db(), test, extra));
         assert!(compilation_sees(db.db(), main, loose));
         assert!(!compilation_sees(db.db(), main, fixture));
+    }
+
+    #[test]
+    fn shared_source_view_shadows_its_dependency_copy() {
+        use std::collections::BTreeMap;
+
+        use salsa::Setter;
+        use vlie_common::Language;
+
+        for (language, extension) in [(Language::Java, "java"), (Language::Kotlin, "kt")] {
+            let mut db = TestDb::new();
+            let path = format!("generated/A.{extension}");
+            let (_, main) = db.add_file_at(&path, "package p; class A {}", language);
+            let (_, test) = db.add_file_at(&path, "package p; class A {}", language);
+            let (_, reader) = db.add_file_at(
+                &format!("test/Reader.{extension}"),
+                "package q; class Reader {}",
+                language,
+            );
+            let (_, unrelated) = db.add_file_at(
+                &format!("other/A.{extension}"),
+                "package p; class A { /* distinct source */ }",
+                language,
+            );
+            db.seal_workspace();
+            let id = |name: &str| vlie_salsa::CompilationId {
+                module: "app".into(),
+                name: name.into(),
+            };
+            let table = vlie_salsa::FileCompilations::new(
+                db.db(),
+                BTreeMap::from([
+                    (main, id("main")),
+                    (test, id("test")),
+                    (reader, id("integrationTest")),
+                    (unrelated, id("test")),
+                ]),
+                BTreeMap::from([
+                    (id("main"), vlie_salsa::Compilation::default()),
+                    (
+                        id("integrationTest"),
+                        vlie_salsa::Compilation {
+                            depends_on: vec![id("test")],
+                            ..Default::default()
+                        },
+                    ),
+                    (
+                        id("test"),
+                        vlie_salsa::Compilation {
+                            depends_on: vec![id("main")],
+                            ..Default::default()
+                        },
+                    ),
+                ]),
+            );
+            db.db_mut().set_file_compilations(table);
+            let index = workspace_type_index(db.db());
+            let visible = visible_types(db.db(), reader, index.lookup("p", "A"));
+            assert_eq!(visible.len(), 2);
+            assert!(
+                visible
+                    .iter()
+                    .any(|ty| ty.origin(db.db()) == DeclOrigin::Source(test))
+            );
+            assert!(
+                visible
+                    .iter()
+                    .any(|ty| ty.origin(db.db()) == DeclOrigin::Source(unrelated))
+            );
+            assert!(!compilation_sees(db.db(), test, main));
+            assert!(!compilation_sees(db.db(), reader, main));
+            assert!(compilation_sees(db.db(), reader, test));
+            assert!(compilation_sees(db.db(), main, main));
+            assert!(!compilation_sees(db.db(), main, test));
+
+            drop(visible);
+            drop(index);
+            // Removing the reader's view exposes the dependency again. The
+            // memo must follow changes to the file-to-compilation input.
+            let mut membership = table.by_file(db.db()).clone();
+            membership.remove(&test);
+            table.set_by_file(db.db_mut()).to(membership);
+            assert!(compilation_sees(db.db(), reader, main));
+        }
+    }
+
+    #[test]
+    fn shared_kotlin_source_view_shadows_through_refinement() {
+        use std::collections::BTreeMap;
+        use vlie_common::Language;
+
+        let mut db = TestDb::new();
+        let (_, common_main) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, common_test) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, jvm_main) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, jvm_test) =
+            db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        db.seal_workspace();
+        let id = |name: &str| vlie_salsa::CompilationId {
+            module: "app".into(),
+            name: name.into(),
+        };
+        let table = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (common_main, id("commonMain")),
+                (common_test, id("commonTest")),
+                (jvm_main, id("jvmMain")),
+                (jvm_test, id("jvmTest")),
+            ]),
+            BTreeMap::from([
+                (id("commonMain"), vlie_salsa::Compilation::default()),
+                (id("commonTest"), vlie_salsa::Compilation::default()),
+                (
+                    id("jvmMain"),
+                    vlie_salsa::Compilation {
+                        kmp_depends_on: vec![id("commonMain")],
+                        ..Default::default()
+                    },
+                ),
+                (
+                    id("jvmTest"),
+                    vlie_salsa::Compilation {
+                        kmp_depends_on: vec![id("commonTest")],
+                        depends_on: vec![id("jvmMain")],
+                        ..Default::default()
+                    },
+                ),
+            ]),
+        );
+        db.db_mut().set_file_compilations(table);
+        assert_eq!(vlie_salsa::declaring_file(db.db(), jvm_test), common_test);
+        assert_eq!(vlie_salsa::declaring_file(db.db(), jvm_main), common_main);
+        assert!(compilation_sees(db.db(), jvm_test, common_test));
+        assert!(!compilation_sees(db.db(), jvm_test, common_main));
+        assert!(compilation_sees(db.db(), jvm_main, common_main));
+        let index = workspace_type_index(db.db());
+        let visible = visible_types(db.db(), jvm_test, index.lookup("p", "A"));
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].origin(db.db()), DeclOrigin::Source(common_test));
+    }
+
+    #[test]
+    fn shared_source_view_shadows_across_modules() {
+        use std::collections::BTreeMap;
+        use vlie_common::Language;
+
+        let mut db = TestDb::new();
+        let (_, near) = db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, far) = db.add_file_at("generated/A.kt", "package p; class A", Language::Kotlin);
+        let (_, reader) = db.add_file_at("app/Reader.kt", "class Reader", Language::Kotlin);
+        db.seal_workspace();
+        let id = |module: &str, name: &str| vlie_salsa::CompilationId {
+            module: module.into(),
+            name: name.into(),
+        };
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            db.db(),
+            BTreeMap::from([
+                (near, "near".into()),
+                (far, "far".into()),
+                (reader, "app".into()),
+            ]),
+            BTreeMap::from([
+                ("near".into(), vec![]),
+                ("far".into(), vec![]),
+                ("app".into(), vec!["far".into(), "near".into()]),
+            ]),
+        );
+        db.db_mut().set_module_assignments(assignments);
+        let table = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (near, id("near", "main")),
+                (far, id("far", "main")),
+                (reader, id("app", "test")),
+            ]),
+            BTreeMap::from([
+                (id("near", "main"), vlie_salsa::Compilation::default()),
+                (id("far", "main"), vlie_salsa::Compilation::default()),
+                (
+                    id("app", "main"),
+                    vlie_salsa::Compilation {
+                        depends_on: vec![id("far", "main")],
+                        ..Default::default()
+                    },
+                ),
+                (
+                    id("app", "test"),
+                    vlie_salsa::Compilation {
+                        depends_on: vec![id("app", "main"), id("near", "main")],
+                        ..Default::default()
+                    },
+                ),
+            ]),
+        );
+        db.db_mut().set_file_compilations(table);
+        assert!(compilation_sees(db.db(), reader, near));
+        assert!(!compilation_sees(db.db(), reader, far));
+        let index = workspace_type_index(db.db());
+        let visible = visible_types(db.db(), reader, index.lookup("p", "A"));
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].origin(db.db()), DeclOrigin::Source(near));
     }
 
     /// ADR-0387: two build modules with no edge between them each declare
@@ -3607,6 +3990,39 @@ mod tests {
         assert_eq!(facade_types[0].origin(db), DeclOrigin::Source(facade));
     }
 
+    /// The override walk reads a subtype only in the view that equals its
+    /// file's declared view, so a Java and a Kotlin file of one compilation
+    /// must each take that compilation's view for its language.
+    #[test]
+    fn a_files_declared_view_is_its_compilations() {
+        use std::collections::BTreeMap;
+
+        let mut fixture = TestDb::new();
+        let (_, java) = fixture.add_file_at("src/A.java", "class A {}", vlie_salsa::Language::Java);
+        let (_, kotlin) = fixture.add_file_at("src/B.kt", "class B", vlie_salsa::Language::Kotlin);
+        fixture.seal_workspace();
+        assert!(ClassViewKey::of_file(fixture.db(), java).declared() == ClassViewKey::POOL);
+        let id = vlie_salsa::CompilationId {
+            module: "app".into(),
+            name: "main".into(),
+        };
+        let compilations = vlie_salsa::FileCompilations::new(
+            fixture.db(),
+            BTreeMap::from([(java, id.clone()), (kotlin, id.clone())]),
+            BTreeMap::from([(id.clone(), vlie_salsa::Compilation::default())]),
+        );
+        fixture.db_mut().set_file_compilations(compilations);
+        let db = fixture.db();
+        assert!(
+            ClassViewKey::of_file(db, java).declared()
+                == ClassViewKey::of_compilation(db, id.clone())
+        );
+        assert!(
+            ClassViewKey::of_file(db, kotlin).declared()
+                == ClassViewKey::of_kotlin_compilation(db, id)
+        );
+    }
+
     #[test]
     fn generated_serializer_companion_field_maps_to_type() {
         let mut fixture = TestDb::new();
@@ -3762,6 +4178,66 @@ mod tests {
             .expect("the index must name a member");
         assert_eq!(member.name.as_str(), "apply");
         assert!(classpath_package_member(db.db(), "kotlin", "noSuchTopLevelName").is_none());
+    }
+
+    #[test]
+    fn classpath_package_members_obey_binary_kotlin_api_availability() {
+        use crate::{KotlinApiUseSite, SinceKotlinVersion};
+        use vlie_common::KotlinVersion;
+        use vlie_stubs::kotlin_model::KotlinClassifier;
+
+        let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+        let (mut db, java_file) = TestDb::single_java("class Reader {} ");
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from([vlie_salsa::JarEntry::new(path, [0; 16])]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+        let db = db.db();
+        let from_iterable = |owner, index| {
+            let declaration = type_decl(db, owner);
+            let function = declaration.kotlin_member(index)?.function()?;
+            matches!(&function.receiver.as_ref()?.classifier,
+                KotlinClassifier::Class(class) if class == "kotlin.collections.Iterable")
+            .then_some((
+                function.return_type.nullable,
+                declaration.member_kotlin_api_availability(db, index),
+            ))
+        };
+        let declarations = |name, api| {
+            classpath_package_members(db, ClassViewKey::POOL, "kotlin.collections", name)
+                .filter_map(|(owner, index)| from_iterable(owner, index))
+                .filter(|(_, availability)| availability.available_at(api, KotlinApiUseSite::Read))
+                .map(|(nullable, _)| nullable)
+                .collect::<Vec<_>>()
+        };
+
+        // The nullable compatibility declaration is hidden since API 1.6, so
+        // each supported version reads the replacement alone.
+        for api in [KotlinVersion::MIN, KotlinVersion::LATEST] {
+            assert_eq!(declarations("minBy", api), [false]);
+            assert_eq!(declarations("minByOrNull", api), [true]);
+        }
+
+        let (owner, index) =
+            classpath_package_members(db, ClassViewKey::POOL, "kotlin.collections", "minBy")
+                .find(|(owner, index)| {
+                    from_iterable(*owner, *index).is_some_and(|(nullable, availability)| {
+                        nullable
+                            && availability.hidden_since == Some(SinceKotlinVersion::new(1, 6, 0))
+                    })
+                })
+                .expect("compatibility declaration");
+        let from = java_file.file_id(db);
+        assert!(type_decl_from(db, from, owner).member(db, index).is_none());
+        assert!(
+            type_decl_in(db, ClassViewKey::of_file(db, from), owner)
+                .member(db, index)
+                .is_none()
+        );
     }
 
     #[test]

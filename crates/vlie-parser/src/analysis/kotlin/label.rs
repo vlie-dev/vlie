@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! K19008 — KDuplicateLabel (warning: Kotlin only warns on nested same-named labels)
-//! K19004 — KUndefinedLabel / K19005 — KNotALoopLabel (for `break@`/`continue@`,
-//!          which bind only to explicit loop labels)
+//! K19001 / K19002 / K19004 / K19005 / K19010 / K19011 — the loop that a
+//!          `break` or `continue` binds to
 //! K19006 — KNotAFunctionLabel (for `return@` to a label that no function has)
 //!
 //! Label structure in the Kotlin CST:
@@ -141,38 +141,106 @@ impl SyntaxCheck for DuplicateLabel {
     }
 }
 
-/// Is this labeled-expression's target a loop (`for` / `while` / `do-while`)?
-fn labeled_construct_is_loop(labeled: &SyntaxNode) -> bool {
-    labeled.children().any(|c| {
-        matches!(
-            c.kind(),
-            SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT
-        )
-    })
+/// The loop statement `kind` names.
+fn is_loop(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::KT_FOR_STMT | SyntaxKind::KT_WHILE_STMT | SyntaxKind::KT_DO_WHILE_STMT
+    )
 }
 
-/// K19004 `UndefinedLabel` / K19005 `NotALoopLabel` for `break@` / `continue@`.
-///
-/// Restricted to `break`/`continue`, whose labels can only bind to an enclosing
-/// **loop** — an explicit `label@` on a loop. Unlike `return@`, they never use an
-/// *implicit* lambda label (`return@forEach`), so a `break@x` whose name has no
-/// enclosing `label@` definition is genuinely undefined (K19004), and one that
-/// binds to a non-loop labeled construct is a not-a-loop target (K19005). Both are
-/// decided by a structural walk of the jump's ancestors up to the enclosing
-/// function boundary — no symbol table. `return@` and label ambiguity are left for
-/// the resolution layer (issue #232).
-pub(super) struct LoopLabelTarget;
+/// Whether a `break` or `continue` in `child` can target the loop `parent`:
+/// its body, or the condition of a `do`-`while`. The condition of a `while`
+/// and the range of a `for` are outside their loop.
+fn in_loop(parent: &SyntaxNode, child: &SyntaxNode) -> bool {
+    if parent.kind() == SyntaxKind::KT_DO_WHILE_STMT {
+        return true;
+    }
+    parent
+        .children_with_tokens()
+        .find(|c| c.kind() == SyntaxKind::R_PAREN)
+        .is_none_or(|paren| child.text_range().start() >= paren.text_range().end())
+}
 
-impl SyntaxCheck for LoopLabelTarget {
+/// Whether no jump in a node of this kind reaches a loop around it.
+fn is_jump_boundary(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::KT_FUN_DECL
+            | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+            | SyntaxKind::KT_GETTER
+            | SyntaxKind::KT_SETTER
+            | SyntaxKind::KT_CLASS_BODY
+    )
+}
+
+/// Whether `name@` is written on the statement `node`, annotations aside.
+fn has_label(node: &SyntaxNode, name: &str) -> bool {
+    node.ancestors()
+        .skip(1)
+        .take_while(|n| {
+            matches!(
+                n.kind(),
+                SyntaxKind::KT_LABELED_EXPR | SyntaxKind::KT_ANNOTATED_EXPR
+            )
+        })
+        .any(|n| label_definition(&n).is_some_and(|(label, _)| label == name))
+}
+
+/// The loop a `break` or `continue` binds to, over every loop around it: a
+/// function or a class between them doesn't hide the loop, it forbids the
+/// jump. A lambda forbids it only when its callee doesn't inline it, which
+/// the flow analysis decides.
+enum LoopTarget {
+    /// The loop, and whether a function or a class is between.
+    Loop { crosses_boundary: bool },
+    /// Loops are around the jump, and none has its label.
+    NoneLabeled,
+    /// No loop is around the jump.
+    OutsideLoop,
+}
+
+fn loop_target(jump: &SyntaxNode, name: Option<&str>) -> LoopTarget {
+    let mut crosses_boundary = false;
+    let mut in_some_loop = false;
+    let mut child = jump.clone();
+    while let Some(parent) = child.parent() {
+        if is_loop(parent.kind()) && in_loop(&parent, &child) {
+            in_some_loop = true;
+            if name.is_none_or(|name| has_label(&parent, name)) {
+                return LoopTarget::Loop { crosses_boundary };
+            }
+        }
+        crosses_boundary |= is_jump_boundary(parent.kind());
+        child = parent;
+    }
+    if in_some_loop {
+        LoopTarget::NoneLabeled
+    } else {
+        LoopTarget::OutsideLoop
+    }
+}
+
+/// The checks of `break` and `continue` that the syntax alone decides:
+/// K19001 / K19002 outside every loop, K19004 `UndefinedLabel` and K19005
+/// `NotALoopLabel` for a label no enclosing loop has, and K19010 / K19011
+/// across a function or a class.
+pub(super) struct LoopJumpTarget;
+
+impl SyntaxCheck for LoopJumpTarget {
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
+            DiagnosticKind::KBreakOutsideLoop,
+            DiagnosticKind::KContinueOutsideLoop,
             DiagnosticKind::KUndefinedLabel,
             DiagnosticKind::KNotALoopLabel,
+            DiagnosticKind::KNonLocalBreakInNonInlineLambda,
+            DiagnosticKind::KNonLocalContinueInNonInlineLambda,
         ]
     }
 
     fn name(&self) -> &'static str {
-        "KLoopLabelTarget"
+        "KLoopJumpTarget"
     }
 
     fn languages(&self) -> &'static [Language] {
@@ -190,44 +258,44 @@ impl SyntaxCheck for LoopLabelTarget {
         if node.kind() != SyntaxKind::KT_JUMP_EXPR {
             return;
         }
-        let is_break_or_continue = node.children_with_tokens().any(|c| {
-            matches!(
-                c.kind(),
-                SyntaxKind::KT_BREAK_KW | SyntaxKind::KT_CONTINUE_KW
-            )
-        });
-        if !is_break_or_continue {
-            return;
-        }
-        let Some(label) = node.children().find(|c| c.kind() == SyntaxKind::KT_LABEL) else {
-            return; // unlabeled break/continue — handled by BreakOutsideLoop
-        };
-        let Some((name, range)) = label_use(&label) else {
+        let Some(is_break) = node.children_with_tokens().find_map(|c| match c.kind() {
+            SyntaxKind::KT_BREAK_KW => Some(true),
+            SyntaxKind::KT_CONTINUE_KW => Some(false),
+            _ => None,
+        }) else {
             return;
         };
+        let name = node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::KT_LABEL)
+            .and_then(|label| used_label(&label));
 
-        // Nearest enclosing `label@` of this name, up to the function boundary.
-        let mut target = None;
-        for anc in node.ancestors() {
-            if is_function_scope(anc.kind()) {
-                break;
+        let kind = match loop_target(node, name.as_deref()) {
+            LoopTarget::Loop {
+                crosses_boundary: false,
+            } => return,
+            LoopTarget::Loop {
+                crosses_boundary: true,
+            } if is_break => DiagnosticKind::KNonLocalBreakInNonInlineLambda,
+            LoopTarget::Loop {
+                crosses_boundary: true,
+            } => DiagnosticKind::KNonLocalContinueInNonInlineLambda,
+            LoopTarget::OutsideLoop if is_break => DiagnosticKind::KBreakOutsideLoop,
+            LoopTarget::OutsideLoop => DiagnosticKind::KContinueOutsideLoop,
+            LoopTarget::NoneLabeled => {
+                let defined = node.ancestors().any(|n| {
+                    n.kind() == SyntaxKind::KT_LABELED_EXPR
+                        && label_definition(&n)
+                            .is_some_and(|(label, _)| Some(&label) == name.as_ref())
+                });
+                if defined {
+                    DiagnosticKind::KNotALoopLabel
+                } else {
+                    DiagnosticKind::KUndefinedLabel
+                }
             }
-            if anc.kind() == SyntaxKind::KT_LABELED_EXPR
-                && let Some((def_name, _)) = label_definition(&anc)
-                && def_name == name
-            {
-                target = Some(anc);
-                break;
-            }
-        }
-
-        match target {
-            None => out.push(Diagnostic::new(DiagnosticKind::KUndefinedLabel, range)),
-            Some(labeled) if !labeled_construct_is_loop(&labeled) => {
-                out.push(Diagnostic::new(DiagnosticKind::KNotALoopLabel, range));
-            }
-            Some(_) => {}
-        }
+        };
+        out.push(Diagnostic::new(kind, node.text_range()));
     }
 }
 
@@ -382,7 +450,7 @@ mod tests {
 
     #[test]
     fn undefined_label_detected() {
-        let diags = check_kotlin("fun f() { while(true) { break@missing } }", LoopLabelTarget);
+        let diags = check_kotlin("fun f() { while(true) { break@missing } }", LoopJumpTarget);
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].kind, DiagnosticKind::KUndefinedLabel);
     }
@@ -391,7 +459,7 @@ mod tests {
     fn defined_loop_label_ok() {
         let diags = check_kotlin(
             "fun f() { loop@ while(true) { break@loop } }",
-            LoopLabelTarget,
+            LoopJumpTarget,
         );
         assert!(diags.is_empty());
     }
@@ -401,7 +469,7 @@ mod tests {
         // `block` labels a `run { }` call, not a loop.
         let diags = check_kotlin(
             "fun f() { block@ run { for (i in 1..3) break@block } }",
-            LoopLabelTarget,
+            LoopJumpTarget,
         );
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].kind, DiagnosticKind::KNotALoopLabel);
@@ -411,7 +479,7 @@ mod tests {
     fn undefined_label_ignores_nested_function_definition() {
         let diags = check_kotlin(
             "fun f() { fun g() { target@ while(true) {} }; while(true) { break@target } }",
-            LoopLabelTarget,
+            LoopJumpTarget,
         );
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].kind, DiagnosticKind::KUndefinedLabel);
@@ -422,7 +490,7 @@ mod tests {
         // `return@` may use an implicit lambda label; excluded from this check.
         let diags = check_kotlin(
             "fun f() { listOf(1).forEach { return@forEach } }",
-            LoopLabelTarget,
+            LoopJumpTarget,
         );
         assert!(diags.is_empty());
     }
@@ -480,7 +548,7 @@ mod tests {
 
     #[test]
     fn break_at_loop_label_not_flagged_by_return_check() {
-        // A labeled `break` is `LoopLabelTarget`'s concern, not this check's.
+        // A labeled `break` is `LoopJumpTarget`'s concern, not this check's.
         let diags = check_kotlin(
             "fun f() { loop@ while(true) { break@loop } }",
             ReturnLabelTarget,

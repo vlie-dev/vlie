@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=9e8c05e5aa59b33e ENUM_ENTRY_AS_TYPE@5:21
+//! tests: K06003 in-return
+enum class Dir { NORTH, SOUTH }
+
+fun go(d: Dir): Dir.NORTH = d
+                 // ^^^^^ K06003
+
+## Diagnostics
+  (count: 1)
+K06003    KEnumEntryAsType                     Use of an enum entry name as a type is prohibited. Use the enum type 'Dir' instead.  5:21..5:26    "NORTH"

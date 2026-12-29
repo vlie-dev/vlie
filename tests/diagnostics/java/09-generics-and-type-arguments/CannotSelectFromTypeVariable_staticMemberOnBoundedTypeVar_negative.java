@@ -1,6 +1,6 @@
 //! tests: J09001 static-member-type-selected-from-bounded-type-var
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6639e5db2f80d12d
+//! verdict: javac 27.0.1.1 accept h=6639e5db2f80d12d
 interface BaseFilter {
     interface Listener {
         void onDone();

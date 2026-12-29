@@ -146,13 +146,13 @@ mod tests {
         };
         let jdk17 = jdk(17);
         let jdk25 = jdk(25);
-        let kotlin19 = toolchains.path().join("kotlin-1.9.jar");
-        let kotlin20 = toolchains.path().join("kotlin-2.0.jar");
-        std::fs::write(&kotlin19, b"1.9").unwrap();
-        std::fs::write(&kotlin20, b"2.0").unwrap();
-        let previous = directory(root, cache.path(), Some(&jdk17), Some(&kotlin19));
-        let newer_jdk = directory(root, cache.path(), Some(&jdk25), Some(&kotlin19));
-        let newer_kotlin = directory(root, cache.path(), Some(&jdk17), Some(&kotlin20));
+        let kotlin21 = toolchains.path().join("kotlin-2.1.jar");
+        let kotlin24 = toolchains.path().join("kotlin-2.4.jar");
+        std::fs::write(&kotlin21, b"2.1").unwrap();
+        std::fs::write(&kotlin24, b"2.4").unwrap();
+        let previous = directory(root, cache.path(), Some(&jdk17), Some(&kotlin21));
+        let newer_jdk = directory(root, cache.path(), Some(&jdk25), Some(&kotlin21));
+        let newer_kotlin = directory(root, cache.path(), Some(&jdk17), Some(&kotlin24));
         assert_ne!(previous, newer_jdk);
         assert_ne!(previous, newer_kotlin);
         let store = Store::shared_retained(&previous, &Checkout::new(root)).unwrap();
@@ -165,7 +165,7 @@ mod tests {
                 .get::<u32>(Table::ItemTree, b"key"),
             None
         );
-        let reopened = directory(&root.join("."), cache.path(), Some(&jdk17), Some(&kotlin19));
+        let reopened = directory(&root.join("."), cache.path(), Some(&jdk17), Some(&kotlin21));
         assert_eq!(previous, reopened);
         assert_eq!(
             Store::shared_retained(&reopened, &Checkout::new(root))
@@ -201,13 +201,13 @@ mod tests {
         let config = root.path().join(".vlie.toml");
         std::fs::write(
             &config,
-            "[project]\njava_version = 17\nkotlin_version = \"1.9\"\n",
+            "[project]\njava_version = 17\nkotlin_version = \"2.1\"\n",
         )
         .unwrap();
         let first = directory(root.path(), cache.path(), None, None);
         std::fs::write(
             &config,
-            "[project]\njava_version = 25\nkotlin_version = \"1.9\"\n",
+            "[project]\njava_version = 25\nkotlin_version = \"2.1\"\n",
         )
         .unwrap();
         assert_ne!(first, directory(root.path(), cache.path(), None, None));
@@ -219,7 +219,7 @@ mod tests {
         assert_ne!(first, directory(root.path(), cache.path(), None, None));
         std::fs::write(
             &config,
-            "[project]\njava_version = 17\nkotlin_version = \"1.9\"\n",
+            "[project]\njava_version = 17\nkotlin_version = \"2.1\"\n",
         )
         .unwrap();
         assert_eq!(first, directory(root.path(), cache.path(), None, None));

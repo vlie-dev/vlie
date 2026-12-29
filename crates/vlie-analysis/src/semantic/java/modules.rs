@@ -330,15 +330,12 @@ impl SemanticVisitor for PackageInModuleInfoVisitor {
     }
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         if node.kind() == SyntaxKind::MODULE_DECL {
-            // A second module declaration fails javac's parse, which then
-            // reports no file name rule (J25015).
-            let single = node.parent().is_some_and(|p| {
-                p.children()
-                    .filter(|c| c.kind() == SyntaxKind::MODULE_DECL)
-                    .count()
-                    == 1
-            });
-            if single && !is_module_info_file(cx) {
+            // javac judges the file's name at its first module
+            // declaration, also when a second one then fails the parse
+            // (J25015).
+            let first = !std::iter::successors(node.prev_sibling(), SyntaxNode::prev_sibling)
+                .any(|s| s.kind() == SyntaxKind::MODULE_DECL);
+            if first && !is_module_info_file(cx) {
                 let at = node
                     .children_with_tokens()
                     .filter_map(|e| e.into_token())

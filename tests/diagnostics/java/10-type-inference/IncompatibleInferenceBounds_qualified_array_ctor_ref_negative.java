@@ -1,6 +1,6 @@
 //! tests: J10002 qualified-array-constructor-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=164d67a30297bedc
+//! verdict: javac 27.0.1.1 accept h=164d67a30297bedc
 // JLS 15.13: a qualified or enclosing-member array constructor reference
 // (`a.b.Outer.Enum[]::new`, `a.b.Outer.Enum[][]::new`, `Inner[]::new`) keeps
 // every qualifier segment and resolves in body scope instead of collapsing to

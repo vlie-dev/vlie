@@ -1,6 +1,6 @@
 //! tests: J10002 lambda-without-result-fits-any-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cd37a978dfdc3ff8
+//! verdict: javac 27.0.1.1 accept h=cd37a978dfdc3ff8
 // A block lambda with no result expression that can't complete normally is
 // both void- and value-compatible, so it fits any function type's result and
 // infers nothing from it, for a primitive and a reference result, an

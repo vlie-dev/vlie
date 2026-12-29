@@ -3,7 +3,7 @@
 //! tests: J08001 subclass-qualified-member-class
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=f247dfec73f3a0ca
+//! verdict: javac 27.0.1.1 accept h=f247dfec73f3a0ca
 import java.util.ArrayList;
 import java.util.List;
 

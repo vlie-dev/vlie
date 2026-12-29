@@ -1282,14 +1282,13 @@ pub(super) fn infer_generic_invocation<'db>(
     // result of either.
     let target_contradicted = sol.target_contradicted
         && known
-        && !recovering
         && !diamond
         && target.is_some_and(|t| !t.has_error(ctx.db))
         && !applies_unchecked(ctx, expr_id, owner, &arguments, &declared_bounds, &solved)
         && !declared_bounds
             .iter()
             .any(|b| crate::declared_bounds::bound_is_erroneous(db, ctx.view, owner, b));
-    if target_contradicted {
+    if target_contradicted && !recovering {
         super::call::report_target_contradiction(ctx, expr_id);
     }
     // Only a call inferred whole records its type arguments; one whose
@@ -1305,7 +1304,12 @@ pub(super) fn infer_generic_invocation<'db>(
     }
     let error = InferTy::Resolved(Type::new_error(db));
     let result = super::call::substitute_type_params(ctx, owner, ret, &solved);
-    let ty = if (sol.inconsistent && mismatched.is_some() && !sol.violates_declared_bound)
+    // A recovery candidate whose inference fails supplies no consistent
+    // invocation type. The overload diagnosis owns the failure, so an
+    // arbitrary fallback instantiation must not reach the assignment or
+    // the next call as its result (JLS 15.12.2, 18.5.2.1).
+    let ty = if (sol.inconsistent
+        && (recovering || mismatched.is_some() && !sol.violates_declared_bound))
         || target_contradicted
     {
         error
@@ -1847,14 +1851,7 @@ pub(super) fn type_receiver_selection<'db>(
     if candidates.is_empty() {
         return None;
     }
-    let made = super::call::select_through_receiver(
-        ctx,
-        call.expr_id,
-        lookup.site,
-        candidates,
-        call.arg_tys,
-        call.args,
-    );
+    let made = super::call::select_through_receiver(ctx, call, lookup.site, &candidates);
     // A call no method applies to, which its diagnosis reports, is typed
     // through the method recovery takes among the same candidates, and one
     // no method of whose arity takes has no type.
@@ -1946,14 +1943,14 @@ pub(super) fn type_selection_among<'db>(
     });
     let through = selected.as_ref().map_or(reached_by[0], |(_, i)| *i);
     let lookup = &lookups[through];
-    ctx.receiver_selections.insert(
-        call.expr_id,
-        super::overload::ReceiverSelection {
-            site: lookup.site,
-            candidates,
-            selection,
-        },
+    let made = super::overload::ReceiverSelection::diagnosed(
+        ctx,
+        call,
+        lookup.site,
+        &candidates,
+        selection,
     );
+    ctx.receiver_selections.insert(call.expr_id, made);
     let result = match selected {
         Some((
             ResolvedName::Member {
@@ -2112,11 +2109,16 @@ fn explicit_type_args_within_bounds<'db>(
     }
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view).strict();
     witnesses.iter().zip(&own.bounds).all(|(&witness, bounds)| {
+        // Java type-argument bound checking follows JLS §4.10 where nullness
+        // does not participate; Kotlin's JVM-projected declarations still
+        // carry `NotNull` on their bounds while Java witnesses are `Unknown`.
+        let witness_plain = witness.with_nullability_stripped(ctx.db);
         bounds.iter().all(|&raw_bound| {
             let bound = super::call::substitute_type_params(ctx, own.owner, raw_bound, witnesses);
+            let bound_plain = bound.with_nullability_stripped(ctx.db);
             bound.has_error(ctx.db)
-                || checker.is_subtype(witness, bound)
-                || super::overload::permits_unchecked_conversion(ctx, witness, bound)
+                || checker.is_subtype(witness_plain, bound_plain)
+                || super::overload::permits_unchecked_conversion(ctx, witness_plain, bound_plain)
         })
     })
 }

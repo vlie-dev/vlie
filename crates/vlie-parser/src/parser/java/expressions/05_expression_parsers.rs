@@ -93,7 +93,11 @@ pub(crate) fn parse_lambda(p: &mut Parser) -> CompletedMarker {
     let m = p.start();
     // Parameters: either `(params)` or single ident (already handled at call site)
     if p.at(SyntaxKind::L_PAREN) {
-        parse_lambda_params(p);
+        if !parse_lambda_params(p) {
+            // javac reads what broke the parameters as the lambda's body.
+            parse_lambda_body(p);
+            return m.complete(p, SyntaxKind::LAMBDA_EXPR);
+        }
     } else {
         // Single parameter without parens: `x -> x + 1`
         let params = p.start();
@@ -118,7 +122,9 @@ pub(crate) fn parse_lambda_body(p: &mut Parser) {
     });
 }
 
-pub(crate) fn parse_lambda_params(p: &mut Parser) {
+/// Parse a lambda's parenthesized parameters. Returns `false` at a token that
+/// starts no parameter, which ends them there.
+fn parse_lambda_params(p: &mut Parser) -> bool {
     let m = p.start();
     p.expect_diagnostic(SyntaxKind::L_PAREN, DiagnosticKind::JExpectedLParen);
     // A first element that can begin no parameter never reaches here: javac
@@ -127,10 +133,13 @@ pub(crate) fn parse_lambda_params(p: &mut Parser) {
         parse_lambda_param(p);
         while p.eat(SyntaxKind::COMMA) {
             if at_lone_non_parameter(p) {
-                // javac reports the parameter it expected after the `,`.
+                // javac reports the parameter it expected after the `,`, and
+                // counts it as one with its name missing.
                 let param = p.start();
-                p.error_and_bump_after_previous(DiagnosticKind::JExpectedLambdaParam);
+                p.error_after_previous(DiagnosticKind::JExpectedLambdaParam);
                 param.complete(p, SyntaxKind::PARAM);
+                m.complete(p, SyntaxKind::PARAM_LIST);
+                return false;
             } else {
                 parse_lambda_param(p);
             }
@@ -138,6 +147,7 @@ pub(crate) fn parse_lambda_params(p: &mut Parser) {
     }
     p.expect_diagnostic(SyntaxKind::R_PAREN, DiagnosticKind::JExpectedRParen);
     m.complete(p, SyntaxKind::PARAM_LIST);
+    true
 }
 
 /// Whether the current token, a lambda parameter list's element, can start
@@ -492,8 +502,7 @@ fn parse_arg_list_items(p: &mut Parser) {
             em.complete(p, SyntaxKind::ERROR);
         } else {
             parse_expr(p);
-            while p.at(SyntaxKind::COMMA) {
-                p.bump();
+            while p.eat(SyntaxKind::COMMA) {
                 parse_expr(p);
             }
             if !p.at(SyntaxKind::R_PAREN) && !p.at_end() && is_expr_start(p.current()) {

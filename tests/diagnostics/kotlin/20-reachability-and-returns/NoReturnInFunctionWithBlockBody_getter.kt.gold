@@ -1,0 +1,29 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val size: Int
+    get() {
+    } //~ K20001 getter
+
+class Box {
+    val name: String
+        get() {
+        } //~ K20001 getter
+
+    var count = 0
+        get() {
+            return field
+        }
+}
+
+fun make() = object {
+    val id: Int
+        get() {
+        } //~ K20001 getter
+}
+
+## Diagnostics
+  (count: 3)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'size' return a 'Int'. Add a 'return' on the fall-through path.  5:5..5:6      "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'name' return a 'String'. Add a 'return' on the fall-through path.  10:9..10:10   "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'id' return a 'Int'. Add a 'return' on the fall-through path.  21:9..21:10   "}"

@@ -134,7 +134,7 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
 
 /// The header keys whose lines change how the reference compiler runs on a
 /// fixture, so a verdict captured before one of them changed is stale.
-const VERDICT_INPUT_KEYS: [&str; 10] = [
+const VERDICT_INPUT_KEYS: [&str; 11] = [
     "release",
     "source",
     "preview",
@@ -145,6 +145,7 @@ const VERDICT_INPUT_KEYS: [&str; 10] = [
     "module-source-path",
     "class-output",
     "processors",
+    "api-version",
 ];
 
 /// Whether a fixture's compiler option is consumed by Kotlin. The header
@@ -157,9 +158,14 @@ pub fn is_kotlin_fixture_option(word: &str) -> bool {
             "-Wextra" | "-Xuse-fir-experimental-checkers" | "-Xreport-all-warnings"
         )
         || word.starts_with("-Xreturn-value-checker=")
+        || word.starts_with("-opt-in=")
+        || word.starts_with("-Xopt-in=")
         || word.starts_with("-Xjsr305=")
         || word.starts_with("-Xjspecify-annotations=")
         || word.starts_with("-Xnullability-annotations=")
+        // The assignment compiler plugin's annotations, as `-P` takes them.
+        || word == "-P"
+        || word.starts_with("plugin:org.jetbrains.kotlin.assignment:annotation=")
 }
 
 /// The key and value of a fixture's `//! <key>: <value>` header line, both

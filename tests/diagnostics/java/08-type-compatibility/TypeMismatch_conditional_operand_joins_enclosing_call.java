@@ -1,5 +1,5 @@
 //! tests: J08001 conditional-operand-joins-enclosing-call
-//! verdict: javac 25.0.5 reject h=43b5126128123fbb compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@18:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:31
+//! verdict: javac 27.0.1.1 reject h=43b5126128123fbb compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@18:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@21:31
 // Each operand of a reference conditional argument is in the invocation's
 // context with the conditional's target (JLS 15.25.3), so a diamond and a
 // generic call there are solved in the enclosing call's bound set:

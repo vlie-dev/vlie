@@ -1,7 +1,7 @@
 ## Source
 //! tests: J24011 this-passed-out
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=13fd16592219d636 compiler.warn.possible.this.escape@17:22 compiler.warn.possible.this.escape@23:22 compiler.warn.possible.this.escape@28:22 compiler.warn.possible.this.escape@33:24 compiler.warn.possible.this.escape@38:22 compiler.warn.possible.this.escape@43:22 compiler.warn.possible.this.escape@48:22 compiler.warn.possible.this.escape@53:22
+//! verdict: javac 27.0.1.1 accept h=13fd16592219d636 compiler.warn.possible.this.escape@17:22 compiler.warn.possible.this.escape@23:22 compiler.warn.possible.this.escape@28:22 compiler.warn.possible.this.escape@33:24 compiler.warn.possible.this.escape@38:22 compiler.warn.possible.this.escape@43:22 compiler.warn.possible.this.escape@48:22 compiler.warn.possible.this.escape@53:22
 // ===== file: p/Registry.java =====
 package p;
 

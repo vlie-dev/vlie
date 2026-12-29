@@ -1,5 +1,5 @@
 //! tests: J10003 class-after-the-first-bound
-//! verdict: javac 25.0.5 reject h=5d01008253d4b72c compiler.err.intf.expected.here@12:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:17
+//! verdict: javac 27.0.1.1 reject h=5d01008253d4b72c compiler.err.intf.expected.here@12:20 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@20:17
 // A class after a type variable's first bound makes javac drop the whole
 // bound, so `Z` is inferred from the arguments alone, with no bound to
 // violate, and only a use of the result can mismatch.

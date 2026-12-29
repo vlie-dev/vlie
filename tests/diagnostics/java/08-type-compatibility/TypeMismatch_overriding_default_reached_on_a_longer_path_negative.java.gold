@@ -2,7 +2,7 @@
 //! tests: J08001 overriding-default-reached-on-a-longer-path
 //! expect: none
 //! from: pmd ASTModifierNode
-//! verdict: javac 25.0.5 accept h=e1eac223c1c27a8d
+//! verdict: javac 27.0.1.1 accept h=e1eac223c1c27a8d
 interface NodeStream<T> {
     T get(int index);
 }

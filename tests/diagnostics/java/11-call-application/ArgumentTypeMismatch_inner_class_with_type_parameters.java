@@ -1,5 +1,5 @@
 //! tests: J11003 inner-class-with-its-own-type-parameters
-//! verdict: javac 25.0.5 reject h=d0121cab9bf45813 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:20
+//! verdict: javac 27.0.1.1 reject h=d0121cab9bf45813 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@25:17 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:20
 // ===== file: classpath/lib/lib/Grid.java =====
 package lib;
 

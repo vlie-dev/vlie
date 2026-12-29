@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0c0423435c0c694f INVISIBLE_REFERENCE@3:43
+//! tests: K04004 private-binary-value
+private fun use() = java.util.Collections.EmptyList::class //~ K04004
+
+## Diagnostics
+  (count: 1)
+K04004    KInaccessibleType                    'EmptyList' has private access and cannot be used here. Widen its visibility, or reference it from within its declaring file.  3:43..3:52    "EmptyList"

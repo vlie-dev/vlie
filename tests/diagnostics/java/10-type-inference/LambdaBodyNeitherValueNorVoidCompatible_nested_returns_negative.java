@@ -1,6 +1,6 @@
 //! tests: J10007 returns-of-nested-bodies
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b4b4540e909236bb
+//! verdict: javac 27.0.1.1 accept h=b4b4540e909236bb
 import java.util.function.Function;
 import java.util.function.Supplier;
 

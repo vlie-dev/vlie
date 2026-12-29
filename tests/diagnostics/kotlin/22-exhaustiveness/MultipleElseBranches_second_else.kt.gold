@@ -1,0 +1,14 @@
+## Source
+//! varies: K22003 the entry that follows is another else
+fun f(x: Int): Int = when (x) {
+    1 -> 1
+    else -> 2
+//  ^^^^^^^^^ K22003 else-before-entry
+    else -> 3
+//  ^^^^^^^^^ K22002 second-else
+}
+
+## Diagnostics
+  (count: 2)
+K22003    KElseBranchNotLast                   An 'else' branch must appear last in a 'when'. Move it to the end, or remove the entries that follow it.  4:5..4:14     "else -> 2"
+K22002    KMultipleElseBranches                A 'when' can have at most one 'else' branch. Remove the extra 'else'.  6:5..6:14     "else -> 3"

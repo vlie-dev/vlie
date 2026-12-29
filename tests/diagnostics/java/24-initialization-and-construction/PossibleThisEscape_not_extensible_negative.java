@@ -1,7 +1,7 @@
 //! tests: J24011 class-or-constructor-not-reachable-from-a-subclass
 //! expect: none
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=0b95a3a96d9260e0
+//! verdict: javac 27.0.1.1 accept h=0b95a3a96d9260e0
 // ===== file: p/Registry.java =====
 package p;
 

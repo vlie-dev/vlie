@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=062b5412e4b1c29f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:37 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:37
+//! verdict: javac 27.0.1.1 reject h=062b5412e4b1c29f compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:37 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@14:37
 import java.util.function.Function;
 import java.util.function.Predicate;
 

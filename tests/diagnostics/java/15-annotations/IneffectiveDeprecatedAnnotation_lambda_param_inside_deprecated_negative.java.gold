@@ -1,8 +1,9 @@
 ## Source
+//! release: 25
 //! tests: J15017 inside-deprecated-declaration
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=e53d967818dfe7c8
+//! verdict: javac 25.0.5 accept h=d5b060c7affbaca8
 import java.util.function.BiFunction;
 
 class Holder {

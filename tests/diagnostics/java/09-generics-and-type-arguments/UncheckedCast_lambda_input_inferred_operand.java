@@ -1,6 +1,6 @@
 //! tests: J09012 lambda-input-inferred-operand
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=6e7f8bf6e58b20c4 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@20:58 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@25:51
+//! verdict: javac 27.0.1.1 accept h=6e7f8bf6e58b20c4 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@20:58 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@25:51
 import java.util.List;
 
 interface Filter<E> {

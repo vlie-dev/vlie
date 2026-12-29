@@ -8,16 +8,19 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::environment::SyncEnvironment;
+use super::network;
+use super::options::BuildTool;
+
 /// A writable fallback `GRADLE_USER_HOME` when the caller did not set
 /// `GRADLE_USER_HOME` and Gradle's default `~/.gradle` (or an existing
 /// `native` or `caches` subdirectory inside it) cannot be written by this
 /// process.
-pub(super) fn fallback_gradle_user_home() -> Option<PathBuf> {
-    fallback_gradle_user_home_with(
-        std::env::var_os("GRADLE_USER_HOME"),
-        dirs::home_dir(),
-        || writable_fallback_dir(Path::new("gradle")),
-    )
+pub(super) fn fallback_gradle_user_home(environment: &SyncEnvironment) -> Option<PathBuf> {
+    let var = |name| environment.var(name).map(OsString::from);
+    fallback_gradle_user_home_with(var("GRADLE_USER_HOME"), environment.home(), || {
+        writable_fallback_dir(Path::new("gradle"))
+    })
 }
 
 fn fallback_gradle_user_home_with(
@@ -39,36 +42,39 @@ fn fallback_gradle_user_home_with(
 }
 
 /// A writable fallback `-Dmaven.repo.local` directory when neither
-/// `MAVEN_OPTS` nor `MAVEN_ARGS` already sets `maven.repo.local` and Maven's
-/// effective local repository (`<localRepository>` in `~/.m2/settings.xml`,
-/// else `~/.m2/repository`, together with any existing `.locks` directory)
-/// cannot be written by this process.
-pub(super) fn fallback_maven_local_repo() -> Option<PathBuf> {
+/// option of the build at `root` sets `maven.repo.local` and Maven's
+/// effective local repository (`<localRepository>` in the settings files
+/// that apply, else `~/.m2/repository`, together with any existing `.locks`
+/// directory) cannot be written by this process.
+pub(super) fn fallback_maven_local_repo(
+    environment: &SyncEnvironment,
+    root: &Path,
+) -> Option<PathBuf> {
+    let sets_repository = network::options(BuildTool::Maven, environment, root)
+        .iter()
+        .flat_map(|(_, arguments)| arguments)
+        .any(|argument| argument.contains("maven.repo.local"));
     fallback_maven_local_repo_with(
-        std::env::var_os("MAVEN_OPTS"),
-        std::env::var_os("MAVEN_ARGS"),
-        dirs::home_dir(),
+        sets_repository,
+        &network::settings_layers(BuildTool::Maven, environment, root),
+        environment.home(),
         || writable_fallback_dir(&Path::new("m2").join("repository")),
     )
 }
 
 fn fallback_maven_local_repo_with(
-    maven_opts: Option<OsString>,
-    maven_args: Option<OsString>,
+    sets_repository: bool,
+    settings: &[PathBuf],
     home_dir: Option<PathBuf>,
     fallback: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    let sets_repo = [maven_opts, maven_args].into_iter().flatten().any(|value| {
-        let text = value.to_string_lossy();
-        text.contains("maven.repo.local")
-    });
-    if sets_repo {
+    if sets_repository {
         return None;
     }
     let Some(home) = home_dir else {
         return fallback();
     };
-    let repo = match configured_maven_local_repo(&home) {
+    let repo = match configured_maven_local_repo(settings, &home) {
         ConfiguredRepo::Dynamic => return None,
         ConfiguredRepo::Path(path) => path,
     };
@@ -81,28 +87,30 @@ enum ConfiguredRepo {
     Dynamic,
 }
 
-/// The local repository Maven's `~/.m2/settings.xml` configures, falling back
-/// to `~/.m2/repository`. Unresolved `${...}` placeholders other than
-/// `${user.home}` leave repository selection to Maven.
-fn configured_maven_local_repo(home: &Path) -> ConfiguredRepo {
-    let settings = home.join(".m2").join("settings.xml");
-    if let Ok(xml) = std::fs::read_to_string(&settings)
-        && let Ok(doc) = roxmltree::Document::parse(&xml)
-        && let Some(raw) = doc
+/// The local repository the first of the `settings` files that names one
+/// configures, else `~/.m2/repository`. Unresolved `${...}` placeholders other
+/// than `${user.home}` leave repository selection to Maven.
+fn configured_maven_local_repo(settings: &[PathBuf], home: &Path) -> ConfiguredRepo {
+    let named = settings.iter().find_map(|path| {
+        let xml = std::fs::read_to_string(path).ok()?;
+        let document = roxmltree::Document::parse(&xml).ok()?;
+        document
             .root_element()
             .children()
             .find(|node| node.has_tag_name("localRepository"))
             .and_then(|node| node.text())
             .map(str::trim)
             .filter(|text| !text.is_empty())
-    {
-        let expanded = raw.replace("${user.home}", &home.to_string_lossy());
-        if expanded.contains("${") {
-            return ConfiguredRepo::Dynamic;
-        }
-        return ConfiguredRepo::Path(PathBuf::from(expanded));
+            .map(str::to_owned)
+    });
+    let Some(raw) = named else {
+        return ConfiguredRepo::Path(home.join(".m2").join("repository"));
+    };
+    let expanded = raw.replace("${user.home}", &home.to_string_lossy());
+    if expanded.contains("${") {
+        return ConfiguredRepo::Dynamic;
     }
-    ConfiguredRepo::Path(home.join(".m2").join("repository"))
+    ConfiguredRepo::Path(PathBuf::from(expanded))
 }
 
 /// A writable directory under Vlie's user cache, falling back to the system
@@ -254,35 +262,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let fallback = PathBuf::from("/fallback/m2");
 
-        // Explicit maven.repo.local in MAVEN_OPTS or MAVEN_ARGS disables fallback.
+        let user = dir.path().join(".m2/settings.xml");
+        let settings = std::slice::from_ref(&user);
+
+        // An option that sets maven.repo.local disables the fallback.
         assert_eq!(
-            fallback_maven_local_repo_with(
-                Some(OsString::from("-Dmaven.repo.local=/custom")),
-                None,
-                None,
-                || Some(fallback.clone())
-            ),
-            None
-        );
-        assert_eq!(
-            fallback_maven_local_repo_with(
-                None,
-                Some(OsString::from("-Dmaven.repo.local=/custom")),
-                None,
-                || Some(fallback.clone())
-            ),
+            fallback_maven_local_repo_with(true, settings, None, || Some(fallback.clone())),
             None
         );
 
         // Missing home dir falls back.
         assert_eq!(
-            fallback_maven_local_repo_with(None, None, None, || Some(fallback.clone())),
+            fallback_maven_local_repo_with(false, settings, None, || Some(fallback.clone())),
             Some(fallback.clone())
         );
 
         // Writable default `~/.m2/repository` uses default without creating it.
         assert_eq!(
-            fallback_maven_local_repo_with(None, None, Some(dir.path().to_path_buf()), || {
+            fallback_maven_local_repo_with(false, settings, Some(dir.path().to_path_buf()), || {
                 Some(fallback.clone())
             }),
             None
@@ -294,7 +291,7 @@ mod tests {
         std::fs::create_dir_all(&repo).unwrap();
         std::fs::write(repo.join(".locks"), "").unwrap();
         assert_eq!(
-            fallback_maven_local_repo_with(None, None, Some(dir.path().to_path_buf()), || {
+            fallback_maven_local_repo_with(false, settings, Some(dir.path().to_path_buf()), || {
                 Some(fallback.clone())
             }),
             Some(fallback.clone())
@@ -312,7 +309,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            fallback_maven_local_repo_with(None, None, Some(dir.path().to_path_buf()), || {
+            fallback_maven_local_repo_with(false, settings, Some(dir.path().to_path_buf()), || {
                 Some(fallback.clone())
             }),
             None
@@ -325,11 +322,38 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            fallback_maven_local_repo_with(None, None, Some(dir.path().to_path_buf()), || {
+            fallback_maven_local_repo_with(false, settings, Some(dir.path().to_path_buf()), || {
                 Some(fallback)
             }),
             None
         );
+    }
+
+    /// The settings file the build's options name decides the repository,
+    /// as it does the proxy, so a writable one there needs no fallback.
+    #[test]
+    fn the_named_user_settings_decide_the_local_repository() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        std::fs::create_dir_all(home.join(".m2")).unwrap();
+        // The default repository can't be written.
+        std::fs::write(home.join(".m2/repository"), "").unwrap();
+        std::fs::write(
+            dir.path().join("team settings.xml"),
+            format!(
+                "<settings><localRepository>{}</localRepository></settings>",
+                dir.path().join("team-repository").display()
+            ),
+        )
+        .unwrap();
+        let environment = |args: &str| -> SyncEnvironment {
+            [("HOME", home.to_str().unwrap()), ("MAVEN_ARGS", args)]
+                .into_iter()
+                .collect()
+        };
+        let named = environment("-s 'team settings.xml'");
+        assert_eq!(fallback_maven_local_repo(&named, dir.path()), None);
+        assert!(fallback_maven_local_repo(&environment(""), dir.path()).is_some());
     }
 
     #[cfg(unix)]
@@ -354,10 +378,14 @@ mod tests {
                 }),
                 Some(fallback.clone())
             );
+            let settings = [ro_m2.join("settings.xml")];
             assert_eq!(
-                fallback_maven_local_repo_with(None, None, Some(dir.path().to_path_buf()), || {
-                    Some(fallback)
-                }),
+                fallback_maven_local_repo_with(
+                    false,
+                    &settings,
+                    Some(dir.path().to_path_buf()),
+                    || { Some(fallback) }
+                ),
                 Some(PathBuf::from("/fallback"))
             );
         }

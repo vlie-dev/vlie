@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c92dd16c2644137c
+//! verdict: javac 27.0.1.1 accept h=c92dd16c2644137c
 class Literals {
     int intLiteral() {
         return 42;

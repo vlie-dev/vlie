@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=33e246a7ca87d96d NON_MEMBER_FUNCTION_NO_BODY@2:1
+fun missingTopLevelBody(): Int; //~ K02024 continues-after-missing-body
+fun ok(): Int = 1
+
+## Diagnostics
+  (count: 1)
+K02024    KConcreteFunctionWithoutBody         Add a function body '{ … }' or '= expr', or mark the function 'abstract' or 'external'.  2:31..2:32    ";"

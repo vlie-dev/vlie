@@ -1,6 +1,6 @@
 //! tests: J08001 lub-of-lower-bounds-in-any-order
 //! expect: none
-//! verdict: javac 25.0.5 accept h=84d022fc641bf07e
+//! verdict: javac 27.0.1.1 accept h=84d022fc641bf07e
 import java.util.ArrayList;
 import java.util.List;
 

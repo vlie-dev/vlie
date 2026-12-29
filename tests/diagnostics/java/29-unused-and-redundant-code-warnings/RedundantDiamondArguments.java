@@ -1,6 +1,6 @@
 //! tests: J29003 arguments-of-the-target
 //! xlint: -XDfind=diamond
-//! verdict: javac 25.0.5 accept h=2a7de6704222b9c9 compiler.warn.diamond.redundant.args@7:36 compiler.warn.diamond.redundant.args@11:49
+//! verdict: javac 27.0.1.1 accept h=2a7de6704222b9c9 compiler.warn.diamond.redundant.args@7:36 compiler.warn.diamond.redundant.args@11:49
 import java.util.ArrayList;
 
 class Lists<X> {

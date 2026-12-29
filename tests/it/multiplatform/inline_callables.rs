@@ -90,6 +90,8 @@ fn distinct_archive_project(source: &str) -> Option<DistinctArchiveProject> {
 
     let model = json!({
         "version": 3,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "module_edges_complete": true,
         "jar_pool": [
             {

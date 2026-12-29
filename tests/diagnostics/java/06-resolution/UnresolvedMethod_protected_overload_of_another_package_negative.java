@@ -1,6 +1,6 @@
 //! tests: J06005 protected-overload-of-another-package
 //! expect: none
-//! verdict: javac 25.0.5 accept h=26d1a25f49c5438b
+//! verdict: javac 27.0.1.1 accept h=26d1a25f49c5438b
 // A protected method of another package is accessible only in a subclass of
 // its class (JLS 6.6.2), so a call from elsewhere has no such candidate:
 // `extracting(a, b)` takes the public `extracting(Function...)`, whose

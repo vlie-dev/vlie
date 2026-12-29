@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=45a19ddf8f94e619 UNRESOLVED_LABEL@6:23
+//! tests: K06002 explicit-label-suppresses-implicit
+fun <R> run(block: () -> R): R = block()
+
+fun f() {
+    run(outer@{ return@run })
+                   // ^^^^ K06002
+}
+
+## Diagnostics
+  (count: 1)
+K06002    KUnresolvedLabel                     Unresolved label '@run'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  6:23..6:27    "@run"

@@ -1,5 +1,5 @@
 //! tests: J25012 test-descriptor-lacks-requires
-//! verdict: javac 25.0.5 reject h=6ad47d155a8c3af3 compiler.err.import.module.does.not.read@21:1
+//! verdict: javac 27.0.1.1 reject h=6ad47d155a8c3af3 compiler.err.import.module.does.not.read@21:1
 // ===== file: m/module-info.java =====
 // MODULE: :main ->
 module m {

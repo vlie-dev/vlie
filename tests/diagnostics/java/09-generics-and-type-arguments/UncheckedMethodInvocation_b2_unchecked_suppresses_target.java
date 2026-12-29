@@ -1,6 +1,6 @@
 //! tests: J09017 b2-unchecked-suppresses-target
 //! xlint: unchecked
-//! verdict: javac 25.0.5 reject h=66f562b175160588 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:27 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@26:27 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@29:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:26 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@31:26 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@31:33
+//! verdict: javac 27.0.1.1 reject h=66f562b175160588 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@26:27 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@26:27 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@29:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:26 compiler.warn.unchecked.meth.invocation.applied(-,kindname.method)@31:26 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@31:33
 import java.util.List;
 import java.util.function.Function;
 

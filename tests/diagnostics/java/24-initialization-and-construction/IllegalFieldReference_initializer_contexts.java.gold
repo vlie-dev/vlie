@@ -1,7 +1,7 @@
 ## Source
 //! tests: J24001 self-reference
 //! tests: J24001 forward-reference
-//! verdict: javac 25.0.5 reject h=8a4fa279a4b066ef compiler.err.illegal.self.ref@5:23 compiler.err.illegal.forward.ref@8:9 compiler.err.illegal.forward.ref@14:17
+//! verdict: javac 27.0.1.1 reject h=8a4fa279a4b066ef compiler.err.illegal.self.ref@5:23 compiler.err.illegal.forward.ref@8:9 compiler.err.illegal.forward.ref@14:17
 class C {
     static int self = self;
 //                    ^ J24001 self-reference

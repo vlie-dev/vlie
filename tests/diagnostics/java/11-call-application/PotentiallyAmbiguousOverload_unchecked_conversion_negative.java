@@ -1,7 +1,7 @@
 //! tests: J11009 no-unchecked-conversion
 //! expect: none
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=e6039ca01d62ee06
+//! verdict: javac 27.0.1.1 accept h=e6039ca01d62ee06
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;

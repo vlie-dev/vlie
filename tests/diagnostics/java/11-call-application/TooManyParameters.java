@@ -1,7 +1,7 @@
 //! tests: J11013 instance-method
 //! tests: J11013 wide-parameters
 //! tests: J11013 inner-class-constructor
-//! verdict: javac 25.0.5 reject h=7a2fc96a7ec9a6b7 compiler.err.limit.parameters@8:10 compiler.err.limit.parameters@11:17 compiler.err.limit.parameters@15:9
+//! verdict: javac 27.0.1.1 reject h=7a2fc96a7ec9a6b7 compiler.err.limit.parameters@8:10 compiler.err.limit.parameters@11:17 compiler.err.limit.parameters@15:9
 // The instance takes one slot, a `long` two, and an inner class's
 // constructor one more for its enclosing instance.
 class Wide {

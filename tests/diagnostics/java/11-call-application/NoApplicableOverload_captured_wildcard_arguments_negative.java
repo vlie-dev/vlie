@@ -1,6 +1,6 @@
 //! tests: J11002 captured-wildcard-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1fce3cb0f5639f49
+//! verdict: javac 27.0.1.1 accept h=1fce3cb0f5639f49
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;

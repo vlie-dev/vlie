@@ -1,6 +1,6 @@
 //! tests: J19007 group-of-an-empty-statement
 //! xlint: fallthrough
-//! verdict: javac 25.0.5 accept h=eb044fb8ff6057b0 compiler.warn.possible.fall-through.into.case@9:13
+//! verdict: javac 27.0.1.1 accept h=eb044fb8ff6057b0 compiler.warn.possible.fall-through.into.case@9:13
 class Empties {
     void run(int x) {
         switch (x) {

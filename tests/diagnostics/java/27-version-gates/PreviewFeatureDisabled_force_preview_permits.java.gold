@@ -1,0 +1,14 @@
+## Source
+//! tests: J27011 forced-preview-permits
+//! options: -XDforcePreview
+//! verdict: javac 27.0.1.1 reject h=c94b02d235e5a5d2 compiler.err.preview.feature.disabled.plural(compiler.misc.feature.sealed.classes,-)@6:1
+// Forced preview gates sealed classes at the modifier, and the `permits`
+// clause is in the grammar of the release all the same.
+sealed interface Shape permits Circle, Square {}
+//~^ J27011
+final class Circle implements Shape {}
+non-sealed class Square implements Shape {}
+
+## Diagnostics
+  (count: 1)
+J27011    JPreviewFeatureDisabled              This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.  6:1..6:7      "sealed"

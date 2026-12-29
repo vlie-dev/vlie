@@ -87,8 +87,8 @@ The non-local jump check MUST NOT run on a Java file.
 - tests:
   [tests/diagnostics/java/10-type-inference/CannotInferLocalVariableType_self_reference.java,
   tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_declared_in_fallthrough_group_negative.java,
-  tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_field_named_before_switch_block_local_negative.java,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SyntaxErrorKeepsBindingChecks.kt]
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_syntax_error_in_other_body.kt,
+  tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_field_named_before_switch_block_local_negative.java]
 
 The per-binding flow diagnostics (`J21001`, `K21001`, `J21002`,
 `J21005`, `J21006`, `K21002`, `J21003` and `J21007`) MUST be reported
@@ -103,9 +103,9 @@ even when the body contains an `Expr::Missing` node elsewhere.
 - tests:
   [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
-  tests/diagnostics/kotlin/19-control-flow-jumps/SyntaxErrorSilencesReturnInItsBodyOnly.kt,
-  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_recovery_in_body.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/SyntaxErrorSilencesItsBodyOnly.kt]
+  tests/diagnostics/kotlin/19-control-flow-jumps/ReturnNotAllowed_syntax_error_in_other_body.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NoReturnInFunctionWithBlockBody_syntax_error_in_other_body.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable_recovery_in_body.kt]
 
 When a function body contains an `Expr::Missing` node, the flow analysis
 MUST NOT report the reachability or completion diagnostics `J20001`,
@@ -300,11 +300,11 @@ states at join points so the number of tracked states stays bounded.
 - tests: [crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java,
   tests/diagnostics/java/21-definite-assignment-and-finality,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt,
-  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_dead_code_after_jump.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_do_while_condition_after_jump.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_every_arm_jumps.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedVariable_jump_in_condition_or_operand.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassignment_dead_code_after_jump.kt,
   tests/layers/flow/kotlin/DeadCodeAfterJump.kt]
 
 The flow stage MUST keep unreachable and erroneous nodes in the CFG and
@@ -340,6 +340,10 @@ unreachable statement as an error.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenBinaryEnumSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/NoElseInWhenStatementOverFiniteSubject.kt,
+  tests/diagnostics/kotlin/22-exhaustiveness/WhenRuledOutByDataFlowIsClean.kt]
 
 When a Kotlin `when` statement over an enum, sealed, or Boolean subject
 has no `else` and does not cover every case, the analyzer MUST report an

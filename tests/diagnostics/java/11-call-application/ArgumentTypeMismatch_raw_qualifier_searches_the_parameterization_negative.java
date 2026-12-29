@@ -1,6 +1,6 @@
 //! tests: J11003 raw-qualifier-searches-the-parameterization
 //! expect: none
-//! verdict: javac 25.0.5 accept h=41f4a44cbea3ac19
+//! verdict: javac 27.0.1.1 accept h=41f4a44cbea3ac19
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;

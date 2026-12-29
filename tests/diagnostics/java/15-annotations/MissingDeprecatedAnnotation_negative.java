@@ -1,6 +1,6 @@
 //! tests: J15016 annotated-or-no-block-tag
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7bd0ad093701c4cf
+//! verdict: javac 27.0.1.1 accept h=7bd0ad093701c4cf
 class Old {
     /** @deprecated */
     @Deprecated

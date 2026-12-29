@@ -1,6 +1,6 @@
 ## Source
 //! enable: J43003
-//! verdict: javac 25.0.5 accept h=788918e8114f74bd
+//! verdict: javac 27.0.1.1 accept h=788918e8114f74bd
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;

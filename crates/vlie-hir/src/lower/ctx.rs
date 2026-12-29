@@ -68,6 +68,8 @@ pub(crate) struct LoweringCtx<'db> {
     pub(crate) annotation_values: Vec<ExprId<'db>>,
     /// See `Body::properties`.
     pub(crate) properties: Vec<BindingId<'db>>,
+    /// See `Body::constructor_properties`.
+    pub(crate) constructor_properties: Vec<BindingId<'db>>,
     /// See `Body::lateinit_locals`.
     pub(crate) lateinit_locals: Vec<BindingId<'db>>,
     /// See `Body::initialized_class`.
@@ -137,6 +139,7 @@ impl<'db> LoweringCtx<'db> {
             param_defaults: Vec::new(),
             annotation_values: Vec::new(),
             properties: Vec::new(),
+            constructor_properties: Vec::new(),
             lateinit_locals: Vec::new(),
             initialized_class: None,
             backing_field: None,
@@ -334,6 +337,7 @@ impl<'db> LoweringCtx<'db> {
                 param_defaults: self.param_defaults.into_boxed_slice(),
                 annotation_values: self.annotation_values.into_boxed_slice(),
                 properties: properties.into_boxed_slice(),
+                constructor_properties: self.constructor_properties.into_boxed_slice(),
                 lateinit_locals: self.lateinit_locals.into_boxed_slice(),
                 initialized_class: self.initialized_class,
                 backing_field: self.backing_field,

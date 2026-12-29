@@ -1,6 +1,6 @@
 //! tests: J24011 class-qualified-super
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=a8ee42ccd9f71304 compiler.warn.possible.this.escape@16:27 compiler.warn.possible.this.escape@29:13 compiler.warn.possible.this.escape.location@41:30
+//! verdict: javac 27.0.1.1 accept h=a8ee42ccd9f71304 compiler.warn.possible.this.escape@16:27 compiler.warn.possible.this.escape@29:13 compiler.warn.possible.this.escape.location@41:30
 // ===== file: p/ClassQualifiedSuper.java =====
 package p;
 

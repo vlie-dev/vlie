@@ -81,7 +81,7 @@ pub(super) fn resolve_target(path: &Path) -> Result<ResolvedTarget, PatchError> 
     }
 }
 
-fn resolve_dangling_symlink(path: &Path) -> Result<PathBuf, PatchError> {
+pub(super) fn resolve_dangling_symlink(path: &Path) -> Result<PathBuf, PatchError> {
     let mut current = path.to_path_buf();
     for _ in 0..MAX_SYMLINK_DEPTH {
         let meta = match std::fs::symlink_metadata(&current) {
@@ -193,13 +193,13 @@ where
         path: parent.to_path_buf(),
         source,
     })?;
-    temp.as_file()
-        .set_permissions(locked_meta.permissions())
+    temp.write_all(outcome.content.as_bytes())
         .map_err(|source| PatchError::Io {
             path: temp.path().to_path_buf(),
             source,
         })?;
-    temp.write_all(outcome.content.as_bytes())
+    temp.as_file()
+        .set_permissions(locked_meta.permissions())
         .map_err(|source| PatchError::Io {
             path: temp.path().to_path_buf(),
             source,
@@ -322,6 +322,83 @@ where
     }
 }
 
+/// Deletes an existing file under an exclusive advisory lock only if its
+/// bytes still equal `expected_before` and its metadata snapshot has not
+/// changed concurrently.
+pub(super) fn delete_existing_file<H>(
+    path: &Path,
+    expected_before: &str,
+    before_remove: H,
+) -> Result<(), PatchError>
+where
+    H: FnOnce(&Path) -> std::io::Result<()>,
+{
+    let file = File::open(path).map_err(|source| PatchError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let mut lock = fd_lock::RwLock::new(file);
+    let mut guard = lock.write().map_err(|source| PatchError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+
+    let locked_meta = guard.metadata().map_err(|source| PatchError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let snapshot = FileSnapshot::from_metadata(&locked_meta);
+
+    let mut current_bytes = Vec::new();
+    guard
+        .read_to_end(&mut current_bytes)
+        .map_err(|source| PatchError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    let current = String::from_utf8(current_bytes).map_err(|err| PatchError::Io {
+        path: path.to_path_buf(),
+        source: std::io::Error::new(std::io::ErrorKind::InvalidData, err),
+    })?;
+    if current != expected_before {
+        return Err(PatchError::Conflict {
+            path: path.to_path_buf(),
+        });
+    }
+
+    before_remove(path).map_err(|source| PatchError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+
+    let current_meta = match std::fs::symlink_metadata(path) {
+        Ok(meta) => meta,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(PatchError::Conflict {
+                path: path.to_path_buf(),
+            });
+        }
+        Err(source) => {
+            return Err(PatchError::Io {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
+    if FileSnapshot::from_metadata(&current_meta) != snapshot {
+        return Err(PatchError::Conflict {
+            path: path.to_path_buf(),
+        });
+    }
+
+    std::fs::remove_file(path).map_err(|source| PatchError::Io {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    drop(guard);
+    Ok(())
+}
+
 fn write_backup_noclobber(
     bak: &Path,
     original_bytes: &[u8],
@@ -332,8 +409,13 @@ fn write_backup_noclobber(
         path: parent.to_path_buf(),
         source,
     })?;
-    let _ = temp.as_file().set_permissions(permissions.clone());
     temp.write_all(original_bytes)
+        .map_err(|source| PatchError::Io {
+            path: temp.path().to_path_buf(),
+            source,
+        })?;
+    temp.as_file()
+        .set_permissions(permissions.clone())
         .map_err(|source| PatchError::Io {
             path: temp.path().to_path_buf(),
             source,

@@ -13,6 +13,8 @@ mod capture_mode;
 mod concurrency;
 #[cfg(unix)]
 mod freshness;
+#[cfg(unix)]
+mod private_network;
 mod repo_group;
 #[cfg(unix)]
 mod snapshot;

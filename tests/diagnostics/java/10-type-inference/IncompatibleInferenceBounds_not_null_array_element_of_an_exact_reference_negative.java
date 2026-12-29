@@ -1,6 +1,6 @@
 //! tests: J10002 not-null-array-element-of-an-exact-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=85e0cd7d3f17cfab
+//! verdict: javac 27.0.1.1 accept h=85e0cd7d3f17cfab
 import java.util.Optional;
 
 interface Filter {}

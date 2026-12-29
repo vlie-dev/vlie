@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Kotlin syntax the inference walk reads to classify a simple name,
+//! The Kotlin syntax the inference walk reads to classify names,
 //! recorded from a lowered body by the `body_sites` query, so inference
 //! never reads the syntax tree (ADR-0862).
 
@@ -59,22 +59,39 @@ pub(crate) fn record<'db>(
         let around = lambdas.around(node);
         sites.implicit_parameter_lambdas.insert(*id, around);
     }
-    // Inference classifies only a simple name from the syntax.
+    // Both simple names and selections can stand in qualifier position.
     for (id, expr) in body.exprs.iter() {
+        let written = match expr {
+            Expr::Path(_) | Expr::FieldAccess { .. } => node_of(id),
+            _ => None,
+        };
+        if let Some(node) = &written
+            && in_qualifier_position(node)
+        {
+            sites.qualifier_names.insert(id);
+        }
         let path = match expr {
             Expr::Path(path) => path,
             Expr::Call {
-                receiver: None,
+                receiver,
                 method_name,
                 ..
             } => {
-                if let Some(node) = node_of(id) {
+                if receiver.is_some() && method_name.as_str() != IMPLICIT_PARAMETER {
+                    continue;
+                }
+                // A safe call's inner call has only its member-name range.
+                let node = node_of(id).or_else(|| {
+                    let range = *source_map.member_names.get(&id)?;
+                    root.covering_element(range).into_token()?.parent()
+                });
+                if let Some(node) = node {
                     if method_name.as_str() == IMPLICIT_PARAMETER
                         && let Some(lambda) = lambdas.around(&node)
                     {
                         sites.implicit_it.insert(id, lambda);
                     }
-                    if context_parameters.names(&node, method_name.as_str()) {
+                    if receiver.is_none() && context_parameters.names(&node, method_name.as_str()) {
                         sites.context_parameter_names.insert(id);
                     }
                 }
@@ -86,17 +103,13 @@ pub(crate) fn record<'db>(
             continue;
         };
         // `"$name"` is a token of its template, no part of a dotted name.
-        let written = node_of(id);
         let Some(node) = written.clone().or_else(|| template_of(id)) else {
             continue;
         };
-        if let Some(node) = &written {
-            if in_qualifier_position(node) {
-                sites.qualifier_names.insert(id);
-            }
-            if let Some(names) = dotted_names(node) {
-                sites.dotted_names.insert(id, names);
-            }
+        if let Some(node) = &written
+            && let Some(names) = dotted_names(node)
+        {
+            sites.dotted_names.insert(id, names);
         }
         if name.as_str() == IMPLICIT_PARAMETER
             && let Some(lambda) = lambdas.around(&node)

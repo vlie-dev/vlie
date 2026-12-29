@@ -1,6 +1,6 @@
 //! tests: J09013 parameterized-parameter-through-raw-receiver
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=d7498e6e76977bfd compiler.warn.unchecked.call.mbr.of.raw.type@25:20 compiler.warn.unchecked.call.mbr.of.raw.type@27:16 compiler.warn.unchecked.call.mbr.of.raw.type@29:19
+//! verdict: javac 27.0.1.1 accept h=d7498e6e76977bfd compiler.warn.unchecked.call.mbr.of.raw.type@25:20 compiler.warn.unchecked.call.mbr.of.raw.type@27:16 compiler.warn.unchecked.call.mbr.of.raw.type@29:19
 // ===== file: classpath/lib/p/Box.java =====
 package p;
 

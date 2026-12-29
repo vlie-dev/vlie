@@ -1,0 +1,20 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class V {
+    operator fun inc(): Int = 1 //~ K18002 step-result
+    operator fun dec(): V? = this //~ K18002 step-result
+}
+class W
+operator fun W.inc() {} //~ K18002 step-result
+operator fun CharSequence.dec(): String? = null //~ K18002 step-result
+operator fun <T> T.inc(): Int = 1 //~ K18002 step-result
+
+## Diagnostics
+  (count: 5)
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'inc': receiver must be a supertype of the return type. Change the declaration, or remove 'operator'.  5:5..5:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'dec': receiver must be a supertype of the return type. Change the declaration, or remove 'operator'.  6:5..6:13     "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'inc': receiver must be a supertype of the return type. Change the declaration, or remove 'operator'.  9:1..9:9      "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'dec': receiver must be a supertype of the return type. Change the declaration, or remove 'operator'.  10:1..10:9    "operator"
+K18002    KInapplicableOperatorModifier        'operator' modifier does not apply to 'inc': receiver must be a supertype of the return type. Change the declaration, or remove 'operator'.  11:1..11:9    "operator"

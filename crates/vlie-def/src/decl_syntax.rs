@@ -21,6 +21,20 @@ use vlie_parser::{AstNode, SyntaxNode};
 
 use crate::ClassParameterRole;
 
+/// All Kotlin annotations attached to `node`, whether inside a `KT_MODIFIER_LIST`
+/// (declarations, accessors, parameters) or as direct `KT_ANNOTATION` children
+/// (annotated expressions and statements).
+pub fn kotlin_node_annotations(node: &SyntaxNode) -> Box<[crate::Annotation]> {
+    let mut annotations = crate::collector::kotlin_annotations(node).into_vec();
+    for child in node
+        .children()
+        .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
+    {
+        annotations.extend(crate::collector::kotlin_annotation_entries(&child));
+    }
+    annotations.into_boxed_slice()
+}
+
 /// The annotation nodes written as modifiers of the declaration `decl`, in
 /// source order: Java `ANNOTATION` nodes, and Kotlin `KT_ANNOTATION_ENTRY`
 /// nodes, one per annotation of a `@[A B]` group. A Java record component

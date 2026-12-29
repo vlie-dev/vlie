@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06005 inherited-method-gives-its-lambda-a-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=94f25a831a631c38
+//! verdict: javac 27.0.1.1 accept h=94f25a831a631c38
 // `Loading` declares no `invoke`, so the method `loading.invoke(...)` names
 // is the one it inherits from `Proxy`, whose parameter is the lambda's
 // target; the lambda's result solves `T` as `Boolean`, and `check` of it

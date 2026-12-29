@@ -18,7 +18,6 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{Nullability, Type, TypeKind};
 
-use crate::semantic::common::class_item_of;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
 use super::modifiers::has_modifier;
@@ -290,26 +289,19 @@ impl KotlinTypeArgBoundsVisitor {
         let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
-        let Some(item) = class_item_of(cx, tid) else {
-            return;
-        };
+        let type_params = vlie_hir::class_type_params(cx.db(), cx.view(), tid);
         // A count mismatch is K09002/K09003's concern; only bound-check aligned
         // arguments.
-        if item.type_params.len() != arg_nodes.len() {
+        if type_params.len() != arg_nodes.len() {
             return;
         }
 
         let mut checker = SubtypeChecker::new(cx.db(), cx.view());
-        for (i, tp) in item.type_params.iter().enumerate() {
-            // Flatten `T : A & B` (an intersection bound) into individual bounds.
-            let mut bound_refs: Vec<&TypeRef> = Vec::new();
-            for b in tp.bounds.iter() {
-                match b {
-                    TypeRef::Intersection(inner) => bound_refs.extend(inner.iter()),
-                    other => bound_refs.push(other),
-                }
-            }
-            if bound_refs.is_empty() {
+        for (i, tp) in type_params.iter().enumerate() {
+            // The declaration reader resolves nominal bounds in their own
+            // context, including class-file signatures and intersections.
+            let bounds = cx.type_decl(tid).type_param_bounds(cx.db(), i);
+            if bounds.is_empty() {
                 continue;
             }
             let Some(arg_node) = type_arg_inner(&arg_nodes[i]) else {
@@ -323,12 +315,7 @@ impl KotlinTypeArgBoundsVisitor {
                 continue;
             };
             let arg_ty = applied(cx.db(), arg_tid);
-            for bound_ref in bound_refs {
-                let Some(bound_tid) =
-                    vlie_resolve::resolve_type_ref_in_class_in(cx.db(), cx.view(), tid, bound_ref)
-                else {
-                    continue;
-                };
+            for &bound_tid in bounds.iter() {
                 let bound_ty = applied(cx.db(), bound_tid);
                 if !checker.is_subtype(arg_ty, bound_ty) {
                     let bound_name = bound_tid
@@ -464,15 +451,13 @@ impl KotlinProjectionConflictVisitor {
         let Some(tid) = cx.resolve_type_ref_at(node, type_ref) else {
             return;
         };
-        let Some(item) = class_item_of(cx, tid) else {
-            return;
-        };
+        let type_params = vlie_hir::class_type_params(cx.db(), cx.view(), tid);
         // Only judge aligned arguments; a count mismatch is K09002/K09003's concern.
-        if item.type_params.len() != arg_nodes.len() {
+        if type_params.len() != arg_nodes.len() {
             return;
         }
 
-        for (i, tp) in item.type_params.iter().enumerate() {
+        for (i, tp) in type_params.iter().enumerate() {
             let Some(use_site) = projection_variance(&arg_nodes[i]) else {
                 continue;
             };
@@ -527,7 +512,7 @@ struct DeclaredTypeParam {
     bounds: Vec<TypeRef>,
 }
 
-fn is_kotlin_bound_type_node(kind: SyntaxKind) -> bool {
+pub(super) fn is_kotlin_bound_type_node(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_NULLABLE_TYPE | SyntaxKind::KT_FUNCTION_TYPE
@@ -737,6 +722,11 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
         // Conflicting upper bounds: more than one non-type-parameter bound
         // resolves to a class declaration — at most one class bound is allowed,
         // the rest must be interfaces.
+        // The bounds are written in the declaration's header.
+        let written = node
+            .children()
+            .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
+            .unwrap_or_else(|| node.clone());
         for p in &params {
             let mut class_bound_names: Vec<SmolStr> = Vec::new();
             for bound in &p.bounds {
@@ -746,7 +736,7 @@ impl SemanticVisitor for KotlinTypeParamBoundErrorsVisitor {
                 let TypeRef::Named { name, .. } = bound else {
                     continue;
                 };
-                let Some(tid) = cx.resolve_type_ref_at(node, bound) else {
+                let Some(tid) = cx.resolve_type_ref_at(&written, bound) else {
                     continue;
                 };
                 if cx.type_decl(tid).kind(cx.db()).is_class_like() {
@@ -890,7 +880,7 @@ impl SemanticVisitor for KotlinNullableKClassTypeArgVisitor {
 
 /// The names of the type parameters declared by `decl`'s own
 /// `KT_TYPE_PARAM_LIST`, if any — no bounds, no `where`-clause merge.
-fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
+pub(super) fn own_type_param_names(decl: &SyntaxNode) -> Vec<SmolStr> {
     let Some(list) = decl
         .children()
         .find(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
@@ -986,82 +976,6 @@ impl SemanticVisitor for KotlinTypeParameterInCatchClauseVisitor {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KTypeParameterInCatchClause,
                 type_node.text_range(),
-                [target],
-            ));
-        }
-    }
-}
-
-/// K09015 — an extension function or property member of a `companion object`
-/// whose receiver type is (or bares) the outer class's own type parameter. A
-/// companion object has exactly one instance and no type-argument binding for
-/// the outer class's type parameters, so they are never in scope as its
-/// extension receiver.
-pub struct KotlinCompanionExtensionReceiverCheck;
-
-impl SemanticCheck for KotlinCompanionExtensionReceiverCheck {
-    fn name(&self) -> &'static str {
-        "KotlinCompanionExtensionReceiverCheck"
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter]
-    }
-
-    fn visitor(&self) -> Box<dyn SemanticVisitor> {
-        Box::new(KotlinCompanionExtensionReceiverVisitor)
-    }
-}
-
-struct KotlinCompanionExtensionReceiverVisitor;
-
-impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
-    fn interested_kinds(&self) -> &'static [SyntaxKind] {
-        &[SyntaxKind::KT_FUN_DECL, SyntaxKind::KT_PROPERTY_DECL]
-    }
-
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(receiver_node) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_RECEIVER_TYPE)
-        else {
-            return;
-        };
-        // The nearest enclosing class-like container must be the companion
-        // object itself — not some further-nested class inside it.
-        let Some(container) = node.ancestors().find(|a| {
-            matches!(
-                a.kind(),
-                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
-            )
-        }) else {
-            return;
-        };
-        if container.kind() != SyntaxKind::KT_OBJECT_DECL || !has_modifier(&container, "companion")
-        {
-            return;
-        }
-        let Some(outer_class) = container
-            .ancestors()
-            .find(|a| a.kind() == SyntaxKind::KT_CLASS_DECL)
-        else {
-            return;
-        };
-        let names = own_type_param_names(&outer_class);
-        if names.is_empty() {
-            return;
-        }
-        let Some(type_node) = receiver_node
-            .children()
-            .find(|c| is_kotlin_bound_type_node(c.kind()))
-        else {
-            return;
-        };
-        let type_ref = vlie_def::kotlin_type_ref(&type_node);
-        if let Some(target) = type_param_bound_target(&type_ref, &names) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KCompanionExtensionReceiverIsTypeParameter,
-                receiver_node.text_range(),
                 [target],
             ));
         }

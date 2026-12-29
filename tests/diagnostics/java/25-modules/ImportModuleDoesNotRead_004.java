@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=7123488aad3a71a0 compiler.err.import.module.does.not.read@16:1
+//! verdict: javac 27.0.1.1 reject h=7123488aad3a71a0 compiler.err.import.module.does.not.read@16:1
 // ===== file: c/module-info.java =====
 module c { exports r; }
 // ===== file: c/r/C.java =====

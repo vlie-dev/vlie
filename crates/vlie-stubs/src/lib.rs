@@ -12,9 +12,13 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | A scheduled prefetch uses only admitted shared background workers. | concurrency or cancellation | REQ-3121 | `prefetch::tests::shared_prefetch_uses_only_admitted_workers` |
+//! | Deprecated synthetic Kotlin declarations retain their versioned annotation facts. | pure data structure or algorithm | REQ-3102 | `kotlin_metadata::tests::discarded_deprecated_method_keeps_versioned_kotlin_annotations` |
 //! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `stub_memo::tests::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
 //! | A symbol index build stores its index and no class stub; a lookup stores the stub it asks for. | pure data structure or algorithm | REQ-8624 | `queries::tests::a_symbol_index_build_stores_no_stub_until_a_lookup_asks_for_it` |
 //! | The stub memo remembers that a stub was stored across its generations. | pure data structure or algorithm | REQ-8624 | `stub_memo::tests::a_stored_stub_stays_stored` |
+//! | A malformed class entry retains its binary name and parse failure while its healthy sibling loads. | bytecode decoding | REQ-6042 | `tests/it/jar_integration.rs::corrupt_class_entry_retains_its_name_and_healthy_sibling` |
+//! | Class entry paths retain the binary name across archive formats. | bytecode decoding | REQ-6040 | `queries::tests::archive_entry_binary_names_preserve_class_identity` |
+//! | Unreadable stubs retain their failure kind and reason in the persistent cache. | pure data structure or algorithm | REQ-3526 | `disk_cache::tests::unreadable_class_stubs_round_trip` |
 
 mod automatic_module;
 mod cache_writer;
@@ -52,7 +56,7 @@ pub use class_stub::{
     FqName, InvocationKind, JavaNullabilityAnnotation, KotlinClassInfo, KotlinClassKind,
     KotlinValueParam, MemberKind, MemberNullability, MemberSignature, MemberStub, Modality,
     Nullability, PreviewApi, ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeKind,
-    TypeParam, TypeRef, Visibility, is_signature_polymorphic,
+    TypeParam, TypeRef, UnreadableClass, Visibility, is_signature_polymorphic,
 };
 
 /// The outside classes an archive's class files name.
@@ -77,6 +81,7 @@ pub use jar::{
     JarBytes, JarClassIndex, JarReader, is_ct_sym_path, is_multi_release_jar, manifest_class_path,
     open_archive,
 };
+pub use nullability::is_null_unmarked_fqn;
 pub use prefetch::{Prefetch, prefetch_archives};
 pub use proprietary::jdk_proprietary_packages;
 pub use queries::{jdk_has_class_at, jdk_release_view};

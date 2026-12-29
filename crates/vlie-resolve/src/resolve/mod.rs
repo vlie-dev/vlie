@@ -33,7 +33,7 @@ use crate::types::{
 mod facts;
 pub use facts::{ResolutionFacts, SwitchFacts, WrittenFacts};
 mod kotlin_scopes;
-pub use kotlin_scopes::package_class;
+pub use kotlin_scopes::{package_callable_class, package_class};
 mod lookup;
 mod shared;
 pub mod visible_names;
@@ -113,6 +113,36 @@ pub fn resolve_name_in_body<'db>(
     .resolve(name, facts)
 }
 
+/// Like [`resolve_name_in_body`], for a Kotlin callable reference (`::name`),
+/// using [`vlie_def::KotlinApiUseSite::Reference`] so `@get:SinceKotlin` and
+/// `@set:SinceKotlin` do not hide the reference.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+pub fn resolve_reference_name_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    ns: Namespace,
+    facts: &dyn ResolutionFacts<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::Reference(ns),
+        accepts: None,
+        default_imports: true,
+    }
+    .resolve(name, facts)
+}
+
 /// Resolve a Kotlin name read with no call, `name` or `name.member`. Only
 /// what has a value answers: a function of the name, local, member or
 /// top-level, is no candidate and hides no property further out (Kotlin
@@ -128,20 +158,54 @@ pub fn resolve_kotlin_variable_in_body<'db>(
     name: &str,
     facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_kotlin_variable_in_body_for_use(
+        db,
+        file_import_map,
+        func,
+        body,
+        scope,
+        name,
+        false,
+        facts,
+    )
+}
+
+/// Like [`resolve_kotlin_variable_in_body`], specifying whether the bare name
+/// is the target of a plain assignment write (`write = true`, observing setter
+/// rather than getter `@SinceKotlin` bounds).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+pub fn resolve_kotlin_variable_in_body_for_use<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    write: bool,
+    facts: &dyn ResolutionFacts<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
         func,
         body,
         scope,
         imports: file_import_map,
-        mode: lookup::Mode::KotlinVariable { access: true },
+        mode: lookup::Mode::KotlinVariable {
+            access: true,
+            write,
+        },
         accepts: None,
         default_imports: true,
     }
     .resolve(name, facts)
 }
 
-/// Resolve a Kotlin variable with a use-site access check at each level.
+/// Resolve a Kotlin value read with a use-site predicate at each level.
+/// The predicate selects readable declarations, including any method that
+/// represents a property, and enforces use-site visibility.
 pub fn resolve_matching_kotlin_variable_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,
@@ -155,7 +219,10 @@ pub fn resolve_matching_kotlin_variable_in_body<'db>(
         body: site.body,
         scope: site.scope,
         imports: site.imports,
-        mode: lookup::Mode::KotlinVariable { access: true },
+        mode: lookup::Mode::KotlinVariable {
+            access: true,
+            write: false,
+        },
         accepts: Some(accepts),
         default_imports: true,
     }
@@ -173,13 +240,44 @@ pub fn resolve_kotlin_variable_in_body_any<'db>(
     name: &str,
     facts: &dyn ResolutionFacts<'db>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_kotlin_variable_in_body_any_for_use(
+        db,
+        file_import_map,
+        func,
+        body,
+        scope,
+        name,
+        false,
+        facts,
+    )
+}
+
+/// Like [`resolve_kotlin_variable_in_body_any`], specifying whether the bare
+/// name is the target of a plain assignment write.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "parameters not yet grouped; #865"
+)]
+pub fn resolve_kotlin_variable_in_body_any_for_use<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    write: bool,
+    facts: &dyn ResolutionFacts<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
         func,
         body,
         scope,
         imports: file_import_map,
-        mode: lookup::Mode::KotlinVariable { access: false },
+        mode: lookup::Mode::KotlinVariable {
+            access: false,
+            write,
+        },
         accepts: None,
         default_imports: true,
     }
@@ -477,6 +575,30 @@ pub fn resolve_extension_in_written_scopes<'db>(
     .resolve(name, facts)
 }
 
+/// Resolve `name` to the extension properties `accepts` takes in the scopes
+/// [`resolve_extension_in_written_scopes`] searches for functions, those the
+/// Kotlin API version has for `use_site`.
+pub fn resolve_extension_property_in_written_scopes<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
+    facts: &dyn ResolutionFacts<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func: site.func,
+        body: site.body,
+        scope: site.scope,
+        imports: site.imports,
+        mode: lookup::Mode::ExtensionProperty(use_site),
+        accepts: Some(accepts),
+        default_imports: false,
+    }
+    .resolve(name, facts)
+}
+
 /// Resolve `name` to the extension functions `accepts` takes at `scope`, as
 /// [`resolve_extension_in_body`] does but whatever their visibility from
 /// here: a use of one its visibility hides still resolves to it, and the
@@ -501,14 +623,245 @@ pub fn resolve_extension_in_body_any<'db>(
     .resolve(name, facts)
 }
 
-/// The extension properties named `name` on one dispatch receiver. Local
-/// and anonymous classes store their declarations in the declaring body.
-/// The inference caller supplies inferred supertypes of body classes.
-pub fn extension_properties_of_dispatch<'db>(
+/// Whether member `member_index` of `owner` is available to `from_file` at
+/// `use_site` under the compilation's effective Kotlin API version.
+///
+/// Always returns `true` for non-Kotlin readers.
+pub fn is_kotlin_member_available<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    member_index: u32,
+    from_file: FileId,
+    use_site: vlie_def::KotlinApiUseSite,
+) -> bool {
+    let Some(sf) = db.lookup_file(from_file) else {
+        return true;
+    };
+    if !sf.language(db).is_kotlin() {
+        return true;
+    }
+    let api = vlie_salsa::kotlin_api_version(db, from_file);
+    if let DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } = owner.origin(db)
+        && let Some(members) = vlie_hir::local_or_anon_members(db, owner)
+    {
+        return members
+            .get(member_index as usize)
+            .is_none_or(|member| local_member_available_at(db, file, member, api, use_site));
+    }
+    vlie_def::type_decl_from(db, from_file, owner)
+        .member_kotlin_api_availability(db, member_index)
+        .available_at(api, use_site)
+}
+
+/// Whether `candidate` is available at the Kotlin API version effective for
+/// `from_file` for `use_site`.
+///
+/// Always returns `true` for non-Kotlin readers and for non-callable
+/// declarations (classifiers, locals, packages, errors). Callable declarations
+/// annotated with `@SinceKotlin("V")` (without `@WasExperimental`) or carrying
+/// a hidden `API_VERSION` requirement in bytecode metadata are hidden from
+/// resolution when the bound applying to `use_site` exceeds the compilation's
+/// effective API version.
+pub fn is_kotlin_callable_available_at<'db>(
+    db: &'db dyn Db,
+    candidate: &ResolvedName<'db>,
+    from_file: FileId,
+    use_site: vlie_def::KotlinApiUseSite,
+) -> bool {
+    let Some(sf) = db.lookup_file(from_file) else {
+        return true;
+    };
+    if !sf.language(db).is_kotlin() {
+        return true;
+    }
+    let api = vlie_salsa::kotlin_api_version(db, from_file);
+    match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => is_kotlin_member_available(db, owner, member_index, from_file, use_site),
+        ResolvedName::TopLevelFn { file, item_index } => {
+            vlie_def::top_level_fn_api_availability(db, file, item_index)
+                .available_at(api, use_site)
+        }
+        ResolvedName::ScriptProperty { file, item_index } => {
+            vlie_def::script_property_api_availability(db, file, item_index)
+                .available_at(api, use_site)
+        }
+        ResolvedName::Type(_)
+        | ResolvedName::Local(_)
+        | ResolvedName::Captured { .. }
+        | ResolvedName::Package(_)
+        | ResolvedName::Error => true,
+    }
+}
+
+/// Whether `name` matches an unqualified Kotlin callable or typealias in scope
+/// of `func` that was hidden by Kotlin API-version availability for a callable
+/// reference ([`vlie_def::KotlinApiUseSite::Reference`]).
+pub fn has_api_hidden_unqualified_reference<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    name: &str,
+) -> bool {
+    if !map.language.is_kotlin() {
+        return false;
+    }
+    let from = func.file(db);
+    let api = vlie_salsa::kotlin_api_version(db, from);
+    let use_site = vlie_def::KotlinApiUseSite::Reference;
+    let is_hidden_resolved = |resolved: &ResolvedName<'db>| {
+        !is_kotlin_callable_available_at(db, resolved, from, use_site)
+    };
+
+    for owner in enclosing_type_ids(db, func) {
+        if members_over_type_closure_impl(db, owner, name, from, true)
+            .iter()
+            .any(is_hidden_resolved)
+        {
+            return true;
+        }
+    }
+    if let Some(targets) = map.explicit.get(name) {
+        for target in targets {
+            if let ImportTarget::TypeAlias(alias) = target
+                && !vlie_def::type_alias_api_availability(db, from, *alias)
+                    .available_at(api, use_site)
+            {
+                return true;
+            }
+            if let Some(resolved) = import_target_to_resolved(db, from, target) {
+                let resolved = kotlin_scopes::source_facade_member_as_name(db, resolved);
+                if is_hidden_resolved(&resolved) {
+                    return true;
+                }
+            }
+        }
+    }
+    let mut own_hidden = false;
+    kotlin_scopes::own_file_top_level_names(db, from, |declared, target| {
+        if declared == name && is_hidden_resolved(&target) {
+            own_hidden = true;
+        }
+    });
+    if own_hidden {
+        return true;
+    }
+    let from_pkg = shared::package_to_string(&map.package);
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let check_pkg = |pkg: &str| {
+        if let Some(alias) = vlie_def::package_type_alias(db, from, pkg, name)
+            && !vlie_def::type_alias_api_availability(db, from, alias).available_at(api, use_site)
+        {
+            return true;
+        }
+        if vlie_def::source_package_members(db, from, pkg, name)
+            .into_iter()
+            .map(|m| {
+                if m.is_function {
+                    ResolvedName::TopLevelFn {
+                        file: m.file,
+                        item_index: m.item_index,
+                    }
+                } else {
+                    ResolvedName::Member {
+                        owner: m.facade,
+                        member_index: m.item_index,
+                    }
+                }
+            })
+            .any(|r| is_hidden_resolved(&r))
+        {
+            return true;
+        }
+        vlie_def::classpath_package_members(db, view, pkg, name)
+            .map(|(owner, member_index)| ResolvedName::Member {
+                owner,
+                member_index,
+            })
+            .any(|r| is_hidden_resolved(&r))
+    };
+    if check_pkg(&from_pkg) {
+        return true;
+    }
+    for star in &map.on_demand {
+        match &star.source {
+            StarImportSource::Package(pkg) => {
+                if check_pkg(&shared::join_package(pkg)) {
+                    return true;
+                }
+            }
+            StarImportSource::Type(class) | StarImportSource::Static(class) => {
+                if members_over_type_closure_impl(db, *class, name, from, true)
+                    .iter()
+                    .any(is_hidden_resolved)
+                {
+                    return true;
+                }
+                if let Some(alias) = vlie_def::declared_type_alias(db, view, *class, name)
+                    && !vlie_def::type_alias_api_availability(db, from, alias)
+                        .available_at(api, use_site)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// [`is_kotlin_callable_available_at`] for an ordinary read or call
+/// ([`vlie_def::KotlinApiUseSite::Read`]).
+pub fn is_kotlin_callable_available<'db>(
+    db: &'db dyn Db,
+    candidate: &ResolvedName<'db>,
+    from_file: FileId,
+) -> bool {
+    is_kotlin_callable_available_at(db, candidate, from_file, vlie_def::KotlinApiUseSite::Read)
+}
+
+/// Whether `member` of a local or anonymous class `file` declares is
+/// available at `api` for `use_site`.
+fn local_member_available_at(
+    db: &dyn Db,
+    file: FileId,
+    member: &vlie_def::MemberItem,
+    api: vlie_common::KotlinVersion,
+    use_site: vlie_def::KotlinApiUseSite,
+) -> bool {
+    match member {
+        vlie_def::MemberItem::Method(m) => {
+            vlie_def::source_api_availability(db, file, &m.annotations).available_at(api, use_site)
+        }
+        vlie_def::MemberItem::Constructor(c) => {
+            vlie_def::source_api_availability(db, file, &c.annotations).available_at(api, use_site)
+        }
+        vlie_def::MemberItem::Property(p) => {
+            vlie_def::source_property_api_availability(db, file, &p.annotations, &p.accessors)
+                .available_at(api, use_site)
+        }
+        vlie_def::MemberItem::EnumConstant(ec) => {
+            vlie_def::source_api_availability(db, file, &ec.annotations).available_at(api, use_site)
+        }
+        _ => true,
+    }
+}
+
+/// The extension properties named `name` on one dispatch receiver that the
+/// Kotlin API version has for `use_site`. Local and anonymous classes store
+/// their declarations in the declaring body. The inference caller supplies
+/// inferred supertypes of body classes.
+pub fn extension_properties_of_dispatch_for_use<'db>(
     db: &'db dyn Db,
     from: FileId,
     dispatch: TypeId<'db>,
     name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
     if let Some(members) = vlie_hir::local_or_anon_members(db, dispatch) {
         return members
@@ -518,6 +871,9 @@ pub fn extension_properties_of_dispatch<'db>(
                 let vlie_def::MemberItem::Property(property) = member else {
                     return None;
                 };
+                if !is_kotlin_member_available(db, dispatch, index as u32, from, use_site) {
+                    return None;
+                }
                 (property.name.as_str() == name && property.receiver_type.is_some()).then_some(
                     ResolvedName::Member {
                         owner: dispatch,
@@ -527,8 +883,11 @@ pub fn extension_properties_of_dispatch<'db>(
             })
             .collect();
     }
-    let mut found = members_over_type_closure(db, dispatch, name, from);
-    found.retain(|candidate| shared::is_extension_property(db, from, candidate));
+    let mut found = members_over_type_closure_impl(db, dispatch, name, from, true);
+    found.retain(|candidate| {
+        shared::is_extension_property(db, from, candidate)
+            && is_kotlin_callable_available_at(db, candidate, from, use_site)
+    });
     found
 }
 
@@ -541,13 +900,33 @@ pub fn resolve_extension_property_in_body<'db>(
     facts: &dyn ResolutionFacts<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_extension_property_in_body_for_use(
+        db,
+        site,
+        name,
+        vlie_def::KotlinApiUseSite::Read,
+        facts,
+        accepts,
+    )
+}
+
+/// Like [`resolve_extension_property_in_body`], checking Kotlin API
+/// availability for `use_site`.
+pub fn resolve_extension_property_in_body_for_use<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
+    facts: &dyn ResolutionFacts<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
         func: site.func,
         body: site.body,
         scope: site.scope,
         imports: site.imports,
-        mode: lookup::Mode::ExtensionProperty,
+        mode: lookup::Mode::ExtensionProperty(use_site),
         accepts: Some(accepts),
         default_imports: true,
     }
@@ -735,13 +1114,17 @@ fn names_through_type<'db>(
         crate::import_map::members_through_class(db, class, from, name)
             .iter()
             .filter_map(|target| import_target_to_resolved(db, from, target))
-            .filter(|found| is_resolved_name_visible(db, found, from, &from_package, true))
+            .filter(|found| {
+                is_kotlin_callable_available(db, found, from)
+                    && is_resolved_name_visible(db, found, from, &from_package, true)
+            })
             .collect();
     if names.is_empty()
         && let Some(companion) =
             vlie_def::companion_type_id_in(db, vlie_def::ClassViewKey::of_file(db, from), class)
     {
         names = members_over_type_closure_impl(db, companion, name, from, true);
+        names.retain(|found| is_kotlin_callable_available(db, found, from));
     }
     names
 }
@@ -779,6 +1162,7 @@ pub fn resolve_name_in_class<'db>(
         ns,
         enforce_visibility: true,
         default_imports: true,
+        use_site: vlie_def::KotlinApiUseSite::Read,
     };
     resolve_name_via_import_map(db, file_import_map, from_file, name, asks, &keep)
 }
@@ -1098,8 +1482,8 @@ pub struct CapturedLocal<'db> {
 /// The nearest local variable `name` of the bodies around the class `func` is a
 /// member of, in scope where that class is declared, innermost body first.
 /// `None` when `func` is no member of a class declared in a body, or no
-/// body around it declares such a local. A local of `func`'s own body hides
-/// every one this returns; the caller checks that first.
+/// body around it declares such a value. A local value of `func`'s own body
+/// hides every one this returns; the caller checks that first.
 pub fn captured_local<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -1227,6 +1611,13 @@ fn members_of_enclosing<'db>(
         }
         let alias = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
         let found = vlie_def::enclosing_type_alias_named(db, from_file, &[owner], &alias)
+            .filter(|&alias| {
+                !kotlin_call_classifiers
+                    || vlie_def::type_alias_api_availability(db, from_file, alias).available_at(
+                        vlie_salsa::kotlin_api_version(db, from_file),
+                        vlie_def::KotlinApiUseSite::Read,
+                    )
+            })
             .and_then(|alias| kotlin_scopes::aliased_class(db, from_file, alias))
             .map(|class| smallvec![ResolvedName::Type(class)])
             .map(keep)
@@ -1358,7 +1749,9 @@ pub fn members_over_type_closure<'db>(
     name: &str,
     from_file: FileId,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    members_over_type_closure_impl(db, owner, name, from_file, true)
+    let mut found = members_over_type_closure_impl(db, owner, name, from_file, true);
+    found.retain(|candidate| is_kotlin_callable_available(db, candidate, from_file));
+    found
 }
 
 /// Like [`members_over_type_closure`], without filtering candidates by
@@ -1369,7 +1762,9 @@ pub fn members_over_type_closure_any<'db>(
     name: &str,
     from_file: FileId,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    members_over_type_closure_impl(db, owner, name, from_file, false)
+    let mut found = members_over_type_closure_impl(db, owner, name, from_file, false);
+    found.retain(|candidate| is_kotlin_callable_available(db, candidate, from_file));
+    found
 }
 
 /// Whether a subtype of `owner` inherits its member `member`: every member
@@ -1509,9 +1904,9 @@ pub(crate) fn members_over_type_closure_impl<'db>(
     )
 }
 
-/// Like [`members_over_type_closure_impl`], but excludes Java `static` fields
-/// before shadowing so an instance receiver sees inherited instance fields
-/// even when a subclass declares a same-named static field.
+/// Like [`members_over_type_closure_impl`], but excludes `static` fields and
+/// enum entries before shadowing, so an instance receiver sees inherited
+/// instance fields even when a subclass declares a same-named static field.
 fn members_over_type_closure_instance<'db>(
     db: &'db dyn Db,
     owner: TypeId<'db>,
@@ -2159,6 +2554,12 @@ fn supertype_edges_of<'db>(
     keys: ParamKeys,
     subst: &Substitution,
 ) -> Vec<(TypeId<'db>, Substitution)> {
+    if matches!(
+        tid.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        return body_supertype_edges_of(db, from, tid, keys, subst);
+    }
     let decl = vlie_def::type_decl_from(db, from, tid);
     let view = vlie_def::ClassViewKey::of_file(db, from);
     let kotlin_side = crate::kotlin_side(db, view, tid);
@@ -2175,6 +2576,79 @@ fn supertype_edges_of<'db>(
                 if let Some(key) = erase_supertype_arg(db, arg, keys, subst) {
                     next_subst.insert(i as u16, key);
                 }
+            }
+            (next, next_subst)
+        })
+        .collect()
+}
+
+/// Direct supertype edges for a local or anonymous class, extracting any
+/// written type arguments from its HIR supertype clauses so generic superclass
+/// overrides (e.g. `new AbstractArrayEncoder<String[]>()`) deduplicate while
+/// honoring shadowed body-local, method, and enclosing-class type parameters.
+fn body_supertype_edges_of<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    tid: TypeId<'db>,
+    keys: ParamKeys,
+    subst: &Substitution,
+) -> Vec<(TypeId<'db>, Substitution)> {
+    let (super_refs, own_tps) = crate::hierarchy::body_supertype_type_refs(db, tid);
+    let enclosing_tps = crate::hierarchy::body_enclosing_type_params(db, tid);
+    let cls_tps: Vec<(&str, &[vlie_def::TypeRef])> = own_tps
+        .iter()
+        .map(|tp| (tp.name.as_str(), &*tp.bounds))
+        .collect();
+    let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = enclosing_tps
+        .iter()
+        .map(|(name, bounds)| (name.as_str(), &**bounds))
+        .collect();
+    let named = |tr: &vlie_def::TypeRef| {
+        if keys != ParamKeys::Resolved {
+            return None;
+        }
+        crate::hierarchy::body_resolve_type_ref(db, tid, tr)
+            .map(|resolved| class_key(&resolved.fqn(db)))
+    };
+
+    supertypes_of(db, from, tid)
+        .into_iter()
+        .map(|next| {
+            let next_fqn = next.fqn(db);
+            let next_simple = next_fqn.class_path.last().map(smol_str::SmolStr::as_str);
+            let mut next_subst = Substitution::default();
+            for sr in &super_refs {
+                let vlie_def::TypeRef::Named {
+                    name, type_args, ..
+                } = sr.unannotated()
+                else {
+                    continue;
+                };
+                let matches_next = crate::hierarchy::body_resolve_type_ref(db, tid, sr)
+                    .map_or(Some(name.as_str()) == next_simple, |resolved| {
+                        resolved == next || resolved.fqn(db) == next_fqn
+                    });
+                if !matches_next {
+                    continue;
+                }
+                for (i, arg) in type_args.iter().enumerate() {
+                    if !matches!(arg.unannotated(), vlie_def::TypeRef::Wildcard { .. }) {
+                        // Own type parameters shadow enclosing method/class type
+                        // parameters (JLS §6.3), so pass `cls_tps` (with `subst`)
+                        // and `method_tps` cleanly: `erased_param_key` checks
+                        // `method_type_params` first, so skip any enclosing param
+                        // shadowed by `own_tps`.
+                        let visible_enclosing: Vec<(&str, &[vlie_def::TypeRef])> = method_tps
+                            .iter()
+                            .copied()
+                            .filter(|(n, _)| !cls_tps.iter().any(|(own, _)| own == n))
+                            .collect();
+                        let key =
+                            erased_param_key(arg, &visible_enclosing, &cls_tps, subst, &named);
+                        next_subst.insert(i as u16, key);
+                    }
+                }
+                break;
             }
             (next, next_subst)
         })
@@ -2333,6 +2807,9 @@ fn visible_members_of<'db>(
     subst: &Substitution,
 ) -> SmallVec<[(MemberNamespace, MemberShape, ClosureMember<'db>); 1]> {
     let mut found = SmallVec::new();
+    let language = db
+        .lookup_file(from_file)
+        .map_or(Language::Java, |file| file.language(db));
     if matches!(
         owner.origin(db),
         vlie_salsa::DeclOrigin::Local { .. } | vlie_salsa::DeclOrigin::Anonymous { .. }
@@ -2346,6 +2823,9 @@ fn visible_members_of<'db>(
                     vlie_def::MemberItem::Field(f) => field_scope.allows_field(f.modifiers),
                     vlie_def::MemberItem::Property(p) => {
                         field_scope.allows_property(vlie_def::DeclKind::Class, p.modifiers)
+                    }
+                    vlie_def::MemberItem::EnumConstant(_) => {
+                        field_scope != ClosureFieldScope::InstanceOnly
                     }
                     _ => true,
                 };
@@ -2377,9 +2857,6 @@ fn visible_members_of<'db>(
         }
         return found;
     }
-    let language = db
-        .lookup_file(from_file)
-        .map_or(Language::Java, |file| file.language(db));
     for part in vlie_def::source_facade_parts(db, owner) {
         let decl = vlie_def::type_decl_from(db, from_file, part);
         let part_fqn = part.fqn(db);
@@ -2551,7 +3028,7 @@ fn member_arity<'db>(
 ) -> Option<Shape> {
     let file = match owner.origin(db) {
         DeclOrigin::Source(f) => f,
-        DeclOrigin::Local { file, .. } | DeclOrigin::Anonymous { file, .. } => {
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => {
             // A local class may declare type parameters of its own, which
             // key as their erasure as a member class's do; an anonymous
             // class declares none (JLS 15.9.5).
@@ -2576,7 +3053,7 @@ fn member_arity<'db>(
             let is_vararg = params
                 .last()
                 .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
-            let method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
+            let mut method_tps: Vec<(&str, &[vlie_def::TypeRef])> = match member {
                 vlie_def::MemberItem::Method(f) => f
                     .type_params
                     .iter()
@@ -2594,19 +3071,21 @@ fn member_arity<'db>(
                 .flat_map(|class| class.type_params.iter())
                 .map(|tp| (tp.name.as_str(), &*tp.bounds))
                 .collect();
-            let source_file = db.lookup_file(file)?;
-            let owner_fqn = owner.fqn(db);
-            let map = (param_keys == ParamKeys::Resolved)
-                .then(|| crate::file_import_map(db, source_file));
+            let enclosing_tps = crate::hierarchy::body_enclosing_type_params(db, owner);
+            for (name, bounds) in &enclosing_tps {
+                let name = name.as_str();
+                if !method_tps.iter().any(|(n, _)| *n == name)
+                    && !cls_tps.iter().any(|(n, _)| *n == name)
+                {
+                    method_tps.push((name, &**bounds));
+                }
+            }
             let named = |tr: &vlie_def::TypeRef| {
-                let map = map.as_ref()?;
-                crate::receivers::resolve_type_ref_to_id_in_class_scope(
-                    db,
-                    map,
-                    tr,
-                    &owner_fqn.class_path,
-                )
-                .map(|tid| class_key(&tid.fqn(db)))
+                if param_keys != ParamKeys::Resolved {
+                    return None;
+                }
+                crate::hierarchy::body_resolve_type_ref(db, owner, tr)
+                    .map(|tid| class_key(&tid.fqn(db)))
             };
             let receiver =
                 receiver_type.map(|r| erased_param_key(r, &method_tps, &cls_tps, subst, &named));
@@ -2783,6 +3262,38 @@ pub(super) struct ImportLookup {
     pub(super) enforce_visibility: bool,
     /// Whether a Kotlin file's default imports are a scope.
     pub(super) default_imports: bool,
+    /// Which Kotlin API-version bounds apply to the use site.
+    pub(super) use_site: vlie_def::KotlinApiUseSite,
+}
+
+/// Resolve a simple type name `name` in Kotlin constructor-call position
+/// (`C(...)`) through `map`'s imports, package, and star imports, skipping
+/// any typealias whose `@SinceKotlin` requirement exceeds `from_file`'s
+/// effective Kotlin API version.
+pub fn resolve_callable_type_name<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    from_file: FileId,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    resolve_name_via_import_map(
+        db,
+        map,
+        from_file,
+        name,
+        ImportLookup {
+            ns: Namespace::Both,
+            enforce_visibility: false,
+            default_imports: true,
+            use_site: vlie_def::KotlinApiUseSite::Read,
+        },
+        &|c| shared::filter_ns(c, Namespace::Type),
+    )
+    .into_iter()
+    .find_map(|resolved| match resolved {
+        ResolvedName::Type(tid) => Some(tid),
+        _ => None,
+    })
 }
 
 /// Steps 4-7: explicit imports, the declarations of the file's package, then
@@ -2809,15 +3320,30 @@ fn resolve_name_via_import_map<'db>(
         ns,
         enforce_visibility,
         default_imports,
+        use_site,
     } = asks;
     let from_package = shared::package_to_string(&map.package);
     if let Some(targets) = map.explicit.get(name) {
+        let kotlin_api = map
+            .language
+            .is_kotlin()
+            .then(|| vlie_salsa::kotlin_api_version(db, from_file));
         let results: SmallVec<[ResolvedName<'db>; 1]> = targets
             .iter()
+            .filter(|target| {
+                if let (Some(api), ImportTarget::TypeAlias(alias)) = (kotlin_api, target)
+                    && ns != Namespace::Type
+                {
+                    return vlie_def::type_alias_api_availability(db, from_file, *alias)
+                        .available_at(api, vlie_def::KotlinApiUseSite::Read);
+                }
+                true
+            })
             .filter_map(|target| import_target_to_resolved(db, from_file, target))
             .map(|r| kotlin_scopes::source_facade_member_as_name(db, r))
             .filter(|r| {
-                is_resolved_name_visible(db, r, from_file, &from_package, enforce_visibility)
+                is_kotlin_callable_available_at(db, r, from_file, use_site)
+                    && is_resolved_name_visible(db, r, from_file, &from_package, enforce_visibility)
             })
             .collect();
         let results = keep(shared::filter_ns(results, ns));
@@ -2835,6 +3361,7 @@ fn resolve_name_via_import_map<'db>(
             ns,
             enforce_visibility,
             default_imports,
+            use_site,
         }
         .resolve(name, keep);
     }

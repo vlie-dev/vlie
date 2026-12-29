@@ -1,7 +1,7 @@
 ## Source
 //! tests: J04001 interface-field-past-hiding-path
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6cfa31e5cef29851
+//! verdict: javac 27.0.1.1 accept h=6cfa31e5cef29851
 // `J` is reached first through `Mid`, whose private `X` hides `J.X` on
 // that path, and later through `K` and `L`, where nothing hides it, so the
 // class inherits `J.X`, as javac's `Resolve.findField` searches each

@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=932e9c1ef6ca9a29
+//! verdict: javac 27.0.1.1 accept h=932e9c1ef6ca9a29
 class Probe {
     interface Builder<B extends Builder<B>> extends Cloneable {
         B clone();

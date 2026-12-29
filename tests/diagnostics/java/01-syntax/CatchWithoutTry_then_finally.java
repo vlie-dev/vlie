@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=456b2e33e1685fdb compiler.err.catch.without.try@4:9 compiler.err.finally.without.try@4:32
+//! verdict: javac 27.0.1.1 reject h=456b2e33e1685fdb compiler.err.catch.without.try@4:9 compiler.err.finally.without.try@4:32
 class Foo {
     void f() {
         catch (Exception e) {} finally {}

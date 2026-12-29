@@ -2,7 +2,7 @@
 //! tests: J09013 inherited-from-non-generic-class
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=45edbe5e73e323e8
+//! verdict: javac 27.0.1.1 accept h=45edbe5e73e323e8
 // A method a non-generic class declares takes no unchecked warning through
 // a raw subclass, even when its parameter is parameterized: javac reads the
 // declaring class as a supertype of the raw receiver, and a non-generic

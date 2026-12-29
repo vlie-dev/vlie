@@ -1,5 +1,5 @@
 //! tests: J08001 switch-expression-result
-//! verdict: javac 25.0.5 reject h=6896fd012e49af74 compiler.err.prob.found.req(compiler.misc.incompatible.type.in.switch.expression,-)@10:23 compiler.err.prob.found.req(compiler.misc.incompatible.type.in.switch.expression,-)@17:23
+//! verdict: javac 27.0.1.1 reject h=6896fd012e49af74 compiler.err.prob.found.req(compiler.misc.incompatible.type.in.switch.expression,-)@10:23 compiler.err.prob.found.req(compiler.misc.incompatible.type.in.switch.expression,-)@17:23
 class Switches {
     interface A { }
 

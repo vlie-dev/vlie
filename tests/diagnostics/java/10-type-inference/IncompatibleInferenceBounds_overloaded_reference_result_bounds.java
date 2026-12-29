@@ -1,5 +1,5 @@
 //! tests: J10002 overloaded-reference-result-bounds
-//! verdict: javac 25.0.5 reject h=51a2902fe2e3956f compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@17:14 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@18:13 compiler.err.prob.found.req(compiler.misc.incompatible.eq.bounds,-)@19:13
+//! verdict: javac 27.0.1.1 reject h=51a2902fe2e3956f compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@17:14 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@18:13 compiler.err.prob.found.req(compiler.misc.incompatible.eq.bounds,-)@19:13
 import java.util.List;
 
 class Probe {

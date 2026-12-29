@@ -2,7 +2,7 @@
 //! tests: J24002 inner-class-creation
 //! tests: J24002 field-in-invocation-arguments
 //! tests: J24002 inherited-instance-method
-//! verdict: javac 25.0.5 reject h=2c88fab6907a0b56 compiler.err.cant.ref.before.ctor.called@20:28 compiler.err.cant.ref.before.ctor.called@26:9 compiler.err.cant.ref.before.ctor.called@32:15 compiler.err.cant.ref.before.ctor.called@37:17 compiler.err.cant.ref.before.ctor.called@43:14
+//! verdict: javac 27.0.1.1 reject h=2c88fab6907a0b56 compiler.err.cant.ref.before.ctor.called@20:28 compiler.err.cant.ref.before.ctor.called@26:9 compiler.err.cant.ref.before.ctor.called@32:15 compiler.err.cant.ref.before.ctor.called@37:17 compiler.err.cant.ref.before.ctor.called@43:14
 class Base {
     Base(Object seed) {}
 

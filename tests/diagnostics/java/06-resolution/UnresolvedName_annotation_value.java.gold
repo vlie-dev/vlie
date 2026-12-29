@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=1f7692cd80f8c448 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@10:11 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@12:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@14:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@16:13 compiler.err.enum.annotation.must.be.enum.constant@16:24 compiler.err.cant.resolve(-,kindname.variable)@20:7
+//! verdict: javac 27.0.1.1 reject h=1f7692cd80f8c448 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@10:11 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@12:18 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@14:15 compiler.err.cant.resolve.location(compiler.misc.location,kindname.variable)@16:13 compiler.err.enum.annotation.must.be.enum.constant@16:24 compiler.err.cant.resolve(-,kindname.variable)@20:7
 import java.lang.annotation.Target;
 
 @interface Mark {
@@ -31,3 +31,6 @@ J06004    UnresolvedName                       Cannot find symbol 'Missing'. Che
 J06004    UnresolvedName                       Cannot find symbol 'MISSING'. Check the spelling, import the type, or declare the variable.  14:15..14:22  "MISSING"
 J06004    UnresolvedName                       Cannot find symbol 'ElementType'. Check the spelling, import the type, or declare the variable.  16:13..16:24  "ElementType"
 J06004    UnresolvedName                       Cannot find symbol 'OWN'. Check the spelling, import the type, or declare the variable.  20:7..20:10   "OWN"
+
+## Withheld from the javac verdict
+  compiler.err.enum.annotation.must.be.enum.constant@16:24 REQ-5352

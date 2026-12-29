@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13023 erased-type-variable-override
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e133c900a33f81a4
+//! verdict: javac 27.0.1.1 accept h=e133c900a33f81a4
 interface LocalCache<K, V> {
     V getIfPresent(K key, boolean recordStats);
 

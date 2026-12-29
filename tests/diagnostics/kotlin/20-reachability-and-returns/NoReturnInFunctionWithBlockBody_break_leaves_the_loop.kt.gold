@@ -1,0 +1,27 @@
+## Source
+//! at: K19001@7:5 K19004@12:9
+//! verdict: kotlinc 2.4.20 reject h=48a26938fb7f3de2 BREAK_OR_CONTINUE_OUTSIDE_A_LOOP@7:5 NOT_A_LOOP_LABEL@12:9 NO_RETURN_IN_FUNCTION_WITH_BLOCK_BODY@20:1
+//! tests: K20001 jump-to-no-loop
+// A jump with no loop to go to is an error of its own, and the function does
+// not complete through it.
+fun outside(): Int {
+    break
+}
+
+fun undefinedLabel(): Int {
+    while (true) {
+        break@absent
+    }
+}
+
+fun labeled(): Int {
+    present@ while (true) {
+        break@present
+    }
+} //~ K20001 break-leaves-the-loop
+
+## Diagnostics
+  (count: 3)
+K19001    KBreakOutsideLoop                    A 'break' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  7:5..7:10     "break"
+K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  12:9..12:21   "break@absent"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'labeled' return a 'Int'. Add a 'return' on the fall-through path.  20:1..20:2    "}"

@@ -228,6 +228,25 @@ fn class_stub(ctx: &Ctx<'_, '_>, msg: &[u8]) -> Result<ClassStub, ProtoError> {
         KotlinClassKind::Class | KotlinClassKind::EnumEntry => ClassKind::Class,
     };
     let mut members = Vec::new();
+    // On the JVM, a Kotlin `object` singleton exposes a `public static final`
+    // `INSTANCE` field of its own type; Java callers resolve it while Kotlin
+    // hides JVM fields on declarations with decoded metadata.
+    if info.kind == KotlinClassKind::Object {
+        members.push(MemberStub {
+            name: SmolStr::new_static("INSTANCE"),
+            kind: MemberKind::Field {
+                is_static: true,
+                is_volatile: false,
+            },
+            visibility: Visibility::Public,
+            modality: Modality::Final,
+            signature: MemberSignature {
+                return_type: Some(TypeRef::Single(fqn.clone())),
+                ..MemberSignature::default()
+            },
+            ..MemberStub::default()
+        });
+    }
     // An enum's entries are its constants.
     for entry in &info.enum_entries {
         members.push(MemberStub {
@@ -534,6 +553,7 @@ fn function_class(family: &FunctionFamily, arity: usize) -> ClassStub {
         contract: None,
         jvm_signature: None,
         annotations: Vec::new(),
+        hidden_api_since: None,
     };
     let info = KotlinClassInfo {
         kind: KotlinClassKind::Interface,

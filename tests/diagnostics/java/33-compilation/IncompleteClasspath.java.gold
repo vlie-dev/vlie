@@ -2,7 +2,7 @@
 //! tests: J33061 unknown-dependencies
 //! workspace-classpath: incomplete
 //! compilation: J33061
-//! verdict: javac 25.0.5 reject h=83afc4041b8a2619 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:29
+//! verdict: javac 27.0.1.1 reject h=83afc4041b8a2619 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@5:29
 class IncompleteClasspath { UnknownDependency value; }
 
 ## Diagnostics
@@ -10,3 +10,6 @@ class IncompleteClasspath { UnknownDependency value; }
 
 ## Compilation diagnostics
 J33061 Workspace root '.' has unknown dependencies (affected file count 1). Sync the build or use a supported source layout so a build module claims them.
+
+## Withheld from the javac verdict
+  compiler.err.cant.resolve.location@5:29 REQ-1113

@@ -1,5 +1,5 @@
 //! tests: J13008 member-type-shadows-import
-//! verdict: javac 25.0.5 reject h=b3ebb2657931e5aa compiler.err.does.not.override.abstract@12:19
+//! verdict: javac 27.0.1.1 reject h=b3ebb2657931e5aa compiler.err.does.not.override.abstract@12:19
 // ===== file: p/Task.java =====
 package p;
 public interface Task { void run(); }

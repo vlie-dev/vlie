@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11003 inherited-member-type-by-type-import-on-demand
-//! verdict: javac 25.0.5 reject h=e206fc4d59726dda compiler.err.cant.resolve(-,kindname.class)@28:38 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@31:24
+//! verdict: javac 27.0.1.1 reject h=e206fc4d59726dda compiler.err.cant.resolve(-,kindname.class)@28:38 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@31:24
 // ===== file: lib/Base.java =====
 package lib;
 

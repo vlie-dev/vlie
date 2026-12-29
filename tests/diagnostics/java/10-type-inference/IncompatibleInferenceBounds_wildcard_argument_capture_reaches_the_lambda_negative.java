@@ -1,6 +1,6 @@
 //! tests: J10002 wildcard-argument-capture-reaches-the-lambda
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ebd86e6ab0c3050c
+//! verdict: javac 27.0.1.1 accept h=ebd86e6ab0c3050c
 // A `Pub<?>` argument decides `T`, and the lambda's parameter is the capture of
 // that wildcard, kept until resolution, never closed to its bound `Object`
 // before the lambda is typed (JLS 5.1.10, 18.5.2.2; micronaut's

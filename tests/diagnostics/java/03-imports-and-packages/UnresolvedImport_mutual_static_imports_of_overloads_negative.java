@@ -1,6 +1,6 @@
 //! tests: J03001 mutual-static-imports-of-overloads
 //! expect: none
-//! verdict: javac 25.0.5 accept h=31c1d1c6db9a2605
+//! verdict: javac 27.0.1.1 accept h=31c1d1c6db9a2605
 // ===== file: a/A.java =====
 package a;
 

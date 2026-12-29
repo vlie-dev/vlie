@@ -2,7 +2,7 @@
 //! tests: J33044 class-name-operand-under-proc-none
 //! options: -proc:none -processor p.Any Use
 //! compilation: J33044
-//! verdict: javac 25.0.5 reject h=41b5ef86ef9cbe43 compiler.err.proc.no.explicit.annotation.processing.requested@0:0
+//! verdict: javac 27.0.1.1 reject h=41b5ef86ef9cbe43 compiler.err.proc.no.explicit.annotation.processing.requested@0:0
 // ===== file: classpath/procs/p/Any.java =====
 package p;
 

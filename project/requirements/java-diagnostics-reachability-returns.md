@@ -10,18 +10,24 @@ revised: 2026-12-27
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_each_dead_region.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java,
   tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_pattern_shadows_constant_after_exhaustive_switch_negative.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_yield_outside_a_switch.java,
   crates/vlie-testsuite/tests/reachability_agreement/mod.rs]
 
-When a statement in a function body of a file without syntax errors lies
-in a block unreachable from the CFG entry, the flow analysis MUST report
-J20001 UnreachableStatement once, at the earliest such statement by
-source position.
+In a function body without a recovery node, the flow analysis MUST
+report J20001 UnreachableStatement at each statement where javac reports
+`unreachable.stmt`: a statement JLS 14.22 makes unreachable from a
+reachable one, and one that a jump in such dead code makes unreachable
+in turn.
+
+javac takes the code after a statement it reports as reachable again, so
+one dead region gives one error, and a second jump in it another.
 
 ## REQ-4951
 
@@ -47,16 +53,19 @@ initializer javac analyzes after it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement.java,
+  tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_dead_code.java,
   tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_ok.java,
   crates/vlie-testsuite/tests/reachability_agreement/mod.rs]
 
 When a value-returning method in a file that parses cleanly can complete
 its body normally, the flow analysis MUST report J20003
-MissingReturnStatement.
+MissingReturnStatement. It MUST report it as well when a statement after
+an unreachable one starts a path that reaches the end, because javac 25
+reports `compiler.err.missing.ret.stmt` there.
 
 ## REQ-4953
 
@@ -88,15 +97,17 @@ inference MUST report J20005 UnexpectedReturnValue.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionNoResultExpressions.java,
+  tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionNoResultExpressions_completes.java,
   tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionNoResultExpressions_sealedThrows.java]
 
-When no arm of a switch expression yields a value or completes normally,
-so every arm throws or returns, the flow analysis MUST report J20007
-SwitchExpressionNoResultExpressions.
+When a switch expression has no result expression (JLS 15.28.1), because
+no arm is an expression and no `yield` targets the switch, the flow
+analysis MUST report J20007 SwitchExpressionNoResultExpressions, whether
+or not an arm completes normally.
 
 ## REQ-4957
 
@@ -135,17 +146,18 @@ default, because javac 25's `Flow.AliveAnalyzer.visitTry` reports
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionCompletesNormally.java,
+  [tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_after_dead_code.java,
+  tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionCompletesNormally.java,
   tests/diagnostics/java/20-reachability-and-returns/SwitchExpressionCompletesNormally_yield_inside_try_negative.java]
 
 Flow analysis MUST report J20006 SwitchExpressionCompletesNormally at
-the rule's block when a block-bodied rule of a switch expression can
-reach its end without a `yield` or a `throw`, because javac 25 reports
-`compiler.err.rule.completes.normally` there (Java Language
-Specification 15.28.1).
+the closing brace of the rule's block when a block-bodied rule of a
+switch expression can reach its end without a `yield` or a `throw`,
+because javac 25 reports `compiler.err.rule.completes.normally` there
+(Java Language Specification 15.28.1).
 
 ## REQ-6026
 

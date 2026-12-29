@@ -19,9 +19,15 @@ use vlie_types::Nullability;
 
 use crate::declaration_resolver::DirectSupertypes;
 
+#[cfg(test)]
+use super::kotlin_builtins_members::kotlin_type_ref;
+use super::kotlin_builtins_members::{
+    build_builtin_members, builtin_member_param_count, builtin_member_param_names,
+    builtin_member_param_type_refs, builtin_member_type_ref,
+};
 use super::{
-    BuildMembersToken, CompanionFact, DeclKind, DeclProvider, MemberDecl, MemberDeclKind,
-    ParamDecl, SourceLocation, SupertypeTypeArg, TypeParamDecl,
+    BuildMembersToken, CompanionFact, DeclKind, DeclProvider, MemberDecl, SourceLocation,
+    SupertypeTypeArg, TypeParamDecl,
 };
 use crate::item_tree::{Modifiers, Name, TypeRef, Variance, Visibility};
 
@@ -32,6 +38,8 @@ enum Argument {
     Own(u16),
     /// The builtin itself, as `Int` is a `Comparable<Int>`.
     Itself,
+    /// A different modeled builtin, as `UIntArray` is a `Collection<UInt>`.
+    Builtin(&'static str),
 }
 
 /// A supertype by simple name, with the type arguments it is given.
@@ -47,6 +55,8 @@ struct Builtin {
     interfaces: &'static [Supertype],
     /// The variance of each type parameter.
     type_params: &'static [Variance],
+    /// The upper bounds of each parameter, indexed by declaration order.
+    type_bounds: &'static [&'static [Supertype]],
 }
 
 /// The builtins of each package, in resolution order.
@@ -71,6 +81,7 @@ const fn class(name: &'static str, interfaces: &'static [Supertype]) -> Builtin 
         superclass: Some("Any"),
         interfaces,
         type_params: &[],
+        type_bounds: &[],
     }
 }
 
@@ -90,10 +101,10 @@ const fn unsigned(name: &'static str) -> Builtin {
 }
 
 /// An array of unsigned numbers, a value class that is a collection of them.
-const fn unsigned_array(name: &'static str) -> Builtin {
+const fn unsigned_array(name: &'static str, interfaces: &'static [Supertype]) -> Builtin {
     Builtin {
         kind: DeclKind::ValueClass,
-        ..class(name, &[])
+        ..class(name, interfaces)
     }
 }
 
@@ -109,6 +120,7 @@ const fn interface(
         superclass: Some("Any"),
         interfaces,
         type_params,
+        type_bounds: &[],
     }
 }
 
@@ -128,6 +140,7 @@ const KOTLIN: &[Builtin] = &[
     Builtin {
         modifiers: Modifiers::ABSTRACT,
         type_params: INV,
+        type_bounds: &[&[("Enum", OWN)]],
         ..class("Enum", &[("Comparable", OWN)])
     },
     Builtin {
@@ -174,10 +187,19 @@ const KOTLIN: &[Builtin] = &[
     class("FloatArray", &[]),
     class("CharArray", &[]),
     class("BooleanArray", &[]),
-    unsigned_array("UIntArray"),
-    unsigned_array("ULongArray"),
-    unsigned_array("UShortArray"),
-    unsigned_array("UByteArray"),
+    unsigned_array("UIntArray", &[("Collection", &[Argument::Builtin("UInt")])]),
+    unsigned_array(
+        "ULongArray",
+        &[("Collection", &[Argument::Builtin("ULong")])],
+    ),
+    unsigned_array(
+        "UShortArray",
+        &[("Collection", &[Argument::Builtin("UShort")])],
+    ),
+    unsigned_array(
+        "UByteArray",
+        &[("Collection", &[Argument::Builtin("UByte")])],
+    ),
 ];
 
 /// The variances of the widest function class's type parameters, whose tail
@@ -377,22 +399,34 @@ pub struct KotlinBuiltinDecl {
     compilation: Option<crate::CompilationView>,
 }
 
-/// Parameter names for `kotlin.Any.equals(other: Any?)`.
-const ANY_EQUALS_PARAM_NAMES: &[Option<SmolStr>] = &[Some(SmolStr::new_static("other"))];
-
-fn kotlin_type_ref(name: &str, nullable: Nullability) -> TypeRef {
-    TypeRef::Named {
-        qualifier: Box::new([Name::new("kotlin")]),
-        name: Name::new(name),
-        type_args: Box::new([]),
-        qualifier_args: Box::new([]),
-        nullable,
-    }
-}
-
 impl KotlinBuiltinDecl {
     fn is_any(&self) -> bool {
         self.package == "kotlin" && self.builtin.name == "Any"
+    }
+
+    fn written_application(&self, name: &str, arguments: &[Argument]) -> TypeRef {
+        let type_args = arguments
+            .iter()
+            .map(|argument| match argument {
+                Argument::Own(index) => {
+                    TypeRef::named(Box::<[Name]>::default(), Name::new(format!("T{index}")))
+                }
+                Argument::Itself => written_builtin(self.builtin.name),
+                Argument::Builtin(name) => written_builtin(name),
+            })
+            .collect();
+        let package = builtin_named(name).map_or("kotlin", |(package, _)| package);
+        TypeRef::Named {
+            qualifier: package.split('.').map(Name::new).collect(),
+            name: Name::new(name),
+            type_args,
+            qualifier_args: Box::new([]),
+            nullable: Nullability::NotNull,
+        }
+    }
+
+    fn is_unit(&self) -> bool {
+        self.package == "kotlin" && self.builtin.name == "Unit"
     }
 
     fn resolve_builtin<'db>(&self, db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
@@ -460,10 +494,26 @@ impl DeclProvider for KotlinBuiltinDecl {
             .enumerate()
             .map(|(i, &variance)| TypeParamDecl {
                 name: Name::new(format!("T{i}")),
-                bounds: Box::new([]),
+                bounds: self
+                    .builtin
+                    .type_bounds
+                    .get(i)
+                    .into_iter()
+                    .flat_map(|bounds| bounds.iter())
+                    .map(|(name, arguments)| self.written_application(name, arguments))
+                    .collect(),
                 variance,
                 is_reified: false,
             })
+            .collect()
+    }
+    fn type_param_bounds<'db>(&self, db: &'db dyn Db, index: usize) -> Arc<[TypeId<'db>]> {
+        self.builtin
+            .type_bounds
+            .get(index)
+            .into_iter()
+            .flat_map(|bounds| bounds.iter())
+            .filter_map(|(name, _)| self.resolve_builtin(db, name))
             .collect()
     }
     fn superclass(&self) -> Option<TypeRef> {
@@ -494,104 +544,31 @@ impl DeclProvider for KotlinBuiltinDecl {
             .iter()
             .filter_map(|argument| match argument {
                 Argument::Own(index) => Some(SupertypeTypeArg::OwnTypeParam(*index)),
-                Argument::Itself => {
-                    let class = self.resolve_builtin(db, self.builtin.name)?;
+                Argument::Itself | Argument::Builtin(_) => {
+                    let name = match argument {
+                        Argument::Builtin(name) => name,
+                        _ => self.builtin.name,
+                    };
+                    let class = self.resolve_builtin(db, name)?;
                     Some(SupertypeTypeArg::Concrete(class, Arc::from([]), None).stated(false))
                 }
             })
             .collect()
     }
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
-        if !self.is_any() {
-            return Arc::from([]);
-        }
-        Arc::from([
-            MemberDecl {
-                name: Name::new("equals"),
-                kind: MemberDeclKind::Method {
-                    params: Box::new([ParamDecl {
-                        name: Name::new("other"),
-                        type_index: 0,
-                        has_default: false,
-                        is_vararg: false,
-                    }]),
-                    return_type_index: 0,
-                    receiver_type_index: None,
-                    is_default: false,
-                },
-                visibility: Visibility::Public,
-                modifiers: Modifiers(Modifiers::OPEN.0 | Modifiers::OPERATOR.0),
-                annotations: Box::new([]),
-                member_index: 0,
-                source_location: None,
-                setter_visibility: None,
-            },
-            MemberDecl {
-                name: Name::new("hashCode"),
-                kind: MemberDeclKind::Method {
-                    params: Box::new([]),
-                    return_type_index: 0,
-                    receiver_type_index: None,
-                    is_default: false,
-                },
-                visibility: Visibility::Public,
-                modifiers: Modifiers::OPEN,
-                annotations: Box::new([]),
-                member_index: 1,
-                source_location: None,
-                setter_visibility: None,
-            },
-            MemberDecl {
-                name: Name::new("toString"),
-                kind: MemberDeclKind::Method {
-                    params: Box::new([]),
-                    return_type_index: 0,
-                    receiver_type_index: None,
-                    is_default: false,
-                },
-                visibility: Visibility::Public,
-                modifiers: Modifiers::OPEN,
-                annotations: Box::new([]),
-                member_index: 2,
-                source_location: None,
-                setter_visibility: None,
-            },
-        ])
+        build_builtin_members(self.is_unit(), self.is_any())
     }
     fn member_type_ref(&self, _db: &dyn Db, member_index: u32) -> Option<TypeRef> {
-        if !self.is_any() {
-            return None;
-        }
-        match member_index {
-            0 => Some(kotlin_type_ref("Boolean", Nullability::NotNull)),
-            1 => Some(kotlin_type_ref("Int", Nullability::NotNull)),
-            2 => Some(kotlin_type_ref("String", Nullability::NotNull)),
-            _ => None,
-        }
+        builtin_member_type_ref(self.is_unit(), self.is_any(), member_index)
     }
     fn member_param_type_refs(&self, _db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
-        if self.is_any() && member_index == 0 {
-            Box::new([kotlin_type_ref("Any", Nullability::Nullable)])
-        } else {
-            Box::new([])
-        }
+        builtin_member_param_type_refs(self.is_any(), member_index)
     }
     fn member_param_names(&self, member_index: u32) -> &[Option<SmolStr>] {
-        if self.is_any() && member_index == 0 {
-            ANY_EQUALS_PARAM_NAMES
-        } else {
-            &[]
-        }
+        builtin_member_param_names(self.is_any(), member_index)
     }
     fn member_param_count(&self, _db: &dyn Db, member_index: u32) -> Option<usize> {
-        if !self.is_any() {
-            return None;
-        }
-        match member_index {
-            0 => Some(1),
-            1 | 2 => Some(0),
-            _ => None,
-        }
+        builtin_member_param_count(self.is_any(), member_index)
     }
     fn nested_types(&self, _db: &dyn Db) -> Arc<[u32]> {
         Arc::from([])

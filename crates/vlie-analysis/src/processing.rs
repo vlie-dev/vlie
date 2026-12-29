@@ -568,6 +568,7 @@ impl<'db> Loader<'db> {
             let path =
                 SmolStr::new(vlie_stubs::jar_class_index(db, jar).class_path_for(binary_name)?);
             vlie_stubs::lookup_class_stub(db, jar, vlie_salsa::InternedPath::new(db, path))
+                .filter(|stub| !stub.parse_failed())
         })
     }
 }
@@ -586,7 +587,7 @@ fn platform_class_stub(
         return None;
     }
     let path = vlie_salsa::InternedPath::new(db, location.class_path);
-    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path)
+    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path).filter(|stub| !stub.parse_failed())
 }
 
 /// The providers of `service` the `META-INF/services` entries of the
@@ -641,7 +642,7 @@ fn class_stub(db: &dyn Db, view: ClassViewKey<'_>, binary_name: &str) -> Option<
         .get(location.jar_index as usize)?
         .jar_id(db);
     let path = vlie_salsa::InternedPath::new(db, location.class_path);
-    vlie_stubs::lookup_class_stub(db, jar, path)
+    vlie_stubs::lookup_class_stub(db, jar, path).filter(|stub| !stub.parse_failed())
 }
 
 /// Whether `stub` implements `javax.annotation.processing.Processor`, or

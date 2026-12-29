@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=58045736fc22f5dc compiler.err.report.access@28:24 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@33:19
+//! verdict: javac 27.0.1.1 reject h=58045736fc22f5dc compiler.err.report.access@28:24 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@33:19
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

@@ -165,12 +165,15 @@ analysis MUST report K02013 ConstWithoutInitializer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConstValInObjectAccessorIsFlagged.kt]
 
-When a Kotlin const val's innermost declaration frame is a class body or
-a function body rather than the file top level or an object, the syntax
-analysis MUST report K02014 ConstInWrongScope.
+When a Kotlin const val's innermost declaration frame is a class body,
+function body, accessor, secondary constructor, lambda, or statement
+block rather than the file top level or an object, the syntax analysis
+MUST report K02014 ConstInWrongScope.
 
 ## REQ-5665
 
@@ -276,8 +279,10 @@ first.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs,
-  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody.kt]
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_top_level_body.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody_missing_member_body.kt,
+  crates/vlie-parser/src/queries.rs]
 
 In both diet and full mode, the parser MUST report K02024
 ConcreteFunctionWithoutBody once for each parsed named Kotlin function
@@ -313,14 +318,16 @@ VariableWithNoTypeNoInitializer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfaceAccessorLocalPropertiesAreClean.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/InterfacePropertyInitializerIsFlagged.kt,
   crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin interface property, a property with no backing field, or a
-property with a conflicting explicit field declaration has an
-initializer, the syntax analysis MUST report K02027
+When a Kotlin direct interface member property, a property with no
+backing field, or a property with a conflicting explicit field
+declaration has an initializer, the syntax analysis MUST report K02027
 PropertyInitializerError.
 
 ## REQ-5678
@@ -330,8 +337,8 @@ PropertyInitializerError.
 - revised: 2026-12-19
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOnFunctionParameterIsFlagged.kt,
-  tests/diagnostics/kotlin/02-modifiers-and-declaration/VarOnSecondaryConstructorParameterIsFlagged.kt]
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_val_on_function_parameter.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOrVarOnParameter_var_on_secondary_constructor_parameter.kt]
 
 When a Kotlin function or secondary-constructor parameter carries val or
 var, the syntax analysis MUST report K02028 ValOrVarOnParameter.

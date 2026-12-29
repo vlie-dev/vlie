@@ -3,7 +3,7 @@
 //! tests: J28008 see-with-reference-string-or-link
 //! expect: none
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=ca47ef35b225be30
+//! verdict: javac 27.0.1.1 accept h=ca47ef35b225be30
 /** Checks. */
 interface Checks {
     /** Doc.

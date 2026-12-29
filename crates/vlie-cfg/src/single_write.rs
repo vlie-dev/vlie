@@ -363,17 +363,15 @@ fn analyze_fields<'db>(
     let in_loop_exprs = collect_loop_body_exprs(body);
 
     for (expr_id, expr) in body.exprs.iter() {
+        // A call of an assignment operator writes nothing.
+        if is_kotlin
+            && infer.compound_assign_operator(expr_id) == Some(CompoundAssignOperator::Assign)
+        {
+            continue;
+        }
         let (target, kind) = match expr {
             Expr::Assign { target, .. } => (*target, FieldWriteKind::Assign),
-            Expr::CompoundAssign { target, .. } => {
-                if is_kotlin
-                    && infer.compound_assign_operator(expr_id)
-                        == Some(CompoundAssignOperator::Assign)
-                {
-                    continue;
-                }
-                (*target, FieldWriteKind::ReadModifyWrite)
-            }
+            Expr::CompoundAssign { target, .. } => (*target, FieldWriteKind::ReadModifyWrite),
             Expr::PreIncrement { target }
             | Expr::PreDecrement { target }
             | Expr::PostIncrement { target }

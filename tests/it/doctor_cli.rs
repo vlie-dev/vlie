@@ -75,7 +75,24 @@ fn doctor(directory: &Path, fixture: &Path) -> Command {
         .env_remove("VLIE_DAEMON_ADDR")
         .env_remove("VLIE_DAEMON_LOG_LEVEL")
         .env_remove("VLIE_LOG")
-        .env_remove("RUST_LOG");
+        .env_remove("RUST_LOG")
+        .env("HOME", fixture.join("home"))
+        .env_remove("MAVEN_OPTS")
+        .env_remove("MAVEN_ARGS")
+        .env_remove("JAVA_TOOL_OPTIONS");
+    for name in [
+        "GRADLE_USER_HOME",
+        "GRADLE_OPTS",
+        "GRADLE_HOME",
+        "JAVA_OPTS",
+    ] {
+        command.env_remove(name);
+    }
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        command
+            .env_remove(name)
+            .env_remove(name.to_ascii_lowercase());
+    }
     command
 }
 
@@ -145,6 +162,7 @@ fn doctor_reports_an_untrusted_stale_maven_workspace_without_writing() {
         ("sync_jdk", "Sync JDK"),
         ("kotlin_stdlib", "Kotlin stdlib"),
         ("build_tool", "Build tool"),
+        ("network", "Downloads"),
         ("trust", "Workspace trust"),
         ("model", "Model"),
         ("workspace_store", "Workspace store"),
@@ -170,6 +188,43 @@ fn doctor_reports_an_untrusted_stale_maven_workspace_without_writing() {
 fn launcher(path: &Path, sentinel: &Path) {
     let quoted = sentinel.to_str().unwrap().replace('\'', "'\"'\"'");
     vlie_test_support::write_executable(path, format!("#!/bin/sh\n: > '{quoted}'\n")).unwrap();
+}
+
+/// REQ-1140: the proxy a project's own `gradle.properties` configures applies
+/// though the user has a file of their own, and no credential is printed.
+#[test]
+fn doctor_reports_the_configured_proxy_and_its_file() {
+    let fixture = tempfile::tempdir().unwrap();
+    let root = fixture.path().canonicalize().unwrap();
+    let workspace = root.join("workspace");
+    fs::create_dir_all(&workspace).unwrap();
+    fs::create_dir_all(root.join("home/.gradle")).unwrap();
+    fs::write(workspace.join("settings.gradle"), "").unwrap();
+    let project = workspace.join("gradle.properties");
+    fs::write(
+        &project,
+        "systemProp.https.proxyHost=project-proxy\nsystemProp.https.proxyPort=3128\n\
+         systemProp.https.proxyPassword=pr0ject-s3cret\n",
+    )
+    .unwrap();
+    let user = root.join("home/.gradle/gradle.properties");
+    fs::write(&user, "repoPassword=us3r-s3cret\n").unwrap();
+    let run = |format: &str| {
+        output(
+            doctor(&workspace, &root)
+                .args(["--format", format])
+                .env("HTTPS_PROXY", "http://me:env-s3cret@env-proxy:8080"),
+        )
+    };
+    let text = run("json") + &run("text");
+    assert!(!text.contains("s3cret"), "{text}");
+    let report: Value = serde_json::from_str(&run("json")).unwrap();
+    let network = &report["network"];
+    assert_eq!(network["status"], "ok", "{network}");
+    assert_eq!(network["proxy"], "project-proxy:3128");
+    assert_eq!(network["proxy_source"], project.to_string_lossy().as_ref());
+    assert_eq!(network["settings_file"], user.to_string_lossy().as_ref());
+    assert_eq!(network["proxy_variable"], "env-proxy:8080");
 }
 
 #[cfg(unix)]
@@ -290,7 +345,7 @@ fn doctor_reports_config_selection_and_errors_and_the_legacy_writer() {
         "Using default configuration."
     );
     assert!(report["configuration"]["path"].is_null());
-    assert_eq!(report["model"]["freshness"], "unrecorded");
+    assert_eq!(report["model"]["freshness"], "stale");
     assert_eq!(report["model"].get("writer_version"), Some(&Value::Null));
     assert!(output(&mut doctor(&workspace, &root)).contains("writer version: unknown"));
 
@@ -316,7 +371,10 @@ fn doctor_distinguishes_unusable_and_missing_kotlin_archives() {
     fs::write(&fallback, []).unwrap();
     let missing = root.join("missing-stdlib.jar");
     let model = serde_json::json!({
-        "version": 3, "modules": [],
+        "version": 3,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [],
         "jar_pool": [{
             "id": "stdlib", "group": "org.jetbrains.kotlin", "artifact": "kotlin-stdlib",
             "version": "2.4.20", "path": missing

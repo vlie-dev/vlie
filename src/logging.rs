@@ -35,6 +35,14 @@ fn filter_with_level(
         },
         |level| level.as_str().into(),
     );
+    filter_for_directive(default, verbose, &directive)
+}
+
+fn filter_for_directive(
+    default: &str,
+    verbose: bool,
+    directive: &std::ffi::OsStr,
+) -> (EnvFilter, Option<String>) {
     let (mut filter, notice) = match directive.to_str() {
         Some(value) if value.trim().is_empty() => (EnvFilter::new(default), None),
         Some(value) => match EnvFilter::try_new(value) {
@@ -65,4 +73,42 @@ fn filter_with_level(
         }
     }
     (filter, notice)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsStr;
+
+    use super::*;
+
+    #[test]
+    fn verbose_raises_below_info_and_keeps_more_detailed_levels() {
+        let (filter, notice) = filter_for_directive("warn", true, OsStr::new(""));
+        assert!(notice.is_none());
+        assert!(filter.to_string().contains("info"), "{filter}");
+
+        let (filter, notice) = filter_for_directive("warn", true, OsStr::new("debug"));
+        assert!(notice.is_none());
+        assert_eq!(filter.to_string(), "debug");
+
+        let (filter, notice) = filter_for_directive("warn", false, OsStr::new("error"));
+        assert!(notice.is_none());
+        assert_eq!(filter.to_string(), "error");
+    }
+
+    #[test]
+    fn invalid_or_non_unicode_directives_fall_back_with_a_notice() {
+        let (filter, notice) = filter_for_directive("warn", false, OsStr::new("not=a=valid["));
+        assert!(notice.is_some());
+        assert_eq!(filter.to_string(), "warn");
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            let invalid = OsStr::from_bytes(&[0xff, 0xfe]);
+            let (filter, notice) = filter_for_directive("warn", false, invalid);
+            assert!(notice.is_some_and(|n| n.contains("Unicode")));
+            assert_eq!(filter.to_string(), "warn");
+        }
+    }
 }

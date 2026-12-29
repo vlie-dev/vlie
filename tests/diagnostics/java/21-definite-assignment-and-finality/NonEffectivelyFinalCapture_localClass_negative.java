@@ -1,6 +1,6 @@
 //! tests: J21007 local-class-captures
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3319714edab41858
+//! verdict: javac 27.0.1.1 accept h=3319714edab41858
 class N {
     void use(int i) {}
 

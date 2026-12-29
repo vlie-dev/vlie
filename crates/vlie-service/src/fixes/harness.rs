@@ -90,8 +90,8 @@ fn errors(writer: &GoldWriter, files: &[Arc<[Diagnostic]>]) -> Vec<Finding> {
         let file = writer.source_file(index).file_id(db);
         let base = vlie_salsa::diagnostic_level(db, file, kind);
         let origin = vlie_salsa::source_origin(db, file);
-        let level = match db.diagnostics_config() {
-            Some(config) => config.resolve_severity_in(db, kind, base, origin),
+        let level = match vlie_salsa::diagnostics_config_for_file(db, file) {
+            Some(config) => config.resolve(db, kind, base, origin),
             None => origin.unconfigured_level(kind, base),
         };
         level == Some(Severity::Error)

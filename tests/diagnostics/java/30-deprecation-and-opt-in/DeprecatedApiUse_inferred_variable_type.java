@@ -1,6 +1,7 @@
+//! release: 25
 //! tests: J30002 inferred-variable-type
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=d8f5f93b72a149f6 compiler.warn.has.been.deprecated@39:38 compiler.warn.has.been.deprecated@42:14 compiler.warn.has.been.deprecated@44:31 compiler.warn.has.been.deprecated@46:33 compiler.warn.has.been.deprecated@48:33 compiler.warn.has.been.deprecated@50:14
+//! verdict: javac 25.0.5 accept h=157f5672c7d796f0 compiler.warn.has.been.deprecated@40:38 compiler.warn.has.been.deprecated@43:14 compiler.warn.has.been.deprecated@45:31 compiler.warn.has.been.deprecated@47:33 compiler.warn.has.been.deprecated@49:33 compiler.warn.has.been.deprecated@51:14
 // ===== file: lib/Codec.java =====
 package lib;
 

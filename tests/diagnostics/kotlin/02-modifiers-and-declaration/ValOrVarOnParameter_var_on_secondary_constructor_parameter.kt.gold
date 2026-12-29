@@ -1,0 +1,10 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=14374e17f597129a VAL_OR_VAR_ON_SECONDARY_CONSTRUCTOR_PARAMETER@3:17
+class C {
+    constructor(var z: Int) {}
+             // ^^^ K02028 var-on-secondary-constructor-parameter
+}
+
+## Diagnostics
+  (count: 1)
+K02028    KValOrVarOnParameter                 'val'/'var' is not allowed on a function parameter. Remove the modifier (use a primary-constructor parameter to declare a property).  3:17..3:20    "var"

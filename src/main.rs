@@ -81,12 +81,10 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
     if let Some(forwarding) = forwarding {
         let env_path_map;
         let path_map: &[String] = if cli.path_map.is_empty() {
-            env_path_map = match std::env::var(vlie::daemon::PATH_MAP_VAR) {
-                Ok(value) if !value.is_empty() => value.split(';').map(str::to_owned).collect(),
-                Ok(_) | Err(std::env::VarError::NotPresent) => Vec::new(),
-                Err(std::env::VarError::NotUnicode(_)) => {
-                    return vlie::cli::report_usage_error(args, "VLIE_PATH_MAP must be Unicode");
-                }
+            let raw = std::env::var_os(vlie::daemon::PATH_MAP_VAR);
+            env_path_map = match parse_env_path_map(raw.as_deref()) {
+                Ok(entries) => entries,
+                Err(message) => return vlie::cli::report_usage_error(args, message),
             };
             &env_path_map
         } else {
@@ -175,6 +173,21 @@ fn run_cli(args: &[OsString], terminal: TerminalState, cli: vlie::cli::Cli) -> i
     0
 }
 
+/// Parses `VLIE_PATH_MAP` into semicolon-separated client:daemon root mappings.
+fn parse_env_path_map(raw: Option<&std::ffi::OsStr>) -> Result<Vec<String>, &'static str> {
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    let Some(value) = raw.to_str() else {
+        return Err("VLIE_PATH_MAP must be Unicode");
+    };
+    if value.is_empty() {
+        Ok(Vec::new())
+    } else {
+        Ok(value.split(';').map(str::to_owned).collect())
+    }
+}
+
 /// Run `vlie agent` on the process's environment and standard streams.
 fn run_agent(
     command: &AgentCommand,
@@ -182,6 +195,9 @@ fn run_agent(
     path_map: &[String],
     token_file: Option<&std::path::Path>,
 ) -> i32 {
+    // `current_dir()` fails only when the process's working directory was
+    // removed or lacks search permission; parallel unit tests cannot mutate
+    // the process-wide cwd to induce this safely.
     let project_root = match std::env::current_dir() {
         Ok(directory) => directory,
         Err(error) => {
@@ -232,10 +248,36 @@ fn init_local_log(verbose: bool, format: LogFormat) {
         ),
     };
     if let Err(error) = result {
+        // Re-initializing an already-installed global subscriber logs once.
         let _ = writeln!(std::io::stderr(), "The log isn't installed: {error}");
     }
     if let Some(notice) = notice {
         let _ = writeln!(std::io::stderr(), "{notice}");
     }
     tracing::info!("running command");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_env_path_map_splits_entries_and_rejects_non_unicode() {
+        use std::ffi::OsStr;
+
+        assert!(parse_env_path_map(None).unwrap().is_empty());
+        assert!(parse_env_path_map(Some(OsStr::new(""))).unwrap().is_empty());
+        assert_eq!(
+            parse_env_path_map(Some(OsStr::new("/a:/b;/c:/d"))).unwrap(),
+            vec!["/a:/b".to_owned(), "/c:/d".to_owned()]
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            assert_eq!(
+                parse_env_path_map(Some(OsStr::from_bytes(&[0xff]))).unwrap_err(),
+                "VLIE_PATH_MAP must be Unicode"
+            );
+        }
+    }
 }

@@ -1,5 +1,5 @@
 //! enable: J50003
-//! verdict: javac 25.0.5 accept h=79af304fa6ce7657
+//! verdict: javac 27.0.1.1 accept h=79af304fa6ce7657
 // Nothing the `finally` reads leaves the `try` body with an exception, so
 // the initializer is overwritten before any read.
 class DeadStore_try_body_overwrite {

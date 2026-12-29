@@ -1,6 +1,6 @@
 //! tests: J14022 finalize-overload-and-class-finalize
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ac4223afdba80e83
+//! verdict: javac 27.0.1.1 accept h=ac4223afdba80e83
 enum Resource {
     ONE;
 

@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=564c33003852d929
+//! verdict: javac 27.0.1.1 accept h=564c33003852d929
 class Foo {
     void f(int x) {
         for (;;) { break; }

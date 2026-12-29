@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 accept h=6832e50f954d6e63 REDUNDANT_NULLABLE@3:12 REDUNDANT_NULLABLE@5:12 REDUNDANT_NULLABLE@7:12
+//! tests: K12012 redundant-nullable-extension-receiver
+fun String??.ext() {}
+//         ^ K12012
+val String??.prop: Int get() = 1
+//         ^ K12012
+fun String???.ext3() {}
+//         ^ K12012
+//          ^ K12012
+
+## Diagnostics
+  (count: 4)
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              3:12..3:13    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              5:12..5:13    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              7:12..7:13    "?"
+K12012    KNullableTypeMultiple                type cannot be nullable more than once              7:13..7:14    "?"

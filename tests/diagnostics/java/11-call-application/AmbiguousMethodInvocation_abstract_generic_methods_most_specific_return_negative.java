@@ -1,6 +1,6 @@
 //! tests: J11006 abstract-generic-methods-most-specific-return
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6ab3c4b0c52c1e21
+//! verdict: javac 27.0.1.1 accept h=6ab3c4b0c52c1e21
 // `K` inherits the abstract `<T> List<T> m(T)` of `I` and `<U> Collection<U>
 // m(U)` of `J`, and `R` the abstract `<T> T n()` of `P` and `<U> U n()` of
 // `Q`. Each pair has one signature once `U` is renamed `T` (JLS 8.4.4), so

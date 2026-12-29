@@ -1,6 +1,6 @@
 ## Source
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=4ce6050f31b2be5d compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@16:14
+//! verdict: javac 27.0.1.1 accept h=4ce6050f31b2be5d compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@16:14
 // ===== file: modulepath/auto/pa/A.java =====
 package pa;
 

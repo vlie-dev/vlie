@@ -167,6 +167,69 @@ class Arg
     assert_eq!(expand(&["Sub"], "ViaIface", vec![]), "<error>");
 }
 
+/// A class sees the private and protected classifiers of its own companion
+/// object, and a subclass or a name in the companion's own header doesn't.
+/// kotlinc 2.4.20 agrees.
+#[test]
+fn a_class_sees_the_hidden_classifiers_of_its_companion() {
+    let mut db = TestDb::new();
+    let (_, file) = db.add_file_at(
+        "p/Outer.kt",
+        r#"package p
+open class Outer {
+    class In
+    companion object {
+        private class Hidden
+        private typealias PrivateAlias = Int
+        protected typealias ProtectedAlias = Hidden
+    }
+}
+class Sub : Outer()
+"#,
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let class = |name: &str| resolve_type_id_from(db, file, "p", name).expect(name);
+    let outer = class("Outer");
+    let nested = |name: &str| {
+        vlie_def::declared_nested_type_id_in(
+            db,
+            vlie_def::ClassViewKey::of_file(db, file),
+            outer,
+            name,
+        )
+        .expect(name)
+    };
+    let companion = nested("Companion");
+    let lookup = |enclosing: &[_], header, name: &str| {
+        let scope = ClassifierScope {
+            file,
+            enclosing,
+            type_params: &[],
+            header,
+        };
+        lookup_kotlin_classifier(db, scope, &[], &Name::new(name))
+    };
+
+    for name in ["Hidden", "PrivateAlias", "ProtectedAlias"] {
+        for around in [outer, nested("In")] {
+            let found = lookup(&class_and_enclosing(db, around), None, name);
+            assert_ne!(found, ClassifierLookup::Unresolved, "{name}");
+        }
+        assert_eq!(
+            lookup(&class_and_enclosing(db, class("Sub")), None, name),
+            ClassifierLookup::Unresolved,
+            "{name}"
+        );
+        assert_eq!(
+            lookup(&[outer], Some(companion), name),
+            ClassifierLookup::Unresolved,
+            "{name}"
+        );
+    }
+}
+
 /// An alias declared in `main` and referenced from `test` resolves its RHS in
 /// `main`'s compilation view, never picking up a test-only class of the same
 /// name.
@@ -240,6 +303,7 @@ fn main_alias_used_from_test_view_resolves_in_main_scope() {
         file: main_alias,
         enclosing: &[],
         type_params: &[],
+        header: None,
     };
     let resolved = lookup_kotlin_classifier(db.db(), scope, &[], &Name::new("OnlyInMain"));
     let Some(tid) = resolved.as_class() else {
@@ -322,6 +386,7 @@ class Enclosing<T> {
         file,
         enclosing: &[],
         type_params: &[],
+        header: None,
     };
     assert_eq!(
         lookup_kotlin_classifier(db.db(), scope, &[], &Name::new("Dup")),

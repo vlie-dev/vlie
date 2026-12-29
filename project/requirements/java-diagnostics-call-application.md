@@ -40,7 +40,12 @@ from the source MUST NOT report it.
   tests/diagnostics/java/11-call-application/AnonymousClassConstructorNotFound_first_error_at_the_creation.java,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_exact_method_ref_parameters_verbose.java,
   tests/diagnostics/java/11-call-application/NestedVarargPolicy.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_collect_after_unavailable_lambda_method.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_collect_after_unavailable_lambda_method_negative.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_generic_fluent_numeric_result_class_file_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_generic_fluent_numeric_result_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_generic_receiver_recovery.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_record_and_object_receivers.java,
   tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java]
 
@@ -119,9 +124,12 @@ the argument count does not fit, type inference MUST report
   [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
   tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_enclosing_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_raw_vs_generic_supertype.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_binary_bound_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_recursive_enum_bound_negative.java,
   tests/diagnostics/java/11-call-application/CapturedVoidReference.java,
-  tests/diagnostics/java/11-call-application/RecursiveIterableOverload.java,
-  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_raw_vs_generic_supertype.java]
+  tests/diagnostics/java/11-call-application/RecursiveIterableOverload.java]
 
 When two or more applicable candidates remain after phase-2
 applicability and not exactly one dominates under the JLS 15.12.2.5
@@ -229,8 +237,8 @@ argument supplies a distinct parameter.
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_one_abstract_by_signature.java,
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_substituted_supertype.java,
   tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unreadable_abstract_parameter_negative.java,
-  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unresolved_supertype_argument_negative.java,
-  tests/diagnostics/kotlin/08-type-compatibility/FunInterfaceUnreadableAbstractParameterIsUnknown.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_unreadable-sam-signature.kt,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unresolved_supertype_argument_negative.java]
 
 When a class, interface, enum, or record C—including local types and
 anonymous classes (such as enum constant class bodies)—has as members
@@ -294,12 +302,15 @@ creation rather than `J10003`.
 
 - class: functional
 - status: approved
-- revised: 2026-11-25
+- revised: 2026-12-29
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/11-call-application/MethodReferenceNotResolved_value_class_constructor.java]
 
 When a Java method reference outside an invocation targets a functional
 interface and its qualifier, every supertype of which resolves, has no
-method of its name, a supertype's private one counting as none, or it
+method of its name, a supertype's private one counting as none, and a
+constructor of a Kotlin value class, which is synthetic, too, or it
 names a static method through a parameterized type, or it gives a raw
 generic class's constructor reference explicit type arguments, the
 inference MUST report J11012 MethodReferenceNoSuchMethod, J11016
@@ -668,8 +679,9 @@ A `super()` into `java.lang.Enum` resolves `Enum`'s constructor, because
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Type inference MUST read a Java local or anonymous class from its own
@@ -695,8 +707,9 @@ there.
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: REQ-5697
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
-  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+- tests:
+  [tests/diagnostics/java/01-syntax/ArrayDimensionMissing_neither_size_nor_initializer.java,
+  tests/diagnostics/java/01-syntax/ExpectedRParen_numeric_parenthesized_operands_before_arrow.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
 Type inference MUST read a field a Java anonymous class declares, named
@@ -716,8 +729,9 @@ fields as members of its class symbol (`MemberEnter.visitVarDef`), and
 - revised: 2026-12-03
 - verification: behavioural
 - elaborates: REQ-5697
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 The anonymous class of a qualified Java creation,
 `outer.new Inner() {...}`, MUST extend the member class `Inner` of the
@@ -738,8 +752,9 @@ superclass before it attributes the class body.
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
-  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java]
+- tests:
+  [tests/diagnostics/java/01-syntax/ExpectedComma_call_arguments.java,
+  tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression_annotation_as_argument.java]
 
 In the strict and loose phases of Java overload selection, a
 variable-arity candidate MUST be potentially applicable only when each

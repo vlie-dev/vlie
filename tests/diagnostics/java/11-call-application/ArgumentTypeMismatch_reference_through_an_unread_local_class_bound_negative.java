@@ -1,7 +1,7 @@
 //! tests: J11003 reference-through-an-unread-local-class-bound
 //! tests: J08010 reference-through-an-unread-local-class-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=19a3c793b61df41b
+//! verdict: javac 27.0.1.1 accept h=19a3c793b61df41b
 // A local class's type variable bounded by a local class, itself included,
 // or by the enclosing method's type variable reaches that bound's class, so
 // the second, unbound search of a reference to an instance method of it runs

@@ -19,6 +19,7 @@ use super::UNHEALTHY;
 use super::entry::Entry;
 use super::entry::EntryDaemon;
 use super::entry::McpState;
+use super::format_error_chain;
 use super::named;
 use super::skills_dirs;
 use crate::agent_setup::agents;
@@ -29,7 +30,13 @@ use crate::cli::AgentScope;
 use crate::cli::AgentTarget;
 
 pub(super) fn detect(host: &Host, console: &mut Console<'_>) -> io::Result<i32> {
-    let records = crate::agent_setup::record::Records::load(&host.env).map_err(io::Error::other)?;
+    let records = match crate::agent_setup::record::Records::load(&host.env) {
+        Ok(records) => records,
+        Err(error) => {
+            writeln!(console.errors, "vlie: {error}")?;
+            return Ok(REFUSED);
+        }
+    };
     let detected = agents::detect_all(&host.env);
     if detected.is_empty() {
         writeln!(console.output, "No coding agent detected.")?;
@@ -58,7 +65,7 @@ pub(super) fn detect(host: &Host, console: &mut Console<'_>) -> io::Result<i32> 
                 Some(Ok(SkillsStatus::Newer { .. })) => "newer",
                 Some(Ok(SkillsStatus::Modified { .. })) => "modified",
                 Some(Err(error)) => {
-                    writeln!(console.errors, "vlie: {error}")?;
+                    writeln!(console.errors, "vlie: {}", format_error_chain(&error))?;
                     "unreadable"
                 }
                 None => "not supported",
@@ -86,7 +93,13 @@ pub(super) fn status(
     target: &AgentTarget,
     console: &mut Console<'_>,
 ) -> io::Result<i32> {
-    let records = crate::agent_setup::record::Records::load(&host.env).map_err(io::Error::other)?;
+    let records = match crate::agent_setup::record::Records::load(&host.env) {
+        Ok(records) => records,
+        Err(error) => {
+            writeln!(console.errors, "vlie: {error}")?;
+            return Ok(REFUSED);
+        }
+    };
     let agents = named(target.agent.as_deref().unwrap_or(ALL_AGENTS));
     let scopes: &[Scope] = match target.scope {
         Some(AgentScope::User) => &[Scope::User],
@@ -190,7 +203,12 @@ pub(super) fn status(
                 }
                 Err(error) => {
                     failed = true;
-                    writeln!(console.errors, "vlie: {}: {error}", dir.path.display())?;
+                    writeln!(
+                        console.errors,
+                        "vlie: {}: {}",
+                        dir.path.display(),
+                        format_error_chain(&error)
+                    )?;
                     continue;
                 }
             };

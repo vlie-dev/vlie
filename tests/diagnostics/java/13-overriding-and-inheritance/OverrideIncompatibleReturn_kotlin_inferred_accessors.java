@@ -1,6 +1,6 @@
 //! release: 21
 //! kotlin-module-name: probe
-//! verdict: javac 25.0.5 reject h=465b577cd03735c7 compiler.err.method.does.not.override.superclass@27:5 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@27:29 compiler.err.method.does.not.override.superclass@34:5 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@50:23 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@52:18
+//! verdict: javac 27.0.1.1 reject h=465b577cd03735c7 compiler.err.method.does.not.override.superclass@27:5 compiler.err.override.incompatible.ret(compiler.misc.cant.override,-)@27:29 compiler.err.method.does.not.override.superclass@34:5 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@50:23 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@52:18
 // ===== file: main/p/Models.kt =====
 // MODULE: :main ->
 package p

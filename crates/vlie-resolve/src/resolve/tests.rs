@@ -2240,3 +2240,84 @@ fn overridden_kotlin_property_shadows_supertype_in_member_closure() {
         "expected B.f to shadow A.f, got {found:?}"
     );
 }
+
+#[test]
+fn kotlin_api_version_hides_callables_even_without_visibility_and_not_from_java() {
+    use std::collections::BTreeMap;
+    use vlie_common::KotlinVersion;
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions};
+
+    let mut db = TestDb::new();
+    let (kt_sf, kt_id) = db.add_kotlin(
+        "package p\n\
+         class Api {\n\
+             @SinceKotlin(\"2.1\")\n\
+             fun future(): Int = 1\n\
+             fun call(): Int = future()\n\
+         }\n",
+    );
+    let (java_sf, java_id) = db.add_java(
+        "package p;\n\
+         class JavaCaller {\n\
+             int call(Api api) { return api.future(); }\n\
+         }\n",
+    );
+    let versions = vlie_salsa::LanguageVersions::new(
+        db.db(),
+        BTreeMap::new(),
+        vlie_common::TargetVersions {
+            kotlin: KotlinVersion::V2_2,
+            ..vlie_common::TargetVersions::default()
+        },
+    );
+    db.db_mut().set_language_versions(versions);
+    let comp_id = CompilationId {
+        module: "app".into(),
+        name: "main".into(),
+    };
+    let mut by_file = BTreeMap::new();
+    by_file.insert(kt_id, comp_id.clone());
+    by_file.insert(java_id, comp_id.clone());
+    let mut compilations = BTreeMap::new();
+    compilations.insert(
+        comp_id,
+        Compilation {
+            kotlinc: Some(Arc::new(KotlincOptions::parse(&[
+                "-api-version=2.0".to_string()
+            ]))),
+            ..Compilation::default()
+        },
+    );
+    let comps = FileCompilations::new(db.db(), by_file, compilations);
+    db.db_mut().set_file_compilations(comps);
+    db.seal_workspace();
+
+    // Kotlin reader at -api-version 2.0: `future` is hidden even in `_any`
+    // (visibility-recovery) lookup so it is never reported as K04002.
+    let kt_func = FunctionLoc::of_member(db.db(), kt_id, ItemLoc::top_level(0), 1);
+    let kt_body = function_body(db.db(), kt_func);
+    let kt_map = file_import_map(db.db(), kt_sf);
+    assert!(
+        resolve_name_in_body_any(
+            db.db(),
+            &kt_map,
+            kt_func,
+            &kt_body,
+            kt_body.scopes.root,
+            "future",
+            Namespace::Value,
+        )
+        .is_empty()
+    );
+
+    // Java reader in the same compilation ignores `@SinceKotlin`.
+    let api_tid = vlie_def::resolve_type_id_from(db.db(), java_id, "p", "Api").unwrap();
+    let java_members = members_over_type_closure(db.db(), api_tid, "future", java_id);
+    assert_eq!(java_members.len(), 1);
+    assert!(is_kotlin_callable_available(
+        db.db(),
+        &java_members[0],
+        java_id
+    ));
+    let _ = java_sf;
+}

@@ -270,7 +270,6 @@ impl Analysis for CheckAnalysis {
             db,
             project_root,
             found.iter().map(|(file, d)| (*file, d)),
-            self.config,
             completed.into_diagnostics(db),
             None,
             &working_set,

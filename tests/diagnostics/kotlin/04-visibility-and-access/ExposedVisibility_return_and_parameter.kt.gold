@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=4469b3a92dc396fc EXPOSED_FUNCTION_RETURN_TYPE@5:5 EXPOSED_PARAMETER_TYPE@5:10
+//! tests: K04001 return-and-parameter
+private class Hidden
+
+fun leak(h: Hidden): Hidden = h
+         // ^^^^^^ K04001
+                  // ^^^^^^ K04001
+
+## Diagnostics
+  (count: 2)
+K04001    KExposedVisibility                   'leak' exposes the parameter type 'Hidden', which is less visible than 'leak' itself. Widen 'Hidden', or reduce the visibility of 'leak'.  5:13..5:19    "Hidden"
+K04001    KExposedVisibility                   'leak' exposes the return type 'Hidden', which is less visible than 'leak' itself. Widen 'Hidden', or reduce the visibility of 'leak'.  5:22..5:28    "Hidden"

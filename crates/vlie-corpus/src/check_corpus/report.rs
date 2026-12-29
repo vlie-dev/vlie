@@ -241,6 +241,7 @@ fn merge(runs: &[RunArtifact]) -> RunArtifact {
         started_unix: runs.iter().map(|r| r.started_unix).min().unwrap_or(0),
         harness_jobs: runs.iter().map(|r| r.harness_jobs).max().unwrap_or(0),
         duration_secs: runs.iter().map(|r| r.duration_secs).sum(),
+        observed_codes: super::artifact::observed_codes(&projects),
         projects,
     }
 }

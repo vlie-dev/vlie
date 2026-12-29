@@ -3,7 +3,7 @@
 //! preview: true
 //! xlint: preview
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8564a5e48db9d9cb
+//! verdict: javac 27.0.1.1 accept h=8564a5e48db9d9cb
 class Components {
     record Point(int x, Object o, Integer n) {}
 

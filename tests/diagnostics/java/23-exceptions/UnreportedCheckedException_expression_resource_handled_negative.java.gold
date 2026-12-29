@@ -1,7 +1,7 @@
 ## Source
 //! tests: J23001 expression-resource-close-handled
 //! expect: none
-//! verdict: javac 25.0.5 accept h=99394ffa8c5290fc
+//! verdict: javac 27.0.1.1 accept h=99394ffa8c5290fc
 class ExpressionResourceHandled {
     static class Res implements AutoCloseable {
         public void close() throws Exception { }

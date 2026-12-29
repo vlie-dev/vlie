@@ -353,6 +353,7 @@ pub fn run_fix(
             return Err(FixError::PartialAnalysis { path: rel_display });
         }
 
+        let config = loaded.config.for_file(&loaded.db, file_id);
         let shown: Vec<(Diagnostic, Severity)> = report
             .diagnostics
             .iter()
@@ -360,7 +361,7 @@ pub fn run_fix(
                 let base = vlie_salsa::diagnostic_level(&loaded.db, file_id, d.kind);
                 let severity = reported_severity(
                     &loaded.db,
-                    Some(loaded.config),
+                    Some(&config),
                     d.kind,
                     base,
                     vlie_salsa::source_origin(&loaded.db, file_id),

@@ -1,7 +1,7 @@
 ## Source
 //! options: --add-reads app=api --add-modules api
 //! tests: J04002 module-path-owner-read-by-add-reads-exports-not-the-package
-//! verdict: javac 25.0.5 reject h=fe2255fdaa30b1ee compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@24:8
+//! verdict: javac 27.0.1.1 reject h=fe2255fdaa30b1ee compiler.err.package.not.visible(compiler.misc.not.def.access.not.exported,-)@24:8
 // ===== file: modulepath/api/module-info.java =====
 module api {
     exports api;

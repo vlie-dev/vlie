@@ -147,3 +147,136 @@ int f(DayOfWeek day) {
         assert_eq!(coverage.covers(selector, arms), Some(true));
     });
 }
+
+#[test]
+fn sealed_leaves_and_covers_follow_declaring_and_consuming_releases() {
+    use std::collections::BTreeMap;
+    use vlie_common::{JavaVersion, TargetVersions};
+    use vlie_salsa::{LanguageVersions, TestDb};
+
+    let mut db = TestDb::new();
+    let (_shape_sf, shape_file) = db.add_java(
+        "sealed interface Shape permits Circle {}\n\
+         final class Circle implements Shape {}\n\
+         final class Square implements Shape {}\n",
+    );
+    let (reader_sf, reader_file) = db.add_java(
+        "class T {\n\
+             int f(Shape s) {\n\
+                 return switch (s) {\n\
+                     case Circle c -> 1;\n\
+                 };\n\
+             }\n\
+         }\n",
+    );
+    db.seal_workspace();
+
+    let run = |test_db: &TestDb| {
+        let db = test_db.db();
+        let funcs = collect_java_functions(test_db, reader_sf);
+        let (_, func) = funcs
+            .iter()
+            .find(|(label, _)| label.ends_with(".f"))
+            .unwrap();
+        let body = vlie_hir::function_body(db, *func);
+        let infer = vlie_infer::inference(db, *func);
+        let (selector, arms) = body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(_, expr)| match expr {
+                Expr::Match {
+                    scrutinee, arms, ..
+                } => Some((*scrutinee, arms.as_ref())),
+                _ => None,
+            })
+            .unwrap();
+        let fim = vlie_resolve::import_map::file_import_map(db, reader_sf);
+        let coverage = Coverage::new(db, *func, &fim, &body.body, &infer, reader_file);
+        let selector = coverage
+            .column_type(infer.expr_types.get(selector).unwrap())
+            .unwrap();
+        let mut budget = CoverageBudget::new();
+        let leaves = coverage.sealed_leaves(selector, &mut budget).map(|opt| {
+            opt.map(|tys| {
+                let mut names: Vec<_> = tys
+                    .into_iter()
+                    .map(|ty| {
+                        coverage
+                            .class_id(ty)
+                            .unwrap()
+                            .fqn(db)
+                            .class_path
+                            .last()
+                            .unwrap()
+                            .as_str()
+                            .to_string()
+                    })
+                    .collect();
+                names.sort();
+                names
+            })
+        });
+        let covers = coverage.covers(selector, arms);
+        (leaves, covers)
+    };
+
+    // Declaring file at release 16 (on JDK 25), reader at release 21:
+    // unread `permits Circle` is replaced by implied `[Circle, Square]`,
+    // so covering only `Circle` is not exhaustive.
+    let mut per_file = BTreeMap::new();
+    per_file.insert(
+        shape_file,
+        TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        },
+    );
+    per_file.insert(
+        reader_file,
+        TargetVersions {
+            java: JavaVersion::V21,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        },
+    );
+    let lv = LanguageVersions::new(db.db(), per_file, TargetVersions::default());
+    db.db_mut().set_language_versions(lv);
+    let (leaves, covers) = run(&db);
+    assert_eq!(
+        leaves,
+        Some(Some(vec!["Circle".to_string(), "Square".to_string()]))
+    );
+    assert_eq!(covers, Some(false));
+
+    // Compiler's own preview release (`java == java_compiler == 16`):
+    // written `permits Circle` is parsed, so `Circle` alone is exhaustive.
+    let lv_preview = LanguageVersions::new(
+        db.db(),
+        BTreeMap::new(),
+        TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V16,
+            ..TargetVersions::default()
+        },
+    );
+    db.db_mut().set_language_versions(lv_preview);
+    let (leaves, covers) = run(&db);
+    assert_eq!(leaves, Some(Some(vec!["Circle".to_string()])));
+    assert_eq!(covers, Some(true));
+
+    // Consuming file at release 16 (on JDK 25): sealed expansion is off.
+    let lv_below = LanguageVersions::new(
+        db.db(),
+        BTreeMap::new(),
+        TargetVersions {
+            java: JavaVersion::V16,
+            java_compiler: JavaVersion::V25,
+            ..TargetVersions::default()
+        },
+    );
+    db.db_mut().set_language_versions(lv_below);
+    let (leaves, _covers) = run(&db);
+    assert_eq!(leaves, Some(None));
+}

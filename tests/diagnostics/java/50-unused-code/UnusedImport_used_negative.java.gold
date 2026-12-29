@@ -1,7 +1,7 @@
 ## Source
 //! tests: J50001 import-used
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5152a2529f817a7c
+//! verdict: javac 27.0.1.1 accept h=5152a2529f817a7c
 // Each import's name appears in a type, a call or a qualifier, so none is
 // unused.
 import java.util.ArrayList;

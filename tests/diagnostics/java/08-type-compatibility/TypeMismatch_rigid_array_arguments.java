@@ -1,5 +1,5 @@
 //! tests: J08001 rigid-array-arguments
-//! verdict: javac 25.0.5 reject h=536d5938c7adb77c compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@35:16
+//! verdict: javac 27.0.1.1 reject h=536d5938c7adb77c compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@35:16
 import java.util.List;
 
 class RigidArrayArguments<T> {

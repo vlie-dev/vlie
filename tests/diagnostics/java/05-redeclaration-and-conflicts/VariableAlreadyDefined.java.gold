@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=7c1136998186039d compiler.err.already.defined(-,kindname.variable)@7:13 compiler.err.already.defined(-,kindname.variable)@9:16 compiler.err.already.defined(-,kindname.variable)@11:40
+//! verdict: javac 27.0.1.1 reject h=7c1136998186039d compiler.err.already.defined(-,kindname.variable)@7:13 compiler.err.already.defined(-,kindname.variable)@9:16 compiler.err.already.defined(-,kindname.variable)@11:40
 import java.util.function.Function;
 
 class Scopes {

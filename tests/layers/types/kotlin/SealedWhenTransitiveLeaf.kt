@@ -1,3 +1,4 @@
+//! options: -Xcontext-sensitive-resolution
 // ===== file: Hierarchy.kt =====
 sealed class Base {
     sealed class Middle : Base() {

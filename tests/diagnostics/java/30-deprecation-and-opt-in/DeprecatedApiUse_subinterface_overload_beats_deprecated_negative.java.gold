@@ -2,7 +2,7 @@
 //! tests: J30002 subinterface-overload-beats-deprecated
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=7848d0fb64506b96
+//! verdict: javac 27.0.1.1 accept h=7848d0fb64506b96
 // A lambda or method reference passed to two overloads whose functional
 // interfaces are a subinterface and its superinterface selects the
 // subinterface's (JLS 15.12.2.5), so the deprecated overload taking the

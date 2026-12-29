@@ -1,6 +1,6 @@
 //! tests: J08009 poly-argument-completed-against-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7925f704f736158a
+//! verdict: javac 27.0.1.1 accept h=7925f704f736158a
 import java.util.List;
 import java.util.function.Supplier;
 import java.util.stream.Stream;

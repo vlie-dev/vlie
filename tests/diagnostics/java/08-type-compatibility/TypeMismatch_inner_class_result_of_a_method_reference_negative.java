@@ -1,6 +1,6 @@
 //! tests: J08001 inner-class-result-of-a-method-reference
 //! expect: none
-//! verdict: javac 25.0.5 accept h=54fe98a902fc6072
+//! verdict: javac 27.0.1.1 accept h=54fe98a902fc6072
 import java.util.Collections;
 import java.util.List;
 import java.util.stream.Stream;

@@ -1,6 +1,6 @@
 //! tests: J21004 local-and-anonymous-class-fields-assigned
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c69efdb696acb5ad
+//! verdict: javac 27.0.1.1 accept h=c69efdb696acb5ad
 class Holder {
     Object make(int seed) {
         class Local {

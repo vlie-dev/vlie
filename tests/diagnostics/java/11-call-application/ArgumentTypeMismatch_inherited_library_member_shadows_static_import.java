@@ -1,5 +1,5 @@
 //! tests: J11003 inherited-library-member-shadows-static-import
-//! verdict: javac 25.0.5 reject h=25de89bc54fc2c52 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:29
+//! verdict: javac 27.0.1.1 reject h=25de89bc54fc2c52 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@24:29
 // ===== file: classpath/base/a/Base.java =====
 package a;
 

@@ -1,6 +1,6 @@
 //! tests: J25010 qualified-valid-provider
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a71f53a8b4a85987
+//! verdict: javac 27.0.1.1 accept h=a71f53a8b4a85987
 // ===== file: m/p/S.java =====
 package p; public interface S {}
 // ===== file: m/p/Base.java =====

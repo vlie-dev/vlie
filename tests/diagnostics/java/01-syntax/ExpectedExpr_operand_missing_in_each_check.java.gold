@@ -1,0 +1,67 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=d602d5980dbb095e compiler.err.generic.array.creation@11:28 compiler.err.illegal.start.of.expr@11:49 compiler.err.illegal.start.of.expr@14:16 compiler.err.illegal.start.of.expr@16:30 compiler.err.illegal.start.of.expr@19:20 compiler.err.illegal.start.of.expr@25:24 compiler.err.unreported.exception.need.to.catch.or.throw@31:9 compiler.err.illegal.start.of.expr@31:15 compiler.err.illegal.start.of.expr@36:20 compiler.err.illegal.start.of.expr@41:20 compiler.err.illegal.start.of.expr@43:13 compiler.err.illegal.start.of.expr@47:19
+// A check whose operand the parser found missing reports nothing about it.
+import java.util.List;
+
+@interface Named {
+    String value();
+    int size() default 0;
+}
+
+class Order {
+    List<String>[] lists = new List<String>[1 + ];
+//                         ^ J09006
+//                                              ^ J01008
+    int text = ;
+//             ^ J01008 operand-missing-in-each-check
+    Runnable reference = 1 + ;
+//                           ^ J01008
+
+    @Named(value = , size = 1)
+//                 ^ J01008
+    void named() {}
+
+    int choose(int k) {
+        return switch (k) {
+            default -> ;
+//                     ^ J01008
+        };
+    }
+
+    void thrown() {
+        throw ;
+//            ^ J01008
+    }
+
+    int returned() {
+        return 1 + ;
+//                 ^ J01008
+    }
+
+    void jumps(int n) {
+        while (n > ) break;
+//                 ^ J01008
+        n = ;
+//          ^ J01008
+    }
+
+    { this.text = ; }
+//                ^ J01008
+}
+
+## Diagnostics
+  (count: 11)
+J09006    GenericArrayCreation                 Generic array creation is not allowed. Use a raw array and cast, or use a collection.  11:28..11:50  "new List<String>[1 + ]"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  11:49..11:50  "]"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  14:16..14:17  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  16:30..16:31  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  19:20..19:21  ","
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  25:24..25:25  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  31:15..31:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  36:20..36:21  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  41:20..41:21  ")"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  43:13..43:14  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  47:19..47:20  ";"
+
+## Withheld from the javac verdict
+  compiler.err.unreported.exception.need.to.catch.or.throw@31:9 REQ-5352

@@ -169,16 +169,17 @@ fun javaFields() {
 fn value_class_companion_fixtures_record_matching_verdict_hashes() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for rel in [
-        "tests/diagnostics/kotlin/08-type-compatibility/ValueClassCompanionPropertyKeepsType.kt",
-        "tests/diagnostics/kotlin/08-type-compatibility/UnsignedCompanionConstantsKeepType.kt",
+        "tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_value-class-companion-property.kt",
+        "tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_unsigned-companion-constants.kt",
     ] {
         let bytes = std::fs::read(root.join(rel)).expect("fixture file");
         let expected = vlie_common::fixture_source_hash(&bytes);
         let text = std::str::from_utf8(&bytes).expect("utf-8 fixture");
-        let header = text.lines().next().expect("verdict header");
-        let value = header
-            .strip_prefix("//! verdict: ")
-            .expect("verdict header prefix");
+        let (_, value) = text
+            .lines()
+            .map_while(vlie_common::fixture_header_line)
+            .find(|(key, _)| *key == "verdict")
+            .expect("verdict header");
         let verdict = vlie_common::Verdict::parse(value).expect("valid verdict header");
         assert_eq!(
             verdict.source_hash, expected,

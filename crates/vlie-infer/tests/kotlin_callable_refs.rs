@@ -100,7 +100,7 @@ fun test(outer: Outer) {
 }
 "#;
     let (diags, refs) = infer_function(source, "test");
-    assert!(diags.is_empty(), "unexpected diagnostics: {diags:?}");
+    assert_eq!(diags, vec![DiagnosticKind::KInvisibleReference]);
     assert_eq!(refs, vec!["Function", "Function", "Function", "Error"]);
 }
 

@@ -2,7 +2,7 @@
 id: SPC-0180
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1170,
@@ -10,6 +10,7 @@ states:
     REQ-1172,
     REQ-1173,
     REQ-1174,
+    REQ-1175,
     REQ-6252,
     REQ-7220,
     REQ-7221,
@@ -45,13 +46,26 @@ is specified in SPC-0770.
 | Language | Floor                      | Default and latest                           | Gate thresholds in code                                                                            |
 | -------- | -------------------------- | -------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | Java     | 8 (`JavaVersion::MIN`)     | 27, latest supported (`JavaVersion::LATEST`) | 9, 10 (restricted `var`), 11, 14, 15, 16, 17 (`strictfp` lint), 21, 22, 25, preview-only (JEP 530) |
-| Kotlin   | 1.0 (`KotlinVersion::MIN`) | 2.5, latest stable (`KotlinVersion::LATEST`) | 1.3, 1.4, 1.5, 1.7, 1.8, 1.9, 2.2, 2.3, 2.4, 2.5                                                   |
+| Kotlin   | 2.0 (`KotlinVersion::MIN`) | 2.5, latest stable (`KotlinVersion::LATEST`) | 2.2, 2.3, 2.4, 2.5                                                                                 |
 
-`JavaVersion::MIN` (8) and `KotlinVersion::MIN` (1.0) are modeling
-boundaries for gate thresholds rather than hard rejects: projects
-targeting older releases are still analyzed (REQ-1173). Whenever
+`JavaVersion::MIN` (8) and `KotlinVersion::MIN` (2.0) are the oldest
+supported versions, not hard rejects: a project targeting an older
+release still opens and is analyzed (REQ-1173). Whenever
 `JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting
 at `LATEST` must be re-checked for newly eligible features.
+
+A `KotlinVersion` never holds a version below 2.0. `KotlinVersion::new`,
+through which every declared version is read (`.vlie.toml`, build
+scripts, synced build models, `-language-version` and `-api-version`),
+raises an older one to 2.0, so no consumer checks for it and no
+diagnostic reports that a version is too old. A project that declares an
+older version is analyzed by the rules of 2.0, and the result isn't
+promised to match the compiler of the declared version.
+
+The floor applies to the language version of the analyzed sources only.
+Compiled libraries are read whatever Kotlin release built them, from 1.0
+on: class files, `@Metadata` annotations and `.kotlin_module` files
+(REQ-1175).
 
 ### `TargetVersions`
 
@@ -67,7 +81,7 @@ Kotlin language-feature overrides):
 - `kotlin: KotlinVersion` — target Kotlin language level
   (`major.minor`), extracted from `kotlin_language_version` or
   `kotlin_version` (including 3-part SemVer releases such as `"2.1.20"`
-  or `"1.9.0-RC"`) via `KotlinVersion::of_release`.
+  or `"2.1.0-RC"`) via `KotlinVersion::of_release`.
 - `java_preview: bool` — whether `--enable-preview` is active.
 - `java_force_preview: bool` — whether `-XDforcePreview` treats every
   feature as a preview.
@@ -84,7 +98,7 @@ Kotlin language-feature overrides):
   compiler minimum for source and target checks (SPC-1833), as well as
   the release in which preview language features may be enabled. An
   unpinned legacy build's compatibility level leaves the class-file
-  ceiling intact. Java typing rules follow javac 25.
+  ceiling intact. Java typing rules follow javac 27.
 - `kotlin_features: KotlinFeatures` — a `Copy` bit set of Kotlin
   language features turned on or off by name (parsed from `kotlinc`'s
   `-XXLanguage:+Feature` / `-XXLanguage:-Feature` compiler arguments via
@@ -99,21 +113,26 @@ Kotlin language-feature overrides):
   `-Xlocal-type-aliases`, `-Xcollection-literals`), for the features
   listed in `KOTLIN_FEATURES`: the bug fixes
   `ForbidParenthesizedLhsInAssignments`,
+  `ForbidGetSetValueWithTooManyParameters` (default from 2.4),
+  `ForbidOperatorEqualsInEnumEntriesAndAnonymousObjects` (default from
+  2.5),
   `ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces`
   (default from 2.1), and
   `DontMakeExplicitNullableJavaTypeArgumentsFlexible` (default from 2.4)
   and the language features `WhenGuards` (default from 2.2),
-  `NestedTypeAliases` (2.3), `ContextParameters` (2.4),
-  `ContextReceivers` (never on by default), `TrailingCommas` (1.4),
+  `DataFlowBasedExhaustiveness` (2.3), `NestedTypeAliases` (2.3),
+  `ContextParameters` (2.4), `ContextReceivers` (never on by default),
   `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
   (2.2), `AllowReturnInExpressionBodyWithExplicitType` (2.3),
   `ForbidReturnInExpressionBodyWithoutExplicitTypeEdgeCases` (2.5),
   `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation` (2.5),
+  `UnstableSmartcastOnDelegatedProperties` (2.3, a bug fix),
   `NameBasedDestructuring` (2.5), and the experimental
-  `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which
-  no released version turns on. `-progressive` turns on only bug fixes,
-  and preserved across `.vlie.toml` `[project]` overrides
-  (`apply_language_versions`).
+  `LocalTypeAliases`, `CollectionLiterals`, `ContractSyntaxV2` and
+  `ContextSensitiveResolutionUsingExpectedType`
+  (`-Xcontext-sensitive-resolution`), which no released version turns
+  on. `-progressive` turns on only bug fixes, and preserved across
+  `.vlie.toml` `[project]` overrides (`apply_language_versions`).
   `TargetVersions::kotlin_feature_enabled(feature)` returns `true` when
   the feature is explicitly enabled or on by default from a version at
   most `kotlin` and not explicitly disabled, driving `LevelRule::Gated`
@@ -199,6 +218,10 @@ release and preview windows.
   `-XDforcePreview` is set) and reports `J27011 PreviewFeatureDisabled`
   when preview is off. At any other release, a preview window reports
   the feature's below-minimum-version code (matching `javac`).
+  `JavaFeature::parsed_in` reports whether `javac`'s parser reads a
+  feature's syntax under a file's `TargetVersions`: `true` when the
+  feature is `FeatureStatus::Final`, or `FeatureStatus::Preview` at
+  `versions.java == versions.java_compiler`, and `false` otherwise.
 - **Once-per-file deduplication**: Matching `javac`, syntax gates emit
   at most once per `(code, feature_name)` per file, except features
   marked `every_use: true` (`StaticMembersOfInnerClasses`).
@@ -261,26 +284,18 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
 
 ### Kotlin version gates (`crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and `feature_gates.rs`)
 
-| Code     | Diagnostic                                         | Fires when target is                            | Notes                                                                                                        |
-| -------- | -------------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `K27003` | `FunInterfaceBelowMinVersion`                      | Kotlin < 1.4                                    | `fun interface`                                                                                              |
-| `K27001` | `SealedInterfaceBelowMinVersion`                   | Kotlin < 1.5                                    | `sealed interface`                                                                                           |
-| `K27002` | `ValueClassBelowMinVersion`                        | Kotlin < 1.5                                    | `value class`                                                                                                |
-| `K27007` | `DefinitelyNonNullTypeBelowMinVersion`             | Kotlin < 1.7                                    | `T & Any` (`KT_DEFINITELY_NON_NULL_TYPE`)                                                                    |
-| `K27008` | `RangeUntilOperatorBelowMinVersion`                | Kotlin < 1.8                                    | `..<` (`RANGE_UNTIL` in `KT_RANGE_EXPR`)                                                                     |
-| `K27004` | `DataObjectBelowMinVersion`                        | Kotlin < 1.9                                    | `data object`                                                                                                |
-| `K27005` | `WhenGuardBelowMinVersion`                         | Kotlin < 2.2, no `-Xwhen-guards`                | `KT_WHEN_GUARD`                                                                                              |
-| `K27009` | `NestedTypeAliasBelowMinVersion`                   | Kotlin < 2.3, no `-Xnested-type-aliases`        | `KT_TYPEALIAS_DECL` with parent `KT_CLASS_BODY`                                                              |
-| `K27006` | `ContextReceiverBelowMinVersion`                   | Kotlin < 2.4, no matching opt-in                | `KT_CONTEXT_RECEIVER_LIST` (REQ-6856)                                                                        |
-| `K27010` | `TrailingCommaBelowMinVersion`                     | Kotlin < 1.4                                    | trailing comma before a closing delimiter or `->`, including context and collection-literal lists (REQ-6862) |
-| `K27011` | `MultiDollarInterpolationBelowMinVersion`          | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `INTERPOLATION_PREFIX` (`$$"..."`, REQ-6863)                                                                 |
-| `K27012` | `JvmAnnotationInInterfaceCompanionBelowMinVersion` | Kotlin < 1.3                                    | `@JvmStatic` or `@JvmField` on a member of an interface's companion object (REQ-6877)                        |
-| `K27013` | `BreakContinueInInlineLambdaBelowMinVersion`       | Kotlin < 2.2, no `-Xnon-local-break-continue`   | a jump that crosses only inline lambdas, reported by `vlie-cfg` (REQ-6850)                                   |
-| `K27014` | `ExplicitBackingFieldBelowMinVersion`              | Kotlin < 2.4, no `-Xexplicit-backing-fields`    | `KT_BACKING_FIELD` (REQ-6957)                                                                                |
-| `K27015` | `LocalTypeAliasNotEnabled`                         | no `-Xlocal-type-aliases`                       | `KT_TYPEALIAS_DECL` in a body (REQ-6879)                                                                     |
-| `K27016` | `CollectionLiteralNotEnabled`                      | no `-Xcollection-literals`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation (REQ-6881)                                                |
-| `K27017` | `ContractSyntaxNotEnabled`                         | no `-XXLanguage:+ContractSyntaxV2`              | the `[...]` of a `contract` clause (REQ-6883)                                                                |
-| `K27018` | `NameBasedDestructuringBelowMinVersion`            | Kotlin < 2.5, no `-Xname-based-destructuring`   | full-form `(val x = y) = ...` and bracket-form `val [x, y] = ...` destructuring (REQ-8175)                   |
+| Code     | Diagnostic                                   | Fires when target is                            | Notes                                                                                      |
+| -------- | -------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `K27005` | `WhenGuardBelowMinVersion`                   | Kotlin < 2.2, no `-Xwhen-guards`                | `KT_WHEN_GUARD`                                                                            |
+| `K27009` | `NestedTypeAliasBelowMinVersion`             | Kotlin < 2.3, no `-Xnested-type-aliases`        | `KT_TYPEALIAS_DECL` with parent `KT_CLASS_BODY`                                            |
+| `K27006` | `ContextReceiverBelowMinVersion`             | Kotlin < 2.4, no matching opt-in                | `KT_CONTEXT_RECEIVER_LIST` (REQ-6856)                                                      |
+| `K27011` | `MultiDollarInterpolationBelowMinVersion`    | Kotlin < 2.2, no `-Xmulti-dollar-interpolation` | `INTERPOLATION_PREFIX` (`$$"..."`, REQ-6863)                                               |
+| `K27013` | `BreakContinueInInlineLambdaBelowMinVersion` | Kotlin < 2.2, no `-Xnon-local-break-continue`   | a jump that crosses only inline lambdas, reported by `vlie-cfg` (REQ-6850)                 |
+| `K27014` | `ExplicitBackingFieldBelowMinVersion`        | Kotlin < 2.4, no `-Xexplicit-backing-fields`    | `KT_BACKING_FIELD` (REQ-6957)                                                              |
+| `K27015` | `LocalTypeAliasNotEnabled`                   | no `-Xlocal-type-aliases`                       | `KT_TYPEALIAS_DECL` in a body (REQ-6879)                                                   |
+| `K27016` | `CollectionLiteralNotEnabled`                | no `-Xcollection-literals`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation (REQ-6881)                              |
+| `K27017` | `ContractSyntaxNotEnabled`                   | no `-XXLanguage:+ContractSyntaxV2`              | the `[...]` of a `contract` clause (REQ-6883)                                              |
+| `K27018` | `NameBasedDestructuringBelowMinVersion`      | Kotlin < 2.5, no `-Xname-based-destructuring`   | full-form `(val x = y) = ...` and bracket-form `val [x, y] = ...` destructuring (REQ-8175) |
 
 - **Stable-release gating and `K27006`**: Every Kotlin gate fires by
   default against the construct's stable release (REQ-7220, REQ-7221),
@@ -329,9 +344,7 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   at every version (SPC-1710).
 - `K14002 CompanionObjectInInvalidContext`: Ungated across all Kotlin
   versions (REQ-6252), because companion objects inside interfaces are
-  legal from Kotlin 1.0 with no `LanguageFeature` gate (only
-  `@JvmStatic` and `@JvmField` on interface-companion members are Kotlin
-  1.3-gated, reported as `K27012`).
+  legal at every version.
 
 ## Failure paths
 
@@ -349,13 +362,18 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   then `kotlin_version`, each read via `KotlinVersion::of_release`
   (supporting 2-part and 3-part SemVer release strings) and reads
   `kotlin_compiler_args` into `kotlin_features`.
-- **Kotlin API version**: A Kotlin file's API version is the
+- **Kotlin API version**: A Kotlin file's effective API version is the
   `-api-version` of its compilation's kotlinc invocation
   (`KotlincOptions::api_version`, which bootstrap fills from the
   module's `kotlin_api_version` when the arguments omit it), else its
-  Kotlin language version, which is kotlinc's own default.
-  `vlie_analysis::kotlin_stdlib::api_version(db, file)` returns it, and
-  a check passes it to `StdlibFn::offered_at` (`SPC-0250`).
+  Kotlin language version (`TargetVersions::kotlin`), matching kotlinc's
+  own default. `vlie_salsa::kotlin_api_version(db, file)` is the single
+  function computing this value from tracked inputs, shared by Kotlin
+  callable resolution (`SPC-0600`, `SPC-0720`), the standard-library
+  checks that use `StdlibFn::offered_at` (`SPC-0250`) and the JDK method
+  availability table's Kotlin gate (`TargetRelease`, `SPC-0250`). Kotlin
+  syntax gates continue to read `TargetVersions::kotlin` and
+  `KotlinFeatures` independently of `-api-version`.
 - **Opt-in Kotlin version gates**: The theme-27 gates read the
   compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a
   project passing `-Xwhen-guards`, `-Xnested-type-aliases`,

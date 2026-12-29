@@ -280,6 +280,19 @@ pub(crate) trait InferencePolicy<'db> {
     /// solved variable's approximated instantiation against its concrete
     /// resolved declared bounds (`REQ-6055`).
     fn check_solved_bounds(&self, _db: &'db dyn Db, _sess: &mut InferenceSession<'db>) {}
+
+    /// Simultaneous JLS 18.4 fresh-variable projections for an upper-bound-only
+    /// mutually-dependent cycle (such as `<T extends Lite<T, U>, U extends
+    /// Builder<T, U>>`), computed before any member's instantiation is
+    /// substituted into the others' bounds.
+    fn fresh_cycle_instantiations(
+        &self,
+        _db: &'db dyn Db,
+        _sess: &InferenceSession<'db>,
+        _var: &InferVar<'db>,
+    ) -> Option<Vec<(InferVarId, Type<'db>)>> {
+        None
+    }
 }
 
 /// K2's `ConstraintSystemCompletionMode` for Kotlin constraint systems.
@@ -1506,6 +1519,16 @@ impl<'db> InferenceSession<'db> {
             .var(id)
             .is_some_and(|v| v.bounds.equal.is_empty() && v.bounds.lower.is_empty());
         loop {
+            if steps >= StepSet::All && !self.inconsistent {
+                let pairs = self
+                    .var(id)
+                    .and_then(|var| policy.fresh_cycle_instantiations(db, self, var));
+                if let Some(pairs) = pairs
+                    && self.try_fix_cycle_group(db, policy, &pairs)
+                {
+                    break;
+                }
+            }
             let var = self.var(id).expect("scheduled var exists");
             match policy.resolve(db, self, var, steps) {
                 Resolution::Solved(t) => {
@@ -1557,6 +1580,156 @@ impl<'db> InferenceSession<'db> {
                 },
             }
         }
+    }
+
+    /// Transactionally fixes every `(id, ty)` of a mutually-dependent
+    /// upper-bound-only cycle simultaneously, validates every member's
+    /// substituted bounds (internal and external) and propagates into
+    /// remaining open variables, rolling back if incorporation becomes
+    /// inconsistent or unsettled.
+    fn try_fix_cycle_group(
+        &mut self,
+        db: &'db dyn Db,
+        policy: &dyn InferencePolicy<'db>,
+        pairs: &[(InferVarId, Type<'db>)],
+    ) -> bool {
+        let mut trial = self.clone();
+        let ids: Vec<InferVarId> = pairs.iter().map(|(id, _)| *id).collect();
+        let group_informed = pairs.iter().any(|&(id, ty)| {
+            !matches!(ty.kind(db), TypeKind::Error)
+                && trial.var(id).is_some_and(|v| {
+                    v.bounds.all().any(|b| {
+                        matches!(
+                            b.source,
+                            BoundSource::Argument(_)
+                                | BoundSource::ExpectedType
+                                | BoundSource::Receiver
+                                | BoundSource::Explicit
+                                | BoundSource::Incorporated
+                                | BoundSource::IncorporatedFromDeclaredBound
+                        )
+                    })
+                })
+        });
+        let group_bounds: Vec<(InferVarId, Type<'db>, Vec<Bound<'db>>)> = pairs
+            .iter()
+            .filter_map(|&(id, ty)| {
+                let bounds: Vec<Bound<'db>> = trial.var(id)?.bounds.all().copied().collect();
+                Some((id, ty, bounds))
+            })
+            .collect();
+        for &(id, ty) in pairs {
+            if let Some(v) = trial.var_mut(id) {
+                v.instantiation = Some(ty);
+            }
+        }
+        // Validate every non-cyclic bound of every group member against its
+        // fresh instantiation (`α <: U` when `U` does not mention the cycle
+        // group). Cyclic F-bounds (`α <: Lite<α, β>`) are satisfied by the
+        // upward projection produced by `fresh_type_variable`; checking them
+        // against invariant `Lite<Tα, Tβ>` would spuriously reject wildcards.
+        for &(_, ty, ref bounds) in &group_bounds {
+            for b in bounds {
+                if ids.iter().any(|&id| trial.mentions(db, b.ty, id)) {
+                    continue;
+                }
+                let rhs = trial.substitute(db, b.ty);
+                let constraint = match b.kind {
+                    BoundKind::Lower => Constraint {
+                        lhs: rhs,
+                        rel: Rel::Subtype,
+                        rhs: ty,
+                        source: b.source,
+                    },
+                    BoundKind::Upper => Constraint {
+                        lhs: ty,
+                        rel: Rel::Subtype,
+                        rhs,
+                        source: b.source,
+                    },
+                    BoundKind::Equal => Constraint {
+                        lhs: ty,
+                        rel: Rel::Equal,
+                        rhs,
+                        source: b.source,
+                    },
+                };
+                trial.add_constraint(db, policy, constraint);
+            }
+        }
+        let mut pending: Vec<(InferVarId, Bound<'db>)> = Vec::new();
+        for v in &trial.vars {
+            let vid = v.id;
+            if ids.contains(&vid) {
+                continue;
+            }
+            for b in v.bounds.all() {
+                if ids.iter().any(|&id| trial.mentions(db, b.ty, id)) {
+                    pending.push((vid, *b));
+                }
+            }
+        }
+        if !pending.is_empty() {
+            let mut touched: Vec<InferVarId> = pending.iter().map(|(vid, _)| *vid).collect();
+            touched.sort_unstable();
+            touched.dedup();
+            for vid in touched {
+                if let Some(v) = trial.var_mut(vid) {
+                    let stale = |b: &Bound<'db>| {
+                        pending
+                            .iter()
+                            .any(|(pvid, p)| *pvid == vid && p.kind == b.kind && p.ty == b.ty)
+                    };
+                    v.bounds.lower.retain(|b| !stale(b));
+                    v.bounds.upper.retain(|b| !stale(b));
+                    v.bounds.equal.retain(|b| !stale(b));
+                }
+            }
+        }
+        let source_class = |s: BoundSource| match s {
+            BoundSource::DeclaredBound => 0u8,
+            BoundSource::IncorporatedFromDeclaredBound => 1,
+            BoundSource::Argument(_)
+            | BoundSource::ExpectedType
+            | BoundSource::Receiver
+            | BoundSource::Explicit
+            | BoundSource::Incorporated => 2,
+        };
+        for (vid, b) in pending {
+            let source = if b.source == BoundSource::DeclaredBound && group_informed {
+                if trial.any_var_of(db, b.ty).is_some() {
+                    BoundSource::Incorporated
+                } else {
+                    BoundSource::IncorporatedFromDeclaredBound
+                }
+            } else {
+                b.source
+            };
+            let substituted = Bound {
+                kind: b.kind,
+                ty: trial.substitute(db, b.ty),
+                source,
+            };
+            let new_class = source_class(substituted.source);
+            let held = trial.var(vid).is_some_and(|v| {
+                v.bounds.all().any(|x| {
+                    x.kind == substituted.kind
+                        && x.ty == substituted.ty
+                        && source_class(x.source) == new_class
+                })
+            });
+            if held {
+                continue;
+            }
+            trial.seen.insert((vid, substituted.kind, substituted.ty));
+            trial.queue.push((vid, substituted));
+        }
+        trial.incorporate(db, policy);
+        if trial.inconsistent || trial.unsettled {
+            return false;
+        }
+        *self = trial;
+        true
     }
 
     /// Fixes `id` to `t`, the instantiation its proper bounds give (JLS
@@ -1716,6 +1889,40 @@ mod tests {
 
             sess.vars[1].instantiation = Some(string(db, fixed));
             assert_eq!(sess.substitute(db, replaced), string(db, expected));
+        }
+    }
+
+    #[test]
+    fn platform_occurrence_preserves_warning_projection() {
+        use Nullability::{NotNull, Nullable, Unknown};
+        use vlie_types::WarningEnhancementOrigin;
+
+        let db = TestDb::new();
+        let db = db.db();
+        let owner = TypeId::new(db, DeclOrigin::Bytecode, FqName::empty());
+        let parameter = Type::new(db, TypeKind::TypeParam { owner, index: 0 }, Unknown);
+        for origin in [
+            WarningEnhancementOrigin::JavaAnnotation,
+            WarningEnhancementOrigin::ExplicitTypeArgument,
+        ] {
+            let nullable = string(db, Nullable);
+            let expected = string(db, Unknown).with_warning_enhancement(db, nullable, origin);
+            let array = Type::new(db, TypeKind::Array(expected), NotNull);
+            for nullability in [NotNull, Unknown] {
+                let solution =
+                    string(db, nullability).with_warning_enhancement(db, nullable, origin);
+                assert_eq!(substituted(db, Unknown, solution), [array, array]);
+                assert_eq!(
+                    crate::context::substitute_owner_type_params(
+                        db,
+                        owner,
+                        parameter,
+                        &[solution],
+                        None
+                    ),
+                    expected
+                );
+            }
         }
     }
 

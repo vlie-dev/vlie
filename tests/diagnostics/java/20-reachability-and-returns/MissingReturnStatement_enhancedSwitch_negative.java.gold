@@ -1,7 +1,7 @@
 ## Source
 //! tests: J20003 enhanced-switch-arms-only
 //! expect: none
-//! verdict: javac 25.0.5 accept h=aabc6e3688e0b980
+//! verdict: javac 27.0.1.1 accept h=aabc6e3688e0b980
 class S {
     sealed interface Shape permits Circle, Square {}
     record Circle() implements Shape {}

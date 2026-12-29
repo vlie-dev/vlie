@@ -1,0 +1,14 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=64e8de477ba4195c compiler.err.expected@3:49 compiler.err.prob.found.req(compiler.misc.stat.expr.expected,-)@3:50 compiler.err.expected@3:53
+import java.util.function.BiConsumer;
+class Foo { BiConsumer<Integer, Integer> c = (a, 123) -> {}; }
+//                                               ^^^ J01017 number-lambda-parameter
+//                                               ^ J08019
+//                                                  ^ J01001
+
+## Diagnostics
+  (count: 3)
+J01017    JExpectedLambdaParam                 A lambda parameter (identifier or parameter list) is required here. Provide a valid lambda parameter.  3:50..3:53    "123"
+          reported  3:49
+J08019    LambdaBodyNotStatementExpression     A lambda for a 'void' function type needs a statement expression as its body, such as a call or an assignment. Use a block body, or drop the value.  3:50..3:53    "123"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  3:53..3:53    ""

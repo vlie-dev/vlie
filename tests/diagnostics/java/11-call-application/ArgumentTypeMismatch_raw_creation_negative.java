@@ -1,6 +1,6 @@
 //! tests: J11003 raw-creation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b3f6b58750202551
+//! verdict: javac 27.0.1.1 accept h=b3f6b58750202551
 // ===== file: lib/Settings.java =====
 package lib;
 

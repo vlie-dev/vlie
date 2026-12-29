@@ -1,0 +1,13 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun length(): Int {
+    val current: String? by lazy { null }
+    if (current != null) return current.length
+                             // ^^^^^^^ K17003 local-delegate
+    return 0
+}
+
+## Diagnostics
+  (count: 1)
+K17003    KDelegatedPropertySmartcastImpossible  Smart cast to 'String' is impossible because 'current' is a delegated property. Copy it to a local 'val' first, then use that.  5:33..5:40    "current"

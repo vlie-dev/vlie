@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=9be9ff27fd139d88 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@22:25 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@28:17
+//! verdict: javac 27.0.1.1 reject h=9be9ff27fd139d88 compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@22:25 compiler.err.cant.resolve.location.args(compiler.misc.location.1,kindname.method)@28:17
 class Probe {
     interface Builder<B extends Builder<B>> extends Cloneable {
         B clone();

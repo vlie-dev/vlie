@@ -1,7 +1,7 @@
 ## Source
 //! release: 21
 //! kotlin-module-name: probe
-//! verdict: javac 25.0.5 reject h=366f8eabf4a1764d compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@72:22
+//! verdict: javac 27.0.1.1 reject h=366f8eabf4a1764d compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@72:22
 // ===== file: main/p/Models.kt =====
 // MODULE: :main ->
 package p

@@ -213,7 +213,12 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                 ),
                 kind_scoped_check(
                     version_gates::PatternMatchingVersionCheck,
-                    &[SyntaxKind::TYPE_PATTERN, SyntaxKind::RECORD_PATTERN],
+                    &[
+                        SyntaxKind::TYPE_PATTERN,
+                        SyntaxKind::RECORD_PATTERN,
+                        SyntaxKind::SWITCH_CASE,
+                        SyntaxKind::SWITCH_RULE,
+                    ],
                 ),
                 kind_scoped_check(
                     version_gates::ModuleImportVersionCheck,

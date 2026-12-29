@@ -1,6 +1,6 @@
 //! tests: J09003 inner-class-of-a-bounded-outer
 //! expect: none
-//! verdict: javac 25.0.5 accept h=10bbc4c019045787
+//! verdict: javac 27.0.1.1 accept h=10bbc4c019045787
 import java.util.List;
 
 class Multiset<E extends Enum<E>> {

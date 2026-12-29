@@ -3,7 +3,7 @@
 //! tests: J08043 kotlin-unit-callback
 //! tests: J08019 kotlin-unit-callback
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e821597c45140f3b
+//! verdict: javac 27.0.1.1 accept h=e821597c45140f3b
 // ===== file: Api.kt =====
 import java.util.function.Consumer
 

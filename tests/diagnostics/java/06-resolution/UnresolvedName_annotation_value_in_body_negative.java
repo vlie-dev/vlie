@@ -1,6 +1,6 @@
 //! tests: J06004 annotation-value-in-body
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8d001086cab2acfc
+//! verdict: javac 27.0.1.1 accept h=8d001086cab2acfc
 @interface Mark { int value(); }
 class Body {
     static final int FIELD = 1;

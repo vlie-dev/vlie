@@ -1,0 +1,11 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(c: Boolean): Int = when {
+    c, -> 1 //~ K22007 trailing-comma
+    else -> 0
+}
+
+## Diagnostics
+  (count: 1)
+K22007    KWhenStructureError                  This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one.  4:5..4:12     "c, -> 1"

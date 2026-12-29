@@ -1,6 +1,6 @@
 //! tests: J08001 conditional-of-diamonds-takes-the-lambda-target
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ec8cca0839925512
+//! verdict: javac 27.0.1.1 accept h=ec8cca0839925512
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;

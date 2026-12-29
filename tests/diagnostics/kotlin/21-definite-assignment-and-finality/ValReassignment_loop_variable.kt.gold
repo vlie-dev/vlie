@@ -1,0 +1,34 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun loopVariable() {
+    for (i in 0..1) {
+        i = 2 //~ K21002 loop-variable
+    }
+}
+
+fun catchParameter() {
+    try {
+        println()
+    } catch (e: Exception) {
+        e = Exception() //~ K21002 catch-parameter
+    }
+}
+
+fun component(p: Pair<Int, Int>) {
+    val (a, b) = p
+    a = b //~ K21002 destructured-component
+}
+
+fun subject() {
+    when (val y = 1) {
+        else -> y = 2 //~ K21002 when-subject-variable
+    }
+}
+
+## Diagnostics
+  (count: 4)
+K21002    KValReassignment                     'i' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  5:9..5:14     "i = 2"
+K21002    KValReassignment                     'e' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  13:9..13:24   "e = Exception()"
+K21002    KValReassignment                     'a' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  19:5..19:10   "a = b"
+K21002    KValReassignment                     'y' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  24:17..24:22  "y = 2"

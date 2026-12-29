@@ -1,6 +1,6 @@
 //! tests: J13010 superclass-method-wins
 //! expect: none
-//! verdict: javac 25.0.5 accept h=b1e779bd209f5adc
+//! verdict: javac 27.0.1.1 accept h=b1e779bd209f5adc
 interface Named {
     default String describe() {
         return "named";

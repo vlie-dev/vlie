@@ -1,0 +1,11 @@
+## Source
+//! tests: J01097 same-simple-name-from-class-file
+//! verdict: javac 27.0.1.1 reject h=816de760288a9955 compiler.err.incorrect.receiver.type@4:23
+class String {
+    void run(java.lang.String this) {} //~ J01097 same-simple-name-from-class-file
+}
+
+## Diagnostics
+  (count: 1)
+J01097    JIncorrectReceiverType               A receiver parameter's type must be the class that declares the method, 'String'. Change its type to 'String'.  4:14..4:30    "java.lang.String"
+          reported  4:23

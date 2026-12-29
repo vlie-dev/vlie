@@ -1,5 +1,5 @@
 //! tests: J08001 bounded-wildcard-into-an-invariant-argument
-//! verdict: javac 25.0.5 reject h=bb7f3ca7897d42f7 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:26 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:33
+//! verdict: javac 27.0.1.1 reject h=bb7f3ca7897d42f7 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@8:26 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@9:27 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:33
 import java.util.List;
 import java.util.Map;
 

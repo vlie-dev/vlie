@@ -6,12 +6,10 @@
 use smol_str::{SmolStr, format_smolstr};
 use vlie_def::ArgumentMappingError;
 use vlie_hir::{ExprId, HirNode, each_child};
-use vlie_resolve::ResolvedName;
-use vlie_salsa::TypeId;
-use vlie_types::{InferTy, Type, TypeArg, TypeKind};
+use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use super::KotlinSelection;
-use super::mapping::{CandidateMapping, candidate_is_java, kt_parameters};
+use super::mapping::{CandidateMapping, candidate_is_java};
 use crate::context::InferenceContext;
 use crate::walk::candidate::Candidate;
 use crate::walk::overload::arg_type;
@@ -64,7 +62,7 @@ pub(in crate::walk) fn kotlin_choice<'a, 'db>(
     };
     if selection.applicable_signature_has_error(ctx)
         || receiver.is_some_and(|ty| {
-            ty.has_error(ctx.db) || crate::walk::receiver_bounds::has_unresolved_bound(ctx, ty)
+            ty.has_error(ctx.db) || crate::walk::receiver_bounds::has_incomplete_members(ctx, ty)
         })
         || arg_tys.iter().any(|ty| {
             let ty = arg_type(ctx, ty);
@@ -121,49 +119,6 @@ pub(in crate::walk) fn report_kotlin_overload(
         ));
 }
 
-/// The value-parameter `TypeRef`s of a fixed-arity (non-`vararg`) method or
-/// constructor on `owner` at `member_index`, covering both Kotlin source
-/// declarations (including top-level file facades) and binary class files.
-/// Extension receiver parameters are excluded so positions align with call
-/// arguments.
-pub(in crate::walk) fn fixed_value_param_refs<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
-) -> Option<Box<[vlie_def::TypeRef]>> {
-    if let Some(params) = kt_parameters(
-        ctx,
-        &ResolvedName::Member {
-            owner,
-            member_index,
-        },
-    ) {
-        if params
-            .iter()
-            .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG))
-        {
-            return None;
-        }
-        return Some(params.iter().map(|p| p.type_ref.clone()).collect());
-    }
-    let decl = ctx.type_decl(owner);
-    let fixed = decl.member(ctx.db, member_index).is_some_and(|member| {
-        matches!(
-            member.kind,
-            vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
-        ) && !member.modifiers.contains(vlie_def::Modifiers::VARARG)
-    });
-    if !fixed {
-        return None;
-    }
-    if let Some(params) = decl.kotlin_value_parameters(member_index) {
-        return Some(params.into_boxed_slice());
-    }
-    let params = decl.member_param_type_refs(ctx.db, member_index);
-    let receiver = usize::from(decl.kotlin_receiver_type(member_index).is_some());
-    Some(params.iter().skip(receiver).cloned().collect())
-}
-
 /// K11002–K11009: report Kotlin call-application diagnostics directly from
 /// [`KotlinSelection`]'s argument-mapping and applicability outcomes.
 ///
@@ -172,8 +127,24 @@ pub(in crate::walk) fn fixed_value_param_refs<'db>(
 /// `K11003` (deferring to generic inference when a single mapped generic
 /// candidate matched). Otherwise reports the mapping diagnostic (`K11007`,
 /// `K11006`, `K11004`, `K11005`, `K11008`, `K11009`, `K11002`, or `K11003`
-/// when overloaded candidates disagree on mapping failures).
+/// when overloaded candidates disagree on mapping failures). A call with such
+/// a report is in `reported_calls`.
 pub(in crate::walk) fn diagnose_kt_call_application<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    selection: &KotlinSelection<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> bool {
+    let reported = report_kt_call_application(ctx, expr_id, method_name, selection, args, arg_tys);
+    if reported {
+        ctx.in_progress.reported_calls.insert(expr_id);
+    }
+    reported
+}
+
+fn report_kt_call_application<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
@@ -196,11 +167,32 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
         )
     });
     if let Some(first) = mapped.next() {
-        // Generic inference owns the failure when one source generic candidate
-        // takes the mapped arguments. Classpath generic candidates skip
-        // K10003-K10009, so a cleanly resolved inapplicable callable-reference
-        // argument still reports K11003 here.
-        if first.signature.is_generic() && mapped.next().is_none() {
+        // When a sole mapped Java candidate fails strictly due to a null
+        // literal or nullable argument passed to a non-null formal parameter
+        // (such as `@NullMarked` or `@NonNull`), report `K12002` / `K12001`
+        // directly instead of a generic `K11003`. Kotlin scope-resolved
+        // functions keep reporting `K11003` at call sites.
+        if mapped.next().is_none()
+            && candidate_is_java(ctx, &first.signature.name)
+            && diagnose_kt_nullability_arg_errors(ctx, selection, args, arg_tys)
+        {
+            return true;
+        }
+        // Generic inference owns the failure for a single generic candidate
+        // with complete inference inputs. A class-file callback remains
+        // provisional in invocation inference, so a cleanly resolved
+        // inapplicable callable reference reports K11003 here.
+        let single_mapped = entries
+            .iter()
+            .filter(|c| {
+                matches!(
+                    c.mapping,
+                    CandidateMapping::Mapped | CandidateMapping::Unmapped
+                )
+            })
+            .count()
+            == 1;
+        if first.signature.is_generic() && single_mapped {
             let classpath_ref_mismatch = first.signature.declared_in_class_file(ctx)
                 && args
                     .iter()
@@ -223,6 +215,105 @@ pub(in crate::walk) fn diagnose_kt_call_application<'db>(
     }
 
     diagnose_kt_mapping_errors(ctx, expr_id, method_name, selection, args, arg_tys)
+}
+
+/// Report call-argument nullability diagnostics (`K12002` for a `null` literal,
+/// `K12001` for a nullable value whose non-null form fits) when no candidate
+/// is applicable and a single mapped candidate rejects one or more arguments
+/// solely on nullability against its effective formal parameter types (which
+/// already carry any explicit type arguments and resolved Java nullability
+/// scope defaults).
+///
+/// Respects per-diagnostic configuration (`ctx.check_enabled`) and skips
+/// unresolved/unsubstituted type parameters so warning/ignore-mode flexible
+/// parameters and generic inference failures are unaffected.
+pub(in crate::walk) fn diagnose_kt_nullability_arg_errors<'db>(
+    ctx: &mut InferenceContext<'db>,
+    selection: &KotlinSelection<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> bool {
+    if crate::walk::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
+        return false;
+    }
+    let entries = selection.recovery_entries();
+    let mapped: Vec<_> = entries
+        .into_iter()
+        .filter(|c| {
+            matches!(
+                c.mapping,
+                CandidateMapping::Mapped | CandidateMapping::Unmapped
+            )
+        })
+        .collect();
+    let [sole] = mapped.as_slice() else {
+        return false;
+    };
+    let Some(params) = &sole.effective_params else {
+        return false;
+    };
+    let own_owner = sole.signature.type_params.as_ref().map(|tp| tp.owner);
+    let mut reported = false;
+    for (idx, (&arg, &param)) in args.iter().zip(params.iter()).enumerate() {
+        if param.nullability(ctx.db) != Nullability::NotNull || param.has_error(ctx.db) {
+            continue;
+        }
+        // Skip formal parameters that still mention the candidate's own
+        // unsubstituted type parameters (e.g. an unwitnessed generic call).
+        if let Some(owner) = own_owner
+            && param.mentions_type_param_where(ctx.db, &|o, _| o == owner)
+        {
+            continue;
+        }
+        // 1. `null` literal passed to a non-null formal parameter -> K12002.
+        if matches!(
+            ctx.bwsm.body.exprs[arg],
+            vlie_hir::Expr::Literal(vlie_hir::Literal {
+                kind: vlie_hir::LiteralKind::Null
+            })
+        ) {
+            if ctx.check_enabled(vlie_common::DiagnosticKind::KNullForNonNullType)
+                && crate::walk::flow::report_null_for_non_null(ctx, arg, param)
+            {
+                reported = true;
+            }
+            continue;
+        }
+        // 2. Nullable expression passed to a non-null formal parameter whose
+        //    non-null forms are assignable -> K12001.
+        let Some(arg_ty) = arg_tys.get(idx) else {
+            continue;
+        };
+        let actual = arg_type(ctx, arg_ty);
+        if actual.nullability(ctx.db) != Nullability::Nullable || actual.has_error(ctx.db) {
+            continue;
+        }
+        let actual_nn = crate::kotlin_view::non_null(ctx.db, ctx.view, actual);
+        let param_nn = Type::new(ctx.db, param.kind(ctx.db).clone(), Nullability::NotNull);
+        let mut checker =
+            crate::SubtypeChecker::new(ctx.db, ctx.view).with_sam_rule(ctx.sam_rule());
+        if !checker.is_assignable(actual_nn, param_nn) {
+            continue;
+        }
+        if !ctx.check_enabled(vlie_common::DiagnosticKind::KNullabilityMismatch) {
+            continue;
+        }
+        let range = ctx.expr_diagnostic_range(arg);
+        if range.is_empty() {
+            continue;
+        }
+        let printer = ctx.type_printer();
+        let (found, want) = (printer.display_type(actual), printer.display_type(param));
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KNullabilityMismatch,
+                range,
+                [SmolStr::new(&found), SmolStr::new(&want)],
+            ));
+        reported = true;
+    }
+    reported
 }
 
 /// Report `K11006` when receiver member lookup refused Java member(s) due to
@@ -549,7 +640,7 @@ pub(in crate::walk) fn diagnose_kt_mapping_errors<'db>(
 /// but {2} supplied`) from a `TooManyArguments` or `NoValueForParameter`
 /// mapping failure.
 fn format_argument_count_parts(
-    entry: &super::selection::KotlinCandidate<'_>,
+    entry: &super::candidate::KotlinCandidate<'_>,
     supplied: usize,
 ) -> (SmolStr, SmolStr) {
     let was_were = if supplied == 1 { "was" } else { "were" };

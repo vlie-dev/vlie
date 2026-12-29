@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-helper-methods-resolve
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=70347231305cbfcc
+//! verdict: javac 27.0.1.1 accept h=70347231305cbfcc
 // ===== file: lombok/experimental/Helper.java =====
 package lombok.experimental;
 public @interface Helper {}

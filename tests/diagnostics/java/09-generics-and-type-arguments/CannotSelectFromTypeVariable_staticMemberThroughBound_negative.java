@@ -1,6 +1,7 @@
+//! release: 25
 //! tests: J09001 static-member-through-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5664dafbe41c983f
+//! verdict: javac 25.0.5 accept h=5a485c149822ea32
 // A field, a method, a member type and an inherited member of a type
 // variable's bound, selected through the variable, of a class's variable, a
 // method's variable, a variable bounded by a variable and an interface bound.

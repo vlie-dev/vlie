@@ -497,6 +497,9 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
   6.3.1), `invocation_sites`, `selection_sites`,
   `method_selection_sites`, `resource_closes`
   (`ResourceClose::{Declared, Expression}`), and `parenthesized`.
+  `member_names` includes a Kotlin callable reference's selected
+  identifier, including when its qualifier is absent; access and
+  missing-name diagnostics point at that identifier.
 - Java lowering unwraps `PAREN_EXPR` to its inner `ExprId` and records
   the outermost parenthesized `TextRange` in
   `BodySourceMap::parenthesized` rather than adding an `Expr::Paren` HIR
@@ -576,21 +579,21 @@ adds the positions it inspects, and each entry it steps to, to the
 literals around a name from its lambda scopes, and Java's pattern
 variable redeclaration check reads the scopes declaring a binding's name
 and the nearest block around it. `BodyScopes::local_named(expr, name)`
-is the first binding `bindings_named` finds at the scope of `expr`, the
+is the first binding `variables_named` finds at the scope of `expr`, the
 local a simple name there refers to, which flow and inference
-refinements resolve names through. `BodyScopes::is_try_resource` is a
-lookup in the set of `try` resource bindings built with the scopes.
-`BodyScopes::encloses` and `BodyScopes::strictly_encloses` compare two
-intervals. Outside `vlie-hir` a scope's parent is read with
-`ScopeData::parent`, which `BodyScopes::enclosing` steps through too and
-which counts each step as `scope_steps`: a walk outward that the index
-doesn't answer costs the depth of the tree, and the body-scaling test
-(`SPC-0830`) shows one in a per-body pass. Scope indices are relative to
-their own arena: the same raw index can name a scope of another body, so
-a caller passes only scopes of the body whose index it reads, and an
-index beyond the arena finds nothing. `BodyScopes::without_bindings_of`
-builds the tree with the bindings of some scopes removed, and its index
-with it.
+refinements resolve names through. `variables_named` skips Kotlin local
+function bindings. `BodyScopes::is_try_resource` is a lookup in the set
+of `try` resource bindings built with the scopes. `BodyScopes::encloses`
+and `BodyScopes::strictly_encloses` compare two intervals. Outside
+`vlie-hir` a scope's parent is read with `ScopeData::parent`, which
+`BodyScopes::enclosing` steps through too and which counts each step as
+`scope_steps`: a walk outward that the index doesn't answer costs the
+depth of the tree, and the body-scaling test (`SPC-0830`) shows one in a
+per-body pass. Scope indices are relative to their own arena: the same
+raw index can name a scope of another body, so a caller passes only
+scopes of the body whose index it reads, and an index beyond the arena
+finds nothing. `BodyScopes::without_bindings_of` builds the tree with
+the bindings of some scopes removed, and its index with it.
 
 #### Java lowering highlights
 
@@ -763,6 +766,10 @@ uses the entry's original index, including skipped underscore entries.
   mapped to that node). Top-level functions after classes with
   `val`/`var` primary-constructor parameters lower normally
   (`REQ-8519`).
+- **Callable references**: An explicit nullable qualifier such as
+  `Obj?::ext` lowers into `MethodRef.type_ref` with its nullability,
+  rather than an expression receiver. A generic type operand also lowers
+  into `type_ref`.
 - **Calls and operators (`REQ-9307`)**: Call shaping follows the
   callee's syntax alone: `g(...)` lowers to
   `Call { receiver: None, method_name: "g" }` (with resolution and
@@ -800,10 +807,12 @@ uses the entry's original index, including skipped underscore entries.
   function without naming it: a `by`, a `for` loop's iterable, a
   destructuring entry and the callee of a call of a value (`SPC-0290`).
   Local `fun` lowers to `Stmt::Let` of `Expr::Lambda` (`REQ-8138`),
-  whose name is in scope in its own body. A local or anonymous function
-  keeps its written return type in `return_type` and its receiver type,
-  its type parameters with their `where` bounds, its parameters' default
-  values and its `vararg` parameter in `Lambda::signature` (`REQ-6885`).
+  whose name is in scope in its own body. Lowering records local
+  function bindings in `BodyScopes` so value lookup skips them while
+  call lookup retains them. A local or anonymous function keeps its
+  written return type in `return_type` and its receiver type, its type
+  parameters with their `where` bounds, its parameters' default values
+  and its `vararg` parameter in `Lambda::signature` (`REQ-6885`).
   `BodySourceMap::implicit_return_funs` holds each local `fun` and `fun`
   expression with an expression body and no declared return type, with
   the end of its parameter list, or `None` when it has no parameter
@@ -984,10 +993,11 @@ Jump-context checks (`J19001`–`J19005`, `K19001`–`K19002`), undefined
 labels (`J06002`), empty `when` (`K22004`), and valueless `yield`
 (`J01064`) live in `vlie-parser` syntax analysis to avoid duplicating
 CST checks, while resolved-call-aware Kotlin non-local jump checks
-(`K19010`/`K19011`) live in flow analysis. Tolerating `Expr::Missing`
-for lowering diagnostics would hide real lowering bugs behind unrelated
-diagnostics, so any cleanly parsed construct without an HIR form is
-either rejected by syntax or semantic checks or fixed as a lowering bug.
+(`K19010`/`K19011` across a lambda) live in flow analysis. Tolerating
+`Expr::Missing` for lowering diagnostics would hide real lowering bugs
+behind unrelated diagnostics, so any cleanly parsed construct without an
+HIR form is either rejected by syntax or semantic checks or fixed as a
+lowering bug.
 
 Lowering walks the left spine of a left-associative operator chain
 iteratively. The parser builds `a + b + c` as `((a + b) + c)`, so a
@@ -1025,9 +1035,14 @@ ordinary operand, to `Expr::Missing`.
   references, and the scope of each local class) on demand from the
   lowered body and CST, so `vlie-infer` holds zero `full_cst`
   dependencies and does not compete for `full_cst` LRU capacity.
-  `KotlinSites::implicit_it` links each name `it`, and each bare call
-  `it(..)`, to the innermost lambda around it that is written without a
-  parameter list (`ParameterlessLambda::Own`), and
+  `KotlinSites::qualifier_names` marks both simple names and selections
+  written as a dot receiver, call callee, or callable-reference operand.
+  Intermediate classifiers in a qualified chain retain their qualifier
+  role while a classifier used as a value is checked for a companion
+  object (`K06009`, `SPC-1570`). `KotlinSites::implicit_it` links each
+  name `it`, and each call `it(..)`, `x.it(..)` or `x?.it(..)`, to the
+  innermost lambda around it that is written without a parameter list
+  (`ParameterlessLambda::Own`), and
   `KotlinSites::parameterless_lambda_around` gives the next one around
   such a lambda, a step counted as `scope_steps`. A link that leaves the
   body of a local or anonymous class's member is

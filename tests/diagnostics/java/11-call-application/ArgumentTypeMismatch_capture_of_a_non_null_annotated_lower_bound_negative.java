@@ -1,6 +1,6 @@
 //! tests: J11003 capture-of-a-non-null-annotated-lower-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5e63a1cc6ef09833
+//! verdict: javac 27.0.1.1 accept h=5e63a1cc6ef09833
 // ===== file: org/jspecify/annotations/NonNull.java =====
 package org.jspecify.annotations;
 

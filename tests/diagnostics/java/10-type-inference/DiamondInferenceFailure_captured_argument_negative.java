@@ -1,6 +1,6 @@
 //! tests: J10001 captured-argument
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4ffeb73299446e0a
+//! verdict: javac 27.0.1.1 accept h=4ffeb73299446e0a
 import java.util.concurrent.CompletionStage;
 
 class Creations {

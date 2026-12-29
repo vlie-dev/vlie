@@ -1,6 +1,6 @@
 //! tests: J08009 results-widen-a-plain-argument-bound
 //! expect: none
-//! verdict: javac 25.0.5 accept h=99fa55321af49634
+//! verdict: javac 27.0.1.1 accept h=99fa55321af49634
 import java.util.List;
 import java.util.concurrent.Callable;
 

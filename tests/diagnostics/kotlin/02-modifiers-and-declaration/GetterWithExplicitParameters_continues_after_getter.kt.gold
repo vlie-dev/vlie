@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a78c7249deafae86 MUST_BE_INITIALIZED_OR_BE_ABSTRACT@3:5 SYNTAX@4:13 SYNTAX@4:19
+class Holder {
+    val x: Int
+        get(a: Int) = 1
+        // ^^^^^^^^ K02018 continues-after-getter
+    val ok: Int = 2
+}
+
+## Diagnostics
+  (count: 1)
+K02018    KGetterWithExplicitParameters        A property getter never takes parameters — it is called implicitly when the property is read. Remove the parameter list.  4:12..4:20    "(a: Int)"

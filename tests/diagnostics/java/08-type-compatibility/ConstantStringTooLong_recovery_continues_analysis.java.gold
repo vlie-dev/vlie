@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=d3b8fcb89a250169 compiler.err.limit.string@12:38 compiler.err.limit.string@17:38
+//! verdict: javac 27.0.1.1 reject h=d3b8fcb89a250169 compiler.err.limit.string@12:38 compiler.err.limit.string@17:38
 class ConstantStringTooLongRecovery {
     static final String S16 = "aaaaaaaaaaaaaaaa";
     static final String S256 = S16 + S16 + S16 + S16 + S16 + S16 + S16 + S16

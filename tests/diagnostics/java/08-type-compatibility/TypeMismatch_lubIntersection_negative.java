@@ -1,6 +1,6 @@
 //! tests: J08001 lub-is-an-intersection
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d5632ac719bd50ae
+//! verdict: javac 27.0.1.1 accept h=d5632ac719bd50ae
 import java.io.Serializable;
 import java.util.List;
 

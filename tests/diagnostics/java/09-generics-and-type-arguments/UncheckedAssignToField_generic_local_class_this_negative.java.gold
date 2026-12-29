@@ -2,7 +2,7 @@
 //! tests: J09021 generic-local-class-this
 //! expect: none
 //! xlint: unchecked,rawtypes
-//! verdict: javac 25.0.5 accept h=66cd4f9c3d63b9c1
+//! verdict: javac 27.0.1.1 accept h=66cd4f9c3d63b9c1
 // `this` in a generic local class has the class applied to its own type
 // parameters, never the raw class (JLS 8.1.2), so assigning its fields and
 // calling its methods through `this` is no unchecked access.

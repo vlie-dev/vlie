@@ -1194,13 +1194,12 @@ fn emit_unnamed_package(
     }
 }
 
-/// Each named module of the workspace, with the build module and compilation
-/// whose files hold its `module-info.java`, `None` when none owns it.
+/// Each named module of the workspace, with its `module-info.java` and the
+/// compilation that compiles it, `None` when the project model names none.
 pub(crate) fn descriptor_modules(
     db: &dyn Db,
-) -> Vec<(Option<SmolStr>, Option<vlie_salsa::CompilationId>, SmolStr)> {
+) -> Vec<(FileId, Option<vlie_salsa::CompilationId>, SmolStr)> {
     let graph = module_graph(db);
-    let assignments = db.module_assignments();
     let compilations = db.file_compilations();
     graph
         .modules
@@ -1208,7 +1207,7 @@ pub(crate) fn descriptor_modules(
         .flat_map(|m| {
             m.descriptors.iter().map(|d| {
                 (
-                    assignments.and_then(|a| a.module_of(db, d.file)),
+                    d.file,
                     compilations.and_then(|fc| fc.compilation_of(db, d.file)),
                     m.name.clone(),
                 )
@@ -1711,7 +1710,12 @@ fn reaches(graph: &ModuleGraph, from: &str, name: &str) -> bool {
 /// (REQ-6964). mockito-core's `exports .. to org.mockito.junit.jupiter`
 /// names a module of a build module that depends on mockito-core. A build
 /// module whose edges the model doesn't state sees every workspace module.
-fn module_exists(db: &dyn Db, graph: &ModuleGraph, file: SourceFile, name: &str) -> bool {
+pub(crate) fn module_exists(
+    db: &dyn Db,
+    graph: &ModuleGraph,
+    file: SourceFile,
+    name: &str,
+) -> bool {
     if graph.jdk_module(name).is_some()
         || PLATFORM_MODULES.contains(&name)
         || compilation_module_names(db, file).contains(name)
@@ -1756,6 +1760,30 @@ fn module_exists(db: &dyn Db, graph: &ModuleGraph, file: SourceFile, name: &str)
         }
     }
     false
+}
+
+/// Whether `package` is visible in the module `from`, as javac reads a name
+/// written `from/name`: a package of that module, or one a module it reads
+/// exports to it.
+pub(crate) fn package_visible_to(db: &dyn Db, file: SourceFile, from: &str, package: &str) -> bool {
+    let graph = module_graph(db);
+    let modules = membership::FileModules::new(db, file, &graph);
+    ownership::package_visible_to(db, file, &modules, from, package)
+}
+
+/// Whether the named module `module` holds class `class`, as `file` reads it.
+pub(crate) fn module_holds_class(
+    db: &dyn Db,
+    file: SourceFile,
+    module: &str,
+    class: vlie_salsa::TypeId<'_>,
+) -> bool {
+    let graph = module_graph(db);
+    let modules = membership::FileModules::new(db, file, &graph);
+    matches!(
+        ownership::class_module(db, file.file_id(db), class, &modules),
+        ownership::ClassModule::Named(owner) if owner.name == module
+    )
 }
 
 /// The target modules of an `exports ... to` or `opens ... to`, each with

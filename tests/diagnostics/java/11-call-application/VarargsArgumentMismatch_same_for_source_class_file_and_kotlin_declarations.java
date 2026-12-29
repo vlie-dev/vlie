@@ -1,5 +1,5 @@
 //! tests: J11004 same-for-every-declaration-origin
-//! verdict: javac 25.0.5 reject h=4a25bd38b928ce9d compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@18:12 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@19:13
+//! verdict: javac 27.0.1.1 reject h=4a25bd38b928ce9d compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@18:12 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.method)@19:13
 // ===== file: classpath/lib/c/Cp.java =====
 package c;
 

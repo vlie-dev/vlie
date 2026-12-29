@@ -1,6 +1,6 @@
 //! tests: J13008 anonymous-and-constant-bodies-implemented
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3e0012805243df78
+//! verdict: javac 27.0.1.1 accept h=3e0012805243df78
 import java.util.AbstractList;
 import java.util.Comparator;
 import java.util.List;

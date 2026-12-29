@@ -30,6 +30,17 @@ states:
     REQ-5349,
     REQ-5350,
     REQ-6834,
+    REQ-9650,
+    REQ-9651,
+    REQ-9652,
+    REQ-9653,
+    REQ-9654,
+    REQ-9655,
+    REQ-9656,
+    REQ-9657,
+    REQ-9658,
+    REQ-9659,
+    REQ-9660,
   ]
 ---
 
@@ -37,10 +48,12 @@ states:
 
 ## Status
 
-- **Implemented codes:** 22 (`J28001`–`J28022`) — 18 `Error` codes
-  (`J28001`–`J28018`, `-Xdoclint` `syntax` group) and 4 `Warning` codes
-  (`J28019`–`J28022`, `-Xdoclint` `missing` group). All 22 carry lint
-  category `-Xdoclint` and are off by default.
+- **Implemented codes:** 33 (`J28001`–`J28033`) — 18 `Error` codes of
+  the `-Xdoclint` `syntax` group (`J28001`–`J28018`), 4 `Warning` codes
+  of the `missing` group (`J28019`–`J28022`) and, in the `reference`
+  group, 10 `Error` codes (`J28023`–`J28032`) and 1 `Warning`
+  (`J28033`). All carry lint category `-Xdoclint` and are off by
+  default.
 - **Reserved codes:** 0.
 - **Emitting crates:**
 - `vlie-parser` (`DocCommentSyntax` in
@@ -54,17 +67,21 @@ states:
   `J28012`–`J28015`).
 - `vlie-analysis` (`MissingDocumentationCheck` in
   `crates/vlie-analysis/src/semantic/java/doc_comment.rs` for
-  `J28019`–`J28022`).
+  `J28019`–`J28022`, and `DocReferenceCheck` in
+  `crates/vlie-analysis/src/semantic/java/doc_comment/references.rs` for
+  `J28023`–`J28033`).
 
 ## Scope
 
-Theme `28` holds the Java diagnostics (`J28001`–`J28022`) that mirror
+Theme `28` holds the Java diagnostics (`J28001`–`J28033`) that mirror
 javac 25's checks on documentation comments under `-Xdoclint`: the
 syntax of a documentation comment's tags, HTML, entities, and references
-(`syntax` group), and the missing documentation javac's `missing` group
-asks for. Advisory rules about documentation comment content that javac
-does not enforce belong to theme `82`. The whole-catalog contract is
-defined in `SPC-1000`.
+(`syntax` group), the missing documentation javac's `missing` group asks
+for, and the references and misplaced tags of its `reference` group. The
+`reference` group warnings `dc.exists.param`, `dc.exists.return` and
+`dc.unexpected.comment` have no Vlie code. Advisory rules about
+documentation comment content that javac does not enforce belong to
+theme `82`. The whole-catalog contract is defined in `SPC-1000`.
 
 ## Boundary
 
@@ -72,18 +89,23 @@ defined in `SPC-1000`.
   category `-Xdoclint`, so every code is off by default. A code is
   enabled when the compilation's `-Xdoclint` options enable its doclint
   group (`syntax` for `J28001`–`J28018`, `missing` for
-  `J28019`–`J28022`) for declarations of every access level, or when
-  configuration names the code directly (REQ-1293). Plain `-Xdoclint` in
-  javac 25 checks declarations of every access level (equivalent to
-  `-Xdoclint:all/private`), so no code filters by access, and a group
-  enabled only for selected access levels stays off.
-- **Warning suppression:** `-nowarn` suppresses the four warnings in the
-  `missing` group (`J28019`–`J28022`), which javac reports as ordinary
-  warnings (REQ-1292).
-- **Severity and configurability:** `J28001`–`J28018` are `Error`-level
-  diagnostics and `J28019`–`J28022` are `Warning`-level diagnostics.
-  Because javac reports none of them unless `-Xdoclint` is passed, all
-  22 codes are configurable, including the errors (SPC-1000).
+  `J28019`–`J28022`, `reference` for `J28023`–`J28033`) for declarations
+  of every access level, or when configuration names the code directly
+  (REQ-1293). Plain `-Xdoclint` in javac 25 checks declarations of every
+  access level (equivalent to `-Xdoclint:all/private`), so no code
+  filters by access, and a group enabled only for selected access levels
+  stays off.
+- **Warning suppression:** `-nowarn` suppresses the warnings
+  (`J28019`–`J28022` and `J28033`), which javac reports as ordinary
+  warnings (REQ-1292). `@SuppressWarnings("doclint")`, and
+  `@SuppressWarnings("doclint:...")` with a list that names the group,
+  suppress them on the annotated declaration and what it encloses; `all`
+  does not, and no name suppresses an error.
+- **Severity and configurability:** `J28001`–`J28018` and
+  `J28023`–`J28032` are `Error`-level diagnostics, and `J28019`–`J28022`
+  and `J28033` are `Warning`-level diagnostics. Because javac reports
+  none of them unless `-Xdoclint` is passed, all codes are configurable,
+  including the errors (SPC-1000).
 - **Checked declarations:** javac reads the documentation comment on
   each declaration checked by `-Xdoclint`: types, type members, enum
   constants, modules, packages, members of anonymous classes created in
@@ -155,28 +177,71 @@ defined in `SPC-1000`.
   parsed using the Java type grammar into `DocReference` values carrying
   the split module, type, member, fragment, and parameter-type parts
   (`DocParamType` with independent `type_range`, optional `name_range`,
-  and full `range`), all relative to the comment's first token start.
-  Reference tokens advance their character offsets as they are read;
-  type-parser byte positions resolve through an index of character
-  starts, avoiding repeated prefix scans. Problems are reported only in
-  constructs retained in javac's doc-comment tree: a discarded construct
-  (such as a rejected block or inline tag) becomes an erroneous node
-  (`DocNode::Erroneous` or `BlockTagKind::Erroneous`) with its range and
-  no children; an unterminated rich inline tag (`{@return`, `{@summary`,
-  `{@link`, `{@linkplain`, `{@index`) is recovered as an `InlineTag`
-  with `closed == false`, where `{@index` keeps its search-term
-  `DocNode::Text` node before the `DocNode::Erroneous` node (matching
-  javac's `newIndexTree`) and the other four hold a single
-  `DocNode::Erroneous` content child; and problems inside discarded
-  constructs or HTML attribute values are not reported (while HTML
-  attribute `value_nodes` still retain their parsed entities and inline
-  tags).
+  and full `range`), all relative to the comment's first token start. A
+  Markdown comment's `markdown_links` holds the references of its
+  reference links. Reference tokens advance their character offsets as
+  they are read; type-parser byte positions resolve through an index of
+  character starts, avoiding repeated prefix scans. Problems are
+  reported only in constructs retained in javac's doc-comment tree: a
+  discarded construct (such as a rejected block or inline tag) becomes
+  an erroneous node (`DocNode::Erroneous` or `BlockTagKind::Erroneous`)
+  with its range and no children; an unterminated rich inline tag
+  (`{@return`, `{@summary`, `{@link`, `{@linkplain`, `{@index`) is
+  recovered as an `InlineTag` with `closed == false`, where `{@index`
+  keeps its search-term `DocNode::Text` node before the
+  `DocNode::Erroneous` node (matching javac's `newIndexTree`) and the
+  other four hold a single `DocNode::Erroneous` content child; and
+  problems inside discarded constructs or HTML attribute values are not
+  reported (while HTML attribute `value_nodes` still retain their parsed
+  entities and inline tags).
 - **Standard tag table:** `vlie_parser::doc_comment::STANDARD_TAGS` and
   `lookup_tag` expose a static table of all 27 standard javac 25 block
   and inline tags (`TagSpec`), recording each tag's form (`Block`,
   `Inline`, or `Both`), content requirement (`TagContent::None`,
   `TagContent::Optional`, or `TagContent::Required`), whether it may
   repeat in one comment, and the `DeclarationKinds` it applies to.
+- **Reference resolution:** A reference of the `reference` group is read
+  as javac's `JavacTrees` reads it, by
+  `vlie_analysis::documentation::java`, from the documented
+  declaration's scope with its imports and type parameters. The
+  qualifier names a type, else a package, else a module, else, for one
+  identifier alone, a member of the innermost class. A member is
+  searched in that class, its superclass and interfaces (an interface
+  searches no member of `Object`) and, only without a qualifier, the
+  classes around it; a name equal to the class's names a constructor,
+  the default one included. A reference with no parameter list matches
+  any overload or a field; with one, parameter types match by erasure,
+  or as supertypes of the written types where the parameter is no type
+  variable, and a type that doesn't resolve matches any.
+- **Type variables:** A member of a type variable is searched in the
+  class of each of its bounds, and a bound that is itself a type
+  variable stands for that variable's bounds, read where it is declared.
+  The variable erases to the first class of the chain. Bounds that run
+  in a cycle name no class.
+- **Module-qualified references:** After `module/`, only a fully
+  qualified type or package name resolves, of a package that module
+  declares or reads through an export. A module of the JDK counts as
+  found whether or not the compilation requires it.
+- **Anonymous classes:** A reference without a qualifier in a comment of
+  an anonymous class's member first searches the members the body
+  declares, matched by name and parameter types as above, then the class
+  or interface the body extends, and `Object`. A local variable, a
+  parameter and a local class are no members.
+- **Markdown links:** `[ref]`, `[ref][]` and `[text][ref]` are
+  references where the comment defines no link for the label. A link
+  definition is a line that opens a paragraph, or follows another
+  definition, so a definition in a code block or in the middle of a
+  paragraph is none.
+- **Silence:** No reference is judged in a file with an import that
+  doesn't resolve, and none is reported where an unresolved supertype or
+  bound could hide its target. In a file whose classpath is incomplete,
+  a name nothing in scope has and a module that isn't found are not
+  reported; a member a resolved class lacks still is. A URL or string
+  `@see` holds no reference.
+- **Resolved targets:** `doc_reference_targets` holds, per file, what
+  each reference of each documentation comment names, keyed by the
+  pointer of the declaration the comment documents. The diagnostics,
+  document links, hover and the reference index read this table.
 - **Span width:** Each syntax diagnostic (`J28001`–`J28018`) spans a
   single character at the exact position where javac reports it.
 - **Out-of-scope key:** javac 25 never reports `dc.unterminated.string`,
@@ -191,30 +256,41 @@ warning reported by javac 25 under `-Xdoclint` (SPC-1000).
 
 ### Summary
 
-| Code     | Name                          | Level   | Group     | Stage              | javac counterpart                |
-| -------- | ----------------------------- | ------- | --------- | ------------------ | -------------------------------- |
-| `J28001` | `DocBadEntity`                | Error   | `syntax`  | CST validator      | `dc.bad.entity`                  |
-| `J28002` | `DocBadInlineTag`             | Error   | `syntax`  | CST validator      | `dc.bad.inline.tag`              |
-| `J28003` | `DocGtExpected`               | Error   | `syntax`  | CST validator      | `dc.gt.expected`                 |
-| `J28004` | `DocIdentifierExpected`       | Error   | `syntax`  | CST validator      | `dc.identifier.expected`         |
-| `J28005` | `DocInvalidHtml`              | Error   | `syntax`  | CST validator      | `dc.invalid.html`                |
-| `J28006` | `DocMalformedHtml`            | Error   | `syntax`  | CST validator      | `dc.malformed.html`              |
-| `J28007` | `DocMissingSemicolon`         | Error   | `syntax`  | CST validator      | `dc.missing.semicolon`           |
-| `J28008` | `DocNoContent`                | Error   | `syntax`  | CST validator      | `dc.no.content`                  |
-| `J28009` | `DocNoTagName`                | Error   | `syntax`  | CST validator      | `dc.no.tag.name`                 |
-| `J28010` | `DocNoTitle`                  | Error   | `syntax`  | CST validator      | `dc.no.title`                    |
-| `J28011` | `DocNoUrl`                    | Error   | `syntax`  | CST validator      | `dc.no.url`                      |
-| `J28012` | `DocRefAnnotationsNotAllowed` | Error   | `syntax`  | CST validator      | `dc.ref.annotations.not.allowed` |
-| `J28013` | `DocRefBadParens`             | Error   | `syntax`  | CST validator      | `dc.ref.bad.parens`              |
-| `J28014` | `DocRefSyntaxError`           | Error   | `syntax`  | CST validator      | `dc.ref.syntax.error`            |
-| `J28015` | `DocRefUnexpectedInput`       | Error   | `syntax`  | CST validator      | `dc.ref.unexpected.input`        |
-| `J28016` | `DocUnexpectedContent`        | Error   | `syntax`  | CST validator      | `dc.unexpected.content`          |
-| `J28017` | `DocUnterminatedInlineTag`    | Error   | `syntax`  | CST validator      | `dc.unterminated.inline.tag`     |
-| `J28018` | `DocUnterminatedSignature`    | Error   | `syntax`  | CST validator      | `dc.unterminated.signature`      |
-| `J28019` | `DocMissingComment`           | Warning | `missing` | Semantic validator | `dc.missing.comment`             |
-| `J28020` | `DocDefaultConstructor`       | Warning | `missing` | Semantic validator | `dc.default.constructor`         |
-| `J28021` | `DocEmptyMainDescription`     | Warning | `missing` | Semantic validator | `dc.empty.main.description`      |
-| `J28022` | `DocMissingParam`             | Warning | `missing` | Semantic validator | `dc.missing.param`               |
+| Code     | Name                              | Level   | Group       | Stage              | javac counterpart                |
+| -------- | --------------------------------- | ------- | ----------- | ------------------ | -------------------------------- |
+| `J28001` | `DocBadEntity`                    | Error   | `syntax`    | CST validator      | `dc.bad.entity`                  |
+| `J28002` | `DocBadInlineTag`                 | Error   | `syntax`    | CST validator      | `dc.bad.inline.tag`              |
+| `J28003` | `DocGtExpected`                   | Error   | `syntax`    | CST validator      | `dc.gt.expected`                 |
+| `J28004` | `DocIdentifierExpected`           | Error   | `syntax`    | CST validator      | `dc.identifier.expected`         |
+| `J28005` | `DocInvalidHtml`                  | Error   | `syntax`    | CST validator      | `dc.invalid.html`                |
+| `J28006` | `DocMalformedHtml`                | Error   | `syntax`    | CST validator      | `dc.malformed.html`              |
+| `J28007` | `DocMissingSemicolon`             | Error   | `syntax`    | CST validator      | `dc.missing.semicolon`           |
+| `J28008` | `DocNoContent`                    | Error   | `syntax`    | CST validator      | `dc.no.content`                  |
+| `J28009` | `DocNoTagName`                    | Error   | `syntax`    | CST validator      | `dc.no.tag.name`                 |
+| `J28010` | `DocNoTitle`                      | Error   | `syntax`    | CST validator      | `dc.no.title`                    |
+| `J28011` | `DocNoUrl`                        | Error   | `syntax`    | CST validator      | `dc.no.url`                      |
+| `J28012` | `DocRefAnnotationsNotAllowed`     | Error   | `syntax`    | CST validator      | `dc.ref.annotations.not.allowed` |
+| `J28013` | `DocRefBadParens`                 | Error   | `syntax`    | CST validator      | `dc.ref.bad.parens`              |
+| `J28014` | `DocRefSyntaxError`               | Error   | `syntax`    | CST validator      | `dc.ref.syntax.error`            |
+| `J28015` | `DocRefUnexpectedInput`           | Error   | `syntax`    | CST validator      | `dc.ref.unexpected.input`        |
+| `J28016` | `DocUnexpectedContent`            | Error   | `syntax`    | CST validator      | `dc.unexpected.content`          |
+| `J28017` | `DocUnterminatedInlineTag`        | Error   | `syntax`    | CST validator      | `dc.unterminated.inline.tag`     |
+| `J28018` | `DocUnterminatedSignature`        | Error   | `syntax`    | CST validator      | `dc.unterminated.signature`      |
+| `J28019` | `DocMissingComment`               | Warning | `missing`   | Semantic validator | `dc.missing.comment`             |
+| `J28020` | `DocDefaultConstructor`           | Warning | `missing`   | Semantic validator | `dc.default.constructor`         |
+| `J28021` | `DocEmptyMainDescription`         | Warning | `missing`   | Semantic validator | `dc.empty.main.description`      |
+| `J28022` | `DocMissingParam`                 | Warning | `missing`   | Semantic validator | `dc.missing.param`               |
+| `J28023` | `UnresolvedDocReference`          | Error   | `reference` | Semantic validator | `dc.ref.not.found`               |
+| `J28024` | `DocParamNamesNoParameter`        | Error   | `reference` | Semantic validator | `dc.param.name.not.found`        |
+| `J28025` | `ThrowsTagForUndeclaredException` | Error   | `reference` | Semantic validator | `dc.exception.not.thrown`        |
+| `J28026` | `DocValueTagInvalid`              | Error   | `reference` | Semantic validator | `dc.value.*`                     |
+| `J28027` | `DocParamInvalid`                 | Error   | `reference` | Semantic validator | `dc.invalid.param`               |
+| `J28028` | `DocReturnInvalid`                | Error   | `reference` | Semantic validator | `dc.invalid.return`              |
+| `J28029` | `DocThrowsInvalid`                | Error   | `reference` | Semantic validator | `dc.invalid.throws`              |
+| `J28030` | `DocProvidesInvalid`              | Error   | `reference` | Semantic validator | `dc.invalid.provides`            |
+| `J28031` | `DocUsesInvalid`                  | Error   | `reference` | Semantic validator | `dc.invalid.uses`                |
+| `J28032` | `DocServiceNotFound`              | Error   | `reference` | Semantic validator | `dc.service.not.found`           |
+| `J28033` | `DocRefInMissingModule`           | Warning | `reference` | Semantic validator | `dc.ref.in.missing.module`       |
 
 ### J28001 DocBadEntity
 
@@ -407,76 +483,250 @@ Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac
 ref: `compiler.warn.dc.missing.param`. Message:
 `"No '@param' documents '{0}'. Add one."`
 
+### Quick fixes
+
+No code of the `reference` group has a quick fix, because none has an
+evident repair:
+
+| Codes                        | No evident repair because                                       |
+| ---------------------------- | --------------------------------------------------------------- |
+| `J28023`, `J28032`           | the intended name, or the import it needs, is the writer's      |
+| `J28024`, `J28027`           | the tag holds prose that removing it would lose                 |
+| `J28025`, `J28029`           | the clause, the type or the tag may be the mistake              |
+| `J28026`                     | the value or the format the text means can't be told            |
+| `J28028`, `J28030`, `J28031` | the tag holds prose that removing it would lose                 |
+| `J28033`                     | the module name, or the build's module path, may be the mistake |
+
+### J28023 UnresolvedDocReference
+
+A reference that names nothing from the documented declaration's scope
+fires at the reference; in `@throws`, at the tag. A `{@link}` or `@see`
+of a primitive type also fires (REQ-9650). Where the compilation's javac
+is 27 or later, a reference to an array type names nothing, and a type
+written after `module/` is first read in the comment's scope and names
+the type when that module holds it. An older javac reads an array type
+as its element type, and after `module/` only a qualified name. Level:
+Error. Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`.
+javac ref: `compiler.err.dc.ref.not.found`. Message:
+`"This reference names no type, member or package in scope here. Fix the name, or import or qualify the type."`
+
+### J28024 DocParamNamesNoParameter
+
+An `@param` of a method, constructor or record, or an `@param <T>` of a
+class or interface, naming no parameter, type parameter or record
+component fires at the name. A compact constructor takes its record's
+components (REQ-9651). Level: Error. Stage: semantic validator
+(`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.param.name.not.found`. Message:
+`"This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag."`
+
+### J28025 ThrowsTagForUndeclaredException
+
+An `@throws` of a method or constructor naming a checked exception
+assignable to no type of the `throws` clause fires at the reference.
+Unchecked exceptions, errors and subclasses of a declared type are
+accepted (REQ-9652). Level: Error. Stage: semantic validator
+(`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.exception.not.thrown`. Message:
+`"The declaration doesn't throw '{0}'. Add it to the 'throws' clause, or remove the tag."`
+
+### J28026 DocValueTagInvalid
+
+A `{@value}` naming no constant field, or with no reference on a
+declaration that is no constant field, fires at its `{`. A format
+without exactly one `%` fires at the format (REQ-9653). Level: Error.
+Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac
+ref: `compiler.err.dc.value.not.a.constant`,
+`compiler.err.dc.value.not.allowed.here`,
+`compiler.err.dc.value.bad.format`. Message:
+`"This '{@value}' can't show a value. Name a constant field, and give a format with one '%' conversion."`
+
+### J28027 DocParamInvalid
+
+An `@param` on a field, enum, annotation type, module or package, or a
+value `@param` on a class or interface, fires at its `@` (REQ-9654).
+Level: Error. Stage: semantic validator (`vlie-analysis`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.invalid.param`. Message:
+`"This declaration takes no such '@param'. Remove the tag."`
+
+### J28028 DocReturnInvalid
+
+`@return` or `{@return}` on anything but a method that returns a value
+fires at its `@` or `{` (REQ-9655). Level: Error. Stage: semantic
+validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.invalid.return`. Message:
+`"This declaration returns no value, so it takes no '@return'. Remove the tag."`
+
+### J28029 DocThrowsInvalid
+
+`@throws` naming no `Throwable`, or on a declaration that is no method
+or constructor, fires at its `@` (REQ-9656). Level: Error. Stage:
+semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.invalid.throws`. Message:
+`"'@throws' documents an exception that a method or constructor throws. Name a 'Throwable' type there, or remove the tag."`
+
+### J28030 DocProvidesInvalid
+
+`@provides` outside a module's comment fires at its `@` (REQ-9657).
+Level: Error. Stage: semantic validator (`vlie-analysis`). Lint:
+`-Xdoclint`. javac ref: `compiler.err.dc.invalid.provides`. Message:
+`"Only a module's comment takes '@provides'. Remove the tag."`
+
+### J28031 DocUsesInvalid
+
+`@uses` outside a module's comment fires at its `@` (REQ-9658). Level:
+Error. Stage: semantic validator (`vlie-analysis`). Lint: `-Xdoclint`.
+javac ref: `compiler.err.dc.invalid.uses`. Message:
+`"Only a module's comment takes '@uses'. Remove the tag."`
+
+### J28032 DocServiceNotFound
+
+`@provides` or `@uses` whose service type names nothing fires at its
+`@`, beside J28023 at the type (REQ-9659). Level: Error. Stage: semantic
+validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+`compiler.err.dc.service.not.found`. Message:
+`"This tag names no service type in scope here. Fix the name, or import or qualify the type."`
+
+### J28033 DocRefInMissingModule
+
+A reference in `{@link}` or `@see` form whose module doesn't exist fires
+at the reference in place of J28023 (REQ-9660). Level: Warning. Stage:
+semantic validator (`vlie-analysis`). Lint: `-Xdoclint`. javac ref:
+`compiler.warn.dc.ref.in.missing.module`. Message:
+`"The module '{0}' of this reference can't be found. Fix the module name, or add the module to the build."`
+
 ### Conditions
 
 Each condition each code's rule has, and so each fixture the theme needs
 (`REQ-9433`). A near miss is a condition the reference compiler accepts,
 tested by a fixture that names it with `//! tests:` and expects nothing.
 
-| Code     | Condition                               | What the fixture shows                                                                                                           |
-| -------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `J28001` | `ampersand-starts-no-entity`            | with `-Xdoclint`, `Fish & chips`, `&#;` and `&#x;`                                                                               |
-| `J28001` | `named-and-numeric-entities`            | near miss: `&amp;`, `&#64;`, `&#x41;` and an `&` inside `{@code}` and `{@literal}`                                               |
-| `J28001` | `off-by-default`                        | near miss: `Fish & chips` with no `-Xdoclint`                                                                                    |
-| `J28001` | `ampersand-starts-no-entity`            | under the build's `-Xdoclint:all -Xdoclint:-missing`, on a public and a private field, with no missing comment reported          |
-| `J28001` | `ampersand-starts-no-entity`            | near miss: `-Xdoclint:all/protected` and a private field's comment                                                               |
-| `J28002` | `inline-tag-as-block-tag`               | `@code value` and `@inheritDoc` at the start of a line                                                                           |
-| `J28003` | `type-parameter-name-unclosed`          | `@param <T the type`                                                                                                             |
-| `J28004` | `param-name-missing`                    | `@param 123` and `@param <>`                                                                                                     |
-| `J28005` | `unclosed-cdata`                        | `<![CDATA[ x` with no `]]>`                                                                                                      |
-| `J28005` | `bang-starts-nothing`                   | `<!foo>`                                                                                                                         |
-| `J28005` | `comment-doctype-and-cdata`             | near miss: an HTML comment and a closed CDATA section                                                                            |
-| `J28006` | `unclosed-tag`                          | `<b bold` with no `>`                                                                                                            |
-| `J28006` | `less-than-starts-no-tag`               | `a < b` in text                                                                                                                  |
-| `J28006` | `well-formed-html`                      | near miss: `<b>`, `</b>`, `<i>` and a `<` inside `{@code}`                                                                       |
-| `J28007` | `entity-without-semicolon`              | `&lt b` and `&#64 sign`                                                                                                          |
-| `J28008` | `see-without-reference`                 | `@see` alone on its line                                                                                                         |
-| `J28008` | `inline-tag-without-content`            | `{@index}` and `{@systemProperty}`                                                                                               |
-| `J28008` | `see-with-reference-string-or-link`     | near miss: `@see Object`, `@see "The book"` and `@see <a href=...>`                                                              |
-| `J28009` | `at-sign-without-name`                  | `@` alone on a line and `{@ x}`                                                                                                  |
-| `J28010` | `spec-without-title`                    | `@spec https://example.com/spec` with no title                                                                                   |
-| `J28011` | `spec-without-url`                      | `@spec` alone                                                                                                                    |
-| `J28011` | `spec-with-url-and-title`               | near miss: `@spec` with a URL and a title                                                                                        |
-| `J28012` | `annotated-parameter-type`              | `{@link Object#equals(@Deprecated Object)}`                                                                                      |
-| `J28013` | `text-after-parameter-list`             | `@see #run((int))` and `@see #run(int)x`                                                                                         |
-| `J28013` | `parameter-list-ends-reference`         | near miss: references that end at their `)`                                                                                      |
-| `J28014` | `malformed-parameter-type`              | `@see #run(int [)`                                                                                                               |
-| `J28014` | `well-formed-parameter-types`           | near miss: `List#add(int, Object)`, `#run(int...)` and a parameter with a name                                                   |
-| `J28015` | `text-after-member-name`                | `@see String#isEmpty%`                                                                                                           |
-| `J28015` | `member-in-type-only-reference`         | `@throws RuntimeException#run`                                                                                                   |
-| `J28015` | `text-after-type`                       | `@see Checks<Object>>`                                                                                                           |
-| `J28015` | `well-formed-references`                | near miss: a module-qualified type, a member reference and a type reference                                                      |
-| `J28016` | `doc-root-with-content`                 | `{@docRoot a}`                                                                                                                   |
-| `J28016` | `see-of-no-reference`                   | `@see 123`                                                                                                                       |
-| `J28017` | `inline-tag-never-closed`               | `{@code value` the comment ends inside                                                                                           |
-| `J28018` | `parameter-list-never-closed`           | `@see String#equals(`                                                                                                            |
-| `J28018` | `type-arguments-never-closed`           | `@see java.util.Set<String`                                                                                                      |
-| `J28019` | `declaration-without-comment`           | an interface, its field and method, an enum constant and a nested interface's method with no comment                             |
-| `J28019` | `overload-same-arity`                   | same-name, same-arity overloads of a source superclass method, an `Object` method, and an enum constant body method              |
-| `J28019` | `anonymous-overload-same-arity`         | same-name, same-arity overloads and true overrides in a field-initializer anonymous class and a member class nested inside it    |
-| `J28019` | `anonymous-nested-enum-record-overload` | same-name, same-arity overloads and true overrides in an enum and a record with an implicit accessor nested in an anonymous body |
-| `J28019` | `overriding-method`                     | near miss: true overrides of source, generic, and class-file supertype methods                                                   |
-| `J28019` | `unknown-supertype-or-signature`        | unknown: an unresolved supertype and an unresolved supertype method parameter type leave the subclass method silent              |
-| `J28019` | `overriding-or-unread-declaration`      | near miss: methods that override `run`, `compareTo` and `toString`, a local class, and a `///` comment                           |
-| `J28019` | `off-by-default`                        | near miss: an undocumented class and field with no `-Xdoclint`                                                                   |
-| `J28019` | `declaration-without-comment`           | near miss: an undocumented class and field under `-Xdoclint -nowarn`                                                             |
-| `J28020` | `class-without-constructor`             | a top-level class and a nested class that declare no constructor                                                                 |
-| `J28020` | `declared-constructor-or-no-class`      | near miss: an enum, a record and a class that declares a constructor                                                             |
-| `J28021` | `tags-without-description`              | `/** @since 1 */` and a comment holding only `@param`                                                                            |
-| `J28021` | `overload-same-arity`                   | a same-name, same-arity overload with a tag-only documentation comment                                                           |
-| `J28021` | `overriding-method`                     | near miss: true overrides of source, generic, and class-file supertype methods with tag-only comments                            |
-| `J28021` | `deprecated-tag-or-description`         | near miss: a comment holding only `@deprecated`, and one with a description                                                      |
-| `J28022` | `undocumented-parameter`                | a generic interface, a method's parameter and type parameter, and a record's component with no `@param`                          |
-| `J28022` | `overload-same-arity`                   | a same-name, same-arity overload with a documentation comment omitting `@param`                                                  |
-| `J28022` | `overriding-method`                     | near miss: true overrides of source, generic, and class-file supertype methods with comments omitting `@param`                   |
-| `J28022` | `documented-or-inherited-parameters`    | near miss: every parameter documented, a comment with `{@inheritDoc}` and a record's documented compact constructor              |
-| `J28017` | `markdown-inline-tag-never-closed`      | `/// Doc {@code value`, and `{@link Object` on the second line of a two-line `///` comment                                       |
-| `J28017` | `markdown-last-run-attaches`            | two `///` runs split by a blank line, only the last reported, and an unclosed code span read as text from its second character   |
-| `J28017` | `markdown-code-is-literal`              | near miss: unclosed tags in a code span, an escaped brace, a fenced block, an indented block, a list item and a quote            |
-| `J28001` | `markdown-plain-ampersand-and-angle`    | near miss: `&`, `&bogus;`, `<` and `<unknown>` in a `///` comment                                                                |
-| `J28005` | `markdown-plain-ampersand-and-angle`    | near miss: the same                                                                                                              |
-| `J28021` | `markdown-tags-without-description`     | `/// @since 1` and `/// @param x`                                                                                                |
-| `J28022` | `markdown-undocumented-parameter`       | a two-line `///` comment documenting one of two parameters; near miss: one documenting both after a blank `///` line             |
+| Code     | Condition                                 | What the fixture shows                                                                                                                                              |
+| -------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `J28001` | `ampersand-starts-no-entity`              | with `-Xdoclint`, `Fish & chips`, `&#;` and `&#x;`                                                                                                                  |
+| `J28001` | `named-and-numeric-entities`              | near miss: `&amp;`, `&#64;`, `&#x41;` and an `&` inside `{@code}` and `{@literal}`                                                                                  |
+| `J28001` | `off-by-default`                          | near miss: `Fish & chips` with no `-Xdoclint`                                                                                                                       |
+| `J28001` | `ampersand-starts-no-entity`              | under the build's `-Xdoclint:all -Xdoclint:-missing`, on a public and a private field, with no missing comment reported                                             |
+| `J28001` | `ampersand-starts-no-entity`              | near miss: `-Xdoclint:all/protected` and a private field's comment                                                                                                  |
+| `J28002` | `inline-tag-as-block-tag`                 | `@code value` and `@inheritDoc` at the start of a line                                                                                                              |
+| `J28003` | `type-parameter-name-unclosed`            | `@param <T the type`                                                                                                                                                |
+| `J28004` | `param-name-missing`                      | `@param 123` and `@param <>`                                                                                                                                        |
+| `J28005` | `unclosed-cdata`                          | `<![CDATA[ x` with no `]]>`                                                                                                                                         |
+| `J28005` | `bang-starts-nothing`                     | `<!foo>`                                                                                                                                                            |
+| `J28005` | `comment-doctype-and-cdata`               | near miss: an HTML comment and a closed CDATA section                                                                                                               |
+| `J28006` | `unclosed-tag`                            | `<b bold` with no `>`                                                                                                                                               |
+| `J28006` | `less-than-starts-no-tag`                 | `a < b` in text                                                                                                                                                     |
+| `J28006` | `well-formed-html`                        | near miss: `<b>`, `</b>`, `<i>` and a `<` inside `{@code}`                                                                                                          |
+| `J28007` | `entity-without-semicolon`                | `&lt b` and `&#64 sign`                                                                                                                                             |
+| `J28008` | `see-without-reference`                   | `@see` alone on its line                                                                                                                                            |
+| `J28008` | `inline-tag-without-content`              | `{@index}` and `{@systemProperty}`                                                                                                                                  |
+| `J28008` | `see-with-reference-string-or-link`       | near miss: `@see Object`, `@see "The book"` and `@see <a href=...>`                                                                                                 |
+| `J28009` | `at-sign-without-name`                    | `@` alone on a line and `{@ x}`                                                                                                                                     |
+| `J28010` | `spec-without-title`                      | `@spec https://example.com/spec` with no title                                                                                                                      |
+| `J28011` | `spec-without-url`                        | `@spec` alone                                                                                                                                                       |
+| `J28011` | `spec-with-url-and-title`                 | near miss: `@spec` with a URL and a title                                                                                                                           |
+| `J28012` | `annotated-parameter-type`                | `{@link Object#equals(@Deprecated Object)}`                                                                                                                         |
+| `J28013` | `text-after-parameter-list`               | `@see #run((int))` and `@see #run(int)x`                                                                                                                            |
+| `J28013` | `parameter-list-ends-reference`           | near miss: references that end at their `)`                                                                                                                         |
+| `J28014` | `malformed-parameter-type`                | `@see #run(int [)`                                                                                                                                                  |
+| `J28014` | `well-formed-parameter-types`             | near miss: `List#add(int, Object)`, `#run(int...)` and a parameter with a name                                                                                      |
+| `J28015` | `text-after-member-name`                  | `@see String#isEmpty%`                                                                                                                                              |
+| `J28015` | `member-in-type-only-reference`           | `@throws RuntimeException#run`                                                                                                                                      |
+| `J28015` | `text-after-type`                         | `@see Checks<Object>>`                                                                                                                                              |
+| `J28015` | `well-formed-references`                  | near miss: a module-qualified type, a member reference and a type reference                                                                                         |
+| `J28016` | `doc-root-with-content`                   | `{@docRoot a}`                                                                                                                                                      |
+| `J28016` | `see-of-no-reference`                     | `@see 123`                                                                                                                                                          |
+| `J28017` | `inline-tag-never-closed`                 | `{@code value` the comment ends inside                                                                                                                              |
+| `J28018` | `parameter-list-never-closed`             | `@see String#equals(`                                                                                                                                               |
+| `J28018` | `type-arguments-never-closed`             | `@see java.util.Set<String`                                                                                                                                         |
+| `J28019` | `declaration-without-comment`             | an interface, its field and method, an enum constant and a nested interface's method with no comment                                                                |
+| `J28019` | `overload-same-arity`                     | same-name, same-arity overloads of a source superclass method, an `Object` method, and an enum constant body method                                                 |
+| `J28019` | `anonymous-overload-same-arity`           | same-name, same-arity overloads and true overrides in a field-initializer anonymous class and a member class nested inside it                                       |
+| `J28019` | `anonymous-nested-enum-record-overload`   | same-name, same-arity overloads and true overrides in an enum and a record with an implicit accessor nested in an anonymous body                                    |
+| `J28019` | `overriding-method`                       | near miss: true overrides of source, generic, and class-file supertype methods                                                                                      |
+| `J28019` | `unknown-supertype-or-signature`          | unknown: an unresolved supertype and an unresolved supertype method parameter type leave the subclass method silent                                                 |
+| `J28019` | `overriding-or-unread-declaration`        | near miss: methods that override `run`, `compareTo` and `toString`, a local class, and a `///` comment                                                              |
+| `J28019` | `off-by-default`                          | near miss: an undocumented class and field with no `-Xdoclint`                                                                                                      |
+| `J28019` | `declaration-without-comment`             | near miss: an undocumented class and field under `-Xdoclint -nowarn`                                                                                                |
+| `J28020` | `class-without-constructor`               | a top-level class and a nested class that declare no constructor                                                                                                    |
+| `J28020` | `declared-constructor-or-no-class`        | near miss: an enum, a record and a class that declares a constructor                                                                                                |
+| `J28021` | `tags-without-description`                | `/** @since 1 */` and a comment holding only `@param`                                                                                                               |
+| `J28021` | `overload-same-arity`                     | a same-name, same-arity overload with a tag-only documentation comment                                                                                              |
+| `J28021` | `overriding-method`                       | near miss: true overrides of source, generic, and class-file supertype methods with tag-only comments                                                               |
+| `J28021` | `deprecated-tag-or-description`           | near miss: a comment holding only `@deprecated`, and one with a description                                                                                         |
+| `J28022` | `undocumented-parameter`                  | a generic interface, a method's parameter and type parameter, and a record's component with no `@param`                                                             |
+| `J28022` | `overload-same-arity`                     | a same-name, same-arity overload with a documentation comment omitting `@param`                                                                                     |
+| `J28022` | `overriding-method`                       | near miss: true overrides of source, generic, and class-file supertype methods with comments omitting `@param`                                                      |
+| `J28022` | `documented-or-inherited-parameters`      | near miss: every parameter documented, a comment with `{@inheritDoc}` and a record's documented compact constructor                                                 |
+| `J28017` | `markdown-inline-tag-never-closed`        | `/// Doc {@code value`, and `{@link Object` on the second line of a two-line `///` comment                                                                          |
+| `J28017` | `markdown-last-run-attaches`              | two `///` runs split by a blank line, only the last reported, and an unclosed code span read as text from its second character                                      |
+| `J28017` | `markdown-code-is-literal`                | near miss: unclosed tags in a code span, an escaped brace, a fenced block, an indented block, a list item and a quote                                               |
+| `J28001` | `markdown-plain-ampersand-and-angle`      | near miss: `&`, `&bogus;`, `<` and `<unknown>` in a `///` comment                                                                                                   |
+| `J28005` | `markdown-plain-ampersand-and-angle`      | near miss: the same                                                                                                                                                 |
+| `J28021` | `markdown-tags-without-description`       | `/// @since 1` and `/// @param x`                                                                                                                                   |
+| `J28022` | `markdown-undocumented-parameter`         | a two-line `///` comment documenting one of two parameters; near miss: one documenting both after a blank `///` line                                                |
+| `J28023` | `reference-names-nothing`                 | a missing type, member and package, an unimported nested type, a member of `Object` through an interface, an outer member through a qualifier, `@see` and `@throws` |
+| `J28023` | `signature-matches-no-method`             | `List#add(int)`, a type variable parameter given `Object`, and a no-argument method given `int`                                                                     |
+| `J28023` | `primitive-reference`                     | `{@link int}`                                                                                                                                                       |
+| `J28023` | `array-type`                              | an array of a class, a primitive type or a type variable, and a member through one; near miss: an array parameter type                                              |
+| `J28023` | `array-type-before-javac-27`              | at release 25, an array type after `module/`; near miss: array types without it, and a member through one                                                           |
+| `J28023` | `reference-resolves`                      | near miss: nested, inherited, outer, constructor, enum, record, erased, supertype, module and type variable references, a string and a link `@see`                  |
+| `J28023` | `import-does-not-resolve`                 | an import of a missing package, with no reference reported                                                                                                          |
+| `J28023` | `supertype-does-not-resolve`              | an inherited member of a missing superclass, not reported                                                                                                           |
+| `J28023` | `member-of-type-variable`                 | a member that no class of a chain of bounds has; near miss: the members they have                                                                                   |
+| `J28023` | `member-of-anonymous-class`               | an overload, a local and a parameter of an anonymous class that are no members                                                                                      |
+| `J28023` | `anonymous-class-member-resolves`         | near miss: its fields, overloads, generic and variable-arity methods, `Object` and the enclosing class's member                                                     |
+| `J28023` | `name-not-visible-in-module`              | a package the module doesn't read and a simple name after `module/`                                                                                                 |
+| `J28023` | `name-visible-in-module`                  | near miss: fully qualified names of packages the module reads, and an exported package of another module of the workspace                                           |
+| `J28023` | `module-type-in-scope`                    | a simple name after `module/` of a type another module holds or no import names; near miss: one the module holds                                                    |
+| `J28023` | `module-type-in-scope-before-javac-27`    | at release 25, a simple name after `module/`, imported or of `java.lang`; near miss: the qualified name                                                             |
+| `J28023` | `markdown-label-defined-only-as-code`     | labels defined in a fenced block, an indented block and inside a paragraph; near miss: real definitions, one in a block quote                                       |
+| `J28023` | `group-excluded`                          | near miss: `-Xdoclint:all -Xdoclint:-reference`                                                                                                                     |
+| `J28023` | `group-enabled-for-some-access-levels`    | near miss: `-Xdoclint:reference/protected`                                                                                                                          |
+| `J28025` | `type-variable-chain-not-declared`        | a type variable bounded through another by a checked exception                                                                                                      |
+| `J28025` | `type-variable-chain-declared`            | near miss: it declared, and one unchecked through its bounds                                                                                                        |
+| `J28033` | `other-names-do-not-suppress`             | `@SuppressWarnings("all")` and another group's name                                                                                                                 |
+| `J28033` | `suppressed-by-doclint-name`              | near miss: `@SuppressWarnings("doclint")` and a list naming `reference`                                                                                             |
+| `J28033` | `nowarn`                                  | near miss: a missing module under `-nowarn`                                                                                                                         |
+| `J28033` | `module-of-the-workspace`                 | near miss: a module the workspace declares                                                                                                                          |
+| `J28022` | `suppressed-by-doclint-name`              | near miss: `@SuppressWarnings("doclint:missing")`                                                                                                                   |
+| `J28023` | `markdown-reference-link`                 | `[Missing]`, `[text][Gone]` and `@see` in a `///` comment                                                                                                           |
+| `J28023` | `markdown-link-not-a-reference`           | near miss: resolving links, inline and defined links, code and escaped brackets                                                                                     |
+| `J28023` | `off-by-default`                          | near miss: a broken link with no `-Xdoclint`                                                                                                                        |
+| `J28024` | `param-names-no-parameter`                | a type parameter, a value parameter and a record component that don't exist                                                                                         |
+| `J28024` | `parameter-documented`                    | near miss: each parameter, type parameter and component named                                                                                                       |
+| `J28025` | `checked-exception-not-declared`          | an exception with no clause, one wider than the clause and `@exception` on a constructor                                                                            |
+| `J28025` | `unchecked-or-declared-exception`         | near miss: declared, subclass, unchecked, error and type variable                                                                                                   |
+| `J28026` | `value-not-a-constant`                    | a variable field and a method                                                                                                                                       |
+| `J28026` | `value-not-allowed-here`                  | `{@value}` on a variable field and on a method                                                                                                                      |
+| `J28026` | `value-bad-format`                        | `%d%d`                                                                                                                                                              |
+| `J28026` | `constant-value`                          | near miss: constants, a library constant and a one-conversion format                                                                                                |
+| `J28027` | `param-on-declaration-without-parameters` | a class, field, enum and annotation type                                                                                                                            |
+| `J28027` | `declaration-with-parameters`             | near miss: a generic interface and a record                                                                                                                         |
+| `J28028` | `return-on-no-value`                      | a class, a `void` method and a constructor                                                                                                                          |
+| `J28028` | `return-on-value-method`                  | near miss: an annotation element                                                                                                                                    |
+| `J28029` | `throws-not-throwable`                    | `String` and a type variable not bounded by `Throwable`                                                                                                             |
+| `J28029` | `throws-outside-method`                   | `@throws` on a class                                                                                                                                                |
+| `J28029` | `throws-throwable`                        | near miss: a member exception class                                                                                                                                 |
+| `J28030` | `provides-outside-module`                 | `@provides` on a class                                                                                                                                              |
+| `J28030` | `module-provides-and-uses`                | near miss: a module comment                                                                                                                                         |
+| `J28031` | `uses-outside-module`                     | `@uses` on a field                                                                                                                                                  |
+| `J28031` | `module-provides-and-uses`                | near miss: a module comment                                                                                                                                         |
+| `J28032` | `service-not-found`                       | `@uses Nope`                                                                                                                                                        |
+| `J28032` | `service-found`                           | near miss: `java.lang.Runnable`                                                                                                                                     |
+| `J28033` | `module-not-found`                        | `no.mod/java.lang.Object`                                                                                                                                           |
+| `J28033` | `module-found`                            | near miss: `java.base/java.lang.Object` and `java.base/`                                                                                                            |
+
+Conditions of the `reference` group not shown by a row above:
+
+| Condition                     | Codes                | Verdict                                                                                                |
+| ----------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |
+| Unknown: incomplete classpath | `J28023`, `J28033`   | silent for what the classpath could hold; unit-tested, since a gold case has no way to state the input |
+| Unknown: cyclic bounds        | `J28023`             | unit-tested; javac's own error for the cycle precedes it                                               |
+| Binary declarations           | `J28023`             | `reference-resolves` and `name-visible-in-module` name JDK members                                     |
+| Configured in `.vlie.toml`    | all                  | the shared code path of every configurable check (SPC-0250)                                            |
+| Suppressed                    | `J28023` to `J28032` | not applicable: errors have no suppression name                                                        |
+| Recovery: broken syntax       | all                  | a comment javac rejects in part yields no reference there (`J28015`, `J28018`)                         |
 
 ## Failure paths
 
@@ -484,3 +734,4 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | -------------------- | ----------------------------------------------------------------------- |
 | `J28001` to `J28018` | report and scan past the construct, matching javac's doc-comment parser |
 | `J28019` to `J28022` | report and keep the declaration                                         |
+| `J28023` to `J28033` | report and keep reading the comment                                     |

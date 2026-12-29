@@ -1,7 +1,7 @@
 ## Source
 //! tests: J22001 unconditional-type-pattern
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9bb7a3f35dce1c14
+//! verdict: javac 27.0.1.1 accept h=9bb7a3f35dce1c14
 class T {
     int a(Object o) {
         return switch (o) {

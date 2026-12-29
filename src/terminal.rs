@@ -44,8 +44,11 @@ impl ColorChoice {
             let value = if arg == "--" {
                 break;
             } else if arg == "--color" {
-                args.next()
-                    .map(|v| v.as_ref().to_string_lossy().into_owned())
+                match args.next() {
+                    Some(v) if v.as_ref() == OsStr::new("--") => break,
+                    Some(v) => Some(v.as_ref().to_string_lossy().into_owned()),
+                    None => None,
+                }
             } else {
                 arg.strip_prefix("--color=").map(str::to_owned)
             };
@@ -113,6 +116,8 @@ impl TerminalState {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     const fn state(stdout_tty: bool, no_color: bool) -> TerminalState {
@@ -168,7 +173,32 @@ mod tests {
             parse(&["vlie", "check", "--", "--color=never"]),
             ColorChoice::Auto
         );
+        assert_eq!(
+            parse(&["vlie", "--color", "--", "--color=always"]),
+            ColorChoice::Auto
+        );
         assert_eq!(parse(&["vlie", "--color", "bogus"]), ColorChoice::Auto);
         assert_eq!(parse(&["vlie", "--color"]), ColorChoice::Auto);
+        assert_eq!(
+            parse(&["vlie", "--color", "never", "--color=always"]),
+            ColorChoice::Always
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn from_args_never_panics_and_ignores_everything_after_double_dash(
+            prefix in proptest::collection::vec("(\\-\\-color(=[a-z]{0,8})?|[a-z0-9-]{0,12})", 0..10),
+            suffix in proptest::collection::vec("(\\-\\-color(=always|=never|=auto)?|always|never|auto|[a-z]{0,6})", 0..8),
+        ) {
+            let mut base = vec!["vlie".to_owned()];
+            base.extend(prefix.into_iter().filter(|arg| arg != "--"));
+            let before = ColorChoice::from_args(&base);
+            let mut with_tail = base;
+            with_tail.push("--".to_owned());
+            with_tail.extend(suffix);
+            let after = ColorChoice::from_args(&with_tail);
+            prop_assert_eq!(before, after);
+        }
     }
 }

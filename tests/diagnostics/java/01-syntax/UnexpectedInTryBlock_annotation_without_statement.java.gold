@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=9112b6185165c188 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:33 compiler.err.illegal.start.of.type@2:42
+class Foo { void bar() { try { @Annotate } finally { } } }
+                            // ^ J01047 annotation-without-statement
+//                              ^ J06007
+
+## Diagnostics
+  (count: 2)
+J01047    JUnexpectedInTryBlock                This token cannot appear directly in a try block. Use valid statements inside the try body.  2:32..2:41    "@Annotate"
+          reported  2:42
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Annotate'. Import it, add the dependency, or correct the name.  2:33..2:41    "Annotate"

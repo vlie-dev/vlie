@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=8bc64de7551684ce compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:25
+//! verdict: javac 27.0.1.1 reject h=8bc64de7551684ce compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:25
 import java.util.List;
 
 class Loops {

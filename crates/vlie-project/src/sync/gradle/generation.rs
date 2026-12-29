@@ -22,8 +22,8 @@ use tasks::collect_failed_generator_tasks;
 #[cfg(test)]
 use tasks::is_compile_task;
 
-/// The most tasks one generation run leaves out before it gives up.
-const MAX_EXCLUDED_TASKS: usize = 16;
+/// The most unplannable producer tasks a sync invocation leaves out.
+pub(super) const MAX_EXCLUDED_TASKS: usize = 16;
 
 /// Persistent record of source-generation failures or skipped native codegen
 /// plugins for one Gradle model extraction, stored beside `sync-output.json`
@@ -129,15 +129,18 @@ pub(super) fn state_path_for(output_path: &Path) -> PathBuf {
 /// Persist `outcome` beside `output_path` so interrupted recovery restores it.
 pub(super) fn save_outcome(output_path: &Path, outcome: &GenerationOutcome) {
     let path = state_path_for(output_path);
-    if outcome.is_empty() {
-        let _ = std::fs::remove_file(&path);
-        return;
-    }
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    if let Ok(bytes) = serde_json::to_vec(outcome) {
-        let _ = std::fs::write(&path, bytes);
+    let saved = if outcome.is_empty() {
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    } else {
+        vlie_common::fs::write_atomic(&path, |file| {
+            serde_json::to_writer(file, outcome).map_err(std::io::Error::other)
+        })
+    };
+    if let Err(error) = saved {
+        tracing::warn!(path = %path.display(), %error, "could not save source generation outcome");
     }
 }
 
@@ -192,6 +195,7 @@ pub(super) fn run_generation(
     };
     let mut args: Vec<PathBuf> = model_args
         .iter()
+        .filter(|a| !matches!(a.to_str(), Some("vliePrepareClasspath" | "--continue")))
         .map(|a| {
             if a.as_os_str() == "vlieProjectModel" {
                 PathBuf::from("vlieGenerate")
@@ -608,6 +612,7 @@ pub(super) fn apply_generation_outcome(config: &mut ProjectConfig, outcome: &Gen
             path: ".".into(),
             error: summary(),
             unresolved_only: true,
+            downloads: Vec::new(),
         }),
     }
 }

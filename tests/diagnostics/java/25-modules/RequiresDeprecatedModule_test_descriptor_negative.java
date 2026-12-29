@@ -2,7 +2,7 @@
 //! xlint: deprecation
 //! expect: none
 //! test-modules: :old-test
-//! verdict: javac 25.0.5 accept h=5cd2c7a216a13b3d
+//! verdict: javac 27.0.1.1 accept h=5cd2c7a216a13b3d
 // ===== file: old/module-info.java =====
 // MODULE: :old ->
 module old {}

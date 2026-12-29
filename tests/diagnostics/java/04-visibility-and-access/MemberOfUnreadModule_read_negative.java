@@ -1,6 +1,6 @@
 //! tests: J04011 member-through-class-of-read-module
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6bf5f26df83ebf75
+//! verdict: javac 27.0.1.1 accept h=6bf5f26df83ebf75
 // ===== file: apia/module-info.java =====
 module apia {
     exports api1;

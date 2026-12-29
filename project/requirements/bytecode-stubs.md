@@ -26,8 +26,12 @@ method's `LocalVariableTable` gives (`REQ-8705`).
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/nullability.rs,
-  crates/vlie-stubs/src/class_parser.rs]
+- tests: [crates/vlie-stubs/src/class_parser.rs,
+  crates/vlie-stubs/src/nullability.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaBytecodeModuleNullMarked.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaBytecodePackageNullMarked.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaModuleNullMarked.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaPackageNullMarked.kt]
 
 Stub parsing MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, Jakarta, JSpecify
@@ -39,18 +43,28 @@ Checker Framework, FindBugs, and Error Prone families, and apply them to
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
-  crates/vlie-stubs/tests/it/jimage.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs]
+- tests: [crates/vlie-analysis/src/symbol.rs,
+  crates/vlie-def/src/decl_provider.rs,
+  crates/vlie-infer/tests/kotlin_constructors.rs,
+  crates/vlie-stubs/src/kotlin_metadata/relocation_tests.rs,
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
+  crates/vlie-stubs/tests/it/class_reader_properties.rs,
+  crates/vlie-stubs/tests/it/jar_integration.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
+  crates/vlie-stubs/tests/it/jimage.rs]
 
 Kotlin metadata enrichment MUST override the visibility, modality,
 Kotlin name, and nullability of the structurally parsed member that
 matches a decoded function or property by name and JVM descriptor, and
 add a new member, typed from its metadata, only when no structural
 member matches, because a duplicate of a matched member lets a lookup
-match the stale `private` original.
+match the stale `private` original. A Kotlin function whose JVM method
+is synthetic or absent MUST retain its known Kotlin declaration and
+annotation facts for Kotlin lookup, without claiming an unrelated
+structural overload. Kotlin-only members MUST be excluded from Java
+source lookup, with declaration indices preserved.
 
 ## REQ-3103
 
@@ -60,9 +74,8 @@ match the stale `private` original.
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/class_reader_properties.rs,
   crates/vlie-stubs/tests/it/jimage.rs,
-  crates/vlie-stubs/src/kotlin_proto.rs,
-  crates/vlie-stubs/src/kotlin_metadata.rs,
-  crates/vlie-stubs/src/klib.rs,
+  crates/vlie-stubs/src/kotlin_proto.rs, crates/vlie-stubs/src/klib.rs,
+  crates/vlie-stubs/src/kotlin_metadata/tests.rs,
   crates/vlie-stubs/src/kotlin_project_structure.rs,
   crates/vlie-stubs/src/jar.rs]
 
@@ -316,10 +329,10 @@ cap.
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs,
   crates/vlie-infer/src/walk/func.rs,
-  crates/vlie-stubs/tests/it/jar_integration.rs,
-  tests/diagnostics/kotlin/11-call-application/MetadataOnlyPropertyReadIsTypedByItsMetadataIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/MetadataOnlyPropertyReadOfOtherTypeIsFlagged.kt,
-  tests/diagnostics/kotlin/11-call-application/InlineOnlyStdlibMemberResultIsAcceptedIsClean.kt]
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-read-is-typed-by-its-metadata.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_metadata-only-property-of-other-type.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_inline-only-stdlib-member-result-is-accepted.kt,
+  crates/vlie-stubs/tests/it/jar_integration.rs]
 
 When a bytecode member carries no return type, the analyzer MUST treat
 its return type as unknown (`Error`), never as `Unit`.

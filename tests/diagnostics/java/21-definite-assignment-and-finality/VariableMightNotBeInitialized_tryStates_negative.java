@@ -1,6 +1,6 @@
 //! tests: J21001 try-handler-states
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e2a857fdf8c28147
+//! verdict: javac 27.0.1.1 accept h=e2a857fdf8c28147
 class T {
     void assignedOnBothPaths() {
         int x;

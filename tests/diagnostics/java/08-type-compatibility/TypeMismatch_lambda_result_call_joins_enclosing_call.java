@@ -1,5 +1,5 @@
 //! tests: J08001 lambda-result-call-joins-enclosing-call
-//! verdict: javac 25.0.5 reject h=bc7645d278e0b471 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:34
+//! verdict: javac 27.0.1.1 reject h=bc7645d278e0b471 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:28 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:34
 // A lambda's result expressions each bound the function type's result
 // (JLS 18.2.1), and a generic call among them is solved in the enclosing
 // call's bound set: `flatMap`'s `R` takes `Resp` from `send(s)`, and

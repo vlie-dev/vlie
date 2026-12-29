@@ -1,7 +1,7 @@
 //! tests: J08040 at-the-limit
 //! tests: J08041 at-the-limit
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9978f0ba8105833a
+//! verdict: javac 27.0.1.1 accept h=9978f0ba8105833a
 // S is 65,534 characters, one under the limit; W is 20,480 characters of
 // three bytes each, 61,440 bytes.
 class AtLimit {

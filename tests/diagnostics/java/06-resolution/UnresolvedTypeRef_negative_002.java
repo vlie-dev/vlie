@@ -1,7 +1,7 @@
 //! tests: J06007 type-in-dependency-module
 //! tests: J06007 member-type-shadows-unrelated-module
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9b737afe22d75988
+//! verdict: javac 27.0.1.1 accept h=9b737afe22d75988
 // ===== file: a/X.java =====
 // MODULE: :a ->
 public class X {}

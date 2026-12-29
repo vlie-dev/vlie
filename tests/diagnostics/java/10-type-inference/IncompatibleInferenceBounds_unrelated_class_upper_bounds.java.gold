@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=aa8028dc2d37d293 compiler.err.cant.apply.symbol(compiler.misc.incompatible.upper.bounds,kindname.method)@10:9
+//! verdict: javac 27.0.1.1 reject h=aa8028dc2d37d293 compiler.err.cant.apply.symbol(compiler.misc.incompatible.upper.bounds,kindname.method)@10:9
 import java.util.List;
 
 class Sinks {

@@ -2,9 +2,10 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
+    REQ-1175,
     REQ-3100,
     REQ-3101,
     REQ-3102,
@@ -21,6 +22,8 @@ states:
     REQ-8939,
     REQ-6036,
     REQ-6037,
+    REQ-6040,
+    REQ-6042,
     REQ-9890,
     REQ-9716,
   ]
@@ -30,10 +33,10 @@ states:
 
 ## Status
 
-| Aspect                   | State           | Details                                                                                                                                                                                                                                                                                                |
-| ------------------------ | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation           | **Implemented** | Core `.class` parsing, JVM `Signature` parsing, jimage 1.0/1.1 reading, nullability annotations, full `@kotlin.Metadata` decoding into the Kotlin model, `.kotlin_builtins`, `.kotlin_module`, metadata `.klib` and composite metadata archive reading                                                 |
-| Owning crate and modules | `vlie-stubs`    | `class_stub.rs`, `class_parser.rs`, `signature.rs`, `kotlin_model.rs`, `kotlin_proto.rs`, `kotlin_metadata.rs`, `kotlin_builtins.rs`, `kotlin_module.rs`, `klib.rs`, `kotlin_project_structure.rs`, `nullability.rs`, `jimage.rs`, `jdk.rs`, `jdk_modules.rs`, `automatic_module.rs`, `proprietary.rs` |
+| Aspect                   | State           | Details                                                                                                                                                                                                                                                                                              |
+| ------------------------ | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation           | **Implemented** | Core `.class` parsing, JVM `Signature` parsing, jimage 1.0/1.1 reading, nullability annotations, full `@kotlin.Metadata` decoding into the Kotlin model, `.kotlin_builtins`, `.kotlin_module`, metadata `.klib` and composite metadata archive reading                                               |
+| Owning crate and modules | `vlie-stubs`    | `class_stub.rs`, `class_parser.rs`, `signature.rs`, `kotlin_model.rs`, `kotlin_proto.rs`, `kotlin_metadata/`, `kotlin_builtins.rs`, `kotlin_module.rs`, `klib.rs`, `kotlin_project_structure.rs`, `nullability.rs`, `jimage.rs`, `jdk.rs`, `jdk_modules.rs`, `automatic_module.rs`, `proprietary.rs` |
 
 ## Scope
 
@@ -57,11 +60,20 @@ Salsa stub queries belong to `SPC-0740`; presenting stubs through
 | JDK runtime image (`lib/modules`) | Direct in-tree jimage 1.0 and 1.1 reader (`jimage.rs`) excluding `/<module>/META-INF/preview/` and preview-flagged resources (`REQ-6036, REQ-6037`), JDK `Module` descriptors (`jdk_modules.rs`), and proprietary package table (`proprietary.rs`)                                                                                                                                     |
 | JDK `lib/ct.sym` and `rt.jar`     | Release-scoped `.sig` stubs for `--release` builds (zeroing host `read_notes.major`/`minor`) and JDK 8 `rt.jar`                                                                                                                                                                                                                                                                        |
 | Class directory                   | Unpacked `.class` directory tree on the classpath (`SPC-0740`)                                                                                                                                                                                                                                                                                                                         |
-| Kotlin `@kotlin.Metadata`         | `mv`, `k`, `d1`, `d2`, `xs`, `pn`, `xi`; the `JvmNameResolver` string table; the full class or package declaration model (`kotlin_model.rs`) decoded by `kotlin_proto.rs`; member reconciliation by JVM signature (`kotlin_metadata.rs`)                                                                                                                                               |
+| Kotlin `@kotlin.Metadata`         | `mv`, `k`, `d1`, `d2`, `xs`, `pn`, `xi`; the `JvmNameResolver` string table; the full class or package declaration model (`kotlin_model.rs`) decoded by `kotlin_proto.rs`; member reconciliation by JVM signature (`kotlin_metadata/`)                                                                                                                                                 |
 | Kotlin `.kotlin_builtins`         | `ProtoBuf.PackageFragment` classes as metadata-typed stubs, plus synthesized ordinary, suspend, and reflective function interfaces (`kotlin_builtins.rs`, `SPC-0530`)                                                                                                                                                                                                                  |
 | Kotlin `META-INF/*.kotlin_module` | `JvmModuleProtoBuf.Module` package parts: each package's single-file facades and multi-file parts with their facades (`kotlin_module.rs`)                                                                                                                                                                                                                                              |
 | Kotlin metadata `.klib`           | `<component>/manifest` `unique_name` and every `linkdata/package_*/*.knm` or `linkdata/root_package/*.knm` `ProtoBuf.PackageFragment`, with the klib extensions (`klib.rs`)                                                                                                                                                                                                            |
 | Composite metadata archive        | `META-INF/kotlin-project-structure-metadata.json` variants and source sets (`kotlin_project_structure.rs`), and each `<source set>/<component>/` klib component (`klib.rs`)                                                                                                                                                                                                            |
+
+`lookup_class_stub` supplies no stub for a class file that holds another
+class than its path names, as javac rejects it
+(`class.file.wrong.class`). The entry's path without its extension must
+be the class's binary name exactly, after the directories its kind of
+archive puts before a package: none in a JAR or class directory,
+`META-INF/versions/<N>/` in a multi-release JAR, `/<module>/` in a
+runtime image, and `<releases>/` with an optional `<module>/` in
+`ct.sym`.
 
 Stubs carry declaration facts only (`REQ-3100`), with three narrow
 bytecode-inspection exceptions: the parameter names of
@@ -85,7 +97,7 @@ listing and lookup (`REQ-6036, REQ-6037`).
 flowchart LR
  A[".class / .sig bytes (JAR, dir, ct.sym, jimage)"] --> B["class_parser.rs (cafebabe + signature.rs)"]
  B --> C{"@kotlin.Metadata present?"}
- C -- "Yes" --> D["kotlin_metadata.rs (JvmNameResolver + kotlin_proto.rs)"]
+ C -- "Yes" --> D["kotlin_metadata/ (JvmNameResolver + kotlin_proto.rs)"]
  C -- "No" --> E["ClassStub"]
  D --> E
  F[".kotlin_builtins resource / .klib .knm fragment"] --> G["kotlin_builtins.rs::parse_fragment (kotlin_proto.rs)"]
@@ -97,39 +109,45 @@ flowchart LR
 
 `crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
 (persisted in `vlie-store`'s `stubs` table via `rkyv`,
-`CACHE_FORMAT_VERSION = 72`):
+`CACHE_FORMAT_VERSION = 83`):
 
-| Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ClassStub`                 | `fqn`, `kind` (`ClassKind`), `visibility` (`Visibility`: `Public`, `Internal`, `Protected`, `Package`, `Private`, ordered from widest to narrowest), `modality` (`Modality`: `Concrete`, `Final`, `Open`, `Abstract`, `Sealed`), `type_params`, `superclass`, `interfaces`, `permitted_subclasses`, `field_constants`, `unreadable`, `record_components`, `is_inner`, `is_anonymous`, `members`, `nullability_default`, `nullability_default_annotation` (originating FQN such as `org.jspecify.annotations.NullMarked`), `params_default_annotation` (originating FQN such as `javax.annotation.ParametersAreNonnullByDefault`), `kotlin_info`, `source_file` (the class file's `SourceFile` attribute, `None` without one), `deprecation`, `value_based`, `preview`, `profile`, `documented`, `annotation_targets`, `safe_varargs_members`, `requires_identity`, `read_notes`, `processor_support`, `constant_name` |
-| `MemberStub`                | `name`, `kind` (`MemberKind`), `visibility`, `modality`, `signature` (`MemberSignature`: `type_params`, `param_types`, `return_type`, `throws`), `nullability` (`MemberNullability`), `param_nullability` (one `MemberNullability` per parameter, empty when none is stated), `nullability_annotation` (`Option<JavaNullabilityAnnotation>`), `param_nullability_annotations` (per-parameter `Option<JavaNullabilityAnnotation>`), `jvm_descriptor` (the class file's own descriptor, empty for a metadata-only member), `kotlin_info` (`Option<KotlinMemberInfo>`), `deprecation`, `preview`, `restricted`, `polymorphic_signature`                                                                                                                                                                                                                                                                                  |
-| `JavaNullabilityAnnotation` | `nullability` (`MemberNullability`), `fqn` (originating nullability annotation FQN), `is_jsr305_qualifier`, `mutability_fqn` (`org.jetbrains.annotations.Unmodifiable` or `UnmodifiableView`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| `MemberKind`                | `Method { is_static, is_default, is_vararg }`, `Constructor { is_vararg }`, `Field { is_static, is_volatile }`, `EnumConstant`, `Property { is_static, is_var, is_const, is_lateinit, getter, setter, backing_field }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `TypeRef` / `TypeArg`       | `Single(SmolStr)`, `Array { inner, dims }`, `Generic { base, args, outer }` (preserving enclosing generic class arguments for inner classes), `TypeVariable(SmolStr)`; `TypeArg::{Type, Wildcard { bound }, SuperWildcard { bound }}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| `ReadNotes`                 | `major`, `minor`, `future_attributes`, `invalid_utf8`, `annotation_enum_constants`, `annotation_types`, `retention`; `ClassStub::rejected_at(&TargetVersions)` judges class-file version against the compiling JDK and rejects `invalid_utf8` at Java 22+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `KotlinClassInfo`           | `kind` (`KotlinClassKind`), `container` (`k`), `metadata_version` (`mv`), `extra_int` (`xi`), `package_name` (`pn`), `module_name`, `visibility`, `modality`, `type_parameters`, `supertypes`, `context_receivers`, `nested_classes`, `enum_entries`, `sealed_subclasses`, `metadata_undecoded` (the class's `@Metadata` carried no class payload or failed to decode, so its class-level facts are missing rather than empty), `value_class` (underlying property and type), `annotations`, `type_aliases`, `multifile_parts`, `multifile_facade`, `is_data`, `is_inner`, `is_value`, `is_fun`, `is_expect`, `is_external`, `has_enum_entries`, `companion_object_name`, `is_file_facade`                                                                                                                                                                                                                            |
-| `KotlinMemberInfo`          | `Function(KotlinFunction)`, `Property(KotlinProperty)`, `Constructor(KotlinConstructor)`, `PropertyPart { property, role }` (a getter, setter or backing field of a property), `DefaultBridge { of }` (a `$default` bridge)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Type                        | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ClassStub`                 | `fqn`, `kind` (`ClassKind`), `visibility` (`Visibility`: `Public`, `Internal`, `Protected`, `Package`, `Private`, ordered from widest to narrowest), `modality` (`Modality`: `Concrete`, `Final`, `Open`, `Abstract`, `Sealed`), `type_params`, `superclass`, `interfaces`, `permitted_subclasses`, `field_constants`, `unreadable`, `record_components`, `is_inner`, `is_anonymous`, `members`, `nullability_default`, `nullability_default_annotation` (originating FQN such as `org.jspecify.annotations.NullMarked` or `org.jspecify.annotations.NullUnmarked`), `params_default_annotation` (originating FQN such as `javax.annotation.ParametersAreNonnullByDefault`), `kotlin_info`, `source_file` (the class file's `SourceFile` attribute, `None` without one), `deprecation`, `value_based`, `preview`, `profile`, `documented`, `annotation_targets`, `safe_varargs_members`, `requires_identity`, `read_notes`, `processor_support`, `constant_name`, `member_classes` (the simple names of the member classes the class file's `InnerClasses` declares, synthetic ones left out), `class_annotations` (the names of the class file's annotations) |
+| `MemberStub`                | `name`, `kind` (`MemberKind`), `visibility`, `modality`, `signature` (`MemberSignature`: `type_params`, `param_types`, `return_type`, `throws`), `nullability` (`MemberNullability`), `param_nullability` (one `MemberNullability` per parameter, empty when none is stated), `nullability_annotation` (`Option<JavaNullabilityAnnotation>`), `param_nullability_annotations` (per-parameter `Option<JavaNullabilityAnnotation>`), `jvm_descriptor` (the class file's own descriptor, empty for a metadata-only member), `kotlin_only` (absent from the JVM source member view), `kotlin_info` (`Option<KotlinMemberInfo>`), `deprecation`, `preview`, `restricted`, `polymorphic_signature`                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `JavaNullabilityAnnotation` | `nullability` (`MemberNullability`), `fqn` (originating nullability annotation FQN), `is_jsr305_qualifier`, `mutability_fqn` (`org.jetbrains.annotations.Unmodifiable` or `UnmodifiableView`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `MemberKind`                | `Method { is_static, is_default, is_vararg }`, `Constructor { is_vararg }`, `Field { is_static, is_volatile }`, `EnumConstant`, `Property { is_static, is_var, is_const, is_lateinit, getter, setter, backing_field }`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `TypeRef` / `TypeArg`       | `Single(SmolStr)`, `Array { inner, dims }`, `Generic { base, args, outer }` (preserving enclosing generic class arguments for inner classes), `TypeVariable(SmolStr)`; `TypeArg::{Type, Wildcard { bound }, SuperWildcard { bound }}`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `ReadNotes`                 | `major`, `minor`, `future_attributes`, `invalid_utf8`, `annotation_enum_constants`, `annotation_types`, `retention`; `ClassStub::rejected_at(&TargetVersions)` judges class-file version against the compiling JDK and rejects `invalid_utf8` at Java 22+                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `KotlinClassInfo`           | `kind` (`KotlinClassKind`), `container` (`k`), `metadata_version` (`mv`), `extra_int` (`xi`), `package_name` (`pn`), `module_name`, `visibility`, `modality`, `type_parameters`, `supertypes`, `context_receivers`, `nested_classes`, `enum_entries`, `sealed_subclasses`, `metadata_undecoded` (the class's `@Metadata` carried no class payload or failed to decode, so its class-level facts are missing rather than empty), `value_class` (underlying property and type), `annotations`, `hidden_api_since` (minimum `(major, minor, patch)` from hidden `API_VERSION` `VersionRequirement` entries), `type_aliases`, `multifile_parts`, `multifile_facade`, `is_data`, `is_inner`, `is_value`, `is_fun`, `is_expect`, `is_external`, `has_enum_entries`, `companion_object_name`, `is_file_facade`                                                                                                                                                                                                                                                                                                                                                        |
+| `KotlinMemberInfo`          | `Function(KotlinFunction)`, `Property(KotlinProperty)`, `Constructor(KotlinConstructor)`, `PropertyPart { property, role }` (a getter, setter or backing field of a property), `DefaultBridge { of }` (a `$default` bridge)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 Kotlin class, function, constructor, and property annotations combine
 decoded metadata with visible and invisible JVM declaration annotations.
-The class reader matches member annotations by JVM name and descriptor,
-including the synthetic annotation method, getter, and backing field of
-a property. Enum entries, strings, and booleans are retained as decoded
-argument values.
+The class reader matches member annotations by each declaration's
+reconciled `JvmMemberSignature`, including the synthetic annotation
+method, getter, setter, and backing field of a property, keeping JVM
+getter and setter annotations on `KotlinAccessor::annotations` alongside
+metadata getter/setter annotations decoded across JVM (fields 15/16),
+built-ins (fields 152/153), and klib (fields 177/178) flavors. Hidden
+`API_VERSION` entries in `VersionRequirementTable` are decoded as
+`(major, minor, patch)` into `hidden_api_since` on classes, functions,
+properties, constructors, and type aliases. Enum entries, strings, and
+booleans are retained as decoded argument values.
 
 The Kotlin model in `kotlin_model.rs` is the persisted form of Kotlin
 metadata, independent of the protobuf schema:
 
-| Type                                   | Content                                                                                                                                                                                                                                                                                              |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `KotlinType`                           | `classifier` (`Class`, `TypeParameter { id, name }`, `TypeAlias`, `Unresolved`), `arguments` (`KotlinTypeProjection::{Star, Type { variance, ty }}`), `nullable`, `definitely_non_null`, `suspend`, `flexible_upper_bound`, `outer`, `abbreviation`, `annotations`, `is_raw`                         |
-| `KotlinTypeParameter`                  | `id`, `name`, `variance` (`Invariant`, `In`, `Out`), `reified`, `upper_bounds`, `annotations`                                                                                                                                                                                                        |
-| `KotlinValueParameter`                 | `name`, `ty`, `vararg_element_type`, `declares_default`, `crossinline`, `noinline`, `annotations`                                                                                                                                                                                                    |
-| `KotlinFunction`                       | `name`, `visibility`, `modality`, `member_kind`, `modifiers` (`suspend`, `operator`, `infix`, `inline`, `tailrec`, `external`, `expect`, …), `type_parameters`, `receiver`, `context_receivers`, `context_parameters`, `value_parameters`, `return_type`, `contract`, `jvm_signature`, `annotations` |
-| `KotlinProperty`                       | as a function, plus `getter`/`setter` (`KotlinAccessor`), `getter_contract`, `setter_parameter`, and `jvm` (`JvmPropertySignature`: `field`, `getter`, `setter`, `synthetic_method`, `delegate_method`)                                                                                              |
-| `KotlinConstructor`, `KotlinTypeAlias` | visibility, flags and value parameters; a type alias's `type_parameters`, `underlying_type` and `expanded_type`                                                                                                                                                                                      |
-| `KotlinAnnotation`                     | `class` and typed `arguments` (`Byte`, `Char`, `Short`, `Int`, `Long`, `Float`, `Double`, `Boolean`, `String`, `Class`, `Enum`, `Annotation`, `Array`, `Unsigned`)                                                                                                                                   |
-| `KotlinContract`                       | The `effects` list carries `returns`, `returns not null`, `callsInPlace(kind)` and `implies` conditions over parameter references, constants, `is` checks, conjunctions and disjunctions; any effect with a non-zero `condition_kind` decodes as `KotlinEffectKind::Other`.                          |
+| Type                                   | Content                                                                                                                                                                                                                                                                                                                  |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `KotlinType`                           | `classifier` (`Class`, `TypeParameter { id, name }`, `TypeAlias`, `Unresolved`), `arguments` (`KotlinTypeProjection::{Star, Type { variance, ty }}`), `nullable`, `definitely_non_null`, `suspend`, `flexible_upper_bound`, `outer`, `abbreviation`, `annotations`, `is_raw`                                             |
+| `KotlinTypeParameter`                  | `id`, `name`, `variance` (`Invariant`, `In`, `Out`), `reified`, `upper_bounds`, `annotations`                                                                                                                                                                                                                            |
+| `KotlinValueParameter`                 | `name`, `ty`, `vararg_element_type`, `declares_default`, `crossinline`, `noinline`, `annotations`                                                                                                                                                                                                                        |
+| `KotlinFunction`                       | `name`, `visibility`, `modality`, `member_kind`, `modifiers` (`suspend`, `operator`, `infix`, `inline`, `tailrec`, `external`, `expect`, …), `type_parameters`, `receiver`, `context_receivers`, `context_parameters`, `value_parameters`, `return_type`, `contract`, `jvm_signature`, `annotations`, `hidden_api_since` |
+| `KotlinProperty`                       | as a function, plus `getter`/`setter` (`KotlinAccessor`, carrying accessor `annotations`), `getter_contract`, `setter_parameter`, and `jvm` (`JvmPropertySignature`: `field`, `getter`, `setter`, `synthetic_method`, `delegate_method`)                                                                                 |
+| `KotlinConstructor`, `KotlinTypeAlias` | visibility, flags, value parameters, `annotations`, and `hidden_api_since`; a type alias's `type_parameters`, `underlying_type` and `expanded_type`                                                                                                                                                                      |
+| `KotlinAnnotation`                     | `class` and typed `arguments` (`Byte`, `Char`, `Short`, `Int`, `Long`, `Float`, `Double`, `Boolean`, `String`, `Class`, `Enum`, `Annotation`, `Array`, `Unsigned`)                                                                                                                                                       |
+| `KotlinContract`                       | The `effects` list carries `returns`, `returns not null`, `callsInPlace(kind)` and `implies` conditions over parameter references, constants, `is` checks, conjunctions and disjunctions; any effect with a non-zero `condition_kind` decodes as `KotlinEffectKind::Other`.                                              |
 
 Class names in the Kotlin model follow the stub convention: dotted
 package, nested classes joined by `$` (`kotlin.collections.Map$Entry`).
@@ -207,6 +225,16 @@ parses raw class bytes with `cafebabe`:
   `is_default` when its owner is an interface and the method is neither
   `ACC_ABSTRACT`, `ACC_STATIC` nor `ACC_PRIVATE`, so library views
   render `default` for it.
+- **Malformed class files (`REQ-6040`, `REQ-6042`):** When present bytes
+  fail to parse, the classpath reader keeps a minimal `ClassStub` named
+  from the entry's binary name, with `unreadable` recording
+  `UnreadableClass::ParseFailed` and the decoding error. No declaration
+  facts are supplied for that stub. Binary-name extraction removes
+  multi-release JAR, jimage module, and `ct.sym` release and module
+  prefixes while preserving nested-class `$` separators. Readers
+  distinguish the stub from an absent entry and from a decoded
+  declaration whose `unreadable` reason is `Rejected`. Other entries in
+  the archive remain independently readable.
 - **Interface method readability check:** `ClassStub::unreadable` also
   checks javac `ClassReader.readMethod`'s rule rejecting interface class
   files older than major version `52.0` that contain a non-abstract,
@@ -249,11 +277,19 @@ parses raw class bytes with `cafebabe`:
   `MemberStub::param_nullability_annotations`. A statement of `Nullable`
   wins over `NonNull` when both appear. A class annotated JSpecify
   `@NullMarked` sets `nullability_default = NonNull` and
-  `nullability_default_annotation`, and `@ParametersAreNonnullByDefault`
-  / `@ParametersAreNullableByDefault` populate
-  `params_default_annotation` and default unannotated parameters so
-  consuming Kotlin compilations can evaluate each annotation under their
-  own `JavaNullabilitySettings` (`SPC-0530`).
+  `nullability_default_annotation`, while `@NullUnmarked` clears
+  `nullability_default` to `Unknown` and retains its originating FQN in
+  `nullability_default_annotation` so outer-scope `@NullMarked` defaults
+  can be opted out (if both appear on one declaration, `@NullUnmarked`
+  takes precedence over `@NullMarked`). `ClassStub::enclosing_class`
+  records the lexical enclosing class's dotted binary FQN from
+  `InnerClasses.outer_class_info` (for static and non-static member
+  classes) or `EnclosingMethod` (for local/anonymous classes), remaining
+  `None` for top-level classes even when their simple name contains `$`.
+  `@ParametersAreNonnullByDefault` / `@ParametersAreNullableByDefault`
+  populate `params_default_annotation` and default unannotated
+  parameters so consuming Kotlin compilations can evaluate each
+  annotation under their own `JavaNullabilitySettings` (`SPC-0530`).
 - **Integration coverage (`REQ-8939`):**
   `crates/vlie-stubs/tests/it/jar_integration.rs` tests committed
   hermetic `java-fixtures.jar` and `kotlin-fixtures.jar` alongside JDK
@@ -283,8 +319,7 @@ Kotlin metadata is decoded at the stub boundary (`REQ-3123`) right after
 structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
 `@kotlin.Metadata`'s `k` (default `1`), `mv` (an `IntArray`,
 `[major, minor, patch]`), `d1`, `d2`, `xs`, `pn` and `xi` into a
-`MetadataAnnotation`, and
-`kotlin_metadata.rs::enrich_class_stub_with_kotlin_metadata` decodes it.
+`MetadataAnnotation`, and `kotlin_metadata/mod.rs` decodes it.
 
 - **Bounded protobuf reader:** `kotlin_proto.rs` checks lengths,
   offsets, indices and wire types for JVM, built-ins and klib metadata
@@ -367,32 +402,52 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   context receivers. A JVM signature without a descriptor takes the
   descriptor kotlinc's `ClassMapperLite` computes from the Kotlin types.
   A member that fails to decode is dropped; the rest of the class stays.
-- **Member reconciliation (`REQ-3102`):** functions carrying
-  `@kotlin.Deprecated(..., level = HIDDEN)` or matching a deprecated JVM
-  method discarded during structural parsing as `ACC_SYNTHETIC` or
-  `ACC_BRIDGE` are skipped before matching so they neither claim a
-  visible sibling nor resurrect as metadata-only members, even when
-  `@Metadata` omits embedded annotations. Non-deprecated synthetic
-  methods (such as `reified inline` functions like `toTypedArray`) stay
-  available to Kotlin callers through metadata. Each remaining function
-  claims the structural method whose name and JVM descriptor its
-  `JvmMethodSignature` gives; when the signature gives an explicit
-  descriptor with the full JVM arity, it does not fall back to matching
-  a sibling method whose descriptor differs. Otherwise it claims the one
-  method of its name with its JVM arity (context parameters, receiver,
-  value parameters and a `suspend` function's `Continuation`); an
-  ambiguous arity claims nothing. The claimed method takes the Kotlin
-  visibility (`internal` becomes `Visibility::Internal`), modality,
-  return nullability, per-parameter nullability and
-  `KotlinMemberInfo::Function`. A function with no class-file method,
-  such as an `@InlineOnly` one, is added as a member typed from its
-  metadata. Package members in file facades and multifile parts are
-  static. An ambiguous match adds no member. A `name$default` method of
-  a function declaring defaults becomes
-  `KotlinMemberInfo::DefaultBridge`. Constructors match `<init>` by JVM
-  descriptor, otherwise by arity (an inner class's counting its
-  enclosing instance), and are added from metadata only when the class
-  file has none.
+- **Member reconciliation (`REQ-3102`):** reconciliation runs in two
+  passes so exact matches claim their bytecode members before fallback
+  matching runs. In Pass 1, a function that exactly matches a deprecated
+  JVM method discarded during structural parsing as `ACC_SYNTHETIC` or
+  `ACC_BRIDGE` is set apart, and every remaining function or constructor
+  whose `JvmMemberSignature` matches an unclaimed bytecode member by
+  name and descriptor claims that slot and seeds the class's
+  package-relocation map with identity mappings. In Pass 2, any function
+  that missed Pass 1 is set apart if it matches a deprecated discarded
+  JVM method under the class's package-relocation map; otherwise, when
+  an explicit full-arity JVM descriptor missed — as in a relocated JAR
+  whose bytecode descriptors moved packages while compound
+  `JvmMethodSignature` descriptors stayed unrelocated — fallback
+  matching pairs the metadata descriptor slot by slot with a unique
+  unclaimed bytecode member whose descriptor differs only by consistent
+  non-`java.*` package relocation (both prefix-prepend and
+  prefix-replacement) with identical primitives, array dimensions, and
+  simple or nested class names. Without an explicit full-arity
+  descriptor, fallback matches the sole unclaimed member of its name and
+  JVM arity (context receivers, context parameters, receiver, value
+  parameters, and a `suspend` function's `Continuation`, plus an inner
+  class constructor's leading enclosing-instance parameter); an
+  ambiguous match claims nothing. A discarded method retains its JVM
+  signature and annotation facts: if Kotlin deprecation annotations
+  identify its declaration, the function set apart is kept as a
+  `kotlin_only` member with those facts, without claiming a structural
+  sibling, and one with no Kotlin deprecation annotation is not restored
+  from a bare JVM `Deprecated` attribute. A function carrying
+  `@kotlin.Deprecated(..., level = HIDDEN)` can claim only an exact
+  structural method; otherwise its metadata-only declaration is
+  retained. The reader applies Kotlin API-version availability before
+  call selection (`SPC-0720`). Non-deprecated synthetic methods (such as
+  `reified inline` functions like `toTypedArray`) stay available to
+  Kotlin callers through metadata. Each claimed method or constructor
+  writes its bytecode `(name, descriptor)` back into `jvm_signature` and
+  takes the Kotlin visibility (`internal` becomes
+  `Visibility::Internal`), modality, return nullability, per-parameter
+  nullability, and `KotlinMemberInfo`. A function with no class-file
+  method, such as an `@InlineOnly` one, is added as a member typed from
+  its metadata and marked `kotlin_only` in a class-file stub.
+  Kotlin-only members are excluded from Java source lookup while
+  retaining their stable indices in the declaration. Package members in
+  file facades and multifile parts are static. A `name$default` method
+  of a function declaring defaults becomes
+  `KotlinMemberInfo::DefaultBridge`. Constructors are added from
+  metadata only when the class file has none.
 
 ### Kotlin properties
 
@@ -400,11 +455,16 @@ Each decoded property produces one `MemberKind::Property` member
 (`REQ-9890`) carrying `is_static`, `is_var`, `is_const`, `is_lateinit`,
 and the JVM names of its `getter`, `setter` and `backing_field`:
 
-- **Linkage:** the getter, setter and field are the members its
-  `JvmPropertySignature` names, otherwise Kotlin's default accessor
-  names (`isX`/`setX` for `is[A-Z]…`, `getX`/`setX` otherwise) and the
-  property's own field name, matching a field's descriptor when the
-  signature gives one.
+- **Linkage:** the getter, setter, and field are the members its
+  `JvmPropertySignature` names (using exact matching first and the same
+  class-consistent slot-by-slot package-relocation fallback when a
+  relocated JAR leaves a property descriptor unrelocated), otherwise
+  Kotlin's default accessor names (`isX`/`setX` for `is[A-Z]…`,
+  `getX`/`setX` otherwise) and the property's own field name. Each
+  matched getter, setter, field, and synthetic annotation method
+  (`getX$annotations`, matched against discarded synthetic methods or
+  structural members) writes its bytecode `(name, descriptor)` back into
+  `JvmPropertySignature`.
 - The property copies its `signature.return_type` and `deprecation` from
   the getter, or from the field when there is no getter (`const val`);
   its nullability is its Kotlin type's.
@@ -424,10 +484,7 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   its Kotlin type from the enum's identity and links any generated JVM
   `getEntries()` method with the matching descriptor. The property has
   no JVM field signature. Metadata-only enum classes supply this
-  property when their `has_enum_entries` flag is set. (REQ-9716) The
-  Kotlin reader's class view excludes the generated property below
-  language version 1.9, while the pooled stub and JVM accessor keep
-  their full declarations.
+  property when their `has_enum_entries` flag is set. (REQ-9716)
 
 ### Kotlin `.kotlin_builtins`, `.kotlin_module` and `.klib` decoding
 
@@ -470,9 +527,12 @@ and the JVM names of its `getter`, `setter` and `backing_field`:
   the version header (a word count, the version words, and from version
   1.4 a flags word) and `JvmModuleProtoBuf.Module`: each `PackageParts`
   entry's part classes and the multi-file facade each belongs to,
-  including parts whose JVM package differs.
-  `KotlinModuleMapping::facade_classes` answers, per package, the
-  classes that hold its top-level declarations. Every
+  including parts whose JVM package differs. No reader refuses or skips
+  metadata because its version is old: the class files, `@Metadata`
+  annotations and `.kotlin_module` files of any Kotlin release from 1.0
+  are read, older than the oldest supported language version included
+  (`REQ-1175`). `KotlinModuleMapping::facade_classes` answers, per
+  package, the classes that hold its top-level declarations. Every
   `META-INF/*.kotlin_module` file of an archive is merged into the
   archive's index (`SPC-0740`).
 - **`.klib`:** `klib.rs::read_klib` requires a `<component>/manifest`,

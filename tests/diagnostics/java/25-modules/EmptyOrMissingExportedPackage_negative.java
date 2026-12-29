@@ -1,6 +1,6 @@
 //! tests: J25035 exported-package-has-sources
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ef29a9c0046b0c00
+//! verdict: javac 27.0.1.1 accept h=ef29a9c0046b0c00
 // ===== file: app/com/app/A.java =====
 package com.app;
 

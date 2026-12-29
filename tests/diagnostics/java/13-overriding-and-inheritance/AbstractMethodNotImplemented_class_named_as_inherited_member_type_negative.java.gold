@@ -1,7 +1,7 @@
 ## Source
 //! tests: J13008 class-named-as-an-inherited-member-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=549add740ad249a6
+//! verdict: javac 27.0.1.1 accept h=549add740ad249a6
 // A member class named like a member type it inherits implements that
 // type's abstract method: inside the class the simple name names the
 // inherited interface (JLS 6.4.1), so the class is checked by its binary

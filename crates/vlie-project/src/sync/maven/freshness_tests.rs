@@ -245,6 +245,7 @@ fn an_incomplete_model_keeps_a_single_modules_recorded_roots() {
                 path: ".".into(),
                 error: "unresolved".into(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             });
         }),
         ("unlisted module", |model| {
@@ -296,6 +297,7 @@ fn an_incomplete_previous_model_generates() {
                 path: "b".into(),
                 error: "unresolved".into(),
                 unresolved_only: false,
+                downloads: Vec::new(),
             });
         }),
         ("generated sources", |model| {

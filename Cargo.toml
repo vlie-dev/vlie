@@ -209,6 +209,7 @@ vlie-store = { path = "crates/vlie-store" }
 parking_lot = { workspace = true }
 pulldown-cmark = { workspace = true }
 # The IPC protocol test reads the message types out of the sources.
+proptest = "1"
 quote = "1"
 shlex = "2"
 syn = { version = "2", features = ["full"] }

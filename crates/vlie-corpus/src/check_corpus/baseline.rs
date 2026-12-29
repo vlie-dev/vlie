@@ -92,8 +92,8 @@ impl Baseline {
     }
 }
 
-pub(super) fn baseline_path(project_name: &str) -> PathBuf {
-    Path::new("tests")
+pub(super) fn baseline_path(root: &Path, project_name: &str) -> PathBuf {
+    root.join("tests")
         .join("check-corpus")
         .join(project_name)
         .join("baseline.json")
@@ -212,6 +212,25 @@ pub(super) fn is_under(file: &str, prefix: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REQ-8870: the committed baseline lives under the workspace root.
+    #[test]
+    fn baseline_path_is_workspace_relative() {
+        let root = super::super::workspace_root();
+        assert_eq!(
+            baseline_path(&root, "example"),
+            root.join("tests/check-corpus/example/baseline.json")
+        );
+    }
+
+    #[test]
+    fn baseline_path_accepts_an_explicit_root() {
+        let root = tempfile::tempdir().unwrap();
+        assert_eq!(
+            baseline_path(root.path(), "example"),
+            root.path().join("tests/check-corpus/example/baseline.json")
+        );
+    }
 
     fn diag_at(file: &str, line: u32, code: &str) -> DiagnosticRecord {
         DiagnosticRecord {

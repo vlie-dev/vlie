@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=a43c8f3f8f4c3022 compiler.err.non-static.cant.be.ref(-,kindname.variable)@4:27
+//! verdict: javac 27.0.1.1 reject h=a43c8f3f8f4c3022 compiler.err.non-static.cant.be.ref(-,kindname.variable)@4:27
 class Outer {
     static class Nested {
         Nested(Outer Outer.this) { }

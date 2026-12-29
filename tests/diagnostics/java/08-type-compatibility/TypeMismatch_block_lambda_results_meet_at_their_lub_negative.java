@@ -1,6 +1,6 @@
 //! tests: J08001 block-lambda-results-meet-at-their-lub
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f516e348875fe855
+//! verdict: javac 27.0.1.1 accept h=f516e348875fe855
 // A block lambda's results bound its return type each from below: `null`
 // beside a `Registrar` gives `Registrar`, and two subclasses give their
 // least upper bound, so the stream's element is no `void` (micronaut's

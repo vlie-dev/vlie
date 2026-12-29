@@ -1,0 +1,37 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=5d0a55d7a06218c3 compiler.err.expected@4:14 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@6:20 compiler.err.expected@11:12 compiler.err.not.stmt@13:9 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@16:21 compiler.err.expected@20:9 compiler.err.expected@22:5 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@22:16
+// Each declaration keeps the parts it has, so the ones after it are checked.
+class Order {
+    int count
+//           ^ J01001 incomplete-declaration
+    String label = 1;
+//                 ^ J08001
+
+    void run() {
+        final
+        int = 3;
+//         ^ J01006
+        String
+//      ^ J01073
+        ;
+        int after = "text";
+//                  ^ J08001
+    }
+
+    void
+//      ^ J01019
+    int last = "text";
+//  ^ J01022
+//             ^ J08001
+}
+
+## Diagnostics
+  (count: 8)
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  4:14..4:14    ""
+J08001    TypeMismatch                         Incompatible types: 'int' cannot be converted to 'String'. Convert the value, or change the declared type.  6:20..6:21    "1"
+J01006    JExpectedIdent                       An identifier (name) is required here. Provide a valid name.  11:12..11:12  ""
+J01073    JNotAStatement                       This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements.  13:9..13:15   "String"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  16:21..16:27  ""text""
+J01019    JExpectedMemberName                  A member name is required here after '.'. Provide a valid field or method name.  20:9..20:9    ""
+J01022    JExpectedLParen                      An opening parenthesis '(' is required here. Add '('.  22:5..22:8    "int"
+J08001    TypeMismatch                         Incompatible types: 'String' cannot be converted to 'int'. Convert the value, or change the declared type.  22:16..22:22  ""text""

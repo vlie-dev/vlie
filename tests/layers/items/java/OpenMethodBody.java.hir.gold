@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=bf1d7b27562f594e compiler.err.illegal.start.of.expr@6:5
+//! verdict: javac 27.0.1.1 reject h=bf1d7b27562f594e compiler.err.illegal.start.of.expr@6:5
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 class A {
@@ -11,16 +11,16 @@ class A {
 Body {
   params: []
   bindings: [
-    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 212..214, kind: DECLARATOR })
+    Idx::<Binding<'_>>(0) = "x" @Some(CstPtr { range: 214..216, kind: DECLARATOR })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 212..214, kind: DECLARATOR })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 214..216, kind: DECLARATOR })
   ]
   stmts: [
-    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Primitive(Int), init: None, mut: true) @Some(CstPtr { range: 212..214, kind: DECLARATOR })
+    Idx::<Stmt<'_>>(0) = Stmt::Let(pat: Idx::<Pat<'_>>(0), type_ref: Primitive(Int), init: None, mut: true) @Some(CstPtr { range: 214..216, kind: DECLARATOR })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 206..215, kind: BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [Idx::<Stmt<'_>>(0)], tail: None, ) @Some(CstPtr { range: 208..217, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(0))
 }
@@ -37,7 +37,7 @@ Scopes {
 Body {
   params: []
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 235..238, kind: BLOCK })
+    Idx::<Expr<'_>>(0) = Expr::Block(stmts: [], tail: None, ) @Some(CstPtr { range: 237..240, kind: BLOCK })
   ]
   body_expr: Some(Idx::<Expr<'_>>(0))
 }

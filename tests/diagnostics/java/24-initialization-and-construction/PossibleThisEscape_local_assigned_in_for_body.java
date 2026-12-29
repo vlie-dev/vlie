@@ -1,6 +1,6 @@
 //! tests: J24011 local-assigned-before-use
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=7d34dfad7d96f754 compiler.warn.possible.this.escape@18:24 compiler.warn.possible.this.escape@28:23
+//! verdict: javac 27.0.1.1 accept h=7d34dfad7d96f754 compiler.warn.possible.this.escape@18:24 compiler.warn.possible.this.escape@28:23
 // ===== file: p/Sink.java =====
 package p;
 

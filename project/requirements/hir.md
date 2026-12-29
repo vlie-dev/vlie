@@ -288,7 +288,7 @@ type is not the binding's type.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/lower_kotlin_tests.rs,
-  tests/diagnostics/kotlin/06-resolution/InBodyCallsResolveToMembers.kt]
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_in_body_calls_resolve_to_members.kt]
 
 A Kotlin call written `g(...)` or `a.b(...)` MUST reach name resolution
 as a method reference.

@@ -2,7 +2,7 @@
 //! tests: J50003 value-read
 //! expect: none
 //! enable: J50003
-//! verdict: javac 25.0.5 accept h=618f47f1e79bbbba
+//! verdict: javac 27.0.1.1 accept h=618f47f1e79bbbba
 // Each value is read on some path: after a branch, in the next loop
 // iteration, by a catch or finally, or by a lambda that captures it.
 class DeadStore_live_negative {

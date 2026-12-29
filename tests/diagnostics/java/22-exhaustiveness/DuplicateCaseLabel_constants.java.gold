@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=b6991dfd7492652f compiler.err.duplicate.case.label@9:13 compiler.err.duplicate.case.label@21:13 compiler.err.duplicate.case.label@32:13
+//! verdict: javac 27.0.1.1 reject h=b6991dfd7492652f compiler.err.duplicate.case.label@9:13 compiler.err.duplicate.case.label@21:13 compiler.err.duplicate.case.label@32:13
 class D {
     static final int K = 1;
 

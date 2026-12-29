@@ -1,6 +1,6 @@
 //! tests: J28022 overload-same-arity
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 accept h=09936e0d8488518f compiler.warn.dc.missing.param@22:17
+//! verdict: javac 27.0.1.1 accept h=09936e0d8488518f compiler.warn.dc.missing.param@22:17
 /** Base. */
 class Base {
     /** Creates base. */

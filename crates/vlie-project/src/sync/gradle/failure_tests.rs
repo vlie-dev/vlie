@@ -4,6 +4,7 @@
 //! How a Gradle sync fails and what it keeps when it half-succeeds, driven
 //! by a fake wrapper in a temporary build.
 
+use super::super::config::FailedBuild;
 use std::path::Path;
 use std::time::Duration;
 
@@ -72,6 +73,29 @@ fn model_runs(root: &Path) -> usize {
         .lines()
         .filter(|l| l.contains("vlieProjectModel"))
         .count()
+}
+
+/// A preparation task that cannot be planned must leave a partial model
+/// and an explicit failure, while permitting other classpath producers to run.
+#[cfg(unix)]
+#[test]
+fn unplannable_classpath_producer_keeps_model_and_failure() {
+    let body = format!(
+        r#"case "$*" in *'--exclude-task :producer:prepareMetadata'*) {} ;;
+         *) printf '%s\n' \
+           "Could not determine the dependencies of task ':producer:prepareMetadata'." \
+           "> missing input" >&2; exit 1 ;; esac"#,
+        writes(&model(&["src/main/kotlin"]))
+    );
+    let (_tmp, root) = build(&body);
+    let options = SyncOptions::new(root.clone());
+    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    assert!(!synced.is_complete());
+    assert!(synced.failed_builds.iter().any(|failure| {
+        failure.error.contains(":producer:prepareMetadata")
+            && failure.error.contains("missing input")
+    }));
+    assert_eq!(model_runs(&root), 2);
 }
 
 /// REQ-1130: a Gradle that runs past the timeout is killed, the sync fails
@@ -144,7 +168,7 @@ fn an_unreachable_repository_suggests_an_offline_sync() {
         panic!("synced without a network");
     };
     assert!(
-        matches!(error, SyncError::NetworkUnavailable { offline: false, .. }),
+        matches!(error, SyncError::Download(ref failures) if failures.iter().all(|f| !f.offline)),
         "{error:?}"
     );
     assert!(
@@ -428,8 +452,42 @@ fn model_with_unresolved() -> String {
         path: ".".into(),
         error: "module :app: 1 unresolved or skipped dependency: org.missing:lib:1.0 (main)".into(),
         unresolved_only: true,
+        downloads: Vec::new(),
     });
     serde_json::to_string(&config).unwrap()
+}
+
+/// REQ-1140: the text of an exception the init script writes into its model
+/// never passed the process runner, so it is rewritten before the model is
+/// published, and before an interrupted run's model is recovered.
+#[cfg(unix)]
+#[test]
+fn credentials_in_the_scripts_errors_reach_no_model() {
+    let mut said: ProjectConfig = serde_json::from_str(&model(&[])).unwrap();
+    said.failed_builds.push(FailedBuild {
+        path: ".".into(),
+        error: "Could not GET https://me:url-s3cret@repo.example/a.pom, password=field-s3cret"
+            .into(),
+        unresolved_only: true,
+        downloads: Vec::new(),
+    });
+    let said = serde_json::to_string(&said).unwrap();
+    for interrupted in [false, true] {
+        let (_tmp, root) = build(&writes(&said));
+        if interrupted {
+            std::fs::create_dir_all(root.join(".vlie")).unwrap();
+            std::fs::write(root.join(".vlie/sync-output.json"), &said).unwrap();
+        }
+        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        assert_eq!(model_runs(&root), usize::from(!interrupted));
+        let error = &synced.failed_builds[0].error;
+        assert!(error.contains("repo.example"), "{error}");
+        for file in std::fs::read_dir(root.join(".vlie")).unwrap().flatten() {
+            let text = std::fs::read_to_string(file.path()).unwrap_or_default();
+            assert!(!text.contains("s3cret"), "{:?}: {text}", file.path());
+        }
+        assert!(!format!("{:?}", synced.failed_builds).contains("s3cret"));
+    }
 }
 
 /// REQ-8661, REQ-1129: a Gradle that exits successfully with a model that

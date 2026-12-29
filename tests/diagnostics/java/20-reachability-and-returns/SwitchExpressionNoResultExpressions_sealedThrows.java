@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=a1f716ec17522b03 compiler.err.switch.expression.no.result.expressions@8:16
+//! verdict: javac 27.0.1.1 reject h=a1f716ec17522b03 compiler.err.switch.expression.no.result.expressions@8:16
 class S {
     sealed interface Shape permits Circle, Square {}
     record Circle() implements Shape {}

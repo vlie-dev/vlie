@@ -1,7 +1,7 @@
-//! source: 25
+//! source: 27
 //! tests: J04010 package-name-obscured-by-a-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ce211b5e45ab576e
+//! verdict: javac 27.0.1.1 accept h=ea16cd5cfd910f55
 // ===== file: Use.java =====
 // A variable named `sun` obscures the package `sun` (JLS 6.4.2), so
 // `sun.nio.ch.DirectBuffer::address` reads fields of the parameter and names

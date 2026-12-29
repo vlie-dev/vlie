@@ -1,7 +1,7 @@
 //! tests: J31013 no-private-no-arg-constructor
 //! expect: none
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=2320c092ec68f6a4
+//! verdict: javac 27.0.1.1 accept h=2320c092ec68f6a4
 // ===== file: Bases.java =====
 package a;
 

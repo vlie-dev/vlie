@@ -12,36 +12,36 @@ revised: 2026-12-28
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/PropertyTypeNestingItselfIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt,
-  crates/vlie-infer/src/lib.rs,
-  crates/vlie-analysis/tests/jobs_invariance.rs,
-  tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CallsReachingAnImplicitReturnCycleAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/SafeCallReachingAnImplicitReturnCycleIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CallFormsReachingAnImplicitReturnCycleAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/CrossFileCallIntoAnImplicitReturnCycleIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/OperatorsReachingAnImplicitReturnCycleAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/InitializersReachingAnImplicitReturnCycleAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/DefaultValuesAndAccessorsReadTheirDeclarationsSignature.kt,
-  tests/diagnostics/kotlin/10-type-inference/ReferencesToAnImplicitReturnCycleAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/ReadsOfAPoisonedLocalAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/ConventionsThatReadNoImplicitReturnAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt,
-  tests/diagnostics/kotlin/10-type-inference/ValuesAreCalledThroughTheirInvoke.kt,
-  tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyWrittenGetterIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedMemberImplicitReturnCycleIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionImplicitReturnTypesAreFlagged.kt]
+- tests: [crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_scalar-operands-take-extension-operators.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_targeted-generic-overload-probe.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_values-are-called-through-their-invoke.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_anonymous-function.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-calls-reaching-an-implicit-return-cycle-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-cross-file-call-into-an-implicit-return-cycle.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-default-values-and-accessors-read-their-declarations-signature.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-initializers-reaching-an-implicit-return-cycle-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-nested-member-implicit-return-cycle.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-operators-reaching-an-implicit-return-cycle-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-reads-of-a-poisoned-local-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-references-to-an-implicit-return-cycle-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle-safe-call-reaching-an-implicit-return-cycle.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-into-cycle.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_call-to-an-overload-with-declared-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_extension-receiver.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_generic-self-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_implicit-property-written-getter.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-edit-declaring-one-return-type-breaks-the-cycle.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion-indirect-recursive-implicit-returns-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_indirect-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_member-self-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_mutual-recursion-cross-file-mutually-recursive-implicit-returns-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_mutual-recursion-mutually-recursive-implicit-returns-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_mutual-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_object-mutual-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_self-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_unknown-callee.kt,
+  crates/vlie-analysis/tests/jobs_invariance.rs]
 
 When computing an omitted Kotlin return type depends on that same
 declaration's inferred return type, directly or through mutual
@@ -66,13 +66,16 @@ of the recursive read supplies a type to other uses.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/ClassMethodThrowBodyIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/ThrowBodyIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/NullInferredReturnTypeDoesNotFlagEk1202.kt,
-  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionMemberNothingBodyIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingCallBodiesAreFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/OverrideThrowBodyTakesTheOverriddenReturnTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionImplicitReturnTypesAreFlagged.kt]
+  [tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_binary-nothing-return.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_class-method-throw-body.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_implicit-nothing-call-bodies-are-flagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_object-expression-member-nothing-body.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_override-throw-body-takes-the-overridden-return-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_recovery.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_throw-body.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_object-mutual-recursion.kt,
+  tests/diagnostics/kotlin/10-type-inference/RecursionInImplicitTypes_unknown-callee.kt,
+  tests/diagnostics/kotlin/12-nullability/NullForNonNullType_null-inferred-return-type-does-not-flag-ek1202.kt]
 
 When a Kotlin expression-bodied function with no declared return type
 has a body whose type is Nothing, the type inference MUST report K10002
@@ -85,26 +88,49 @@ ImplicitNothingType.
 - revised: 2026-12-28
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt,
-  tests/diagnostics/kotlin/10-type-inference/GenericSourceExtensionReceiverInformsIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/BoundedTypeParameterReceiverInfersIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullArgumentInformsTypeParameterIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/ExplicitCallTypeArgumentsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundHasNoInformationFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundInformedByArgumentIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/BoundRewrittenFromInformedVariableIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferenceCauseNoInformationFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallBesideLambdaIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallNoInformationFires.kt,
+  [tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesBranchesTheirTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueGivesConstructorArgumentItsTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/InvokedValueWithoutTheVariableFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-002.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-basic-basic.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-basic.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-recovery.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-002.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-004.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_explicit-call-type-arguments-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_generic-source-extension-receiver-informs.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_inference-cause-no-information.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_multiple-builder-lambdas-builder-inference-multi-lambda-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_multiple-builder-lambdas-builder-inference-multi-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_multiple-builder-lambdas-recovery.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-partial-call-beside-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nested-partial-call-expected-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_null-argument-informs-type-parameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_nullable-any-bound-has-no-information.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-failed-suspension.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-atom-partial-instantiation.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-call-atoms-no-information.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic-basic.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-recovery.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_recovery.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-types-report-no-missing-information.kt,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/completion.rs,
-  crates/vlie-infer/src/walk/tests.rs,
-  tests/diagnostics/kotlin/10-type-inference/PostponedCallAtomsNoInformation.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomPartialInstantiation.kt,
-  tests/diagnostics/kotlin/10-type-inference/PostponedAtomFailedSuspension.kt]
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nullable-any-bound-informed-by-argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bounded-type-parameter-receiver-infers.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_bound-rewritten-from-informed-variable.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingType_null-against-nullable-type-parameter-bounds-nothing.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_trailing-lambda-after-arguments-infers-return-type.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_mapped-overloaded-trailing-lambda.kt,
+  crates/vlie-infer/src/walk/tests.rs]
 
 When a Kotlin generic call with no expected-type context, whose
 arguments all have known types, leaves a type parameter with no binding
@@ -120,26 +146,28 @@ completion.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/10-type-inference/ChainedBoundsContradictionFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/ChainedBoundsConsistentIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullableChainedBoundsContradictionFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullableChainedBoundsConsistentIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBoundsFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBoundsIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/DeclaredVarianceContradictionIsFlagged.kt,
-  tests/diagnostics/kotlin/10-type-inference/ForkPointIntersectionCallIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/ForkPointSmartCastPreferenceIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/CyclicSiblingBoundsForkDoesNotCrash.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferenceCauseIncompatibleBoundsFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullFallback.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/JoinedCapturedArgumentsContradictFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/SafeCallForwardsBoundedCallbackInPlatformView.kt,
-  crates/vlie-infer/src/infer/forks.rs,
+- tests: [crates/vlie-infer/src/infer/forks.rs,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/readiness.rs,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_safe-call-forwarded-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_recovery.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_platform-generic-fallback-java-generic-rigid-and-target-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_nullable-chained-bounds-contradiction.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_nullable-chained-bounds-consistent.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_joined-captured-arguments-distinct.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_java-generic-null-fallback.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_inference-cause-incompatible-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_inconsistent-invariant-arguments.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_fork-point-intersection-clean.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_fork-point-intersection-call.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_declared-variance-contradiction.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_cyclic-sibling-bounds-fork.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_consistent-invariant-arguments.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-contradiction.kt,
+  tests/diagnostics/kotlin/10-type-inference/IncompatibleInferenceBounds_chained-bounds-consistent.kt,
   crates/vlie-infer/src/walk/tests.rs]
 
 When the bounds on a Kotlin inference variable for a call with only
@@ -152,17 +180,18 @@ inference MUST report K10004 IncompatibleInferenceBounds.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt,
-  tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/StarProjectedReceiverCallIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NumericComparableBoundsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/CapturedTypeViolatesBoundFires.kt,
-  crates/vlie-infer/src/walk/tests.rs,
+- tests: [crates/vlie-infer/src/walk/tests.rs,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_argument-outside-class-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_binary-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_captured-type-violates-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_expected-result-outside-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_inference-cause-violates-bounds.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_nested-partial-call-satisfies-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_numeric-comparable-bounds-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_self-bounded-supertype-arguments-are.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_self-bounded-type-parameter.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBounds_star-projected-receiver-satisfies-bound.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_unknown-argument.kt,
   crates/vlie-infer/src/subtype_checker/tests.rs,
   crates/vlie-infer/src/infer/kotlin/capture/tests.rs,
   crates/vlie-infer/src/infer/kotlin/bounds_check.rs,
@@ -180,13 +209,16 @@ parameter.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt,
-  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt,
-  tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt,
-  tests/diagnostics/kotlin/10-type-inference/StarProjectedListForEachFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/StarProjectedListForEachIsClean.kt]
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-in-nested-call-takes-outer-target.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_lambda-operands-take-the-operators-parameter-types.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_recovery.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each-untyped-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_star-projected-for-each.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-local-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-member-lambda.kt,
+  tests/diagnostics/kotlin/10-type-inference/KotlinCallbackCompetingAnyOverloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/JavaSamCompetingObjectOverloads.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterType_untyped-multiple-lambda-parameters.kt]
 
 When a Kotlin lambda parameter has no declared type, neither the lambda
 nor a call it is nested in as an argument has an expected type, and the
@@ -197,46 +229,46 @@ inference MUST report K10006 CannotInferParameterType at that parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_002.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_003.kt]
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-002.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-multi-lambda.kt]
 
-When a Kotlin builder-inference call with no expected-type context
-passes more than one builder-shaped lambda for the same unbound type
-parameter, the type inference MUST report K10007
-BuilderInferenceMultiLambdaRestriction at each builder lambda after the
-first.
+When multiple builder-shaped lambda arguments contribute to the same
+Kotlin type parameter, type inference MUST solve their joint constraints
+and report K10003 only if the parameter cannot be inferred. The legacy
+K10007 restriction is no longer emitted in supported language versions.
 
 ## REQ-6058
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_002.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_003.kt]
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_builder-inference-stub-receiver-escapes-002.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_postponed-value-usage-basic.kt]
 
-When a value whose type contains a postponed builder type variable is
-passed to a call that does not consume it as a constraint, or is
-returned from the builder lambda, the type inference MUST report K10008
-BuilderInferenceStubReceiverEscapes.
+When a postponed builder value is passed to another call or returned
+from the builder lambda, type inference MUST use the ordinary constraint
+solver to determine whether the call is valid. The legacy K10008 escape
+restriction is no longer emitted in supported language versions.
 
 ## REQ-6059
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_002.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_003.kt]
+  [tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-002.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-003.kt,
+  tests/diagnostics/kotlin/10-type-inference/NoInformationForTypeParameter_anonymous-object-inference-basic.kt]
 
-When a postponed Kotlin builder type parameter solves to an
-anonymous-object type, the type inference MUST report K10009
-BuilderInferenceAnonymousType.
+When a builder type parameter receives an anonymous-object argument,
+type inference MUST solve the ordinary type constraints. The legacy
+K10009 restriction on anonymous builder type arguments is no longer
+emitted in supported language versions.

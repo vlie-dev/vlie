@@ -5,6 +5,7 @@
 //! on disk, printed, and written only to files that still hold what was
 //! printed.
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::path::PathBuf;
 
@@ -16,6 +17,7 @@ use super::SkillsDir;
 use super::entry::Entry;
 use super::entry::EntryDaemon;
 use super::entry::read_optional;
+use super::format_error_chain;
 use super::skills_dirs;
 use crate::agent_setup::agents::AgentAdapter;
 use crate::agent_setup::patch;
@@ -125,13 +127,16 @@ impl Step {
                 let mut text = format!("{agent}: {label}\n{}", render(file));
                 match backup {
                     Backup::Keep => {}
-                    Backup::Create(path) => text.push_str(&format!(
-                        "create {}, a copy of {} as it is now\n",
-                        path.display(),
-                        file.path.display()
-                    )),
+                    Backup::Create(path) => {
+                        let _ = writeln!(
+                            text,
+                            "create {}, a copy of {} as it is now",
+                            path.display(),
+                            file.path.display()
+                        );
+                    }
                     Backup::Delete(path, _) => {
-                        text.push_str(&format!("delete {}\n", path.display()));
+                        let _ = writeln!(text, "delete {}", path.display());
                     }
                 }
                 text
@@ -219,14 +224,14 @@ const CHANGED: &str = "changed since the preview, so it was left as it is; run t
 fn patch_error(path: &Path, error: &PatchError) -> String {
     match error {
         PatchError::Conflict { .. } => format!("{}: {CHANGED}", path.display()),
-        _ => format!("{}: {error}", path.display()),
+        _ => format!("{}: {}", path.display(), format_error_chain(error)),
     }
 }
 
 fn skills_error(dir: &Path, error: &SkillsError) -> String {
     match error {
         SkillsError::Conflict { path } => format!("{}: {CHANGED}", path.display()),
-        _ => format!("{}: {error}", dir.display()),
+        _ => format!("{}: {}", dir.display(), format_error_chain(error)),
     }
 }
 
@@ -265,7 +270,7 @@ fn skills_preview(
         text.push_str(&render(file));
     }
     if let Some((verb, path)) = lock {
-        text.push_str(&format!("{verb} {}\n", path.display()));
+        let _ = writeln!(text, "{verb} {}", path.display());
     }
     text
 }
@@ -286,16 +291,12 @@ pub(super) struct Ledger {
 
 impl Ledger {
     fn load(host: &Host) -> Result<Self, String> {
-        let path = Records::path(&host.env);
-        let text = match &path {
-            Some(path) => read_optional(path)?,
-            None => None,
-        };
-        let saved = Records::parse(text.as_deref()).map_err(|error| {
-            let path = path.as_deref().unwrap_or(Path::new(""));
-            format!("{}: {error}", path.display())
-        })?;
-        Ok(Self { path, text, saved })
+        let loaded = Records::load_with_text(&host.env)?;
+        Ok(Self {
+            path: loaded.path,
+            text: loaded.text,
+            saved: loaded.records,
+        })
     }
 
     fn save(&mut self, next: Records) -> Result<(), String> {
@@ -454,7 +455,7 @@ fn plan_entry(
         (Action::Uninstall, Some(_)) => agent.unpatch_mcp_doc(request.scope, document),
         (Action::Update { .. } | Action::Uninstall, None) => return Ok(()),
     }
-    .map_err(|error| format!("{path}: {error}"))?;
+    .map_err(|error| format!("{path}: {}", format_error_chain(&error)))?;
     if !patched.changed {
         return Ok(());
     }
@@ -487,7 +488,8 @@ struct ConfigEdit {
 }
 
 fn plan_config_edit(request: &Request, plan: &mut Plan, edit: ConfigEdit) -> Result<(), String> {
-    let backup_path = patch::backup_target(&edit.path).map_err(|error| error.to_string())?;
+    let backup_path = patch::backup_target(&edit.path)
+        .map_err(|error| format!("{}: {}", edit.path.display(), format_error_chain(&error)))?;
     let backup_text = read_optional(&backup_path)?;
     let (after, note, back_up, drop_backup) = if matches!(request.action, Action::Uninstall) {
         let removal = plan.records.saved.removal(

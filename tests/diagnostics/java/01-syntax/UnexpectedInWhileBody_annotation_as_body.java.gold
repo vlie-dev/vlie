@@ -1,0 +1,11 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=be238de4528a0847 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:46 compiler.err.illegal.start.of.type@2:55
+class Foo { void bar(int x) { while (x > 0) @Annotate } }
+                                         // ^ J01051 annotation-as-body
+//                                           ^ J06007
+
+## Diagnostics
+  (count: 2)
+J01051    JUnexpectedInWhileBody               This token cannot appear as the body of a while loop. Provide a valid statement.  2:45..2:54    "@Annotate"
+          reported  2:55
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Annotate'. Import it, add the dependency, or correct the name.  2:46..2:54    "Annotate"

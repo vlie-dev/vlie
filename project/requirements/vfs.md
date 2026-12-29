@@ -90,12 +90,12 @@ or a configured exclusion glob.
 - revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-vfs/src/encoding.rs,
-  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_1_negative.java,
-  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_3.java,
-  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_shift_jis.java,
-  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_utf16.java,
-  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_utf16_bom_negative.java,
-  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_utf16_no_bom_negative.java]
+  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_1_maps_every_byte.java,
+  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_iso_8859_3_unmapped_byte.java,
+  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_shift_jis_invalid_lead_trail.java,
+  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_utf16_odd_trailing_byte.java,
+  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_utf16_bom_clean.java,
+  tests/diagnostics/java/00-lexical/IllegalCharForEncoding_utf16_no_bom_clean.java]
 
 When converting a Latin-1, UTF-16, or Shift-JIS file to UTF-8 needs
 replacement characters, the VFS MUST emit a diagnostic.

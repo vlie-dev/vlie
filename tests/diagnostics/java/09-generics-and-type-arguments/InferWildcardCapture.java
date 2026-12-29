@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5a2e58f8fbee84c8
+//! verdict: javac 27.0.1.1 accept h=5a2e58f8fbee84c8
 package test;
 
 import java.util.List;

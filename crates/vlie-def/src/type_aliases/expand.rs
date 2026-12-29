@@ -223,6 +223,7 @@ impl<'db> AliasScope<'_, 'db> {
             file: self.file,
             enclosing: self.enclosing,
             type_params: self.params,
+            header: None,
         };
         let resolved = lookup_kotlin_classifier_with_path(self.db, scope, qualifier, name);
         match resolved.lookup {

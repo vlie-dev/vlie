@@ -27,7 +27,7 @@
 //!   warning, which `-nowarn` leaves in place (the default is none);
 //! - `, default = off` for a diagnostic reported only once a build option or
 //!   the configuration turns it on (the default is on);
-//! - `, doclint = "syntax"` or `, doclint = "missing"`, the doclint group of a
+//! - `, doclint = "syntax"`, `"missing"` or `"reference"`, the doclint group of a
 //!   diagnostic javac reports only under `-Xdoclint` (the default is none);
 //! - `, stage = Lexer`, `, stage = Parser`, `, stage = Syntax`,
 //!   `, stage = Attribution`, `, stage = Flow` or `, stage = Modules`, the
@@ -293,7 +293,7 @@ diagnostics! {
     JNumericUnderscoreSequence = "J00014" => javac["illegal.underscore"], "Underscores in a number cannot be leading, trailing, or consecutive. Group digits like 1_000_000.";
     JIllegalBinaryDigit = "J00015" => javac["illegal.digit.in.binary.literal"], "Binary literals contain only 0 and 1. Replace the invalid digit.";
     JIllegalOctalDigit = "J00016" => javac["illegal.digit.in.octal.literal"], "Octal literals contain only 0–7. If you meant decimal 8, remove the leading 0.";
-    JMalformedFpLit = "J00017" => javac["malformed.fp.lit"], "This floating-point literal is malformed. Use a single fractional part and at most one exponent.";
+    JMalformedFpLit = "J00017" => javac["expected"], "This floating-point literal is malformed. Use a single fractional part and at most one exponent.";
     JUnterminatedTextBlock = "J00018" => javac["unclosed.text.block"], "This text block is not closed. Add \"\"\" on its own line to terminate it.";
     JIllegalTextBlockOpen = "J00019" => javac["illegal.text.block.open"], "A text-block opener \"\"\" must be followed only by optional whitespace and then a line break (JLS §3.10.6). Move the content to the next line.";
     JHexFloatWithoutExponent = "J00021" => javac["malformed.fp.lit"], "A hexadecimal floating-point literal needs a binary exponent marked with p or P, e.g. 0x1.5p0.";
@@ -528,18 +528,24 @@ diagnostics! {
     /// enclosing lambda's implicit label.
     KUnresolvedLabel = "K06002" => kotlinc["UNRESOLVED_LABEL"], "Unresolved label '@{0}'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.";
     /// An enum entry name is used in type position (`Color.RED` as a type).
-    KEnumEntryAsType = "K06003" => kotlinc["ENUM_ENTRY_AS_TYPE"], "Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead.";
+    /// The compiler reports an unresolved type qualifier for class-file enum
+    /// entries and the dedicated key for Kotlin source entries.
+    KEnumEntryAsType = "K06003" => kotlinc["ENUM_ENTRY_AS_TYPE", "UNRESOLVED_REFERENCE"], "Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead.";
     /// A use-site name, callee, or member reference resolves to no candidate
-    /// during the inference walk.
-    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
+    /// during the inference walk. A read of a mapped Java function without
+    /// a corresponding property can use the compiler's call-expected key.
+    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD", "FUNCTION_CALL_EXPECTED"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
     /// A classifier (class/interface/enum) name is used in value position where a
     /// value is required.
     KResolutionToClassifier = "K06005" => kotlinc["RESOLUTION_TO_CLASSIFIER"], "Resolution to the classifier '{0}' is not appropriate here. Use a value, a constructor call '{0}(...)', or the companion object.";
     /// A nested class is accessed through an instance reference rather than the
-    /// enclosing class name.
-    KNestedClassViaInstance = "K06006" => kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE"], "Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'.";
+    /// enclosing class name. When the instance lookup never exposes a nested
+    /// classifier, the compiler reports the same rejected selector as unresolved.
+    KNestedClassViaInstance = "K06006" => kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE", "UNRESOLVED_REFERENCE"], "Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'.";
     /// A non-callable value is invoked as a function (no `invoke` operator).
-    KFunctionExpected = "K06007" => kotlinc["FUNCTION_EXPECTED"], "Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.";
+    /// A failed lookup of an invokable value can also use the unresolved or
+    /// no-applicable-candidate key.
+    KFunctionExpected = "K06007" => kotlinc["FUNCTION_EXPECTED", "UNRESOLVED_REFERENCE", "NONE_APPLICABLE"], "Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.";
     /// A call has two or more equally-applicable candidates with no single
     /// most-specific one.
     KOverloadResolutionAmbiguity = "K06008" => kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY"], "Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload.";
@@ -575,7 +581,7 @@ diagnostics! {
     KTypeMismatch = "K08001" => kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"], "Initializer type mismatch: expected '{1}', actual '{0}'. Convert the value, or change the declared type.";
 
     // Kotlin Nullability — inference by-product
-    KNullabilityMismatch = "K12001" => kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"], "Null cannot be a value of the non-null type '{1}'. Declare the type as nullable ('{1}?'), or handle null with '?:' or '!!'.";
+    KNullabilityMismatch = "K12001" => kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH", "ARGUMENT_TYPE_MISMATCH"], "Null cannot be a value of the non-null type '{1}'. Declare the type as nullable ('{1}?'), or handle null with '?:' or '!!'.";
     /// A `null` literal is assigned where a non-null type is required.
     KNullForNonNullType = "K12002" => kotlinc["NULL_FOR_NONNULL_TYPE"], "Null cannot be a value of the non-null type '{0}'. Make the type nullable ('{0}?'), or provide a non-null value.";
     /// A safe call `?.` is used on a receiver that can never be null (`super`).
@@ -583,7 +589,7 @@ diagnostics! {
     /// A member is called on a nullable receiver without `?.` or `!!`.
     KUnsafeCall = "K12004" => kotlinc["UNSAFE_CALL"], "Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check.";
     /// An operator (`+`, `<`, `[]`, …) is applied to a nullable receiver.
-    KUnsafeOperatorCall = "K12005" => kotlinc["UNSAFE_OPERATOR_CALL"], "Operator call on a receiver of nullable type '{0}'. Guard with a null check, or assert non-null with '!!'.";
+    KUnsafeOperatorCall = "K12005" => kotlinc["UNSAFE_OPERATOR_CALL", "UNSAFE_CALL"], "Operator call on a receiver of nullable type '{0}'. Guard with a null check, or assert non-null with '!!'.";
     /// A nullable functional value is invoked implicitly (`g()`).
     KUnsafeImplicitInvokeCall = "K12006" => kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"], "Implicit 'invoke' on a value of nullable function type '{0}'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.";
     /// A Java platform type (`T!`) is coerced to a non-null Kotlin type without
@@ -662,7 +668,7 @@ diagnostics! {
 
     // Kotlin Generics & type arguments — semantic-analysis
     KWrongNumberOfTypeArguments = "K09002" => kotlinc["WRONG_NUMBER_OF_TYPE_ARGUMENTS"], "{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments.";
-    KTypeArgumentsNotAllowed = "K09003" => kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED"], "Type arguments are not allowed here. Remove the angle-bracket arguments.";
+    KTypeArgumentsNotAllowed = "K09003" => kotlinc["TYPE_ARGUMENTS_NOT_ALLOWED", "TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED"], "Type arguments are not allowed here. Remove the angle-bracket arguments.";
 
     // Kotlin Type inference — inference by-product
     KRecursionInImplicitTypes = "K10001" => kotlinc["TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM", "RECURSION_IN_IMPLICIT_TYPES"], "The implicit return type of '{0}' depends on itself. Declare an explicit return type.";
@@ -670,30 +676,23 @@ diagnostics! {
     /// A generic call's type parameter has no binding at all to infer from.
     KNoInformationForTypeParameter = "K10003" => kotlinc["CANNOT_INFER_PARAMETER_TYPE"], "Cannot infer a type for type parameter '{0}'. Specify it explicitly with a type argument.";
     /// An inference variable's accumulated bounds have no consistent instantiation.
-    KIncompatibleInferenceBounds = "K10004" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
+    KIncompatibleInferenceBounds = "K10004" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR", "ARGUMENT_TYPE_MISMATCH", "INAPPLICABLE_CANDIDATE"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
     /// An inferred type argument does not conform to its declared bound(s).
-    KInferredTypeViolatesBounds = "K10005" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
+    KInferredTypeViolatesBounds = "K10005" => kotlinc["INFERENCE_ERROR", "NEW_INFERENCE_ERROR", "ARGUMENT_TYPE_MISMATCH", "CANNOT_INFER_PARAMETER_TYPE", "NONE_APPLICABLE"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
     /// A lambda parameter reaches inference fixup with no inferred or declared type.
-    KCannotInferParameterType = "K10006" => kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE"], "Cannot infer a type for parameter '{0}'. Declare it explicitly.";
-    /// A builder-inference call has more than one builder-shaped (postponed-receiver)
-    /// lambda argument for the same unresolved type parameter — kotlinc allows at
-    /// most one.
+    KCannotInferParameterType = "K10006" => kotlinc["CANNOT_INFER_VALUE_PARAMETER_TYPE", "VALUE_PARAMETER_WITHOUT_EXPLICIT_TYPE"], "Cannot infer a type for parameter '{0}'. Declare it explicitly.";
+    /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceMultiLambdaRestriction = "K10007" => kotlinc["BUILDER_INFERENCE_MULTI_LAMBDA_RESTRICTION"], "Builder inference allows only one builder lambda argument per call. Add an explicit type argument, or restructure the call to use a single builder lambda.";
-    /// A builder lambda's postponed (not-yet-solved) receiver value escapes the
-    /// lambda — passed to an unrelated call, or returned from the lambda —
-    /// instead of only ever being used as the receiver of a call back into its
-    /// own member set.
+    /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceStubReceiverEscapes = "K10008" => kotlinc["BUILDER_INFERENCE_STUB_RECEIVER"], "Builder inference could not complete here: the receiver's type is not yet known at this point. Add an explicit type argument, or restructure the call so this value does not leave the builder lambda.";
-    /// A builder-inference type parameter solved to an anonymous or local
-    /// class type, which has no expressible name to substitute back at the
-    /// call site.
+    /// Reserved identity for a legacy builder-inference restriction.
     KBuilderInferenceAnonymousType = "K10009" => kotlinc["AMBIGUOUS_ANONYMOUS_TYPE_INFERRED"], "Builder inference could not complete here: the inferred type is an anonymous object, which has no name to write down. Add an explicit type argument.";
 
     // Kotlin Call application — inference by-product
     KRecursionInInline = "K11001" => kotlinc["RECURSION_IN_INLINE"], "An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion.";
     KInvalidArgumentCount = "K11002" => kotlinc["TOO_MANY_ARGUMENTS", "NO_VALUE_FOR_PARAMETER"], "'{0}' expects {1}, but {2} supplied. Add or remove arguments to match '{0}'.";
     /// None of a call's candidates is applicable to the argument types.
-    KInapplicableCandidate = "K11003" => kotlinc["INAPPLICABLE_CANDIDATE", "NONE_APPLICABLE"], "None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload.";
+    KInapplicableCandidate = "K11003" => kotlinc["INAPPLICABLE_CANDIDATE", "NONE_APPLICABLE", "ARGUMENT_TYPE_MISMATCH"], "None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload.";
     /// A named argument's name has no matching parameter on the callee.
     KUnknownNamedArgument = "K11004" => kotlinc["NAMED_PARAMETER_NOT_FOUND"], "No parameter named '{0}' found on '{1}'. Use the correct parameter name, or a positional argument.";
     /// A named argument binds a parameter that is already bound.
@@ -731,7 +730,7 @@ diagnostics! {
     /// no implementation to dispatch to. The Kotlin twin of
     /// `AbstractMemberAccessedDirectly` (`J07005`); both are emitted by the
     /// same shared, language-gated type-inference call walk.
-    KAbstractMemberAccessedDirectly = "K07005" => kotlinc["ABSTRACT_SUPER_CALL"], "Abstract function '{0}' cannot be called directly through 'super' — there is no implementation to call. Call a concrete implementation instead.";
+    KAbstractMemberAccessedDirectly = "K07005" => kotlinc["ABSTRACT_SUPER_CALL"], "Abstract member '{0}' cannot be accessed directly through 'super' — there is no implementation. Use a concrete implementation instead.";
 
     // Kotlin Overriding & inheritance — semantic-analysis structural subset
     KCyclicInheritance = "K13001" => kotlinc["CYCLIC_INHERITANCE_HIERARCHY"], "Cyclic inheritance: '{0}' is a supertype of itself. Break the cycle by removing one of the supertype relationships.";
@@ -837,7 +836,7 @@ diagnostics! {
     KAssignmentOperatorReturnsUnit = "K18001" => kotlinc["ASSIGNMENT_OPERATOR_SHOULD_RETURN_UNIT"], "Assignment operator '{0}' must return 'Unit', not '{1}'. Change the declared return type to 'Unit'.";
     /// An `operator` function of a fixed-arity convention declares the wrong
     /// number of value parameters.
-    KInapplicableOperatorModifier = "K18002" => kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"], "'operator' function '{0}' must declare {1} value parameter(s), but has {2}. Match the operator's arity, or remove 'operator'.";
+    KInapplicableOperatorModifier = "K18002" => kotlinc["INAPPLICABLE_OPERATOR_MODIFIER"], "'operator' modifier does not apply to '{0}': {1}. Change the declaration, or remove 'operator'.";
     /// An `operator fun compareTo` declares a return type other than `Int`.
     KCompareToOperatorReturnsInt = "K18003" => kotlinc["COMPARE_TO_TYPE_MISMATCH"], "Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'.";
     /// An `infix` function is not a member or extension taking one value parameter.
@@ -1027,7 +1026,7 @@ diagnostics! {
     /// A use of a reflective preview API, which javac warns of in its
     /// `preview` lint.
     PreviewApiReflectiveUse = "J27024" => javac["is.preview.reflective"], "'{0}' is a reflective preview API, which may change or go away in a future release. Avoid it where a final API serves.", level = Warning, lint = "preview" mandatory;
-    JPreviewFeatureDisabled = "J27011" => javac["preview.feature.disabled", "preview.feature.disabled.plural"], "This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.";
+    JPreviewFeatureDisabled = "J27011" => javac["preview.feature.disabled", "preview.feature.disabled.plural", "preview.feature.disabled.plural(feature.primitive.patterns)"], "This feature is a preview in this Java release and preview features are not enabled. Enable preview, or target the release that finalized it.";
     /// `_` in a position that may not declare an unnamed variable (JLS 6.1).
     JUnderscoreNotAllowed = "J27012" => javac["use.of.underscore.not.allowed", "use.of.underscore.not.allowed.non.variable"], "'_' may declare only an unnamed local variable, exception parameter, lambda parameter or pattern. Choose another name.", stage = Parser;
     /// A primitive type in a pattern, which no supported release finalized.
@@ -1196,7 +1195,7 @@ diagnostics! {
         level = Warning, tag = Unnecessary;
     /// A type parameter's declared upper bounds include more than one class type
     /// (at most one class bound is allowed; the rest must be interfaces).
-    KConflictingUpperBounds = "K09008" => kotlinc["CONFLICTING_UPPER_BOUNDS"], "Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.";
+    KConflictingUpperBounds = "K09008" => kotlinc["CONFLICTING_UPPER_BOUNDS", "ONLY_ONE_CLASS_BOUND_ALLOWED"], "Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds.";
     /// A type parameter's upper bound chain cycles back to the parameter itself
     /// through one or more sibling type parameters.
     KCyclicUpperBound = "K09009" => kotlinc["CYCLIC_GENERIC_UPPER_BOUND"], "Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain.";
@@ -1212,7 +1211,7 @@ diagnostics! {
     KUpperBoundIsExtensionFunctionType = "K09012" => kotlinc["UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE"], "Upper bound of type parameter '{0}' cannot be an extension function type. Use a plain function type or class bound.";
     /// A `KClass<T>` signature position's type argument `T` is nullable, which
     /// `KClass` never permits.
-    KNullableTypeParameterInKClassSignature = "K09013" => kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE"], "Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type.";
+    KNullableTypeParameterInKClassSignature = "K09013" => kotlinc["KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE", "UPPER_BOUND_VIOLATED"], "Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type.";
     /// A type parameter is used as a `catch` clause's exception type, which is
     /// never allowed — only a concrete `Throwable` subtype can be caught.
     KTypeParameterInCatchClause = "K09014" => kotlinc["TYPE_PARAMETER_IN_CATCH_CLAUSE"], "Type parameter '{0}' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype.";
@@ -1220,11 +1219,11 @@ diagnostics! {
     /// receiver type that is (or references) the outer class's own type
     /// parameter, which is never allowed — a companion object has no instance
     /// of the outer class to bind the type parameter to.
-    KCompanionExtensionReceiverIsTypeParameter = "K09015" => kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER"], "A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type.";
+    KCompanionExtensionReceiverIsTypeParameter = "K09015" => kotlinc["COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER", "UNRESOLVED_REFERENCE"], "A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type.";
     /// A type parameter is referenced in a value/expression position — as a
     /// bare expression or on the left-hand side of `.` — where only a value is
     /// permitted, not a type.
-    KTypeParameterNotAValue = "K09016" => kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT"], "Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration.";
+    KTypeParameterNotAValue = "K09016" => kotlinc["TYPE_PARAMETER_IS_NOT_AN_EXPRESSION", "TYPE_PARAMETER_ON_LHS_OF_DOT", "TYPE_PARAMETER_AS_REIFIED"], "Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration.";
     /// A generic inheritance chain does not terminate: a class's own type
     /// parameter recurs, wrapped in ever-deeper type applications, through its
     /// supertype chain.
@@ -1235,16 +1234,16 @@ diagnostics! {
     KFloatOverflow = "K00018" => kotlinc["FLOAT_LITERAL_OUT_OF_RANGE"], "floating-point number too large";
     KFloatUnderflow = "K00019" => kotlinc["FLOAT_LITERAL_OUT_OF_RANGE"], "floating-point number too small";
     KDuplicateLabel = "K19008" => kotlinc["LABEL_NAME_CLASH"], "duplicate label", level = Warning;
-    KUndefinedLabel = "K19004" => kotlinc["UNRESOLVED_LABEL"], "The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.";
+    KUndefinedLabel = "K19004" => kotlinc["NOT_A_LOOP_LABEL"], "The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.";
     /// A Kotlin `when` subject declares destructured bindings.
-    KDestructuringInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "Declare one named subject variable, or destructure the value before the 'when'.";
+    KDestructuringInWhenSubject = "K22005" => kotlinc["ILLEGAL_DECLARATION_IN_WHEN_SUBJECT"], "Declare the 'when' subject as a simple 'val' with an initializer.";
     /// A destructuring declaration has neither `= expr` nor a valid initializer.
     /// `by` delegation does not count — Kotlin destructuring cannot be delegated.
     KInitializerRequiredForDestructuringDeclaration = "K02025" => kotlinc["INITIALIZER_REQUIRED_FOR_DESTRUCTURING_DECLARATION"], "Add an '= expr' initializer; destructuring declarations cannot use 'by' delegation.";
     /// `when` expression has no arms and its value is required — always results in
     /// a missing value. Empty `when` in statement position is legal Kotlin.
     KEmptyWhenExpression = "K22004" => kotlinc["NO_ELSE_IN_WHEN"], "Add at least one branch, or an 'else' branch, to this 'when'.";
-    KNoElseInWhen = "K22006" => kotlinc["NO_ELSE_IN_WHEN"], "A 'when' used as an expression must be exhaustive. This subjectless 'when' needs an 'else' branch.";
+    KNoElseInWhen = "K22006" => kotlinc["NO_ELSE_IN_WHEN"], "This 'when' isn't exhaustive. Add the missing branches or an 'else' branch.";
     /// A `when` guard/comma-condition rule is violated: a guard or comma-separated
     /// condition without a subject, or a comma condition combined with a guard.
     KWhenStructureError = "K22007" => kotlinc["WHEN_GUARD_WITHOUT_SUBJECT", "COMMA_IN_WHEN_CONDITION_WITH_WHEN_GUARD", "COMMA_IN_WHEN_CONDITION_WITHOUT_ARGUMENT"], "This 'when' is structurally invalid. A comma-separated condition needs a subject, and a guard cannot stand without one.";
@@ -1291,42 +1290,20 @@ diagnostics! {
 
     // Version-gated language features (#227) — see
     // project/specs/SPC-0180-target-language-versions.md.
-    /// A `sealed interface` appears below its minimum target version (1.5).
-    KSealedInterfaceBelowMinVersion = "K27001" => kotlinc["UNSUPPORTED_FEATURE"], "Sealed interfaces require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use an abstract class instead.";
-    /// A `value class` appears below its minimum target version (1.5).
-    KValueClassBelowMinVersion = "K27002" => kotlinc["UNSUPPORTED_FEATURE"], "Value classes require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use a regular class.";
-    /// A `fun interface` appears below its minimum target version (1.4).
-    KFunInterfaceBelowMinVersion = "K27003" => kotlinc["UNSUPPORTED_FEATURE"], "Functional interfaces require Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or use a regular interface with a single abstract method.";
-    /// A `data object` appears below its minimum target version (1.9).
-    KDataObjectBelowMinVersion = "K27004" => kotlinc["UNSUPPORTED_FEATURE"], "Data objects require Kotlin 1.9+. Set 'languageVersion' to 1.9 or higher, or use a regular object.";
     /// A `when` branch guard (`if` in a `when` arm) appears below its minimum
     /// target version (2.2, where it left preview and became stable).
     KWhenGuardBelowMinVersion = "K27005" => kotlinc["UNSUPPORTED_FEATURE"], "When guards require Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the branches using nested if-expressions.";
     /// A context parameter list appears below its minimum target version
     /// (2.4, where context parameters left preview and became stable).
     KContextReceiverBelowMinVersion = "K27006" => kotlinc["UNSUPPORTED_FEATURE"], "Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters.";
-    /// A definitely non-nullable type (`T & Any`) appears below its minimum
-    /// target version (1.7, where it left preview and became stable).
-    KDefinitelyNonNullTypeBelowMinVersion = "K27007" => kotlinc["UNSUPPORTED_FEATURE"], "Definitely non-nullable types ('T & Any') require Kotlin 1.7+. Set 'languageVersion' to 1.7 or higher, or restructure the generic bound to avoid the intersection type.";
-    /// The range-until operator (`..<`) appears below its minimum target
-    /// version (1.8, where it left preview and became stable).
-    KRangeUntilOperatorBelowMinVersion = "K27008" => kotlinc["UNSUPPORTED_FEATURE"], "The '..<' operator requires Kotlin 1.8+. Set 'languageVersion' to 1.8 or higher, or use the 'until' function instead.";
     /// A `typealias` declared inside a class/interface/object body appears
     /// below its minimum target version (2.3, where nested type aliases
     /// left the `-Xnested-type-aliases` opt-in and became stable).
     KNestedTypeAliasBelowMinVersion = "K27009" => kotlinc["UNSUPPORTED_FEATURE"], "A 'typealias' declared inside a class, interface, or object requires Kotlin 2.3+. Set 'languageVersion' to 2.3 or higher, or move the typealias to the top level.";
-    /// A trailing comma before the closing delimiter of a parameter, argument,
-    /// type, destructuring, index, context, collection-literal, lambda-parameter,
-    /// or `when`-condition list appears below
-    /// its minimum target version (1.4, where trailing commas became stable).
-    KTrailingCommaBelowMinVersion = "K27010" => kotlinc["UNSUPPORTED_FEATURE"], "A trailing comma requires Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or remove the comma before the closing delimiter.";
     /// A multi-dollar interpolation prefix (`$$"..."`) appears below its
     /// minimum target version (2.2, where multi-dollar interpolation became
     /// stable) without `-Xmulti-dollar-interpolation`.
     KMultiDollarInterpolationBelowMinVersion = "K27011" => kotlinc["UNSUPPORTED_FEATURE"], "Multi-dollar string interpolation requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or use a single-dollar string template.";
-    /// `@JvmStatic` or `@JvmField` on a member of an interface's companion
-    /// object appears below its minimum target version (1.3).
-    KJvmAnnotationInInterfaceCompanionBelowMinVersion = "K27012" => kotlinc["JVM_STATIC_NOT_IN_OBJECT_OR_CLASS_COMPANION", "INAPPLICABLE_JVM_FIELD"], "'@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation.";
     /// A `break` or `continue` crosses an inline lambda below its minimum
     /// target version (2.2) without its opt-in.
     KBreakContinueInInlineLambdaBelowMinVersion = "K27013" => kotlinc["UNSUPPORTED_FEATURE"], "A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop.";
@@ -1395,10 +1372,10 @@ diagnostics! {
     /// A member is reachable but its declaring class/interface is itself inaccessible.
     InaccessibleEnclosingType = "J04004" => javac["report.access", "not.def.public.cant.access", "not.def.access.class.intf.cant.access"], "This member is declared in an inaccessible enclosing type. Make the enclosing type accessible, or reach the member through an accessible type.";
     /// A class file cannot be loaded — corrupt, missing, or an IO error.
-    CannotAccessClassFile = "J04005" => javac["cant.access"], "Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path.";
+    CannotAccessClassFile = "J04005" => javac["cant.access", "cant.access(class.file.not.found)", "cant.access(bad.class.file.header)"], "Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path.";
     /// A bare or imported type reference resolves but its own access modifier
     /// (not a member's) forbids use from the call site.
-    InaccessibleType = "J04006" => javac["not.def.public.cant.access"], "'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package.";
+    InaccessibleType = "J04006" => javac["not.def.public.cant.access", "report.access", "not.def.access.class.intf.cant.access"], "'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package.";
 
     // ════════════════════════════════════════════════════════════
     // Redeclaration & Conflicts
@@ -1525,12 +1502,12 @@ diagnostics! {
     OperatorNotApplicable = "J08008" => javac["operator.cant.be.applied", "operator.cant.be.applied.1"], "Operator '{0}' cannot be applied to {1}. Convert the operand, or use an operator its type has.";
     /// A lambda body's value doesn't convert to the function type's result
     /// (JLS 15.27.3).
-    LambdaReturnNotConvertible = "J08009" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: '{0}' cannot be converted to '{1}'. Return what the target's function type expects.";
+    LambdaReturnNotConvertible = "J08009" => javac["prob.found.req(incompatible.ret.type.in.lambda)", "prob.found.req(infer.no.conforming.assignment.exists)"], "Bad return type in lambda expression: '{0}' cannot be converted to '{1}'. Return what the target's function type expects.";
     /// A lambda body's value converts to the function type's result only by a
     /// narrowing that loses information.
     LambdaReturnLossyConversion = "J08042" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: possible lossy conversion from '{0}' to '{1}'. Cast the value, or return what the target's function type expects.";
     /// A lambda body returns a value where its function type returns `void`.
-    LambdaReturnsValueForVoid = "J08043" => javac["prob.found.req(unexpected.ret.val)"], "Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.";
+    LambdaReturnsValueForVoid = "J08043" => javac["prob.found.req(unexpected.ret.val)", "prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: unexpected return value. The target's function type returns 'void'; remove the value.";
     /// A lambda body is a conditional or `switch` expression where its
     /// function type returns `void`, which such a poly expression can't be.
     LambdaConditionalBodyForVoid = "J08048" => javac["prob.found.req(incompatible.ret.type.in.lambda)"], "Bad return type in lambda expression: a conditional or switch expression can't be 'void'. Use a statement expression or a block body.";
@@ -1587,7 +1564,7 @@ diagnostics! {
     IntersectionTargetComponentNotInterface = "J08025" => javac["prob.found.req(bad.intersection.target.for.functional.expr)"], "A lambda or method reference cast to an intersection needs every component to be an interface, and '{0}' isn't one. Remove it from the cast.";
     /// A lambda whose number of parameters or declared parameter types
     /// differ from its target's function type (JLS 15.27.3).
-    LambdaParameterTypesMismatch = "J08026" => javac["prob.found.req(incompatible.arg.types.in.lambda)"], "The parameters of this lambda don't match those of '{0}''s function type. Declare one parameter per parameter of the method, of its type.";
+    LambdaParameterTypesMismatch = "J08026" => javac["prob.found.req(incompatible.arg.types.in.lambda)", "prob.found.req(wrong.number.args.in.lambda)"], "The parameters of this lambda don't match those of '{0}''s function type. Declare one parameter per parameter of the method, of its type.";
     /// A method reference whose method returns a value its target's function
     /// type can't take, or none where it takes one (JLS 15.13.2).
     /// An explicitly typed lambda whose wildcard-parameterized target infers
@@ -1661,7 +1638,7 @@ diagnostics! {
     /// The diamond `<>` in a `new Foo<>()` expression cannot be inferred.
     DiamondInferenceFailure = "J10001" => javac["cant.apply.diamond.1", "cant.apply.diamond"], "Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments.";
     /// An inference variable's accumulated bounds have no consistent instantiation.
-    IncompatibleInferenceBounds = "J10002" => javac["cant.apply.symbol", "prob.found.req(incompatible.bounds)"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
+    IncompatibleInferenceBounds = "J10002" => javac["cant.apply.symbol", "cant.apply.symbol(infer.no.conforming.assignment.exists)", "prob.found.req(incompatible.bounds)", "prob.found.req(incompatible.eq.bounds)", "prob.found.req(incompatible.upper.bounds)", "prob.found.req(invalid.mref)"], "Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints.";
     /// An inferred type does not conform to a declared bound or constraint.
     InferredTypeViolatesBounds = "J10003" => javac["cant.apply.symbol", "prob.found.req(incompatible.bounds)"], "The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound.";
     /// A `var` declaration has an initializer with no inferable type.
@@ -1699,7 +1676,7 @@ diagnostics! {
     NoApplicableOverload = "J11002" => javac["cant.apply.symbols"], "No suitable method '{0}' found for '{0}({1})'. Adjust the argument types, or add a matching overload.";
     /// A single candidate matches on arity, but one argument's type is not
     /// convertible to the corresponding parameter.
-    ArgumentTypeMismatch = "J11003" => javac["prob.found.req", "cant.apply.symbol(no.conforming.assignment.exists)", "cant.apply.symbol(infer.no.conforming.assignment.exists)"], "Argument {0} of '{1}' requires '{2}' but '{3}' was passed. Convert the argument, or pick a matching overload.";
+    ArgumentTypeMismatch = "J11003" => javac["prob.found.req", "prob.found.req(infer.no.conforming.assignment.exists)", "cant.apply.symbol(no.conforming.assignment.exists)", "cant.apply.symbol(infer.no.conforming.assignment.exists)"], "Argument {0} of '{1}' requires '{2}' but '{3}' was passed. Convert the argument, or pick a matching overload.";
     /// A varargs element passed to the `T...` tail is not convertible to the
     /// varargs element type.
     VarargsArgumentMismatch = "J11004" => javac["cant.apply.symbol"], "Varargs element {0} of '{1}' requires '{2}' but '{3}' was passed. Adjust the argument, or its type.";
@@ -1976,8 +1953,8 @@ diagnostics! {
     InitializerCannotCompleteNormally = "J20002" => javac["initializer.must.be.able.to.complete.normally"], "This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.";
     /// A switch-expression arm can complete normally without yielding a value.
     SwitchExpressionCompletesNormally = "J20006" => javac["rule.completes.normally", "switch.expression.completes.normally"], "Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.";
-    /// A switch expression has no arm that yields a value (every arm throws).
-    SwitchExpressionNoResultExpressions = "J20007" => javac["switch.expression.no.result.expressions"], "This switch expression has no result value — every arm throws. Make at least one arm 'yield' a value.";
+    /// A switch expression has no result expression.
+    SwitchExpressionNoResultExpressions = "J20007" => javac["switch.expression.no.result.expressions"], "This switch expression has no result value. Make at least one arm an expression or 'yield' a value.";
 
     // Definite Assignment & Finality
     // ════════════════════════════════════════════════════════════
@@ -2011,9 +1988,9 @@ diagnostics! {
     // Exhaustiveness
     // ════════════════════════════════════════════════════════════
     /// A switch expression over an enum/sealed type lacks total coverage.
-    NonExhaustiveSwitchExpression = "J22001" => javac["not.exhaustive"], "This switch expression does not cover all possible values. Add the missing cases, or a 'default'.";
+    NonExhaustiveSwitchExpression = "J22001" => javac["not.exhaustive", "not.exhaustive.details"], "This switch expression does not cover all possible values. Add the missing cases, or a 'default'.";
     /// A pattern- or `null`-using switch statement is not exhaustive.
-    NonExhaustiveSwitchStatement = "J22002" => javac["not.exhaustive.statement"], "This switch statement does not cover all possible values. Add the missing cases, or a 'default'.";
+    NonExhaustiveSwitchStatement = "J22002" => javac["not.exhaustive.statement", "not.exhaustive.statement.details"], "This switch statement does not cover all possible values. Add the missing cases, or a 'default'.";
     /// A case label is dominated by an earlier, more general case.
     PatternDominated = "J22003" => javac["pattern.dominated"], "This case label is dominated by an earlier case and can never match. Reorder the cases, most specific first.";
     /// A case label names a value an earlier label of the same switch names.
@@ -2129,6 +2106,17 @@ diagnostics! {
     DocDefaultConstructor = "J28020" => javac["dc.default.constructor"], "This class's default constructor has no documentation comment. Declare the constructor and document it.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
     DocEmptyMainDescription = "J28021" => javac["dc.empty.main.description"], "This documentation comment has tags but no main description. Describe the declaration before the first tag.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
     DocMissingParam = "J28022" => javac["dc.missing.param"], "No '@param' documents '{0}'. Add one.", level = Warning, lint = "-Xdoclint", default = off, doclint = "missing";
+    UnresolvedDocReference = "J28023" => javac["dc.ref.not.found"], "This reference names no type, member or package in scope here. Fix the name, or import or qualify the type.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocParamNamesNoParameter = "J28024" => javac["dc.param.name.not.found"], "This '@param' names no parameter of the declaration. Write the name of one of its parameters or type parameters, or remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    ThrowsTagForUndeclaredException = "J28025" => javac["dc.exception.not.thrown"], "The declaration doesn't throw '{0}'. Add it to the 'throws' clause, or remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocValueTagInvalid = "J28026" => javac["dc.value.not.a.constant", "dc.value.bad.format", "dc.value.not.allowed.here"], "This '{@value}' can't show a value. Name a constant field, and give a format with one '%' conversion.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocParamInvalid = "J28027" => javac["dc.invalid.param"], "This declaration takes no such '@param'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocReturnInvalid = "J28028" => javac["dc.invalid.return"], "This declaration returns no value, so it takes no '@return'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocThrowsInvalid = "J28029" => javac["dc.invalid.throws"], "'@throws' documents an exception that a method or constructor throws. Name a 'Throwable' type there, or remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocProvidesInvalid = "J28030" => javac["dc.invalid.provides"], "Only a module's comment takes '@provides'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocUsesInvalid = "J28031" => javac["dc.invalid.uses"], "Only a module's comment takes '@uses'. Remove the tag.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocServiceNotFound = "J28032" => javac["dc.service.not.found"], "This tag names no service type in scope here. Fix the name, or import or qualify the type.", lint = "-Xdoclint", default = off, doclint = "reference";
+    DocRefInMissingModule = "J28033" => javac["dc.ref.in.missing.module"], "The module '{0}' of this reference can't be found. Fix the module name, or add the module to the build.", level = Warning, lint = "-Xdoclint", default = off, doclint = "reference";
     StaticAccessThroughInstance = "J07007" => javac["static.not.qualified.by.type"], "This static member is reached through an expression. Qualify it by its type instead.", level = Warning, lint = "static", default = off, suppress = [Eclipse: "static-access"];
     CompoundAssignmentNarrowing = "J08012" => javac["possible.loss.of.precision"], "This compound assignment converts '{0}' to '{1}', which can lose precision. Cast explicitly, or widen the variable.", level = Warning, lint = "lossy-conversions", default = off;
     RedundantCast = "J29002" => javac["redundant.cast"], "This cast to '{0}' is redundant: the expression already has that type. Remove it.", level = Warning, tag = Unnecessary, lint = "cast", default = off;
@@ -2292,7 +2280,7 @@ diagnostics! {
     /// A try-with-resources resource that is an expression but no variable.
     InvalidTryResourceExpression = "J23009" => javac["try.with.resources.expr.needs.var"], "A try-with-resources resource must declare a variable or name one. Declare it, as in 'try (var r = ...)'.", stage = Parser;
     /// An `AutoCloseable` whose `close()` may throw `InterruptedException`.
-    TryResourceCloseMayBeInterrupted = "J23010" => javac["try.resource.throws.interrupted.exc"], "The 'close()' of resource type '{0}' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.", level = Warning, lint = "try", default = off;
+    TryResourceCloseMayBeInterrupted = "J23010" => javac["try.resource.throws.interrupted.exc", "try.resource.can.throw.interrupted.exc"], "The 'close()' of resource type '{0}' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close()' that doesn't throw it.", level = Warning, lint = "try", default = off;
     UnreachableCatch = "J23006" => javac["unreachable.catch", "unreachable.catch.1"], "This catch clause is unreachable: every exception it could catch here ('{0}') is caught by an earlier clause. Remove it.", level = Warning, lint = "always";
     UnreportedExceptionImplicitClose = "J23005" => javac["unreported.exception.implicit.close"], "The implicit 'close()' on this resource throws an unreported checked exception '{0}'. Catch it, or declare it in 'throws'.", stage = Flow;
 
@@ -2465,7 +2453,7 @@ diagnostics! {
     /// source path pattern with a misplaced `*` (ADR-0590).
     IllegalArgumentForOption = "J33010" => javac["illegal.argument.for.option"], "The compiler option '{0}' has a value javac rejects: {1}. javac compiles nothing until the value is fixed.";
     /// `-m` names modules to compile without a class output directory.
-    OutputDirRequiredWithModule = "J33064" => javac["output.dir.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.";
+    OutputDirRequiredWithModule = "J33064" => javac["output.dir.must.be.specified.with.dash.m.option", "no.output.dir"], "The compiler option '-m' needs a class output directory. Pass '-d' with an output directory, or drop '-m'.";
     /// `-m` names modules to compile, and no module source path holds them.
     ModuleSourcePathRequiredWithModule = "J33011" => javac["modulesourcepath.must.be.specified.with.dash.m.option"], "The compiler option '-m' needs '--module-source-path', which this module's compilation doesn't pass. Pass the module source path, or drop '-m'.";
     /// `-m` names a module the module source path has no directory for.
@@ -2586,9 +2574,9 @@ diagnostics! {
     IncompleteClasspath = "J33061" => vlie_only, "Workspace root '{0}' has unknown dependencies (affected file count {1}). Sync the build or use a supported source layout so a build module claims them.", level = Warning;
     /// A compilation has no installed platform library.
     MissingPlatformLibrary = "J33062" => vlie_only, "Workspace '{0}' has compilations missing {1}. Configure the platform library to enable complete analysis.", level = Warning;
-    /// The build files changed since the last sync and none has run since
-    /// (REQ-1132). `vlie check` and the language server report it on the
-    /// changed build file.
+    /// The model is stale due to changed build files, missing hashes, or an
+    /// older feature level (REQ-1132). The notice goes on a changed build
+    /// file, root descriptor, or `.vlie/project.json`.
     ProjectModelStale = "J33063" => vlie_only, "Project model is stale. Run `vlie sync`.", level = Information;
     ProcessorBadConfigFile = "J33053" => javac["proc.bad.config.file"], "The class path's service file for annotation processors names '{0}', which the service loader rejects: {1}. javac stops. Correct the entry, or fix the class.";
     /// A `provides` implementation that isn't public (JLS 7.7.4).
@@ -2604,10 +2592,10 @@ diagnostics! {
     /// A `break` inside a lambda / anonymous-function argument targets an
     /// enclosing loop, but the call it is passed to is not inline-transparent
     /// (the callee is not `inline`, or the parameter is `noinline`/`crossinline`).
-    KNonLocalBreakInNonInlineLambda = "K19010" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'break' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'.";
+    KNonLocalBreakInNonInlineLambda = "K19010" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'break' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.";
     /// A `continue` inside a lambda / anonymous-function argument targets an
     /// enclosing loop, but the call it is passed to is not inline-transparent.
-    KNonLocalContinueInNonInlineLambda = "K19011" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'continue' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'.";
+    KNonLocalContinueInNonInlineLambda = "K19011" => kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"], "'continue' cannot jump out of a function, a class or a non-inline lambda to its loop. Restructure the loop, or call an 'inline' function.";
     /// An unlabeled `return` inside a Kotlin lambda resolves to no targetable
     /// enclosing function frame: it must cross a lambda argument that is not
     /// inline-transparent (the callee is not `inline`, or the parameter is

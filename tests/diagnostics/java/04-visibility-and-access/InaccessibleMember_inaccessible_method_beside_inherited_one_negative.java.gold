@@ -2,7 +2,7 @@
 //! tests: J04001 inaccessible-method-beside-inherited-one
 //! expect: none
 //! from: jetty DefaultServlet, spring-framework AotApplicationContextInitializerTests
-//! verdict: javac 25.0.5 accept h=e983cc4478c54af9
+//! verdict: javac 27.0.1.1 accept h=e983cc4478c54af9
 // ===== file: lib/Servlet.java =====
 package lib;
 

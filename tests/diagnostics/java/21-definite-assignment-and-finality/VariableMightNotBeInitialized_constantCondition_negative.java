@@ -1,6 +1,6 @@
 //! tests: J21001 assigned-under-constant-condition
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5d42514bc1618cd1
+//! verdict: javac 27.0.1.1 accept h=5d42514bc1618cd1
 class V {
     static final boolean DEBUG = false;
 

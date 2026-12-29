@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08009 unchecked-lambda-result-erases-the-invocation
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e02fd063bda6e577
+//! verdict: javac 27.0.1.1 accept h=e02fd063bda6e577
 // `() -> (Fx) ev()` is compatible with `Supplier<? extends Pub<T>>` only by
 // unchecked conversion, so `defer` is an unchecked invocation and its type is
 // the erased `Fx`; the chain after it is raw, and the block lambda's `Object`

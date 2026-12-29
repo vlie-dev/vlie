@@ -2,7 +2,7 @@
 //! expect: none
 //! module-options: :app -sourcepath sourcepath/app
 //! module-options: :other -sourcepath sourcepath/other
-//! verdict: javac 25.0.5 accept h=7644af9b53b132bd
+//! verdict: javac 27.0.1.1 accept h=7644af9b53b132bd
 // ===== file: sourcepath/app/p/Shared.java =====
 package p;
 

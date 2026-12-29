@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11003 object-member-reference-on-an-unbounded-variable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5d44c93ac7d5e99b
+//! verdict: javac 27.0.1.1 accept h=5d44c93ac7d5e99b
 // A type variable that declares no bound has the bound `Object` (JLS 4.4), so
 // the second, unbound search of a reference to an instance method of
 // `Object` runs for it (JLS 15.13.1) and finds the method on a `T` receiver.

@@ -1,6 +1,6 @@
 ## Source
 //! kotlin-module-name: models
-//! verdict: javac 25.0.5 reject h=f45c8f3e06b18297 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@26:37 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@28:22 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@30:30 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@32:29
+//! verdict: javac 27.0.1.1 reject h=f45c8f3e06b18297 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@26:37 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@28:22 compiler.err.cant.apply.diamond.1(compiler.misc.diamond,-)@30:30 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.constructor)@32:29
 // ===== file: Models.kt =====
 data class Data(val a: Int = 0)
 open class Base(val a: Int = 0)

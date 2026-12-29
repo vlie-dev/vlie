@@ -22,8 +22,8 @@ fn analyze_full(db: &VlieDatabase, file_id: FileId) -> AnalyzedDiagnostics {
         .iter()
         .filter_map(|d| {
             let base = vlie_salsa::diagnostic_level(db, file_id, d.kind);
-            let sev = match db.diagnostics_config() {
-                Some(cfg) => cfg.resolve_severity_in(db, d.kind, base, origin),
+            let sev = match vlie_salsa::diagnostics_config_for_file(db, file_id) {
+                Some(cfg) => cfg.resolve(db, d.kind, base, origin),
                 None => origin.unconfigured_level(d.kind, base),
             }?;
             Some((d.clone(), sev))

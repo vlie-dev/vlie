@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=671486fb21f364c7 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@8:12
+//! verdict: javac 27.0.1.1 reject h=671486fb21f364c7 compiler.err.prob.found.req(compiler.misc.incompatible.bounds,-)@8:12
 import java.util.function.Function;
 
 class ImplicitLambdaBoundViolation {

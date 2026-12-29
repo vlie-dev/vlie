@@ -345,9 +345,17 @@ pub fn syntax_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
         }
         diagnostics.push(staged(error.clone(), JavacStage::Syntax));
     }
+    // javac's log keeps one error at each offset, and a token a check finds
+    // missing yields to the error the parser found there first.
+    let parser_reports_at = |d: &Diagnostic| {
+        parser_errors
+            .iter()
+            .any(|error| error.reported_at() == d.reported_at())
+    };
     diagnostics.extend(
         syntax_check_diagnostics(db, file)
             .iter()
+            .filter(|d| !(d.range.is_empty() && parser_reports_at(d)))
             .map(|d| staged(d.clone(), JavacStage::Attribution)),
     );
     sorted(diagnostics)
@@ -1122,7 +1130,7 @@ mod tests {
     /// as they were.
     #[test]
     fn syntax_diagnostics_is_reused_when_nonempty_inputs_are_unchanged() {
-        let source = "class A { void f(int... a, int b) { ( } }\n#\n";
+        let source = "class A { String s = \"\\q\"; void f(int... a, int b) { int c = ; } }\n";
         let logs = Arc::new(parking_lot::Mutex::new(None));
         let mut db = VlieDatabase::with_logs(logs.clone());
         db.set_availability(AvailabilityLevel::FullyParsed);
@@ -1242,6 +1250,35 @@ mod tests {
         let remove = crate::TextEdit::new(TextRange::at(start, TextSize::of(body)), "");
         edit_open_document(&mut db, sf, &remove);
         assert_eq!(missing_body_ranges(&parser_diagnostics(&db, sf)), ranges);
+    }
+
+    /// javac's error for a rejected `var` array lets it report the `;` missing
+    /// past the initializer's own error, and an error the parser found at the
+    /// same offset stands for it.
+    #[test]
+    fn a_rejected_var_array_reports_its_missing_semicolon_once() {
+        let mut db = setup_db();
+        let mut missing_after = |id: u32, declaration: &str| {
+            let source = format!("class A {{ void f() {{ {declaration} }} }}");
+            let sf = insert_java(&mut db, id, &source);
+            syntax_diagnostics(&db, sf)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::JExpectedSemicolon)
+                .map(|d| source[..usize::from(d.range.start())].to_string())
+                .map(|before| {
+                    before
+                        .trim_start_matches("class A { void f() { ")
+                        .to_string()
+                })
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(missing_after(40, "var a[] = 1 + );"), ["var a[] = 1 +"]);
+        assert_eq!(missing_after(41, "var[] a = 1 + );"), ["var[] a = 1 +"]);
+        assert_eq!(missing_after(42, "var a[] = {1} int b;"), ["var a[] = {1}"]);
+        assert!(missing_after(43, "var a = 1 + );").is_empty());
+        assert!(missing_after(44, "var a = 1, b = c.);").is_empty());
+        assert!(missing_after(45, "var a[] = {1};").is_empty());
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! tests: J33039 overridden-source-version-is-not-read-from-the-annotation
 //! options: -proc:only -processor p.Overriding
 //! expect: none
-//! verdict: javac 25.0.5 accept h=ec2b6d75c264a5be
+//! verdict: javac 27.0.1.1 accept h=ec2b6d75c264a5be
 // ===== file: classpath/procs/p/Overriding.java =====
 package p;
 

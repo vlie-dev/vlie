@@ -1,6 +1,7 @@
 ## Source
 //! tests: K13012 trailing-lambda
-//! verdict: kotlinc 2.4.20 reject h=8da911f512c55e9b SUPER_CALL_WITH_DEFAULT_PARAMETERS@6:15
+//! verdict: kotlinc 2.4.20 reject h=8da911f512c55e9b SUPER_CALL_WITH_DEFAULT_PARAMETERS@7:15
+//! tests: K07005 concrete-member-default-argument
 open class Base { open fun f(x: Int, y: Int = 2, block: () -> Unit) {} }
 class D : Base() {
     fun run() {
@@ -11,4 +12,4 @@ class D : Base() {
 
 ## Diagnostics
   (count: 1)
-K13012    KSuperCallWithDefaultParameters      The 'super' call to 'f' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  6:15..6:16    "f"
+K13012    KSuperCallWithDefaultParameters      The 'super' call to 'f' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  7:15..7:16    "f"

@@ -21,15 +21,10 @@ pub(crate) use context::JumpTarget;
 pub use context::SyntaxContext;
 use context::TraversalFrame;
 
-/// Records that javac's parser reports `diagnostic` once it has read the
-/// construct ending at `last`, a syntax error javac checks only then
-/// (ADR-0414). javac's parser makes such a check with the token after the
-/// construct as its current token, so the report stands at that token's
-/// start, after any error javac's lexer or parser reports at that token.
-pub(crate) fn reported_after_construct(
-    diagnostic: Diagnostic,
+/// The first token after `last` that isn't trivia.
+pub(crate) fn token_after(
     last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
-) -> Diagnostic {
+) -> Option<SyntaxToken> {
     // An empty node, such as a declarator recovery left without a name, has
     // no last token; the token after it is the first one starting at or
     // past its end.
@@ -44,10 +39,34 @@ pub(crate) fn reported_after_construct(
         },
         rowan::NodeOrToken::Token(token) => token.next_token(),
     };
-    let next =
-        std::iter::successors(first_after, |t| t.next_token()).find(|t| !t.kind().is_trivia());
-    let offset = next.map_or(last.text_range().end(), |t| t.text_range().start());
-    diagnostic.with_reported_at(offset)
+    std::iter::successors(first_after, |t| t.next_token()).find(|t| !t.kind().is_trivia())
+}
+
+/// Records that javac's parser makes the check `diagnostic` reports once it
+/// has read the construct ending at `last` (ADR-0414), and reports it at the
+/// diagnostic's own start. The parser's current token is then the one after
+/// the construct, so the check follows any error javac's lexer or parser
+/// finds at that token.
+pub(crate) fn checked_after_construct(
+    diagnostic: Diagnostic,
+    last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
+) -> Diagnostic {
+    diagnostic.with_checked_at(offset_after(last))
+}
+
+/// [`checked_after_construct`] for a check javac reports at the token after
+/// the construct, its parser's current token.
+pub(crate) fn reported_after_construct(
+    diagnostic: Diagnostic,
+    last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>,
+) -> Diagnostic {
+    let offset = offset_after(last);
+    diagnostic.with_checked_at(offset).with_reported_at(offset)
+}
+
+/// The start of the token after `last`, or its end where the file ends.
+fn offset_after(last: &rowan::NodeOrToken<SyntaxNode, SyntaxToken>) -> rowan::TextSize {
+    token_after(last).map_or(last.text_range().end(), |t| t.text_range().start())
 }
 
 /// Pre-computed ancestor map for efficient upward traversal during checks.
@@ -461,7 +480,7 @@ mod tests {
                         "../../../../tests/diagnostics/kotlin/02-modifiers-and-declaration/MixedModifierErrorsReportOncePerModifier.kt"
                     ),
                     include_str!(
-                        "../../../../tests/diagnostics/kotlin/19-control-flow-jumps/BreakInLocalFunctionInsideLoopIsFlagged.kt"
+                        "../../../../tests/diagnostics/kotlin/19-control-flow-jumps/NonLocalBreakInNonInlineLambda_local_function.kt"
                     ),
                     include_str!(
                         "../../../../tests/diagnostics/kotlin/14-class-kind-semantics/AnnotationClassMember_function.kt"

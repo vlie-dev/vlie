@@ -1,6 +1,6 @@
 ## Source
 //! tests: J05016 anonymous-class-creation-capture
-//! verdict: javac 25.0.5 reject h=505c7910aabee364 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@6:5
+//! verdict: javac 27.0.1.1 reject h=505c7910aabee364 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@6:5
 class Outer {
     class A {}
     static class Holder { Outer this$0; }

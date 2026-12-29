@@ -8,7 +8,7 @@
 //! reads. javac's parser recovers this way, so the tokens of one fault give
 //! one error.
 
-use vlie_common::SyntaxKind;
+use vlie_common::{DiagnosticKind, SyntaxKind};
 
 use crate::parser::core::Parser;
 
@@ -139,8 +139,23 @@ pub(crate) fn resync_after_fault(p: &mut Parser, stops: ResyncStops) {
 pub(crate) struct MemberBodyEnd {
     /// Absolute position of the first token outside the body.
     pub(crate) position: usize,
-    /// Byte range of the access modifier that forced the body to end.
-    pub(crate) access_modifier: Option<(u32, u32)>,
+    /// The modifier that forced the body to end.
+    pub(crate) stray_modifier: Option<StrayModifier>,
+}
+
+/// A modifier that starts no statement, at which a body ends so that it and
+/// what follows read as the next member.
+#[derive(Copy, Clone)]
+pub(crate) struct StrayModifier {
+    /// The error it is reported as.
+    pub(crate) error: DiagnosticKind,
+    /// Its start offset.
+    pub(crate) start: u32,
+    /// Its end offset.
+    pub(crate) end: u32,
+    /// The start and the end of the annotations before it, when nothing else
+    /// stands between the body's end and it.
+    pub(crate) annotations: Option<(u32, u32)>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq)]
@@ -149,9 +164,23 @@ enum Brace {
     Array,
 }
 
+/// Whether the `static` at `index` and the modifiers after it precede a type
+/// declaration.
+fn static_declares_type(p: &Parser, index: usize) -> bool {
+    let mut next = index;
+    while super::declarations::is_modifier_keyword(p.nth(next)) {
+        next += 1;
+    }
+    matches!(
+        p.nth(next),
+        SyntaxKind::CLASS_KW | SyntaxKind::INTERFACE_KW | SyntaxKind::ENUM_KW
+    ) || p.nth_is_ident(next, "record") && p.nth(next + 1) == SyntaxKind::IDENT
+}
+
 /// Find the end of a member body starting at the current opening brace.
 ///
-/// An access modifier can recover through an unfinished expression, including
+/// `static` before a type declaration ends the body where a statement would
+/// start. An access modifier can recover through an unfinished expression, including
 /// an array initializer. Nested blocks, balanced parentheses, and the modifier
 /// prefix of an `instanceof` pattern keep their contents in the body. Complete
 /// annotations and modifiers ahead of a recovery boundary belong to the
@@ -176,7 +205,26 @@ pub(crate) fn member_body_end(p: &Parser) -> MemberBodyEnd {
             }
             return MemberBodyEnd {
                 position: start + index + usize::from(kind == K::R_BRACE),
-                access_modifier: None,
+                stray_modifier: None,
+            };
+        }
+        // javac's parser finds no statement at `static` and leaves the body
+        // there. Before a type declaration, that makes it a member.
+        if kind == K::STATIC_KW
+            && block_depth == 0
+            && paren_depth == 0
+            && braces.is_empty()
+            && matches!(previous, K::L_BRACE | K::R_BRACE | K::SEMICOLON)
+            && static_declares_type(p, index)
+        {
+            return MemberBodyEnd {
+                position: start + index,
+                stray_modifier: Some(StrayModifier {
+                    error: DiagnosticKind::JUnexpectedInStatement,
+                    start: p.nth_token_start(index),
+                    end: p.nth_token_end(index),
+                    annotations: None,
+                }),
             };
         }
         if block_depth == 0 && matches!(kind, K::PUBLIC_KW | K::PROTECTED_KW | K::PRIVATE_KW) {
@@ -188,7 +236,14 @@ pub(crate) fn member_body_end(p: &Parser) -> MemberBodyEnd {
             if p.nth(beginning - 1) != K::INSTANCEOF_KW {
                 let end = MemberBodyEnd {
                     position: start + beginning,
-                    access_modifier: Some((p.nth_token_start(index), p.nth_token_end(index))),
+                    stray_modifier: Some(StrayModifier {
+                        error: DiagnosticKind::JExpectedRBrace,
+                        start: p.nth_token_start(index),
+                        end: p.nth_token_end(index),
+                        annotations: (beginning < index
+                            && super::expressions::skip_type_annotations(p, beginning) == index)
+                            .then(|| (p.nth_token_start(beginning), p.nth_token_end(index - 1))),
+                    }),
                 };
                 if paren_depth == 0 {
                     return end;

@@ -1,5 +1,5 @@
 //! tests: J05016 package-member-capture
-//! verdict: javac 25.0.5 reject h=a29020a3567f1d06 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@11:5
+//! verdict: javac 27.0.1.1 reject h=a29020a3567f1d06 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@11:5
 // ===== file: q/B.java =====
 package q;
 public class B extends p.Outer {}

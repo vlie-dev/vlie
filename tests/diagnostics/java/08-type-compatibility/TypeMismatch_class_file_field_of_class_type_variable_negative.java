@@ -1,6 +1,6 @@
 //! tests: J08001 class-file-field-of-class-type-variable-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=05405305fc22f94f
+//! verdict: javac 27.0.1.1 accept h=05405305fc22f94f
 // The inherited class-file field has the subclass's argument, so its
 // elements are `String`s with `String`'s members.
 import javax.swing.JComboBox;

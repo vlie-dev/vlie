@@ -1,0 +1,162 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=cc55cac9f2d68ac5 compiler.err.unreachable.stmt@13:9 compiler.err.missing.ret.stmt@15:5 compiler.err.unreachable.stmt@20:9 compiler.err.missing.ret.stmt@22:5 compiler.err.unreachable.stmt@27:9 compiler.err.missing.ret.stmt@29:5 compiler.err.unreachable.stmt@34:9 compiler.err.missing.ret.stmt@36:5 compiler.err.unreachable.stmt@41:9 compiler.err.missing.ret.stmt@43:5 compiler.err.unreachable.stmt@48:9 compiler.err.missing.ret.stmt@51:5 compiler.err.unreachable.stmt@56:9 compiler.err.unreachable.stmt@62:9 compiler.err.unreachable.stmt@69:13 compiler.err.unreachable.stmt@78:9 compiler.err.unreachable.stmt@84:9 compiler.err.missing.ret.stmt@86:5 compiler.err.unreachable.stmt@91:9 compiler.err.missing.ret.stmt@93:5 compiler.err.unreachable.stmt@100:17 compiler.err.unreachable.stmt@106:17 compiler.err.rule.completes.normally@108:13 compiler.err.unreachable.stmt@117:17 compiler.err.switch.expression.completes.normally@119:9 compiler.err.unreachable.stmt@127:17
+// A statement javac reports as unreachable is followed by code it takes as
+// reachable again, but only a statement that starts a path of its own there,
+// a loop, an `if` without `else` or a `switch`, lets control reach the end
+// of the body. javac asks for the missing value only then.
+import java.util.List;
+
+class MissingReturnAfterDeadCode {
+    static void run() {}
+
+    int whileLoop(boolean c) {
+        return 1;
+        while (c) { }
+//      ^ J20001
+    }
+//  ^ J20003 after-dead-code
+
+    int forEachLoop(List<String> names) {
+        return 1;
+        for (String name : names) { }
+//      ^ J20001
+    }
+//  ^ J20003
+
+    int ifWithoutElse(boolean c) {
+        return 1;
+        if (c) { }
+//      ^ J20001
+    }
+//  ^ J20003
+
+    int switchWithoutDefault(int x) {
+        return 1;
+        switch (x) { case 1: }
+//      ^ J20001
+    }
+//  ^ J20003
+
+    int labeledBreak() {
+        return 1;
+        out: { break out; }
+//      ^ J20001
+    }
+//  ^ J20003
+
+    int laterStatement(boolean c) {
+        return 1;
+        run();
+//      ^ J20001
+        while (c) { }
+    }
+//  ^ J20003
+
+    int plainStatement() {
+        return 1;
+        run();
+//      ^ J20001
+    }
+
+    int doLoop(boolean c) {
+        return 1;
+        do { run(); } while (c);
+//      ^ J20001
+    }
+
+    int deadBranches(boolean c) {
+        if (c) {
+            return 1;
+            run();
+//          ^ J20001
+        } else {
+            return 2;
+        }
+    }
+
+    int branchWithElse(boolean c) {
+        return 1;
+        if (c) { run(); } else { return 2; }
+//      ^ J20001
+    }
+
+    int elseCompletes(boolean c) {
+        return 1;
+        if (c) { return 2; } else { run(); }
+//      ^ J20001
+    }
+//  ^ J20003
+
+    int tryCatch() {
+        return 1;
+        try { run(); } catch (RuntimeException e) { }
+//      ^ J20001
+    }
+//  ^ J20003
+
+    int switchRule(int x, boolean c) {
+        return switch (x) {
+            case 1 -> {
+                yield 1;
+                run();
+//              ^ J20001
+            }
+            case 2 -> {
+//                    ^ J20006 arm-after-dead-code
+                yield 1;
+                while (c) { }
+//              ^ J20001
+            }
+            default -> 0;
+        };
+    }
+
+    int switchGroup(int x, boolean c) {
+        return switch (x) {
+            default:
+                yield 1;
+                while (c) { }
+//              ^ J20001
+        };
+//      ^ J20006
+    }
+
+    int switchGroupPlain(int x) {
+        return switch (x) {
+            default:
+                yield 1;
+                run();
+//              ^ J20001
+        };
+    }
+}
+
+## Diagnostics
+  (count: 26)
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  13:9..13:22   "while (c) { }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  15:5..15:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  20:9..20:38   "for (String name : names) { }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  22:5..22:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  27:9..27:19   "if (c) { }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  29:5..29:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  34:9..34:31   "switch (x) { case 1: }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  36:5..36:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  41:9..41:28   "out: { break out; }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  43:5..43:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  48:9..48:15   "run();"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  51:5..51:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  56:9..56:15   "run();"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  62:9..62:33   "do { run(); } while (c);"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  69:13..69:19  "run();"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  78:9..78:45   "if (c) { run(); } else { return 2; }"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  84:9..84:45   "if (c) { return 2; } else { run(); }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  86:5..86:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  91:9..91:54   "try { run(); } catch (RuntimeException e) { }"
+J20003    MissingReturnStatement               Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch.  93:5..93:6    "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  100:17..100:23  "run();"
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  103:23..108:14  "{\n//                    ^ J20006 arm-after-dead-code\n                yield 1;\n                while (c) { }\n//              ^ J20001\n            }"
+          reported  108:13
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  106:17..106:30  "while (c) { }"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  117:17..117:30  "while (c) { }"
+J20006    SwitchExpressionCompletesNormally    Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw.  119:9..119:10  "}"
+J20001    UnreachableStatement                 Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable.  127:17..127:22  "run()"

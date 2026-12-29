@@ -1,7 +1,7 @@
 ## Source
 //! tests: J25023 record-header-through-the-generated-canonical-constructor
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=b1341d93eba2ea60 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:29 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:48 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:58 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@51:27 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@57:32 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@59:39
+//! verdict: javac 27.0.1.1 accept h=b1341d93eba2ea60 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:29 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:48 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@46:58 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@51:27 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@57:32 compiler.warn.leaks.not.accessible.not.required.transitive(-,kindname.class)@59:39
 // javac checks a record's header through the canonical constructor it
 // generates, implicit or compact: each component's type and each of its
 // `@Documented` annotations that applies to a parameter, a missing

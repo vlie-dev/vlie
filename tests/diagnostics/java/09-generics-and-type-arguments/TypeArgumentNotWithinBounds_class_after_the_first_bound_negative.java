@@ -1,5 +1,5 @@
 //! tests: J09003 class-after-the-first-bound
-//! verdict: javac 25.0.5 reject h=37365dba1200603b compiler.err.intf.expected.here@10:36
+//! verdict: javac 27.0.1.1 reject h=37365dba1200603b compiler.err.intf.expected.here@10:36
 // A class after a type variable's first bound makes javac drop the whole
 // bound, so no type argument is checked against it.
 class Bounds {

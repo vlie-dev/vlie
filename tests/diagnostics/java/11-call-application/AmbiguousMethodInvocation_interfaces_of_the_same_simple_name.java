@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=9cf78c5f992fc3c3 compiler.err.ref.ambiguous@29:9
+//! verdict: javac 27.0.1.1 reject h=9cf78c5f992fc3c3 compiler.err.ref.ambiguous@29:9
 // ===== file: a/Fn.java =====
 package a;
 

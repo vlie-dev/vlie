@@ -1,6 +1,6 @@
 //! tests: J08007 inner-method-bound-names-enclosing-member-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=9380ed955b5085b3
+//! verdict: javac 27.0.1.1 accept h=9380ed955b5085b3
 // ===== file: p/Bar.java =====
 package p;
 

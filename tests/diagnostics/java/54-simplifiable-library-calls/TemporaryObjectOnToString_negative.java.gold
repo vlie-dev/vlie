@@ -3,7 +3,7 @@
 //! expect: none
 //! enable: J54002
 //! release: 11
-//! verdict: javac 25.0.5 accept h=6b7bda79e1257d8f
+//! verdict: javac 27.0.1.1 accept h=6b7bda79e1257d8f
 class TemporaryObjectOnToString_negative {
     String parsed(String s) {
         // A string is parsed, which J54001 reports.

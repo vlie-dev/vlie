@@ -1,9 +1,9 @@
 //! tests: J06009 class-file-two-major-versions-newer
-//! verdict: javac 25.0.5 reject h=29b691fbf62c3147 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@17:16
-// A class built for Java 27, major version 71, which javac 25 rejects as a
+//! verdict: javac 27.0.1.1 reject h=0b403736e0b82f17 compiler.err.cant.access(compiler.misc.bad.class.file.header,-)@17:16
+// A class built for Java 29, major version 73, which javac 27 rejects as a
 // bad class file at each use, keeping the class.
 // ===== file: classfiles/Lib.class =====
-cafebabe00000047000f0a000200030700040c000500060100106a6176612f6c
+cafebabe00000049000f0a000200030700040c000500060100106a6176612f6c
 616e672f4f626a6563740100063c696e69743e0100032829560700080100034c
 6962010004436f646501000f4c696e654e756d6265725461626c650100016601
 000328294901000a536f7572636546696c650100084c69622e6a617661002100

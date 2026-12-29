@@ -1,6 +1,6 @@
 //! tests: J08001 package-qualified-member-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e53b50ccee25e39c
+//! verdict: javac 27.0.1.1 accept h=e53b50ccee25e39c
 package app;
 
 interface Fn<T, R> {

@@ -1,6 +1,6 @@
 //! tests: J06005 method-found-on-captured-extends-wildcard
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c83c07eb906707b3
+//! verdict: javac 27.0.1.1 accept h=c83c07eb906707b3
 import java.util.List;
 
 class T {

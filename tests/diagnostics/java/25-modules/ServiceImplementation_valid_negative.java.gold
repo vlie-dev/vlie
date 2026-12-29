@@ -4,7 +4,7 @@
 //! tests: J25031 public-constructor
 //! tests: J25032 static-member-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d2bb7e1b16c938bb
+//! verdict: javac 27.0.1.1 accept h=d2bb7e1b16c938bb
 // ===== file: m/p/Codec.java =====
 package p; public interface Codec {}
 // ===== file: m/p/Store.java =====

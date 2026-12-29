@@ -1,0 +1,14 @@
+## Source
+//! tests: K21001 superclass-constructor-argument
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+// The instance doesn't exist yet: the read is K24005 alone.
+open class Base(val x: Int)
+
+class Derived : Base(size) { //~ K24005
+    val size: Int = 1
+}
+
+## Diagnostics
+  (count: 1)
+K24005    KInstanceAccessBeforeSuperCall       Cannot access 'size' before the instance is initialized (before the super constructor call). Reorder so the super call runs first.  7:22..7:26    "size"

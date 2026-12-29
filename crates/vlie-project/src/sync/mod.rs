@@ -9,6 +9,9 @@ pub mod capture;
 mod capture_policy;
 mod completeness;
 mod config;
+mod detect;
+mod download;
+mod environment;
 mod fingerprint;
 mod first;
 mod flight;
@@ -25,8 +28,10 @@ mod jdk_tests;
 mod maven;
 mod model_file;
 mod nested;
+mod network;
 mod options;
 mod process;
+mod redact;
 mod refinement;
 mod run;
 mod template;
@@ -38,25 +43,32 @@ pub use build_inputs::BuildInputs;
 pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilationReference, CompilerConfig, CompilerOutput,
-    DependencyConfig, DependencyRef, FailedBuild, JavaModulePlacement, ModuleConfig,
-    ModuleCoordinates, ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceFilter,
-    SourceRootConfig, excluded_by,
+    DependencyConfig, DependencyRef, FailedBuild, JavaModulePlacement, MODEL_FEATURES,
+    ModuleConfig, ModuleCoordinates, ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig,
+    SourceFilter, SourceRootConfig, excluded_by,
 };
+pub use download::{DownloadFailure, DownloadFailureKind};
+pub use environment::{EnvironmentError, EnvironmentImport, SyncEnvironment};
 pub use first::needs_first_sync;
 pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::{collect_build_file_hashes, is_build_input, referenced_build_inputs};
 pub use inspection::{
     Launcher, LauncherInspection, ModelInspection, inspect_launcher, inspect_model,
+    needs_automatic_sync,
 };
 pub use jdk::{LauncherJvm, inspect_launcher_jvm, inspect_launcher_jvm_in, selected_jdk_in};
 pub use model_file::{ProjectConfigError, load_project_config, write_project_config};
+pub use network::{Proxy, settings_file, tool_proxy, variable_proxy};
 pub use options::BuildTool as BuildSystemOverride;
 pub use options::{
     BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions, SyncStart,
 };
 pub use refinement::ModelViolation;
 
+use detect::{
+    build_tool_display, detect_build_system, resolve_build_system, selected_build_system,
+};
 use flight::{BuildInFlight, InFlight};
 use inputs::BuildFiles;
 use run::{
@@ -100,6 +112,7 @@ fn sync_alone(
     if !kept.is_empty() {
         model.working_set = kept;
     }
+    model.model_features = MODEL_FEATURES;
     let model = model_file::write_synced(root, model)?;
     if let Some(raw) = extracted.raw_output {
         gradle::remove_raw_files(&raw);
@@ -111,21 +124,21 @@ fn sync_alone(
 /// (REQ-0678).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SyncCheckMode {
-    /// Compare build-file hashes and automatically sync trusted workspaces when
-    /// build files changed since the last sync.
+    /// Automatically sync trusted workspaces when their model is stale.
     AutoSync,
     /// Also initialize the model of a trusted Maven or Gradle project.
     AutoSyncIncludingFirst,
     /// Run no sync and answer from the last synced model (`--no-sync`), after
-    /// comparing its build files to say whether it is stale.
+    /// checking its freshness.
     NoSync,
 }
 
 /// Outcome of [`ensure_model_current`] before a CLI or MCP call answers.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ModelSyncOutcome {
-    /// No sync ran because `--no-sync` was requested; the verdict says
-    /// whether the model is stale, [`Freshness::Unknown`] without a model.
+    /// No sync ran because `--no-sync` was requested or no build tool is
+    /// available. The verdict says whether the model is stale,
+    /// [`Freshness::Unknown`] without a model.
     Skipped(Freshness),
     /// No usable model was found and this check did not start a first sync.
     NotSynced,
@@ -139,10 +152,9 @@ pub enum ModelSyncOutcome {
         /// Number of modules written to `.vlie/project.json`.
         modules: usize,
     },
-    /// No build file of the existing `.vlie/project.json` changed, or nothing
-    /// says whether one did.
+    /// The published model is current.
     Current,
-    /// Build files changed and an automatic sync succeeded.
+    /// A stale model was refreshed successfully.
     Synced {
         /// Number of modules written to `.vlie/project.json`.
         modules: usize,
@@ -153,7 +165,7 @@ pub enum ModelSyncOutcome {
         /// Reason the sync failed, and why the failure couldn't be recorded
         /// when it couldn't.
         error: String,
-        /// The build files changed since the last sync, none for a first sync.
+        /// Stale-model diagnostic paths, none for a first sync.
         stale: Vec<PathBuf>,
     },
     /// Build files still match the hashes of a previously failed sync; no new
@@ -161,15 +173,14 @@ pub enum ModelSyncOutcome {
     FailedSyncCached {
         /// Reason recorded from the failed sync.
         error: String,
-        /// The build files changed since the last sync, none for a first sync.
+        /// Stale-model diagnostic paths, none for a first sync.
         stale: Vec<PathBuf>,
     },
 }
 
 impl ModelSyncOutcome {
-    /// The build files changed since the last sync when the caller answers
-    /// from a stale model: under `--no-sync`, or after a sync that failed now
-    /// or before. Empty otherwise.
+    /// The stale-model diagnostic paths when the caller answers from a
+    /// stale model without a successful sync. Empty otherwise.
     #[must_use]
     pub fn stale_build_files(&self) -> &[PathBuf] {
         match self {
@@ -184,7 +195,8 @@ impl ModelSyncOutcome {
     }
 }
 
-/// Format the exact user-facing trust refusal message for `root` (REQ-0757).
+/// The user-facing statement of the trust refusal for `root`. The caller
+/// appends the remedies it offers (REQ-0757).
 pub fn untrusted_refusal(root: &Path) -> String {
     let published = load_project_config(root).ok().flatten();
     let build_system = selected_build_system(root, None, published.as_ref());
@@ -193,6 +205,15 @@ pub fn untrusted_refusal(root: &Path) -> String {
         published.as_ref().and_then(|c| c.build_system.as_deref()),
     );
     format!("vlie: {}", SyncError::Untrusted { build_tool })
+}
+
+/// How to grant `dir` trust from a command line (REQ-0757). The directory
+/// follows the command on its own, so no shell quoting rule applies to it.
+pub fn trust_grant_remedy(dir: &Path) -> String {
+    format!(
+        "to trust it, pass this directory to 'vlie trust --grant': {}",
+        dir.display()
+    )
 }
 
 /// Single trust gate invoked before any Gradle, Maven, or wrapper process runs
@@ -236,18 +257,19 @@ pub(crate) fn ensure_workspace_trusted(
 }
 
 /// Check whether `.vlie/project.json` matches the workspace's current build
-/// files and run a locked sync in a trusted workspace when hashes differ
+/// files and current sync feature level, and run a locked sync when stale
 /// or first-sync mode is enabled (REQ-0678, REQ-0756, REQ-0757).
 ///
 /// - In [`SyncCheckMode::AutoSyncIncludingFirst`], a build descriptor with
 ///   no model triggers a first sync if trusted, or returns
 ///   [`ModelSyncOutcome::UntrustedUnsynced`] without running the build.
 /// - Other workspaces without a usable model return [`ModelSyncOutcome::NotSynced`].
-/// - A legacy `.vlie/project.json` without recorded `build_files` hashes is
-///   stale when a build file is newer than its `synced_at`.
+/// - A model with an older feature level or without recorded build-file
+///   hashes is stale even when the build files have not changed.
 /// - Under [`SyncCheckMode::NoSync`], returns the verdict of
 ///   [`model_freshness`] and runs nothing.
-/// - When hashes differ in an untrusted workspace, returns
+/// - A stale model with no available build tool returns `Skipped`.
+/// - When a model is stale in an untrusted workspace with a build tool, returns
 ///   `Err(SyncError::Untrusted { .. })` immediately without acquiring locks or
 ///   starting a build process.
 /// - Serializes concurrent callers on `.vlie/sync.lock` and re-checks hashes
@@ -262,7 +284,7 @@ pub(crate) fn ensure_workspace_trusted(
 ///
 /// # Errors
 ///
-/// Returns [`SyncError::Untrusted`] if build files changed in an untrusted
+/// Returns [`SyncError::Untrusted`] if the model is stale in an untrusted
 /// workspace, or [`SyncError::IoError`] if locking `.vlie/sync.lock` fails.
 pub fn ensure_model_current(
     root: &Path,
@@ -280,8 +302,12 @@ pub fn ensure_model_current(
         return Ok(ModelSyncOutcome::NotSynced);
     };
     if let Some(config) = &config {
-        if model_freshness(root, config).changed().is_empty() {
+        let freshness = model_freshness(root, config);
+        if freshness == Freshness::Current {
             return Ok(ModelSyncOutcome::Current);
+        }
+        if selected_build_system(root, options.build_system, Some(config)) == BuildSystem::Unknown {
+            return Ok(ModelSyncOutcome::Skipped(freshness));
         }
     } else if mode != SyncCheckMode::AutoSyncIncludingFirst
         || detect_build_system(root) == BuildSystem::Unknown
@@ -306,13 +332,22 @@ pub fn ensure_model_current(
     // What a failure reports is what differs from the model it leaves in
     // use, which another sync may have published during the wait.
     let stale = match published.as_ref() {
-        Some(latest) => match freshness::compare(root, latest, &current) {
-            Freshness::Stale { changed } => changed,
-            Freshness::Current | Freshness::Unknown => return Ok(ModelSyncOutcome::Current),
-        },
+        Some(latest) => {
+            let Freshness::Stale { changed } = freshness::compare(root, latest, &current) else {
+                return Ok(ModelSyncOutcome::Current);
+            };
+            changed
+        }
         None => Vec::new(),
     };
     let build_system = selected_build_system(root, options.build_system, published.as_ref());
+    if build_system == BuildSystem::Unknown {
+        return Ok(if published.is_some() {
+            ModelSyncOutcome::Skipped(Freshness::Stale { changed: stale })
+        } else {
+            ModelSyncOutcome::NotSynced
+        });
+    }
     let first_sync = config.is_none();
     // A sibling worktree's model of the same build files stands for a sync,
     // and for a failure recorded here too. `--resync` asks for the build.
@@ -388,7 +423,7 @@ pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, Sy
         return Ok(false);
     }
     if let Ok(Some(config)) = load_project_config(root)
-        && model_freshness(root, &config).changed().is_empty()
+        && model_freshness(root, &config) == Freshness::Current
     {
         return Ok(true);
     }
@@ -400,7 +435,7 @@ pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, Sy
         let current = hashes::collect_build_file_hashes(root, Some(latest));
         if matches!(
             freshness::compare(root, latest, &current),
-            Freshness::Current | Freshness::Unknown
+            Freshness::Current
         ) {
             return Ok(true);
         }
@@ -496,43 +531,12 @@ fn sync_locked(
     let build_system = select(published.as_ref());
     let configured = options.configured(root)?;
     let request = SyncRequest::of(build_system, &configured);
-    if let Some(outcome) = ended_while_waiting(root, seen.as_ref(), &request, published.as_ref()) {
+    if let Some(outcome) =
+        run::ended_while_waiting(root, seen.as_ref(), &request, published.as_ref())
+    {
         return outcome;
     }
     run_sync(&sync_lock, root, options, build_system, published)
-}
-
-/// The result of a sync that ended at `root` while this one waited for the
-/// lock, when it stands for this one: it made the request `request`, and the
-/// build files are still the ones its result is for. `seen` is the last run
-/// this sync found on arrival and `published` the model on disk now.
-///
-/// A sync that arrives after the last run ended waited for none, so it runs
-/// its own build: asking again is how a user refreshes a model whose build
-/// files didn't change.
-fn ended_while_waiting(
-    root: &Path,
-    seen: Option<&RunRecord>,
-    request: &SyncRequest,
-    published: Option<&ProjectConfig>,
-) -> Option<Result<ProjectConfig, SyncError>> {
-    let last = run::load_run(root)?;
-    let ended_since_arrival =
-        last.ended() && seen.is_none_or(|seen| seen.run != last.run || !seen.ended());
-    if !ended_since_arrival || last.request != *request {
-        return None;
-    }
-    let current = hashes::collect_build_file_hashes(root, published);
-    match last.state {
-        RunState::Running => None,
-        RunState::Published => published
-            .filter(|model| model.build_files.as_ref() == Some(&current))
-            .cloned()
-            .map(Ok),
-        RunState::Failed { error } => {
-            (last.build_files == current).then_some(Err(SyncError::Repeated(error)))
-        }
-    }
 }
 
 /// One sync of the build at `root` with `build_system`'s tool, from the
@@ -599,6 +603,7 @@ fn run_sync(
                             module.unresolved_dependencies.join(", ")
                         ),
                         unresolved_only: false,
+                        downloads: Vec::new(),
                     });
                 }
             }
@@ -666,6 +671,7 @@ fn publish(
         return Ok(Built::Stale(config));
     }
     config.build_files = Some(after.hashes);
+    config.model_features = MODEL_FEATURES;
     Ok(Built::Published(model_file::write_synced(root, config)?))
 }
 
@@ -777,97 +783,4 @@ pub(super) fn build_nested_model(
     let lock = Some(acquire_sync_lock(root)?);
     ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
     build_model(root, options, build_system, None, lock, flight)
-}
-
-/// The tool that syncs the build at `root`: the one `named` on the command
-/// line, else the one the model `published` was synced with while `root`
-/// still holds a build of that tool, else the one the files at `root` name.
-/// A root that holds both tools' files so keeps the tool the user chose
-/// for it (REQ-0678).
-fn selected_build_system(
-    root: &Path,
-    named: Option<BuildSystemOverride>,
-    published: Option<&ProjectConfig>,
-) -> BuildSystem {
-    if named.is_some() {
-        return resolve_build_system(root, named);
-    }
-    match published.and_then(|model| model.build_system.as_deref()) {
-        Some("maven") if root.join("pom.xml").exists() || has_maven_wrapper(root) => {
-            BuildSystem::Maven
-        }
-        Some("gradle")
-            if detect_build_system(root) == BuildSystem::Gradle || has_gradle_wrapper(root) =>
-        {
-            BuildSystem::Gradle
-        }
-        Some("bazel") if has_bazel_workspace(root) => BuildSystem::Bazel,
-        _ => detect_build_system_or_wrapper(root),
-    }
-}
-
-fn resolve_build_system(root: &Path, named: Option<BuildSystemOverride>) -> BuildSystem {
-    named
-        .map(|bs| match bs {
-            BuildSystemOverride::Gradle => BuildSystem::Gradle,
-            BuildSystemOverride::Maven => BuildSystem::Maven,
-            BuildSystemOverride::Bazel => BuildSystem::Bazel,
-        })
-        .unwrap_or_else(|| detect_build_system_or_wrapper(root))
-}
-
-fn detect_build_system_or_wrapper(root: &Path) -> BuildSystem {
-    match detect_build_system(root) {
-        BuildSystem::Unknown => {
-            if has_gradle_wrapper(root) {
-                BuildSystem::Gradle
-            } else if has_maven_wrapper(root) {
-                BuildSystem::Maven
-            } else {
-                BuildSystem::Unknown
-            }
-        }
-        other => other,
-    }
-}
-
-fn build_tool_display(detected: BuildSystem, recorded_build_system: Option<&str>) -> &'static str {
-    match detected {
-        BuildSystem::Gradle => "Gradle",
-        BuildSystem::Maven => "Maven",
-        BuildSystem::Bazel => "Bazel",
-        BuildSystem::Unknown => match recorded_build_system {
-            Some("maven") => "Maven",
-            Some("bazel") => "Bazel",
-            _ => "Gradle",
-        },
-    }
-}
-
-fn detect_build_system(root: &Path) -> BuildSystem {
-    if root.join("build.gradle.kts").exists()
-        || root.join("build.gradle").exists()
-        || root.join("settings.gradle.kts").exists()
-        || root.join("settings.gradle").exists()
-    {
-        BuildSystem::Gradle
-    } else if root.join("pom.xml").exists() {
-        BuildSystem::Maven
-    } else if has_bazel_workspace(root) {
-        BuildSystem::Bazel
-    } else {
-        BuildSystem::Unknown
-    }
-}
-
-pub(super) fn has_bazel_workspace(root: &Path) -> bool {
-    crate::detector::has_bazel_workspace_marker(root)
-}
-
-fn has_gradle_wrapper(root: &Path) -> bool {
-    root.join("gradlew").exists() || root.join("gradlew.bat").exists()
-}
-
-fn has_maven_wrapper(root: &Path) -> bool {
-    root.join("mvnw").exists() || root.join("mvnw.cmd").exists()
 }

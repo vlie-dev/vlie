@@ -1,0 +1,10 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val x = when {} //~ K22004 recovery
+val y: Int = "text" //~ K08001
+
+## Diagnostics
+  (count: 2)
+K22004    KEmptyWhenExpression                 Add at least one branch, or an 'else' branch, to this 'when'.  3:9..3:16     "when {}"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  4:14..4:20    ""text""

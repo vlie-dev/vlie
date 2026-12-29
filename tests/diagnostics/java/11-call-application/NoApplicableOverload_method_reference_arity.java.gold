@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=412c032018122b4d compiler.err.cant.apply.symbols(-,kindname.method)@14:9
+//! verdict: javac 27.0.1.1 reject h=412c032018122b4d compiler.err.cant.apply.symbols(-,kindname.method)@14:9
 class References {
     interface Sink<X> {
         void accept(X x);

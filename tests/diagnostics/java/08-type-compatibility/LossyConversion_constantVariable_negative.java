@@ -1,6 +1,6 @@
 //! tests: J08002 constant-variable-in-range
 //! expect: none
-//! verdict: javac 25.0.5 accept h=edabd23a5d5bcd27
+//! verdict: javac 27.0.1.1 accept h=edabd23a5d5bcd27
 class P {
     static final int LIMIT = 100;
 

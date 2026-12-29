@@ -1,6 +1,6 @@
 //! tests: J11003 local-record-unbound-method-ref
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6f20399e03ddd5bc
+//! verdict: javac 27.0.1.1 accept h=6f20399e03ddd5bc
 import java.util.Comparator;
 import java.util.List;
 class LocalRecordRef {

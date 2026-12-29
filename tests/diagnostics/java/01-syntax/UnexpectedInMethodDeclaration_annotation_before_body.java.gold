@@ -1,0 +1,15 @@
+## Source
+//! verdict: javac 27.0.1.1 reject h=21f49fca66769484 compiler.err.expected2@2:23 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@2:25 compiler.err.illegal.start.of.type@2:34 compiler.err.premature.eof@2:39
+class Foo { void bar() @Annotate { } }
+                    // ^ J01048 annotation-before-body
+//                      ^ J06007
+//                               ^ J01007
+//                                    ^ J01004
+
+## Diagnostics
+  (count: 4)
+J01048    JUnexpectedInMethodDeclaration       This token cannot appear in a method declaration. Fix the return type, name, or parameter list.  2:24..2:25    "@"
+          reported  2:23
+J06007    UnresolvedTypeRef                    Cannot resolve type 'Annotate'. Import it, add the dependency, or correct the name.  2:25..2:33    "Annotate"
+J01007    JExpectedType                        A type name is required here (e.g. a class or interface name). Provide a valid type.  2:34..2:35    "{"
+J01004    JExpectedRBrace                      A closing brace '}' is required to close this block. Add '}'.  2:39..2:39    ""

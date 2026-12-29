@@ -1,7 +1,7 @@
 ## Source
 //! tests: J20003 annotated-void-result
 //! expect: none
-//! verdict: javac 25.0.5 accept h=131027d5b5aa2f38
+//! verdict: javac 27.0.1.1 accept h=131027d5b5aa2f38
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=3c63e923c76196a1 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@10:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@11:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@12:9
+//! verdict: javac 27.0.1.1 reject h=3c63e923c76196a1 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@10:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@11:9 compiler.err.cant.apply.symbol(compiler.misc.varargs.argument.mismatch,kindname.constructor)@12:9
 // ===== file: classpath/lib/lib/Many.java =====
 package lib;
 public record Many(int... xs) {}

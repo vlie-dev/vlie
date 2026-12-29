@@ -6,8 +6,15 @@
 //! class file stub, each answering the [`DeclProvider`] questions. Consumed by
 //! name resolution and type inference.
 
+mod kotlin_api;
 mod kotlin_builtins;
+mod kotlin_builtins_members;
 mod kotlin_types;
+pub use kotlin_api::{
+    KotlinApiAvailability, KotlinApiUseSite, SinceKotlinVersion, script_property_api_availability,
+    source_api_availability, source_property_api_availability, top_level_fn_api_availability,
+    type_alias_api_availability,
+};
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
 
@@ -30,6 +37,59 @@ use crate::item_tree::{
     Annotation, ClassItem, ClassKind, FileHeader, Item, ItemTree, Modifiers, Name, TypeRef,
     Visibility,
 };
+
+/// Synthetic `member_index` for Kotlin's `val entries: kotlin.enums.EnumEntries<E>`
+/// property exposed on Java source and bytecode enums in Kotlin lookup views.
+pub const SYNTHETIC_ENUM_ENTRIES_INDEX: u32 = u32::MAX - 1;
+
+fn synthetic_enum_entries_decl() -> MemberDecl {
+    MemberDecl {
+        name: Name::new("entries"),
+        kind: MemberDeclKind::Property {
+            type_index: 0,
+            is_var: false,
+            has_custom_getter: false,
+            has_custom_setter: false,
+            has_delegate: false,
+            receiver_type_index: None,
+        },
+        visibility: Visibility::Public,
+        modifiers: Modifiers::STATIC | Modifiers::SYNTHETIC,
+        annotations: Box::new([]),
+        member_index: SYNTHETIC_ENUM_ENTRIES_INDEX,
+        source_location: None,
+        setter_visibility: None,
+    }
+}
+
+fn synthetic_enum_entries_type_ref(owner: &FqName) -> TypeRef {
+    let mut owner_qual: Vec<Name> = if owner.package.is_empty() {
+        Vec::new()
+    } else {
+        owner.package.split('.').map(Name::new).collect()
+    };
+    let (owner_name, outer) = owner
+        .class_path
+        .split_last()
+        .map_or((Name::new("Error"), &[][..]), |(n, o)| {
+            (Name::new(n.as_str()), o)
+        });
+    owner_qual.extend(outer.iter().map(|s| Name::new(s.as_str())));
+    let owner_ty = TypeRef::Named {
+        qualifier: owner_qual.into_boxed_slice(),
+        name: owner_name,
+        type_args: Box::new([]),
+        qualifier_args: Box::new([]),
+        nullable: crate::item_tree::Nullability::NotNull,
+    };
+    TypeRef::Named {
+        qualifier: Box::new([Name::new("kotlin"), Name::new("enums")]),
+        name: Name::new("EnumEntries"),
+        type_args: Box::new([owner_ty]),
+        qualifier_args: Box::new([]),
+        nullable: crate::item_tree::Nullability::NotNull,
+    }
+}
 
 /// Ordered as the file nests its classes: a class before its nested classes,
 /// and siblings in source order, so a table keyed by location can be
@@ -100,6 +160,18 @@ pub struct MemberDecl {
     /// setter has no explicit visibility modifier. Always `None` for non-property
     /// members.
     pub setter_visibility: Option<Visibility>,
+}
+
+impl MemberDecl {
+    /// [`MemberItem::is_static_value`](crate::MemberItem::is_static_value)
+    /// for a member a declaration provides.
+    pub fn is_static_value(&self) -> bool {
+        match self.kind {
+            MemberDeclKind::Field { .. } => self.modifiers.contains(Modifiers::STATIC),
+            MemberDeclKind::EnumConstant { .. } => true,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,10 +336,30 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     fn class_file_targets(&self, _db: &dyn Db) -> Option<Vec<SmolStr>> {
         None
     }
+    /// The dotted names of the annotations a class file puts on the class. A
+    /// source declaration keeps the default, and its annotations are read
+    /// from [`Self::annotations`].
+    fn class_file_annotations(&self, _db: &dyn Db) -> &[SmolStr] {
+        &[]
+    }
     /// Whether the declaration is deprecated, and for removal (JLS 9.6.4.6),
     /// as its `@Deprecated` annotation or its class file says.
     fn deprecation(&self, _db: &dyn Db) -> vlie_stubs::Deprecation {
         vlie_stubs::Deprecation::None
+    }
+    /// Kotlin API-version availability of this declaration (`@SinceKotlin`
+    /// without `@WasExperimental`, or a hidden `API_VERSION` metadata
+    /// requirement). Always available for Java declarations.
+    fn kotlin_api_availability(&self, _db: &dyn Db) -> KotlinApiAvailability {
+        KotlinApiAvailability::ALWAYS
+    }
+    /// Kotlin API-version availability of the member at `member_index`.
+    fn member_kotlin_api_availability(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+    ) -> KotlinApiAvailability {
+        KotlinApiAvailability::ALWAYS
     }
     /// Whether a source class's doc comment before its first token carries
     /// the `@deprecated` tag, which javac's parser reads as its deprecation
@@ -398,7 +490,10 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// without the `type_index` indirection ordinary source/index-based lookup
     /// uses. `None` by default; only a provider that can answer this directly
     /// (e.g. from parsed bytecode signature data) overrides it.
-    fn member_type_ref(&self, _db: &dyn Db, _member_index: u32) -> Option<TypeRef> {
+    fn member_type_ref(&self, db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+        if member_index == SYNTHETIC_ENUM_ENTRIES_INDEX && self.kind(db) == DeclKind::Enum {
+            return Some(synthetic_enum_entries_type_ref(&self.fqn(db)));
+        }
         None
     }
     /// The member at `member_index`'s own declared parameter types,
@@ -419,6 +514,7 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// member at `member_index`, for Java class files without Kotlin metadata.
     fn java_member_nullability_info(
         &self,
+        _db: &dyn Db,
         _member_index: u32,
     ) -> Option<JavaMemberNullabilityInfo> {
         None
@@ -468,6 +564,17 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
     /// property (as opposed to a plain Java field or synthetic member).
     /// `false` by default.
     fn member_is_kotlin_property(&self, _db: &dyn Db, _member_index: u32) -> bool {
+        false
+    }
+    /// Whether the member at `member_index` is a Kotlin JVM property part
+    /// (getter, setter, backing field, delegate, or synthetic annotations
+    /// holder) or a compiler-synthesized Kotlin function, from `@Metadata`.
+    /// Real Kotlin `fun getX()` declarations return `false`.
+    fn member_is_kotlin_synthetic_or_property_part(
+        &self,
+        _db: &dyn Db,
+        _member_index: u32,
+    ) -> bool {
         false
     }
     /// Kotlin `@Metadata` receiver/arity shape `(has_receiver, value_param_count)`
@@ -1132,7 +1239,14 @@ impl DeclProvider for SourceTypeDecl {
         let enclosing = self.enclosing_type_ids(db);
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(db, self.file, type_ref, &enclosing, &mut ids);
+            push_bound_ids(
+                db,
+                self.file,
+                type_ref,
+                &self.class.type_params,
+                &enclosing,
+                &mut ids,
+            );
         }
         ids.into_iter()
             .map(|tid| self.canonicalize(db, tid))
@@ -1458,6 +1572,49 @@ impl DeclProvider for SourceTypeDecl {
         Arc::from(self.class.annotations.clone())
     }
 
+    fn kotlin_api_availability(&self, db: &dyn Db) -> KotlinApiAvailability {
+        if !db
+            .lookup_file(self.file)
+            .is_some_and(|sf| sf.language(db).is_kotlin())
+        {
+            return KotlinApiAvailability::ALWAYS;
+        }
+        kotlin_api::source_classifier_api_availability(db, self.file, &self.class.annotations)
+    }
+
+    fn member_kotlin_api_availability(
+        &self,
+        db: &dyn Db,
+        member_index: u32,
+    ) -> KotlinApiAvailability {
+        if !db
+            .lookup_file(self.file)
+            .is_some_and(|sf| sf.language(db).is_kotlin())
+        {
+            return KotlinApiAvailability::ALWAYS;
+        }
+        match self.class.members.get(member_index as usize) {
+            Some(crate::item_tree::MemberItem::Method(f)) => {
+                kotlin_api::source_api_availability(db, self.file, &f.annotations)
+            }
+            Some(crate::item_tree::MemberItem::Constructor(c)) => {
+                kotlin_api::source_api_availability(db, self.file, &c.annotations)
+            }
+            Some(crate::item_tree::MemberItem::Property(p)) => {
+                kotlin_api::source_property_api_availability(
+                    db,
+                    self.file,
+                    &p.annotations,
+                    &p.accessors,
+                )
+            }
+            Some(crate::item_tree::MemberItem::EnumConstant(ec)) => {
+                kotlin_api::source_api_availability(db, self.file, &ec.annotations)
+            }
+            _ => KotlinApiAvailability::ALWAYS,
+        }
+    }
+
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
         Some(SourceLocation {
             file: self.file,
@@ -1478,16 +1635,27 @@ fn push_bound_ids<'db>(
     db: &'db dyn Db,
     file: FileId,
     type_ref: &TypeRef,
+    own: &[crate::TypeParam],
     enclosing: &[TypeId<'db>],
     out: &mut Vec<TypeId<'db>>,
 ) {
     match type_ref {
         TypeRef::Intersection(parts) => {
             for part in parts.iter() {
-                push_bound_ids(db, file, part, enclosing, out);
+                push_bound_ids(db, file, part, own, enclosing, out);
             }
         }
         other => {
+            // The declaration's own type parameter hides every class of
+            // its name.
+            if let TypeRef::Named {
+                qualifier, name, ..
+            } = other.unannotated()
+                && qualifier.is_empty()
+                && own.iter().any(|tp| tp.name == *name)
+            {
+                return;
+            }
             if let Some(id) = class_named(db, file, enclosing, other) {
                 out.push(id);
             }
@@ -2120,7 +2288,14 @@ impl DeclProvider for MethodTypeParamsDecl {
         let enclosing = self.enclosing_type_ids(db);
         let mut ids: Vec<TypeId<'db>> = Vec::new();
         for type_ref in tp.bounds.iter() {
-            push_bound_ids(db, self.file, type_ref, &enclosing, &mut ids);
+            push_bound_ids(
+                db,
+                self.file,
+                type_ref,
+                &self.type_params,
+                &enclosing,
+                &mut ids,
+            );
         }
         if let Some(comp) = &self.compilation {
             let view = crate::ClassViewKey::of_compilation_view(db, comp.clone());
@@ -2198,6 +2373,7 @@ impl DeclProvider for BytecodeMethodTypeParamsDecl {
                     origin: self.class.origin.clone(),
                     copy: self.class.copy.clone(),
                     compilation: Some(compilation),
+                    java_view: self.class.java_view,
                 },
                 member_index: self.member_index,
                 origin: self.origin.clone(),
@@ -2530,6 +2706,26 @@ impl DeclProvider for SourceFacadeDecl {
     fn annotations(&self, _db: &dyn Db) -> Arc<[crate::Annotation]> {
         Arc::from([])
     }
+    fn member_kotlin_api_availability(
+        &self,
+        db: &dyn Db,
+        member_index: u32,
+    ) -> KotlinApiAvailability {
+        match self.item(member_index) {
+            Some(crate::item_tree::Item::Function(f)) => {
+                kotlin_api::source_api_availability(db, self.file, &f.annotations)
+            }
+            Some(crate::item_tree::Item::Property(p)) => {
+                kotlin_api::source_property_api_availability(
+                    db,
+                    self.file,
+                    &p.annotations,
+                    &p.accessors,
+                )
+            }
+            _ => KotlinApiAvailability::ALWAYS,
+        }
+    }
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
         None
     }
@@ -2547,6 +2743,8 @@ pub struct BytecodeTypeDecl {
     /// The compilation viewing this bytecode class, when read via
     /// `type_decl_in` / `type_decl_from` (BUG-1028).
     pub compilation: Option<crate::CompilationView>,
+    /// Whether this declaration exposes the Java/JVM source member view.
+    pub java_view: bool,
 }
 
 impl BytecodeTypeDecl {
@@ -2560,19 +2758,110 @@ impl BytecodeTypeDecl {
                 == other.modifiers(db).contains(Modifiers::STATIC)
             && a.is_inner == b.is_inner
             && a.unreadable.is_some() == b.unreadable.is_some()
-            && a.nullability_default == b.nullability_default
+            && self.effective_scope_defaults(db).0 == other.effective_scope_defaults(db).0
             && a.type_params == b.type_params
             && a.superclass == b.superclass
             && a.interfaces == b.interfaces
     }
 
+    /// Effective `(nullability_default, nullability_default_annotation,
+    /// params_default_annotation)` composed outermost-to-innermost across
+    /// `module-info` -> `<pkg>.package-info` -> enclosing outer classes ->
+    /// `self` within the same archive, so an inner `@NullUnmarked` cancels an
+    /// outer `@NullMarked` and an inner `@NullMarked` re-enables it.
+    fn effective_scope_defaults(
+        &self,
+        db: &dyn Db,
+    ) -> (vlie_stubs::Nullability, Option<SmolStr>, Option<SmolStr>) {
+        if self.stub.kotlin_info.is_some() {
+            return (self.stub.nullability_default, None, None);
+        }
+        let apply = |stub: &vlie_stubs::ClassStub,
+                     null_def: &mut vlie_stubs::Nullability,
+                     null_ann: &mut Option<SmolStr>,
+                     params_ann: &mut Option<SmolStr>| {
+            if stub.nullability_default == vlie_stubs::Nullability::NonNull {
+                *null_def = vlie_stubs::Nullability::NonNull;
+                *null_ann = stub.nullability_default_annotation.clone();
+            } else if stub
+                .nullability_default_annotation
+                .as_deref()
+                .is_some_and(vlie_stubs::is_null_unmarked_fqn)
+            {
+                *null_def = vlie_stubs::Nullability::Unknown;
+                *null_ann = None;
+            }
+            if let Some(p) = &stub.params_default_annotation {
+                *params_ann = Some(p.clone());
+            }
+        };
+
+        let mut null_def = vlie_stubs::Nullability::Unknown;
+        let mut null_ann = None;
+        let mut params_ann = None;
+
+        if let Some(classpath) = db.classpath()
+            && let Some(entry) = classpath.jars(db).get(self.copy.jar_index as usize)
+            && !entry.jdk_platform
+        {
+            let jar_id = entry.jar_id(db);
+            let index = vlie_stubs::jar_class_index(db, jar_id);
+            let mut apply_fqn = |fqn: &str| {
+                if let Some(path) = index.class_path_for(fqn) {
+                    let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
+                    if let Some(stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned) {
+                        apply(&stub, &mut null_def, &mut null_ann, &mut params_ann);
+                    }
+                }
+            };
+            apply_fqn("module-info");
+            let full = self.stub.fqn.as_str();
+            if let Some((pkg, _)) = full.rsplit_once('.')
+                && !pkg.is_empty()
+            {
+                let pkg_info = format!("{pkg}.package-info");
+                apply_fqn(&pkg_info);
+            }
+            // Follow actual class-file lexical-owner metadata (`enclosing_class`
+            // from `InnerClasses` / `EnclosingMethod`) rather than splitting on
+            // `$`, so top-level classes legally named `Outer$Helper` never
+            // inherit `Outer`'s `@NullMarked` default. Guard against cycles in
+            // malformed class files.
+            let mut enclosing_stubs: Vec<Arc<vlie_stubs::ClassStub>> = Vec::new();
+            let mut seen_owners: rustc_hash::FxHashSet<SmolStr> = rustc_hash::FxHashSet::default();
+            seen_owners.insert(self.stub.fqn.clone());
+            let mut cur_owner = self.stub.enclosing_class.clone();
+            while let Some(owner_fqn) = cur_owner {
+                if !seen_owners.insert(owner_fqn.clone()) {
+                    break;
+                }
+                let Some(path) = index.class_path_for(owner_fqn.as_str()) else {
+                    break;
+                };
+                let interned = vlie_salsa::InternedPath::new(db, SmolStr::new(path));
+                let Some(owner_stub) = vlie_stubs::lookup_class_stub(db, jar_id, interned) else {
+                    break;
+                };
+                cur_owner = owner_stub.enclosing_class.clone();
+                enclosing_stubs.push(owner_stub);
+            }
+            for owner_stub in enclosing_stubs.iter().rev() {
+                apply(owner_stub, &mut null_def, &mut null_ann, &mut params_ann);
+            }
+        }
+
+        apply(&self.stub, &mut null_def, &mut null_ann, &mut params_ann);
+        (null_def, null_ann, params_ann)
+    }
+
     /// The nullability every type reference in this declaration's own
     /// signatures carries. A JVM signature has none, so bytecode is platform;
     /// a `.kotlin_builtins` declaration is Kotlin source-level, where a type
-    /// is non-null unless written `T?`, and its stub says so through
-    /// `ClassStub::nullability_default`.
-    fn default_nullability(&self) -> crate::item_tree::Nullability {
-        match self.stub.nullability_default {
+    /// is non-null unless written `T?`, and a `@NullMarked` scope (class,
+    /// enclosing class, package, or module) makes unannotated Java bytecode
+    /// types non-null unless overridden by `@NullUnmarked`.
+    fn default_nullability(&self, db: &dyn Db) -> crate::item_tree::Nullability {
+        match self.effective_scope_defaults(db).0 {
             vlie_stubs::Nullability::NonNull => crate::item_tree::Nullability::NotNull,
             vlie_stubs::Nullability::Nullable => crate::item_tree::Nullability::Nullable,
             vlie_stubs::Nullability::Unknown => crate::item_tree::Nullability::Unknown,
@@ -2976,6 +3265,11 @@ fn map_stub_member(ms: &vlie_stubs::MemberStub, member_index: u32) -> MemberDecl
     let function = ms.kotlin_info.as_ref().and_then(|info| info.function());
     let property = ms.kotlin_info.as_ref().and_then(|info| info.property());
     let constructor = ms.kotlin_info.as_ref().and_then(|info| info.constructor());
+    // The class file of an `open val` doesn't keep a subclass from
+    // overriding it, which a smart cast reads.
+    if property.is_some_and(|p| p.modality == vlie_stubs::kotlin_model::KotlinModality::Open) {
+        modifiers |= Modifiers::OPEN;
+    }
     if let Some(flags) = function
         .map(|f| f.modifiers)
         .or_else(|| property.map(|p| p.modifiers))
@@ -3108,18 +3402,30 @@ fn map_stub_member(ms: &vlie_stubs::MemberStub, member_index: u32) -> MemberDecl
             }
         }
     };
+    let member_annotations: Box<[Annotation]> = if let Some(property) = property {
+        let mut combined = property.annotations.clone();
+        if let Some(getter) = &property.getter {
+            for ann in &getter.annotations {
+                if !combined.iter().any(|existing| existing.class == ann.class) {
+                    combined.push(ann.clone());
+                }
+            }
+        }
+        decoded_annotations(&combined)
+    } else {
+        decoded_annotations(
+            function
+                .map(|f| f.annotations.as_slice())
+                .or_else(|| constructor.map(|c| c.annotations.as_slice()))
+                .unwrap_or_default(),
+        )
+    };
     MemberDecl {
         name,
         kind,
         visibility,
         modifiers,
-        annotations: decoded_annotations(
-            function
-                .map(|f| f.annotations.as_slice())
-                .or_else(|| property.map(|p| p.annotations.as_slice()))
-                .or_else(|| constructor.map(|c| c.annotations.as_slice()))
-                .unwrap_or_default(),
-        ),
+        annotations: member_annotations,
         member_index,
         source_location: None,
         setter_visibility,
@@ -3137,6 +3443,7 @@ impl DeclProvider for BytecodeTypeDecl {
             origin: self.origin.clone(),
             copy: self.copy.clone(),
             compilation: Some(compilation),
+            java_view: self.java_view,
         }))
     }
 
@@ -3265,6 +3572,10 @@ impl DeclProvider for BytecodeTypeDecl {
         self.stub.annotation_targets.clone()
     }
 
+    fn class_file_annotations(&self, _db: &dyn Db) -> &[SmolStr] {
+        &self.stub.class_annotations
+    }
+
     fn deprecation(&self, _db: &dyn Db) -> vlie_stubs::Deprecation {
         self.stub.deprecation
     }
@@ -3316,15 +3627,16 @@ impl DeclProvider for BytecodeTypeDecl {
     /// A permitted class the classpath doesn't hold is left out, so a switch
     /// has one subtype fewer to cover; a source class that extends the type
     /// always resolves, so it is never missing from the list.
-    fn record_component_type_refs(&self, _db: &dyn Db) -> Option<Box<[TypeRef]>> {
+    fn record_component_type_refs(&self, db: &dyn Db) -> Option<Box<[TypeRef]>> {
         if self.stub.record_components.is_empty() {
             return None;
         }
+        let nullable = self.default_nullability(db);
         Some(
             self.stub
                 .record_components
                 .iter()
-                .map(|(_, t)| stub_type_ref_to_def_type_ref_with(t, self.default_nullability()))
+                .map(|(_, t)| stub_type_ref_to_def_type_ref_with(t, nullable))
                 .collect(),
         )
     }
@@ -3482,6 +3794,7 @@ impl DeclProvider for BytecodeTypeDecl {
             .members
             .iter()
             .enumerate()
+            .filter(|(_, member)| !self.java_view || !member.kotlin_only)
             .map(|(i, ms)| map_stub_member(ms, i as u32))
             .collect();
         Arc::from(members)
@@ -3548,6 +3861,46 @@ impl DeclProvider for BytecodeTypeDecl {
         )
     }
 
+    fn kotlin_api_availability(&self, _db: &dyn Db) -> KotlinApiAvailability {
+        self.stub
+            .kotlin_info
+            .as_ref()
+            .map_or(KotlinApiAvailability::ALWAYS, |info| {
+                kotlin_api::binary_classifier_api_availability(
+                    &info.annotations,
+                    info.hidden_api_since,
+                )
+            })
+    }
+
+    fn member_kotlin_api_availability(
+        &self,
+        _db: &dyn Db,
+        member_index: u32,
+    ) -> KotlinApiAvailability {
+        use vlie_stubs::kotlin_model::KotlinMemberInfo;
+        let Some(info) = self
+            .stub
+            .members
+            .get(member_index as usize)
+            .and_then(|m| m.kotlin_info.as_ref())
+        else {
+            return KotlinApiAvailability::ALWAYS;
+        };
+        match info {
+            KotlinMemberInfo::Function(f) => {
+                kotlin_api::binary_api_availability(&f.annotations, f.hidden_api_since)
+            }
+            KotlinMemberInfo::Constructor(c) => {
+                kotlin_api::binary_api_availability(&c.annotations, c.hidden_api_since)
+            }
+            KotlinMemberInfo::Property(p) => kotlin_api::binary_property_api_availability(p),
+            KotlinMemberInfo::PropertyPart { .. } | KotlinMemberInfo::DefaultBridge { .. } => {
+                KotlinApiAvailability::ALWAYS
+            }
+        }
+    }
+
     fn source_location(&self, _db: &dyn Db) -> Option<SourceLocation> {
         None
     }
@@ -3563,7 +3916,10 @@ impl DeclProvider for BytecodeTypeDecl {
     /// The type's own nullability is the one the member states — from its
     /// Kotlin metadata or a nullability annotation — and the class default
     /// otherwise.
-    fn member_type_ref(&self, _db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+    fn member_type_ref(&self, db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+        if member_index == SYNTHETIC_ENUM_ENTRIES_INDEX {
+            return Some(synthetic_enum_entries_type_ref(&self.fqn(db)));
+        }
         let member = self.stub.members.get(member_index as usize)?;
         if matches!(member.kind, vlie_stubs::MemberKind::EnumConstant) {
             // An enum constant is an instance of the declaring enum in
@@ -3574,7 +3930,7 @@ impl DeclProvider for BytecodeTypeDecl {
             ));
         }
         let stub_type_ref = member.signature.return_type.as_ref()?;
-        let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability());
+        let ty = stub_type_ref_to_def_type_ref_with(stub_type_ref, self.default_nullability(db));
         Some(match stated_nullability(member.nullability) {
             Some(n) => with_top_level_nullability(ty, n),
             None => ty,
@@ -3632,7 +3988,11 @@ impl DeclProvider for BytecodeTypeDecl {
         )
     }
 
-    fn java_member_nullability_info(&self, member_index: u32) -> Option<JavaMemberNullabilityInfo> {
+    fn java_member_nullability_info(
+        &self,
+        db: &dyn Db,
+        member_index: u32,
+    ) -> Option<JavaMemberNullabilityInfo> {
         if self.stub.kotlin_info.is_some() {
             return None;
         }
@@ -3650,9 +4010,10 @@ impl DeclProvider for BytecodeTypeDecl {
                     )
             )
         };
+        let (_, class_default_fqn, params_default_fqn) = self.effective_scope_defaults(db);
         Some(JavaMemberNullabilityInfo {
-            class_default_fqn: self.stub.nullability_default_annotation.clone(),
-            params_default_fqn: self.stub.params_default_annotation.clone(),
+            class_default_fqn,
+            params_default_fqn,
             member: member.nullability_annotation.clone(),
             params: member.param_nullability_annotations.clone(),
             return_is_primitive: member.signature.return_type.as_ref().is_some_and(is_prim),
@@ -3667,11 +4028,11 @@ impl DeclProvider for BytecodeTypeDecl {
             .map_or(&[], |member| &member.signature.param_names)
     }
 
-    fn member_param_type_refs(&self, _db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
+    fn member_param_type_refs(&self, db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
         let Some(member) = self.stub.members.get(member_index as usize) else {
             return Box::new([]);
         };
-        let nullable = self.default_nullability();
+        let nullable = self.default_nullability(db);
         member
             .signature
             .param_types
@@ -3741,6 +4102,19 @@ impl DeclProvider for BytecodeTypeDecl {
                     MemberKind::Property { backing_field: Some(field), .. } if *field == m.name
                 )
             }),
+            _ => false,
+        }
+    }
+
+    fn member_is_kotlin_synthetic_or_property_part(&self, _db: &dyn Db, member_index: u32) -> bool {
+        let Some(m) = self.stub.members.get(member_index as usize) else {
+            return false;
+        };
+        match m.kotlin_info.as_ref() {
+            Some(vlie_stubs::KotlinMemberInfo::PropertyPart { .. }) => true,
+            Some(vlie_stubs::KotlinMemberInfo::Function(f)) => {
+                f.member_kind == vlie_stubs::kotlin_model::KotlinMemberKind::Synthesized
+            }
             _ => false,
         }
     }
@@ -3893,7 +4267,7 @@ fn stub_type_ref_to_def_type_ref_with(
             let mut t = stub_type_ref_to_def_type_ref_with(inner, nullable);
             for _ in 0..*dims {
                 t = TypeRef::Array {
-                    nullable: vlie_types::Nullability::Unknown,
+                    nullable,
                     element: Box::new(t),
                 };
             }
@@ -4077,6 +4451,8 @@ pub struct TypeDecl {
     /// and `type_decl` shares this value with every caller. A view of the
     /// same declaration for another compilation shares them.
     members: Arc<std::sync::OnceLock<MemberIndex>>,
+    /// A bytecode declaration's JVM member view, shared by Java readers.
+    jvm_view: std::sync::OnceLock<Option<Arc<Self>>>,
 }
 
 /// Where a declaration comes from, one variant for each.
@@ -4132,6 +4508,8 @@ struct MemberIndex {
     all: Arc<[MemberDecl]>,
     by_index: rustc_hash::FxHashMap<u32, u32>,
     by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
+    /// Java lookup of names whose Kotlin declaration set includes metadata-only members.
+    by_java_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
     /// The members visible to Kotlin under each name where Kotlin's view
     /// differs from `by_name`: renamed functions (`@JvmName`, value-class
     /// mangling, internal `$module`), excluded JVM property accessors and
@@ -4139,6 +4517,11 @@ struct MemberIndex {
     /// on classes with decoded Kotlin metadata. An empty
     /// entry means Kotlin sees no member under that JVM name.
     by_kotlin_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>>,
+    /// Kotlin-only lookup slice for Java enum synthetic `entries` (plus any
+    /// declared methods also named `entries`), kept out of `all` and `by_name`
+    /// so Java callers never see it.
+    kotlin_entries: Box<[MemberDecl]>,
+    kotlin_entries_positions: Box<[u32]>,
 }
 
 impl MemberIndex {
@@ -4148,7 +4531,9 @@ impl MemberIndex {
     fn of<'a>(
         all: Arc<[MemberDecl]>,
         hide_kotlin_fields: bool,
+        add_kotlin_enum_entries: bool,
         kotlin_name: impl Fn(u32, &Name) -> KotlinLookupName<'a>,
+        kotlin_only: impl Fn(u32) -> bool,
     ) -> Self {
         let mut by_index = rustc_hash::FxHashMap::default();
         let mut by_name: rustc_hash::FxHashMap<Name, smallvec::SmallVec<[u32; 1]>> =
@@ -4202,11 +4587,47 @@ impl MemberIndex {
                 }
             }
         }
+        let (kotlin_entries, kotlin_entries_positions) = if add_kotlin_enum_entries {
+            let mut entries = vec![synthetic_enum_entries_decl()];
+            entries.extend(
+                all.iter()
+                    .filter(|m| {
+                        m.name.as_str() == "entries"
+                            && matches!(m.kind, MemberDeclKind::Method { .. })
+                    })
+                    .cloned(),
+            );
+            let positions: Box<[u32]> = (0..entries.len() as u32).collect();
+            (entries.into_boxed_slice(), positions)
+        } else {
+            (Box::default(), Box::default())
+        };
+        let by_java_name = by_name
+            .iter()
+            .filter(|(_, positions)| {
+                positions
+                    .iter()
+                    .any(|&p| kotlin_only(all[p as usize].member_index))
+            })
+            .map(|(name, positions)| {
+                (
+                    name.clone(),
+                    positions
+                        .iter()
+                        .copied()
+                        .filter(|&p| !kotlin_only(all[p as usize].member_index))
+                        .collect(),
+                )
+            })
+            .collect();
         Self {
             all,
             by_kotlin_name,
             by_index,
             by_name,
+            kotlin_entries,
+            kotlin_entries_positions,
+            by_java_name,
         }
     }
 }
@@ -4309,6 +4730,19 @@ impl TypeDecl {
         }
     }
 
+    /// Whether this is a Kotlin value class, from source or a class file.
+    pub fn is_kotlin_value_class(&self) -> bool {
+        match &self.kind {
+            TypeDeclKind::Source(decl) => decl.class.modifiers.is_value_class(),
+            TypeDeclKind::Bytecode(decl) => decl
+                .stub
+                .kotlin_info
+                .as_ref()
+                .is_some_and(|info| info.value_class.is_some()),
+            _ => false,
+        }
+    }
+
     /// Whether the JVM method or constructor has ACC_VARARGS.
     pub fn jvm_member_is_vararg(&self, index: u32) -> bool {
         let TypeDeclKind::Bytecode(decl) = &self.kind else {
@@ -4395,6 +4829,7 @@ impl TypeDecl {
             type_index,
             kind,
             members: Arc::default(),
+            jvm_view: std::sync::OnceLock::new(),
         }
     }
 
@@ -4443,8 +4878,41 @@ impl TypeDecl {
                 origin,
                 copy,
                 compilation: None,
+                java_view: false,
             }),
         )
+    }
+
+    /// Read the Java member view of a bytecode class, which excludes
+    /// declarations available only through Kotlin metadata.
+    pub(crate) fn with_jvm_view(self: &Arc<Self>) -> Arc<Self> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return Arc::clone(self);
+        };
+        if decl.java_view || decl.stub.kotlin_info.is_none() {
+            return Arc::clone(self);
+        }
+        self.jvm_view
+            .get_or_init(|| {
+                decl.stub
+                    .members
+                    .iter()
+                    .any(|member| member.kotlin_only)
+                    .then(|| {
+                        Arc::new(Self::of(
+                            self.type_index,
+                            TypeDeclKind::Bytecode(BytecodeTypeDecl {
+                                stub: Arc::clone(&decl.stub),
+                                origin: decl.origin.clone(),
+                                copy: decl.copy.clone(),
+                                compilation: decl.compilation.clone(),
+                                java_view: true,
+                            }),
+                        ))
+                    })
+            })
+            .as_ref()
+            .map_or_else(|| Arc::clone(self), Arc::clone)
     }
 
     /// Returns a declaration scoped to `compilation`, sharing the
@@ -4455,44 +4923,10 @@ impl TypeDecl {
                 type_index: self.type_index,
                 kind,
                 members: Arc::clone(&self.members),
+                jvm_view: std::sync::OnceLock::new(),
             }),
             None => Arc::clone(self),
         }
-    }
-
-    /// The declaration read by a Kotlin compilation below the language level
-    /// that exposes the generated enum property. Its stable member slots and
-    /// pooled stub stay intact; the generated property is appended last.
-    pub(crate) fn without_generated_enum_entries(self: &Arc<Self>) -> Arc<Self> {
-        let TypeDeclKind::Bytecode(decl) = &self.kind else {
-            return Arc::clone(self);
-        };
-        if decl.stub.kind != vlie_stubs::ClassKind::Enum
-            || !decl.stub.members.last().is_some_and(|member| {
-                member.name == "entries"
-                    && member
-                        .kotlin_info
-                        .as_ref()
-                        .and_then(|info| info.property())
-                        .is_some_and(|property| {
-                            property.member_kind
-                                == vlie_stubs::kotlin_model::KotlinMemberKind::Synthesized
-                        })
-            })
-        {
-            return Arc::clone(self);
-        }
-        let mut stub = (*decl.stub).clone();
-        stub.members.pop();
-        Arc::new(Self::of(
-            self.type_index,
-            TypeDeclKind::Bytecode(BytecodeTypeDecl {
-                stub: Arc::new(stub),
-                origin: decl.origin.clone(),
-                copy: decl.copy.clone(),
-                compilation: decl.compilation.clone(),
-            }),
-        ))
     }
 
     /// Whether any type referenced by this bytecode declaration shares a name
@@ -4553,11 +4987,25 @@ impl TypeDecl {
                     origin: DeclOrigin::Bytecode,
                     copy,
                     compilation: None,
+                    java_view: false,
                 },
                 member_index,
                 origin,
             }),
         )
+    }
+
+    /// The declaring class and its type parameters for a class-file method
+    /// type-parameter owner, taken from the same class-file copy as the method.
+    pub fn bytecode_method_class_type_params<'db>(
+        &self,
+        db: &'db dyn Db,
+    ) -> Option<(TypeId<'db>, Arc<[TypeParamDecl]>)> {
+        let TypeDeclKind::BytecodeMethodTypeParams(method) = &self.kind else {
+            return None;
+        };
+        let class = TypeId::new(db, DeclOrigin::Bytecode, method.class.fqn(db));
+        Some((class, method.class.type_params(db)))
     }
 
     /// The file facade class of a Kotlin source file (SPC-0600, REQ-9913):
@@ -4603,16 +5051,54 @@ impl TypeDecl {
         matches!(self.kind, TypeDeclKind::Facade(_))
     }
 
+    fn has_kotlin_synthetic_enum_entries(&self, db: &dyn Db, all: &[MemberDecl]) -> bool {
+        if self.kind(db) != DeclKind::Enum {
+            return false;
+        }
+        let is_java_enum = match &self.kind {
+            TypeDeclKind::Source(source) => {
+                db.lookup_file(source.file)
+                    .is_some_and(|file| file.language(db) == vlie_common::Language::Java)
+                    && !source.class.members.iter().any(|m| {
+                        matches!(
+                            m,
+                            crate::item_tree::MemberItem::Nested(n)
+                                if n.name.as_ref().is_some_and(|name| name.as_str() == "entries")
+                        )
+                    })
+            }
+            TypeDeclKind::Bytecode(bc) => bc.stub.kotlin_info.is_none(),
+            _ => false,
+        };
+        if !is_java_enum {
+            return false;
+        }
+        !all.iter().any(|m| {
+            m.name.as_str() == "entries"
+                && matches!(
+                    m.kind,
+                    MemberDeclKind::Field { .. }
+                        | MemberDeclKind::Property { .. }
+                        | MemberDeclKind::EnumConstant { .. }
+                )
+        })
+    }
+
     fn member_index(&self, db: &dyn Db) -> &MemberIndex {
         self.members.get_or_init(|| {
             let hide_kotlin_fields = self
                 .kotlin_class_info()
-                .is_some_and(|info| !info.metadata_undecoded);
+                .is_some_and(|info| !info.metadata_undecoded)
+                || matches!(self.kind, TypeDeclKind::KotlinBuiltin(_));
+            let all = self
+                .kind
+                .provider()
+                .build_members(db, BuildMembersToken(()));
+            let add_kotlin_enum_entries = self.has_kotlin_synthetic_enum_entries(db, &all);
             MemberIndex::of(
-                self.kind
-                    .provider()
-                    .build_members(db, BuildMembersToken(())),
+                all,
                 hide_kotlin_fields,
+                add_kotlin_enum_entries,
                 |index, jvm_name| match self.kotlin_member(index) {
                     Some(vlie_stubs::kotlin_model::KotlinMemberInfo::Function(f))
                         if f.name.as_str() != jvm_name.as_str() =>
@@ -4629,6 +5115,14 @@ impl TypeDecl {
                         | vlie_stubs::kotlin_model::KotlinMemberInfo::DefaultBridge { .. },
                     ) => KotlinLookupName::Hidden,
                     _ => KotlinLookupName::Same,
+                },
+                |index| match &self.kind {
+                    TypeDeclKind::Bytecode(decl) => decl
+                        .stub
+                        .members
+                        .get(index as usize)
+                        .is_some_and(|member| member.kotlin_only),
+                    _ => false,
                 },
             )
         })
@@ -4658,6 +5152,9 @@ impl TypeDecl {
     /// The member whose `member_index` is `member_index`, in one lookup.
     pub fn member(&self, db: &dyn Db, member_index: u32) -> Option<MemberDecl> {
         let index = self.member_index(db);
+        if member_index == SYNTHETIC_ENUM_ENTRIES_INDEX {
+            return index.kotlin_entries.first().cloned();
+        }
         index
             .by_index
             .get(&member_index)
@@ -4692,10 +5189,22 @@ impl TypeDecl {
         language: vlie_common::Language,
         name: &Name,
     ) -> MembersNamed<'_> {
-        if language == vlie_common::Language::Java {
-            return self.members_by_name(db, name);
-        }
         let index = self.member_index(db);
+        if language == vlie_common::Language::Java {
+            return index.by_java_name.get(name).map_or_else(
+                || self.members_by_name(db, name),
+                |positions| MembersNamed {
+                    all: &index.all,
+                    positions,
+                },
+            );
+        }
+        if name.as_str() == "entries" && !index.kotlin_entries.is_empty() {
+            return MembersNamed {
+                all: &index.kotlin_entries,
+                positions: &index.kotlin_entries_positions,
+            };
+        }
         match index.by_kotlin_name.get(name) {
             Some(positions) => MembersNamed {
                 all: &index.all,
@@ -4745,6 +5254,42 @@ mod tests {
     use super::*;
     use crate::decl_queries::{type_decl, workspace_type_index};
 
+    #[test]
+    fn java_enum_entries_is_kotlin_only_and_read_only() {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java("package p;\npublic enum Color { RED, BLUE; }\n");
+        db.seal_workspace();
+        let db = db.db();
+        let tid = crate::resolve_type_id(db, "p", "Color").expect("Color enum");
+        let decl = type_decl(db, tid);
+        let entries_name = Name::new("entries");
+        // Java callers must not see Kotlin's synthetic `entries` property.
+        assert_eq!(
+            decl.members_named_in(db, vlie_common::Language::Java, &entries_name)
+                .iter()
+                .count(),
+            0
+        );
+        // Kotlin callers see one immutable synthetic static property with real identity.
+        let kt_members: Vec<_> = decl
+            .members_named_in(db, vlie_common::Language::Kotlin, &entries_name)
+            .iter()
+            .cloned()
+            .collect();
+        assert_eq!(kt_members.len(), 1);
+        assert_eq!(kt_members[0].member_index, SYNTHETIC_ENUM_ENTRIES_INDEX);
+        assert!(matches!(
+            kt_members[0].kind,
+            MemberDeclKind::Property { is_var: false, .. }
+        ));
+        assert!(decl.member(db, SYNTHETIC_ENUM_ENTRIES_INDEX).is_some());
+        assert!(
+            decl.member_type_ref(db, SYNTHETIC_ENUM_ENTRIES_INDEX)
+                .is_some()
+        );
+        let _ = file;
+    }
+
     /// A classpath field's constant comes from its `ConstantValue`, typed as
     /// the field is, and a field that isn't a constant variable has none
     /// (JLS 4.12.4, REQ-9772).
@@ -4766,6 +5311,7 @@ mod tests {
                 class_path: "com/example/Consts.class".into(),
             },
             compilation: None,
+            java_view: false,
         };
         let db = TestDb::new();
         let constant = |name: &str| {
@@ -4785,6 +5331,44 @@ mod tests {
         assert_eq!(constant("notFinal"), None);
     }
 
+    #[test]
+    fn bytecode_jvm_view_excludes_kotlin_only_members() {
+        let db = TestDb::new();
+        let mut stub = vlie_stubs::ClassStub::new("pkg.C".into());
+        stub.kotlin_info = Some(vlie_stubs::KotlinClassInfo::default());
+        stub.members.push(vlie_stubs::MemberStub {
+            name: "old".into(),
+            kotlin_only: true,
+            ..Default::default()
+        });
+        stub.members.push(vlie_stubs::MemberStub {
+            name: "current".into(),
+            ..Default::default()
+        });
+        let decl = Arc::new(TypeDecl::bytecode(
+            Arc::new(stub),
+            DeclOrigin::Bytecode,
+            vlie_stubs::ClassLocation {
+                jar_index: 0,
+                class_path: "pkg/C.class".into(),
+            },
+        ));
+        assert_eq!(decl.members(db.db()).len(), 2);
+        assert!(
+            decl.members_named_in(db.db(), vlie_common::Language::Java, &Name::new("old"))
+                .is_empty()
+        );
+        assert_eq!(
+            decl.members_named_in(db.db(), vlie_common::Language::Kotlin, &Name::new("old"))
+                .len(),
+            1
+        );
+        let java = decl.with_jvm_view();
+        assert_eq!(java.members(db.db()).len(), 1);
+        assert_eq!(java.members(db.db())[0].member_index, 1);
+        assert!(Arc::ptr_eq(&java, &decl.with_jvm_view()));
+    }
+
     /// A readable class file with no `@Metadata` is a Java class and proves
     /// it has no companion; Kotlin metadata that is missing from a class, did
     /// not decode, or sits in an unreadable class file proves nothing.
@@ -4802,6 +5386,7 @@ mod tests {
                     class_path: "pkg/C.class".into(),
                 },
                 compilation: None,
+                java_view: false,
             };
             decl.companion_fact(TestDb::new().db())
         };
@@ -4832,7 +5417,11 @@ mod tests {
             "undecodable metadata"
         );
         assert_eq!(
-            fact(&|stub| stub.unreadable = Some("class file version".into())),
+            fact(&|stub| {
+                stub.unreadable = Some(vlie_stubs::UnreadableClass::Rejected(
+                    "class file version".into(),
+                ));
+            }),
             CompanionFact::Unknown,
             "unreadable class file"
         );
@@ -5267,6 +5856,7 @@ mod mapped_types {
             contract: None,
             jvm_signature: None,
             annotations: Vec::new(),
+            hidden_api_since: None,
         };
         let make_prop = |name: &str, is_var: bool| KotlinProperty {
             name: SmolStr::new(name),
@@ -5285,6 +5875,7 @@ mod mapped_types {
             getter_contract: None,
             jvm: JvmPropertySignature::default(),
             annotations: Vec::new(),
+            hidden_api_since: None,
         };
         let method_kind = MemberKind::Method {
             is_static: false,

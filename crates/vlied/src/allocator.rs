@@ -104,3 +104,80 @@ pub(crate) fn report_stats() {
         ));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::alloc::{GlobalAlloc, Layout};
+
+    #[test]
+    fn allocation_statistics_are_opt_in_and_finite() {
+        const CHILD: &str = "VLIE_TEST_ALLOC_REPORT";
+        if std::env::var_os(CHILD).is_some() {
+            report_stats();
+            return;
+        }
+        for enabled in [false, true] {
+            let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "allocator::tests::allocation_statistics_are_opt_in_and_finite",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env_remove("VLIE_ALLOC_STATS");
+            if enabled {
+                command.env("VLIE_ALLOC_STATS", "1");
+            }
+            let output = command.output().unwrap();
+            assert!(output.status.success(), "{output:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(stderr.contains("Allocations:"), enabled, "{stderr}");
+            assert!(!stderr.contains("NaN"), "{stderr}");
+        }
+    }
+
+    #[test]
+    fn allocation_resize_preserves_alignment_and_contents() {
+        let layout = Layout::from_size_align(32, 64).unwrap();
+        let enlarged = Layout::from_size_align(128, 64).unwrap();
+        let allocator = CountingAlloc(mimalloc::MiMalloc);
+        // SAFETY: both layouts have nonzero sizes and valid alignment.
+        // Each pointer is checked before use and passed only to its own
+        // allocator with its current layout.
+        unsafe {
+            let ptr = allocator.alloc_zeroed(layout);
+            assert!(!ptr.is_null());
+            assert!(ptr.addr().is_multiple_of(layout.align()));
+            assert_eq!(std::slice::from_raw_parts(ptr, layout.size()), &[0; 32]);
+            ptr.write_bytes(0x5a, layout.size());
+            let resized = allocator.realloc(ptr, layout, enlarged.size());
+            if resized.is_null() {
+                allocator.dealloc(ptr, layout);
+                panic!("the small resize failed");
+            }
+            assert!(resized.addr().is_multiple_of(enlarged.align()));
+            assert_eq!(
+                std::slice::from_raw_parts(resized, layout.size()),
+                &[0x5a; 32]
+            );
+            allocator.dealloc(resized, enlarged);
+        }
+    }
+
+    #[test]
+    fn purge_on_each_worker_preserves_live_allocations() {
+        std::thread::scope(|scope| {
+            for value in 0..4u8 {
+                scope.spawn(move || {
+                    let live = vec![value; 4096];
+                    drop(vec![value; 8192]);
+                    purge();
+                    assert!(live.iter().all(|byte| *byte == value));
+                });
+            }
+        });
+        purge();
+    }
+}

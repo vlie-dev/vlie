@@ -688,7 +688,10 @@ async fn missing_platform_is_reported_on_the_build_descriptor() {
         let workspace = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
         let descriptor = workspace.path().join(".vlie/project.json");
-        let model = json!({"version": 3, "modules": [{
+        let model = json!({"version": 3,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [{"path": ".", "kind": "source", "language": "kotlin"}],
             "compilations": [{"name": "commonMain", "target_platform": "common",
@@ -781,7 +784,10 @@ async fn missing_platform_is_reported_on_the_build_descriptor() {
 async fn a_compilation_diagnostic_is_published_on_the_build_descriptor() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "dependencies": [],
@@ -2854,7 +2860,10 @@ fn hold_classpath(workspace: &std::path::Path) -> std::path::PathBuf {
         .status()
         .unwrap();
     assert!(made.success());
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [
             {"path": "java", "kind": "source", "language": "java"},
@@ -4689,7 +4698,10 @@ async fn definition_reaches_a_declared_generated_root_in_a_synced_workspace() {
         ),
     ] {
         let workspace = tempfile::tempdir().unwrap();
-        let model = json!({"version": 2, "modules": [{
+        let model = json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [
                 {"path": language, "kind": "source", "language": language},
@@ -5174,7 +5186,10 @@ async fn source_archive_refreshes_a_stub(language: &str, file: &str, a_text: &st
     .unwrap();
     // Gradle keeps a sources jar in another directory than its binary.
     let sources = workspace.path().join("elsewhere").join("fixtures-src.jar");
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app",
         "path": ".",
         "source_roots": [{"path": "src", "kind": "source", "language": language}],
@@ -5462,7 +5477,10 @@ impl ActionSession {
     ) -> ActionSession {
         let workspace = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
-        let model = json!({"version": 2, "modules": [{
+        let model = json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".",
             "source_roots": [{"path": ".", "kind": "source", "language": language}],
             "dependencies": []
@@ -8253,6 +8271,12 @@ async fn an_untrusted_workspace_neither_prompts_nor_syncs_on_build_file_edits() 
     .await
     .expect("untrusted Ask mode must log trust refusal");
     assert!(
+        !refused_ask["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("--no-sync")),
+        "the language server has no --no-sync flag to offer: {refused_ask}"
+    );
+    assert!(
         !client
             .skipped
             .iter()
@@ -9250,6 +9274,7 @@ fn publish_model(root: &std::path::Path) -> Value {
         }]
     }))
     .unwrap();
+    model.model_features = vlie_project::MODEL_FEATURES;
     model.build_files = Some(vlie_project::collect_build_file_hashes(root, Some(&model)));
     vlie_project::write_project_config(root, &model).unwrap();
     json!({"changes": [{
@@ -9295,6 +9320,35 @@ async fn a_stale_model_is_reported_on_the_changed_build_file_until_a_sync() {
             .await;
         published_on(&mut client, "/build.gradle", |found| found.is_empty()).await;
     }
+}
+
+/// REQ-0678, REQ-1132: a model whose build files match can still be stale
+/// because its recorded feature level is too low.
+#[tokio::test]
+async fn an_old_feature_level_is_reported_in_an_untrusted_folder() {
+    let (mut client, workspace) = build_file_session(false).await;
+    let root = workspace.path();
+    install_recording_wrapper(root);
+    std::fs::write(root.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
+    let path = root.join(".vlie/project.json");
+    let change = publish_model(root);
+    let mut model: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    model["model_features"] = json!(vlie_project::MODEL_FEATURES - 1);
+    std::fs::write(&path, serde_json::to_vec(&model).unwrap()).unwrap();
+    client
+        .notify("workspace/didChangeWatchedFiles", change)
+        .await;
+    let stale = published_on(&mut client, "/.vlie/project.json", stale_notice).await;
+    assert_eq!(
+        stale[0]["message"],
+        "Project model is stale. Run `vlie sync`."
+    );
+    assert!(!root.join("ran.marker").exists());
+    let synced = publish_model(root);
+    client
+        .notify("workspace/didChangeWatchedFiles", synced)
+        .await;
+    published_on(&mut client, "/.vlie/project.json", |found| found.is_empty()).await;
 }
 
 /// REQ-1132: a folder whose model is already stale when the session starts
@@ -9596,7 +9650,10 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
         std::fs::create_dir(&sources).unwrap();
         let file = sources.join(file_name);
         std::fs::write(&file, &initial_text).unwrap();
-        let model = json!({"version": 2, "modules": [{
+        let model = json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".", "dependencies": [],
             "source_roots": [{"path": "src", "kind": "source", "language": language}]
         }]});

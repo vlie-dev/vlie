@@ -533,7 +533,7 @@ fn start_in_process(
     if let Some(running) = super::check::start(call, host, trace)? {
         return Ok(Some(("check", running)));
     }
-    Ok(super::script::start(call, host)?.map(|running| ("check", running)))
+    Ok(super::script::start(call, host, trace)?.map(|running| ("script", running)))
 }
 
 fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &RequestTrace) {
@@ -790,10 +790,11 @@ async fn pump(
             read = output.read(&mut buffer) => read,
             () = silence(ended.clone()) => break,
         };
-        // The end of the stream or an unreadable one: either way, no more.
-        let Ok(read @ 1..) = read else {
+        // A read failure is a failed call; only EOF ends the stream normally.
+        let read = read?;
+        if read == 0 {
             break;
-        };
+        }
         let frames = match &mut translator {
             Some(translator) => translator.push(&buffer[..read])?,
             None => vec![buffer[..read].to_vec()],
@@ -857,5 +858,43 @@ async fn send_all(mut client: Sender, mut outbox: mpsc::Receiver<Message>) {
         if client.send(&message).await.is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+    use tokio::io::{AsyncRead, ReadBuf};
+
+    struct UnreadableOutput;
+
+    impl AsyncRead for UnreadableOutput {
+        fn poll_read(
+            self: Pin<&mut Self>,
+            _cx: &mut Context<'_>,
+            _buffer: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            Poll::Ready(Err(io::Error::other("output stream failed")))
+        }
+    }
+
+    #[tokio::test]
+    async fn unreadable_output_is_a_stream_failure() {
+        let (messages, _receiver) = mpsc::channel(OUTBOX);
+        let (_ended, ended) = watch::channel(false);
+        let error = pump(
+            Box::new(UnreadableOutput),
+            StreamKind::Stdout,
+            1,
+            messages,
+            ended,
+            None,
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.to_string(), "output stream failed");
     }
 }

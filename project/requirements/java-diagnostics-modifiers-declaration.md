@@ -224,21 +224,26 @@ instead, and below release 10 `var` is an ordinary type name so
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_after_typed.java,
+  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_var_with_explicit_var_last.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_missing_name_after_comma.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_without_initializer.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer_after_failed_parse.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithoutInitializer.java]
 
-When the target release is 10 or later and a local-variable declaration
-whose type is `var` has one declarator with no `=` initializer and no
-array brackets after its name, the syntax analysis MUST report J02002
-VarWithoutInitializer, because from release 10 javac 25 reports
-`compiler.err.cant.infer.local.var.type` during attribution. A `var`
-declaration with multiple declarators (such as `var j, k;`) or array
-brackets MUST report only the compound-declaration or array-notation
-error instead of J02002, and below release 10 `var x;` refers to a type
-named `var` and MUST NOT report J02002.
+When the target release is 10 or later and a declarator of a
+local-variable declaration whose type is `var` has no `=` initializer,
+the syntax analysis MUST report J02002 VarWithoutInitializer at the
+declarator's name, because from release 10 javac 25 reports
+`compiler.err.cant.infer.local.var.type` during attribution. It MUST
+report J02002 for each such declarator of a declaration with several,
+such as both of `var j, k;`, beside the compound-declaration error, and
+in a file with an earlier syntax error, because javac attributes the
+declaration there too. A first declarator with array brackets after its
+name MUST report only the array-notation error, and below release 10
+`var x;` refers to a type named `var` and MUST NOT report J02002.
 
 ## REQ-4220
 
@@ -267,8 +272,8 @@ forms denote arrays of a type named `var` and MUST NOT report J02003.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
-  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes.java,
-  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_003.java]
+  [tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_explicit_then_implicit.java,
+  tests/diagnostics/java/01-syntax/MixedLambdaParameterTypes_implicit_then_explicit.java]
 
 When a lambda's parameter list starts with a typed parameter and a later
 parameter is declared `var`, the analysis MUST report J02002

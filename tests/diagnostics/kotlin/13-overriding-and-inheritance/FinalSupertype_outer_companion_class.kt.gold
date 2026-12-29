@@ -1,0 +1,12 @@
+## Source
+class Container {
+    companion object {
+        class Comparable
+    }
+    class Child : Comparable()
+               // ^^^^^^^^^^ K13016
+}
+
+## Diagnostics
+  (count: 1)
+K13016    KFinalSupertype                      'Comparable' is final, so it cannot be a supertype. Mark it 'open', or extend another class.  5:19..5:29    "Comparable"

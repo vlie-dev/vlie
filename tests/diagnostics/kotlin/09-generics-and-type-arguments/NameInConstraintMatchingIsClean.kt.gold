@@ -1,6 +1,0 @@
-## Source
-//! expect: none
-fun <T> f() where T : Number = Unit
-
-## Diagnostics
-  (count: 0)

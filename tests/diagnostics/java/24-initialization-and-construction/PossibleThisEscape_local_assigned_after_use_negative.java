@@ -1,7 +1,7 @@
 //! tests: J24011 local-assigned-after-use
 //! expect: none
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=2caf67b32287c2e6
+//! verdict: javac 27.0.1.1 accept h=2caf67b32287c2e6
 // ===== file: p/Registry.java =====
 package p;
 

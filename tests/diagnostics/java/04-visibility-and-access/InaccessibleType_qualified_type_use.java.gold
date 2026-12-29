@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=f1d4088eaa9a9423 compiler.err.not.def.public.cant.access@10:27 compiler.err.not.def.public.cant.access@12:9
+//! verdict: javac 27.0.1.1 reject h=f1d4088eaa9a9423 compiler.err.not.def.public.cant.access@10:27 compiler.err.not.def.public.cant.access@12:9
 // ===== file: shop/Cart.java =====
 package shop;
 

@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=0ada2a952262cef7 NOT_A_LOOP_LABEL@3:20
+fun f() {
+    while (true) { break@missing } //~ K19004 break
+}
+
+## Diagnostics
+  (count: 1)
+K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  3:20..3:33    "break@missing"

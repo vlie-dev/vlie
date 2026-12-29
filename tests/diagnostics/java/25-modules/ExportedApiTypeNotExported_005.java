@@ -1,6 +1,6 @@
 //! tests: J25021 documented-annotation
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=d5bd163c585db40e compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@31:2 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@34:6 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@36:22 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@38:13
+//! verdict: javac 27.0.1.1 accept h=d5bd163c585db40e compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@31:2 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@34:6 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@36:22 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@38:13
 // ===== file: m/module-info.java =====
 module m {
     exports m.api;

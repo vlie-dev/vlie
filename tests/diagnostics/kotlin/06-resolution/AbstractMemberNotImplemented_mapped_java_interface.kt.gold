@@ -30,4 +30,4 @@ class Bare : java.util.Map.Entry<String, Int> //~ K13005
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  9:28..9:33    "value"
 K06004    KUnresolvedReference                 Unresolved reference 'keys'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:21..11:25  "keys"
 K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  16:25..16:35  "pair.value"
-K13005    KAbstractMemberNotImplemented        Class 'Bare' is not abstract and does not implement abstract member 'key'. Implement it, or mark 'Bare' abstract.  25:7..25:11   "Bare"
+K13005    KAbstractMemberNotImplemented        Class 'Bare' is not abstract and does not implement abstract member 'setValue'. Implement it, or mark 'Bare' abstract.  25:7..25:11   "Bare"

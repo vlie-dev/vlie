@@ -1,6 +1,6 @@
 //! tests: J07001 captured-local-named-like-an-inherited-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=cebe202117321076
+//! verdict: javac 27.0.1.1 accept h=cebe202117321076
 import java.util.Iterator;
 
 interface Seq<T> extends Iterator<T>, Iterable<T> {

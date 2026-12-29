@@ -306,6 +306,10 @@ pub struct KotlinClassInfo {
     pub value_class: Option<(SmolStr, crate::kotlin_model::KotlinType)>,
     /// The class's annotations, when its metadata carries them.
     pub annotations: Vec<crate::kotlin_model::KotlinAnnotation>,
+    /// Minimum Kotlin API version from a hidden `API_VERSION` metadata
+    /// requirement (`ProtoBuf.VersionRequirement`), when present.
+    #[serde(default)]
+    pub hidden_api_since: Option<(u8, u8, u16)>,
     /// The type aliases a file facade, multi-file part or class declares.
     pub type_aliases: Vec<crate::kotlin_model::KotlinTypeAlias>,
     /// The parts of a multi-file facade (`k = 4`), each a class's binary
@@ -539,9 +543,11 @@ pub struct MemberStub {
     /// empty when no parameter carries a Java nullability/mutability annotation.
     pub param_nullability_annotations: Vec<Option<JavaNullabilityAnnotation>>,
     /// The member's erased JVM descriptor, `(ILjava/lang/String;)V`, as
-    /// the class file writes it; empty for a member no class file declares,
-    /// such as a `.kotlin_builtins` one.
+    /// the structural class-file member writes it; empty for a member
+    /// represented only by Kotlin metadata.
     pub jvm_descriptor: SmolStr,
+    /// A declaration present in Kotlin metadata but absent from the JVM source member view.
+    pub kotlin_only: bool,
     /// What Kotlin metadata says about the member.
     pub kotlin_info: Option<crate::kotlin_model::KotlinMemberInfo>,
     /// Whether the member is deprecated, and for removal.
@@ -568,6 +574,24 @@ pub enum ConstantValue {
     String(SmolStr),
 }
 
+/// Why a class file cannot be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Archive, Encode, Decode)]
+pub enum UnreadableClass {
+    /// No declaration facts can be decoded from the bytes.
+    ParseFailed(SmolStr),
+    /// The bytes decode, but javac rejects the declaration.
+    Rejected(SmolStr),
+}
+
+impl UnreadableClass {
+    /// The class reader's explanation of the failure.
+    pub fn reason(&self) -> &SmolStr {
+        match self {
+            Self::ParseFailed(reason) | Self::Rejected(reason) => reason,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, Archive, Encode, Decode)]
 pub struct ClassStub {
     pub fqn: FqName,
@@ -587,7 +611,7 @@ pub struct ClassStub {
     /// Why javac can't read the class file, when it rejects it as a bad
     /// class file and reports `cant.access` at a use (`ClassReader`); `None`
     /// for a class it reads.
-    pub unreadable: Option<SmolStr>,
+    pub unreadable: Option<UnreadableClass>,
     /// A record's components from its `Record` attribute (JVM Spec 4.7.30),
     /// in declaration order, each typed by its `Signature` when it has one;
     /// empty for a class that isn't a record.
@@ -596,6 +620,12 @@ pub struct ClassStub {
     /// (JVM Spec 4.7.6) names an outer class and lacks `ACC_STATIC`, so each
     /// instance has an enclosing instance.
     pub is_inner: bool,
+    /// The immediately enclosing lexical class's binary FQN (dotted, e.g.
+    /// `"pkg.Outer"` or `"pkg.Outer$Mid"`), from `InnerClasses.outer_class_info`
+    /// (for both static and non-static member classes) or `EnclosingMethod`
+    /// (for local/anonymous classes); `None` for top-level classes, even those
+    /// whose own simple name contains `$`.
+    pub enclosing_class: Option<SmolStr>,
     pub members: Vec<MemberStub>,
     pub nullability_default: Nullability,
     /// Dotted FQN of the class-level default nullability annotation (such as
@@ -626,6 +656,9 @@ pub struct ClassStub {
     /// interface's `@java.lang.annotation.Target` lists, in order, or `None`
     /// when the class carries no `@Target`.
     pub annotation_targets: Option<Vec<SmolStr>>,
+    /// The dotted names of the annotations the class file puts on the class,
+    /// visible and invisible at run time.
+    pub class_annotations: Vec<SmolStr>,
     /// The indices into `members` of the methods and constructors that
     /// carry `@java.lang.SafeVarargs` (JLS 9.6.4.7), whose callers' varargs
     /// arrays javac doesn't report.
@@ -649,6 +682,10 @@ pub struct ClassStub {
     /// does nothing but return one string constant, as a javac `Plugin`'s
     /// does; `None` for any other body or none.
     pub constant_name: Option<SmolStr>,
+    /// The simple names of the member classes the class file's `InnerClasses`
+    /// attribute declares, synthetic ones left out. javac enters them as the
+    /// class's members, whether or not a class file for one can be found.
+    pub member_classes: Vec<SmolStr>,
 }
 
 /// What javac's `ClassReader` warns about, or rejects, while it reads one
@@ -774,10 +811,15 @@ impl ClassStub {
             return Some(reason);
         }
         if let Some(reason) = &self.unreadable {
-            return Some(reason.clone());
+            return Some(reason.reason().clone());
         }
         (self.read_notes.invalid_utf8 && versions.java >= vlie_common::JavaVersion(22))
             .then(|| SmolStr::new("bad UTF-8 byte sequence"))
+    }
+
+    /// Whether no declaration could be decoded from the present class file.
+    pub fn parse_failed(&self) -> bool {
+        matches!(self.unreadable, Some(UnreadableClass::ParseFailed(_)))
     }
 
     pub fn new(fqn: FqName) -> Self {

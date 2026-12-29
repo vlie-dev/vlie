@@ -1,6 +1,6 @@
 //! tests: J13015 off-by-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a02c768a0902c422
+//! verdict: javac 27.0.1.1 accept h=a02c768a0902c422
 class Base {
     <T extends Exception> void run() throws T {}
 }

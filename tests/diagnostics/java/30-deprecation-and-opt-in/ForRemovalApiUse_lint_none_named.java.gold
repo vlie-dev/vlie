@@ -1,6 +1,7 @@
 ## Source
+//! release: 25
 //! options: -Xlint:none -Xlint:removal
-//! verdict: javac 25.0.5 accept h=da5faf2c00274ccf compiler.warn.has.been.deprecated.for.removal@5:15
+//! verdict: javac 25.0.5 accept h=83afb378154bbadf compiler.warn.has.been.deprecated.for.removal@6:15
 class Workers {
     void stop(Thread thread) {
         thread.stop();
@@ -10,4 +11,4 @@ class Workers {
 
 ## Diagnostics
   (count: 1)
-J30001    ForRemovalApiUse                     'stop()' in 'java.lang.Thread' is deprecated and marked for removal. Move off it before it is removed.  5:15..5:20    ".stop"
+J30001    ForRemovalApiUse                     'stop()' in 'java.lang.Thread' is deprecated and marked for removal. Move off it before it is removed.  6:15..6:20    ".stop"

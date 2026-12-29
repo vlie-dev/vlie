@@ -224,3 +224,21 @@ fn kotlin_failed_constructor_delegations_go_to_all_candidates() {
         );
     }
 }
+
+/// REQ-6401: a superclass call takes an argument under an unstable smart cast
+/// by its declared type, so its label goes to the constructor that accepts
+/// null, and that of a value that isn't null to the more specific one.
+#[test]
+fn kotlin_superclass_call_selects_the_constructor_of_the_declared_type() {
+    let text = "class Holder(var name: String?)\n\
+                open class Base { constructor(value: Any?); constructor(value: String) }\n\
+                class Unstable(holder: Holder) : \
+                    Base(value = if (holder.name != null) holder.name else \"none\")\n\
+                class Known : Base(value = \"known\")";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    let db = db.db();
+    assert_targets(db, file, text, "value = if", &["value: Any?"]);
+    assert_targets(db, file, text, "value = \"known\"", &["value: String"]);
+}

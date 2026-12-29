@@ -12,6 +12,15 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ## [Unreleased]
 
+### Breaking
+
+- Kotlin 2.0 is the oldest supported language version. A project that
+  declares an older one is analyzed by the rules of 2.0, without a
+  promise that the result matches the compiler of that version.
+  Libraries built by any Kotlin release from 1.0 are still read.
+- The codes `K27001`–`K27004`, `K27007`, `K27008`, `K27010` and `K27012`
+  are retired: no supported version can report them.
+
 ## [0.0.4-pre-alpha] - 2026-12-27
 
 Vlie can now change code from the command line and from scripts: it

@@ -1,6 +1,6 @@
 //! tests: J06004 inner-class-bodies-reach-their-scopes
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5b7822a0a0cd8629
+//! verdict: javac 27.0.1.1 accept h=5b7822a0a0cd8629
 class Ledger {
     int opening = 1;
 

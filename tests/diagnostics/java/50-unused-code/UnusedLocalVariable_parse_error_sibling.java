@@ -1,5 +1,5 @@
 //! enable: J50002
-//! verdict: javac 25.0.5 reject h=2a2f820e3193aa81 compiler.err.illegal.start.of.expr@8:17
+//! verdict: javac 27.0.1.1 reject h=2a2f820e3193aa81 compiler.err.illegal.start.of.expr@8:17
 // A body with a parse error reports no unread local, because recovery can
 // drop the read that uses it, while a clean sibling body still reports one.
 class UnusedLocalVariable_parse_error_sibling {

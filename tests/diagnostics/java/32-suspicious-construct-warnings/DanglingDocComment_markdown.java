@@ -1,6 +1,6 @@
 //! tests: J32005 markdown-comment
 //! xlint: dangling-doc-comments
-//! verdict: javac 25.0.5 accept h=c5700f9225279afa compiler.warn.dangling.doc.comment@7:1 compiler.warn.dangling.doc.comment@13:5 compiler.warn.dangling.doc.comment@19:5 compiler.warn.dangling.doc.comment@25:5 compiler.warn.dangling.doc.comment@30:5
+//! verdict: javac 27.0.1.1 accept h=c5700f9225279afa compiler.warn.dangling.doc.comment@7:1 compiler.warn.dangling.doc.comment@13:5 compiler.warn.dangling.doc.comment@19:5 compiler.warn.dangling.doc.comment@25:5 compiler.warn.dangling.doc.comment@30:5
 // ===== file: Docs.java =====
 ////////////////////////////////////////////////////////////////
 // A licence header framed by `///` lines, as checkstyle writes it.

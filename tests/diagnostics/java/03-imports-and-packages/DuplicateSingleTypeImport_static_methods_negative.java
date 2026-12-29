@@ -1,5 +1,5 @@
 //! tests: J03003 two-single-static-imports-of-one-method-name
-//! verdict: javac 25.0.5 accept h=63dc6d66cd952495
+//! verdict: javac 27.0.1.1 accept h=63dc6d66cd952495
 // ===== file: m/Math1.java =====
 package m;
 public class Math1 { public static int abs(int x) { return x; } }

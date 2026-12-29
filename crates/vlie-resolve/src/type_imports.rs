@@ -275,6 +275,7 @@ fn class_named_in_file_bounded<'db>(
             file,
             enclosing: &[],
             type_params: &[],
+            header: None,
         };
         let lookup = match vlie_def::lookup_kotlin_classifier(db, scope, qualifier, name) {
             vlie_def::ClassifierLookup::Unresolved => {

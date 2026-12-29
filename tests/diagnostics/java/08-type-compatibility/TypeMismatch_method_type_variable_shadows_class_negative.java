@@ -1,6 +1,6 @@
 //! tests: J08001 method-type-variable-shadows-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8fdc600748f37c6a
+//! verdict: javac 27.0.1.1 accept h=8fdc600748f37c6a
 import java.util.List;
 
 class Item {}

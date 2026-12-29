@@ -1,6 +1,7 @@
+//! release: 25
 //! tests: J09015 reported-at-first-parameter
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=f9098bd4145276a5 compiler.warn.unchecked.varargs.non.reifiable.type@10:19 compiler.warn.unchecked.varargs.non.reifiable.type@14:29
+//! verdict: javac 25.0.5 accept h=695e0a56dee0285f compiler.warn.unchecked.varargs.non.reifiable.type@11:19 compiler.warn.unchecked.varargs.non.reifiable.type@15:29
 import java.util.List;
 
 // javac reports at the first formal parameter, so a declaration that breaks

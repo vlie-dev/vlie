@@ -3,7 +3,7 @@
 //! tests: J54005 overridden-complement
 //! expect: none
 //! enable: J54005
-//! verdict: javac 25.0.5 accept h=57376abcbe920765
+//! verdict: javac 27.0.1.1 accept h=57376abcbe920765
 import java.util.Date;
 
 class DoubleDateComparison_negative {

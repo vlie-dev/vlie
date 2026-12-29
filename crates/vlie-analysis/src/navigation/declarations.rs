@@ -296,16 +296,25 @@ pub fn source_type<'db>(
 /// The name a type declaration declares: its own, or `Companion` for a
 /// Kotlin companion object declared without one, the name Kotlin and the
 /// item tree give it.
-pub(super) fn type_name(declaration: &SyntaxNode) -> Option<smol_str::SmolStr> {
-    if let Some(name) = header_name(declaration) {
-        return Some(name.text().into());
+pub(crate) fn type_name(declaration: &SyntaxNode) -> Option<smol_str::SmolStr> {
+    if let Some(name) = declaration
+        .children()
+        .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
+        .and_then(|name| {
+            name.children_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|token| token.kind() == SyntaxKind::IDENT)
+        })
+    {
+        return Some(vlie_parser::identifier_name(name.text()).into());
     }
     let companion = declaration.kind() == SyntaxKind::KT_OBJECT_DECL
         && declaration
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-            .flat_map(|list| list.descendants_with_tokens())
-            .any(|t| t.as_token().is_some_and(|t| t.text() == "companion"));
+            .flat_map(|list| list.children_with_tokens())
+            .filter_map(rowan::NodeOrToken::into_token)
+            .any(|t| t.text() == "companion");
     companion.then(|| "Companion".into())
 }
 

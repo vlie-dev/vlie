@@ -1,0 +1,39 @@
+## Source
+//! tests: J01001 after-a-checked-expression
+//! verdict: javac 27.0.1.1 reject h=b52a4c43cd4c2423 compiler.err.illegal.array.creation.both.dimension.and.initialization@9:30 compiler.err.expected@9:33 compiler.err.generic.array.creation@12:20 compiler.err.cannot.create.array.with.diamond@12:28 compiler.err.expected@12:33 compiler.err.illegal.start.of.expr@16:28 compiler.err.expected@16:31 compiler.err.expected@24:14
+import java.util.List;
+
+class C {
+    static <T> T f() { return null; }
+
+    void m() {
+        int[] a = new int[2] {1}
+//                           ^ J01078
+//                              ^ J01001 after-a-checked-expression
+        Object b = new List<>[1]
+//                 ^ J09006
+//                         ^ J01080
+//                              ^ J01001 after-a-checked-expression
+        String c = <String>f()
+//                 ^ J01092
+//                            ^ J01001 after-a-checked-expression
+        int d = 1;
+    }
+}
+
+record R(int p) {
+    int q = 1
+//           ^ J01001 after-a-checked-expression
+}
+
+## Diagnostics
+  (count: 8)
+J01078    JArrayCreationDimensionAndInitializer  An array creation takes either dimension sizes or an initializer, not both. Remove the size, or the initializer.  9:30..9:33    "{1}"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  9:33..9:33    ""
+J09006    GenericArrayCreation                 Generic array creation is not allowed. Use a raw array and cast, or use a collection.  12:20..12:33  "new List<>[1]"
+J01080    JArrayCreationWithDiamond            An array creation cannot use a diamond '<>'. Remove it, or write the element type out.  12:28..12:30  "<>"
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  12:33..12:33  ""
+J01092    JTypeArgumentsWithoutQualifier       Explicit type arguments need a qualifier: write 'this.<T>m()' or 'Type.<T>m()'.  16:20..16:28  "<String>"
+          reported  16:28
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  16:31..16:31  ""
+J01001    JExpectedSemicolon                   A semicolon is required to end this statement. Add ';' after the expression.  24:14..24:14  ""

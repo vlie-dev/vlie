@@ -2,7 +2,7 @@
 //! tests: J09016 reifiable-call-in-constructor-argument
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=8715ab1af7ee4ef5
+//! verdict: javac 27.0.1.1 accept h=8715ab1af7ee4ef5
 import java.util.Collection;
 import java.util.HashSet;
 

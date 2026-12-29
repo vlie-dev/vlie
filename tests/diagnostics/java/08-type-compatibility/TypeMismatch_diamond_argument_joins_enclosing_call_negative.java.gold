@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08001 diamond-argument-joins-enclosing-call-types
 //! expect: none
-//! verdict: javac 25.0.5 accept h=224aea1aa78ae5d5
+//! verdict: javac 27.0.1.1 accept h=224aea1aa78ae5d5
 // The diamond's type arguments are the ones the enclosing call's joint
 // solve chose, so its result's members are those of `Call` and `El`, and
 // a diamond nested in a diamond joins the outer creation's target.

@@ -1,6 +1,6 @@
 //! tests: J06007 known-supertype-of-body-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=28a068d5aa6bb179
+//! verdict: javac 27.0.1.1 accept h=28a068d5aa6bb179
 // The supertype clause of a local class sees its own name and type
 // parameters, the local classes declared before it, the enclosing method's
 // and class's type parameters, the enclosing class's member types and the

@@ -152,6 +152,7 @@ pub(crate) fn edit_json_array(
     entry: &Value,
     install: bool,
 ) -> Result<String, PatchError> {
+    validate_segments(segments)?;
     json::edit_array(Format::Jsonc, doc, segments, entry, install)
 }
 

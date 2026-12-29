@@ -1,6 +1,6 @@
 //! tests: J08001 method-of-qualified-inner-supertype
 //! expect: none
-//! verdict: javac 25.0.5 accept h=3f2394fca31ff1fb
+//! verdict: javac 27.0.1.1 accept h=3f2394fca31ff1fb
 import java.util.List;
 
 class Pair<T> {

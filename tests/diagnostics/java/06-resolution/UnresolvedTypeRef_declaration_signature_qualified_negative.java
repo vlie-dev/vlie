@@ -1,6 +1,6 @@
 //! tests: J06007 qualified-declaration-types-that-resolve
 //! expect: none
-//! verdict: javac 25.0.5 accept h=efad8c4a6481330a
+//! verdict: javac 27.0.1.1 accept h=efad8c4a6481330a
 // ===== file: p/Outer.java =====
 package p;
 

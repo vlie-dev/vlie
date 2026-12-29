@@ -2,7 +2,7 @@
 id: SPC-0200
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1200,
@@ -266,13 +266,14 @@ rules apply to the stages that remain available.
    warnings and drops `Error` diagnostics (`REQ-9760`).
 6. In `finish`: filters by `vlie_salsa::check_enabled`, applies
    file-local source suppressions via `suppression::suppressions`, and
-   enforces Java's one-`Error`-per-`reported_at` rule (`REQ-1272`).
+   enforces Java's one-`Error`-per-`reported_at` rule (`REQ-1272`),
+   which leaves doclint errors out.
 7. `StageFailures::finish` appends internal errors for recovered panics
    and stably sorts the combined findings by `(range.start, range.end)`
    (`REQ-9893`). There is no per-file count cap (`REQ-1273`).
-8. Consumers apply `DiagnosticsConfig::resolve_severity_in` with the
-   file’s source origin (`SPC-0250`) to the reports from the analysis
-   driver. The driver calls `compute_file_diagnostics` at the current
+8. Consumers apply `FileDiagnosticsConfig::resolve` with the file’s
+   source origin (`SPC-0250`) to the reports from the analysis driver.
+   The driver calls `compute_file_diagnostics` at the current
    availability level (`SPC-0240`).
 
 - **Soundness gating**: Soundness comes first (under-report rather than
@@ -288,7 +289,7 @@ rules apply to the stages that remain available.
   `K12008`–`K12011`. Every shipped sound-subset diagnostic carries
   clean-negative gold fixtures proving skipped or unmodeled forms stay
   silent (such as
-  `tests/diagnostics/kotlin/12-nullability/MemberValGuardedIsClean.kt`),
+  `tests/diagnostics/kotlin/12-nullability/UnsafeCall_member-val-guarded.kt`),
   and regenerating the full gold suite after adding a check produces
   zero collateral changes. When a blocking layer lands, reserved cards
   are re-audited; users receive no signal listing which cases a

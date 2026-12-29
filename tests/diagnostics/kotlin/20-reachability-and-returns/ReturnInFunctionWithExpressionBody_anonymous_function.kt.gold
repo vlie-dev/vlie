@@ -1,0 +1,10 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+val pick = fun(x: Int) = if (x > 0) return 1 else 0 //~ K20002 anonymous-function
+
+val typed = fun(x: Int): Int = if (x > 0) return 1 else 0
+
+## Diagnostics
+  (count: 1)
+K20002    KReturnInFunctionWithExpressionBody  An explicit 'return' is not allowed in an expression-body function. Drop 'return', or convert to a block body.  3:37..3:45    "return 1"

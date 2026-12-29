@@ -1,6 +1,6 @@
 //! tests: J23001 void-lambda-selects-runnable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=1c5832f1d7597865
+//! verdict: javac 27.0.1.1 accept h=1c5832f1d7597865
 // A lambda with no parameters is explicitly typed, so it is pertinent to
 // applicability, and an expression body of type `void` is compatible with no
 // value result: `withLock(() -> match.set(..))` takes `withLock(Runnable)`,

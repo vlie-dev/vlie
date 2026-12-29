@@ -1,0 +1,14 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun f(x: Int): Int = when (var y = x) { //~ K22005 recovery
+    else -> {
+        val s: Int = "text" //~ K08001
+        s
+    }
+}
+
+## Diagnostics
+  (count: 2)
+K22005    KDestructuringInWhenSubject          Declare the 'when' subject as a simple 'val' with an initializer.  3:28..3:37    "var y = x"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  5:22..5:28    ""text""

@@ -1,7 +1,7 @@
 //! tests: J06005 lombok-singular-constructor-method-and-super-builders-resolve
 //! processors: lombok
 //! expect: none
-//! verdict: javac 25.0.5 accept h=78a7606e16d576d7
+//! verdict: javac 27.0.1.1 accept h=78a7606e16d576d7
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

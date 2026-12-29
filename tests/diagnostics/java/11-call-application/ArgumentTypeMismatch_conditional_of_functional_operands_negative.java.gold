@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11003 conditional-of-functional-operands
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fa9323dcbf07a3ca
+//! verdict: javac 27.0.1.1 accept h=fa9323dcbf07a3ca
 // A conditional with a lambda or method reference operand is a poly
 // expression typed by its target when each operand fits it (JLS 15.25.3),
 // so `flag ? Probe::direct : () -> direct()` is a `Factory<Executor>` for

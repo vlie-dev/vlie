@@ -1,6 +1,6 @@
 //! tests: J11013 within-the-limit
 //! expect: none
-//! verdict: javac 25.0.5 accept h=2b5150399d99f395
+//! verdict: javac 27.0.1.1 accept h=2b5150399d99f395
 // A static method takes no slot for an instance, and a receiver parameter
 // takes none either, so each method takes 255 slots.
 class Wide {

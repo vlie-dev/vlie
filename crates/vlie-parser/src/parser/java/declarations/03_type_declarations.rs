@@ -58,7 +58,7 @@ fn parse_type_decl_after_modifiers(p: &mut Parser, modifiers: CompletedMarker) {
             // and they stay inside the fault.
             let fault = modifiers.precede(p);
             if p.at_end() {
-                p.error_diagnostic(DiagnosticKind::JUnexpectedInDeclaration);
+                p.error_diagnostic(DiagnosticKind::JPrematureEOF);
             } else if p.at(SyntaxKind::IDENT) && p.current_text() == "open" {
                 // javac reads `open` as the start of a module declaration
                 // and reports the `module` it expected at the next token.
@@ -146,7 +146,8 @@ fn skip_top_level_declaration_at(p: &Parser, start: usize) -> usize {
             && matches!(p.nth(i + 1), SyntaxKind::IDENT | SyntaxKind::LT))
         || module_info::module_keyword_at(p, i);
     if !starts_type_or_module {
-        return skip_malformed_top_level_at(p, start);
+        let from = if p.nth_is_lost(start) { i } else { start };
+        return skip_malformed_top_level_at(p, from);
     }
     // Step past the declaration keyword (`@interface` is two tokens).
     i += if p.nth(i) == SyntaxKind::AT { 2 } else { 1 };
@@ -268,6 +269,15 @@ pub(crate) fn skip_modifiers_at(p: &Parser, start: usize) -> Option<usize> {
     let mut idx = start;
     loop {
         let tok = p.nth(idx);
+        if p.nth_is_lost(idx) {
+            // `parse_modifiers` steps over the lost token and the next one.
+            idx += if p.nth(idx + 1) == SyntaxKind::EOF {
+                1
+            } else {
+                2
+            };
+            continue;
+        }
         if tok == SyntaxKind::AT && p.nth(idx + 1) != SyntaxKind::INTERFACE_KW {
             idx = skip_annotation_at(p, idx)?;
             continue;
@@ -310,7 +320,7 @@ pub(crate) fn skip_modifiers_at(p: &Parser, start: usize) -> Option<usize> {
 /// of a compact compilation unit (JLS 7.3). Peeks past annotations, keyword
 /// modifiers, contextual `sealed`/`non-sealed`, and optional method type
 /// parameters to match `<type> <name> ( | = | ; | , | [`.
-fn looks_like_implicit_class_member_at(p: &Parser, start: usize) -> bool {
+pub(super) fn looks_like_implicit_class_member_at(p: &Parser, start: usize) -> bool {
     let Some(mut idx) = skip_modifiers_at(p, start) else {
         return false;
     };
@@ -554,17 +564,18 @@ pub(crate) fn parse_enum_decl(p: &mut Parser, modifiers: CompletedMarker) {
         types::parse_type_param_list(p);
     }
 
-    // Enums cannot extend a class; parse for error recovery (syntax analysis reports J14001).
-    if p.eat(SyntaxKind::EXTENDS_KW) {
-        parse_type_list(
-            p,
-            SyntaxKind::EXTENDS_LIST,
-            DiagnosticKind::JExpectedExtendsImplements,
-        );
-    }
-
-    // Optional implements
-    if p.eat(SyntaxKind::IMPLEMENTS_KW) {
+    let extends = p.at(SyntaxKind::EXTENDS_KW);
+    if extends {
+        // An enum extends nothing (JLS 8.9). javac reports the `{` it
+        // expected at the end of the name and the clause at its keyword, then
+        // reads the body from the token after the keyword, so the type the
+        // clause names becomes the first constant.
+        p.missing_token_diagnostic(DiagnosticKind::JExpectedLBrace);
+        let keyword = p.start();
+        p.error_at_extends_clause(DiagnosticKind::JEnumWithExtendsClause);
+        p.bump();
+        keyword.complete(p, SyntaxKind::ERROR);
+    } else if p.eat(SyntaxKind::IMPLEMENTS_KW) {
         parse_type_list(
             p,
             SyntaxKind::IMPLEMENTS_LIST,
@@ -573,7 +584,7 @@ pub(crate) fn parse_enum_decl(p: &mut Parser, modifiers: CompletedMarker) {
     }
 
     // Enum body
-    parse_enum_body(p, name.as_deref());
+    parse_enum_body(p, name.as_deref(), extends);
     m.complete(p, SyntaxKind::ENUM_DECL);
 }
 

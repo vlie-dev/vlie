@@ -1,7 +1,7 @@
 ## Source
 //! tests: J31009 non-serializable-field-type
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=a19b3081672bc045 compiler.warn.non.serializable.instance.field@16:12 compiler.warn.non.serializable.instance.field@18:11 compiler.warn.non.serializable.instance.field@20:15 compiler.warn.non.serializable.instance.field@22:18 compiler.warn.non.serializable.instance.field@24:7 compiler.warn.non.serializable.instance.field.array@26:19 compiler.warn.non.serializable.instance.field@28:15 compiler.warn.non.serializable.instance.field@28:22 compiler.warn.non.serializable.instance.field@39:15 compiler.warn.non.serializable.instance.field@45:15
+//! verdict: javac 27.0.1.1 accept h=a19b3081672bc045 compiler.warn.non.serializable.instance.field@16:12 compiler.warn.non.serializable.instance.field@18:11 compiler.warn.non.serializable.instance.field@20:15 compiler.warn.non.serializable.instance.field@22:18 compiler.warn.non.serializable.instance.field@24:7 compiler.warn.non.serializable.instance.field.array@26:19 compiler.warn.non.serializable.instance.field@28:15 compiler.warn.non.serializable.instance.field@28:22 compiler.warn.non.serializable.instance.field@39:15 compiler.warn.non.serializable.instance.field@45:15
 import java.io.Externalizable;
 import java.io.ObjectInput;
 import java.io.ObjectOutput;

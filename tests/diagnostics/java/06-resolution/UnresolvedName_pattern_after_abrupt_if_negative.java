@@ -1,6 +1,6 @@
 //! tests: J06004 pattern-after-abrupt-if
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e35df1f0e7ed32d8
+//! verdict: javac 27.0.1.1 accept h=e35df1f0e7ed32d8
 // JLS 6.3.2.2: `if (e) S` introduces e's when-false bindings into the rest
 // of the block when S can't complete normally, and `if (e) S else T`
 // introduces the bindings of the branch that can complete normally when the

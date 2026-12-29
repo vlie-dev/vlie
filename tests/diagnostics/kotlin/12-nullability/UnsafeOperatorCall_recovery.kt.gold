@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=fe33aece834cc046 UNSAFE_OPERATOR_CALL@3:35 INITIALIZER_TYPE_MISMATCH@7:20
+//! tests: K12005 recovery
+fun add(a: Int?, b: Int): Int = a + b
+                             // ^ K12005
+
+fun recoveredDeclaration() {
+    val later: Int = "text" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K12005    KUnsafeOperatorCall                  Operator call on a receiver of nullable type 'Int?'. Guard with a null check, or assert non-null with '!!'.  3:33..3:34    "a"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:22..7:28    ""text""

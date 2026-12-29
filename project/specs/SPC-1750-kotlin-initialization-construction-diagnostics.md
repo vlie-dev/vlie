@@ -81,11 +81,14 @@ lint category, and `Counterpart::Kotlinc` in
 
 - **Trigger**: `InitBlockContextCheck` visits `KT_INIT_BLOCK` and fires
   when `SyntaxContext::kotlin_init_block_allowed` is `false`. The Kotlin
-  declaration stack (`crates/vlie-parser/src/analysis/mod.rs`) sets
+  declaration stack (`crates/vlie-parser/src/analysis/context.rs`) sets
   `init_block_allowed` to `false` at the file root, inside interfaces
-  (`KT_CLASS_DECL` with `KT_INTERFACE_KW`), and inside `KT_FUN_DECL` /
-  `KT_ANONYMOUS_FUN_EXPR`, and to `true` inside non-interface
-  `KT_CLASS_DECL`, `KT_OBJECT_DECL`, and `KT_OBJECT_LITERAL`. (REQ-6751)
+  (`KT_CLASS_DECL` with `KT_INTERFACE_KW`), and inside non-member
+  executable or statement scopes (`KT_FUN_DECL`,
+  `KT_ANONYMOUS_FUN_EXPR`, `KT_GETTER`, `KT_SETTER`,
+  `KT_SECONDARY_CONSTRUCTOR`, `KT_LAMBDA_EXPR`, and `KT_BLOCK`), and to
+  `true` inside non-interface `KT_CLASS_DECL`, `KT_OBJECT_DECL`, and
+  `KT_OBJECT_LITERAL`. (REQ-6751)
 - **Stage and range**: syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/class_object.rs`); anchored
   on the `KT_INIT_BLOCK`.

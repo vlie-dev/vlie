@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=bd43ee918b487dee compiler.err.not.def.public.cant.access@7:32
+//! verdict: javac 27.0.1.1 reject h=bd43ee918b487dee compiler.err.not.def.public.cant.access@7:32
 // ===== file: a/Owner.java =====
 package a;
 class Owner { public static int VALUE = 1; }

@@ -1,6 +1,6 @@
 //! tests: J08001 generic-method-reference-joins-enclosing-call
 //! expect: none
-//! verdict: javac 25.0.5 accept h=298b8c6aa22805ad
+//! verdict: javac 27.0.1.1 accept h=298b8c6aa22805ad
 import java.lang.annotation.Annotation;
 import java.util.List;
 import java.util.function.BiFunction;

@@ -1,6 +1,6 @@
 //! tests: J08009 lambda-result-constrains-not-its-provisional-type
 //! expect: none
-//! verdict: javac 25.0.5 accept h=5b414714b5f6c561
+//! verdict: javac 27.0.1.1 accept h=5b414714b5f6c561
 // An implicitly typed lambda adds only its result expressions to the
 // invocation's inference (JLS 18.2.1), never the function type it would have
 // against a target the other arguments gave it alone: `toMap(i -> i, i -> i)`

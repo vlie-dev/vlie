@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11004 annotated-varargs-takes-array
 //! expect: none
-//! verdict: javac 25.0.5 accept h=593020efac117e66
+//! verdict: javac 27.0.1.1 accept h=593020efac117e66
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

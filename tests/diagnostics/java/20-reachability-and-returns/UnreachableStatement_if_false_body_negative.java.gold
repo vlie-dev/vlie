@@ -1,7 +1,7 @@
 ## Source
 //! tests: J20001 constant-if-branch
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6cdeea89f896ade1
+//! verdict: javac 27.0.1.1 accept h=6cdeea89f896ade1
 // JLS 14.21 makes the if-then statement the one deliberate exception to
 // constant-condition reachability ("to allow conditional compilation"): the
 // then-branch is reachable iff the `if` itself is, whatever the condition is.

@@ -1,7 +1,8 @@
 ## Source
+//! release: 25
 //! tests: J33057 enum-class-without-the-constant
 //! compilation: J33057
-//! verdict: javac 25.0.5 accept h=f25a4d100343fb8b compiler.warn.unknown.enum.constant@0:0
+//! verdict: javac 25.0.5 accept h=c2802db32b415893 compiler.warn.unknown.enum.constant@0:0
 // A class file whose annotation names `Level.HIGH`, read against a `Level`
 // that declares only `LOW`.
 // ===== file: classfiles/p/Mark.class =====

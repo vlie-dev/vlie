@@ -23,7 +23,7 @@ impl<'db> Comparer<'db> {
     }
 
     /// `ty`, a type `other` names, with `other`'s own type variables renamed
-    /// to `member`'s (JLS 8.4.4).
+    /// to `member`'s (JLS 8.4.4), preserving each occurrence's nullability.
     fn renamed(
         &self,
         member: &TableMember<'db>,
@@ -37,8 +37,14 @@ impl<'db> Comparer<'db> {
         else {
             return ty;
         };
-        let names = type_variables(self.db, member_owner, usize::from(member.type_parameters));
-        substitute_owner_type_params(self.db, other_owner, ty, &names, None)
+        rename_owner_type_params(
+            self.db,
+            other_owner,
+            member_owner,
+            usize::from(member.type_parameters),
+            ty,
+            None,
+        )
     }
 
     /// Whether `member` and `other` have one signature: name, kind,
@@ -225,7 +231,16 @@ impl<'db> Comparer<'db> {
         if own == above || self.checker.is_subtype(own, above) {
             return true;
         }
-        overridden.is_java && self.conforms_to_mapped(own, above)
+        (overridden.is_java && self.conforms_to_mapped(own, above))
+            || self.comparison_is_uncertain(own, above)
+    }
+
+    /// A failed subtype comparison is undecided if one of the class
+    /// hierarchies, including those of substituted arguments, is incomplete.
+    fn comparison_is_uncertain(&self, own: Type<'db>, above: Type<'db>) -> bool {
+        [own, above]
+            .into_iter()
+            .any(|ty| !crate::supertypes::comparison_hierarchy_resolved(self.db, self.view, ty))
     }
 
     /// Whether `own` is a subtype of `above`, a Java collection type, which
@@ -286,5 +301,6 @@ impl<'db> Comparer<'db> {
             || own.nullability(self.db) == above.nullability(self.db)
                 && self.checker.is_subtype(own, above)
                 && self.checker.is_subtype(above, own)
+            || self.comparison_is_uncertain(own, above)
     }
 }

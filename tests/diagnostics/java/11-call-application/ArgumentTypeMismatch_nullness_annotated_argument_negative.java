@@ -1,6 +1,6 @@
 //! tests: J11003 nullness-annotated-argument
 //! expect: none
-//! verdict: javac 25.0.5 accept h=25e2f3439c1021ff
+//! verdict: javac 27.0.1.1 accept h=25e2f3439c1021ff
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 

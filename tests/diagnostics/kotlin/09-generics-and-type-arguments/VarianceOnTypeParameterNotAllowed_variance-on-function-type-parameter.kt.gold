@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=ba9b961e90856c93 VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED@3:6 VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED@6:6
+//! tests: K09004 variance-on-function-type-parameter
+fun <out T> pick(x: T): T = x
+  // ^^^ K09004
+
+fun <in T> consume(x: T) {}
+  // ^^ K09004
+
+## Diagnostics
+  (count: 2)
+K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.  3:6..3:9      "out"
+K09004    KVarianceOnTypeParameterNotAllowed   Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces.  6:6..6:8      "in"

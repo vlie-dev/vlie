@@ -51,25 +51,40 @@ fn unresolved_read<'db>(
 }
 
 /// What a name read with no call finds at `scope`. In Kotlin no function is
-/// among them.
+/// among them, except a Java method that is itself read as a property.
 pub(super) fn path_candidates<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    path_candidates_for_use(ctx, scope, name, false)
+}
+
+fn path_candidates_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    write: bool,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
     if !super::flow::is_java(ctx) {
-        let candidates = vlie_resolve::resolve_kotlin_variable_in_body(
+        let candidates = vlie_resolve::resolve_kotlin_variable_in_body_for_use(
             ctx.db,
             ctx.fim(),
             ctx.func,
             &ctx.bwsm,
             scope,
             name,
+            write,
             &ctx.resolution_facts(),
         );
+        // A lexical local wins over every member, but a member found by
+        // variable-only lookup may have skipped a nearer Java accessor.
         if candidates
             .iter()
             .all(|candidate| kotlin_path_visible(ctx, candidate))
+            && candidates
+                .first()
+                .is_some_and(|candidate| is_local_read(ctx, candidate))
         {
             return candidates;
         }
@@ -83,7 +98,7 @@ pub(super) fn path_candidates<'db>(
             },
             name,
             &ctx.resolution_facts(),
-            &|candidate| kotlin_path_visible(ctx, candidate),
+            &|candidate| is_read_candidate(ctx, candidate) && kotlin_path_visible(ctx, candidate),
         );
     }
     crate::resolve_name_in_body(
@@ -226,9 +241,10 @@ pub(super) fn infer_path<'db>(
     }
     let scope = path_scope(ctx, expr_id);
     let name = &segments[0];
+    let write = !super::flow::is_java(ctx) && ctx.is_assignment_target(expr_id);
     let mut candidates = vlie_common::alloc_stats::measure_allocs(
         vlie_common::alloc_stats::Phase::ResolveNameInBody,
-        || path_candidates(ctx, scope, name),
+        || path_candidates_for_use(ctx, scope, name, write),
     );
 
     // `it` comes before what the name means around its lambda.
@@ -244,16 +260,16 @@ pub(super) fn infer_path<'db>(
 
     if !super::flow::is_java(ctx)
         && segments.len() == 1
-        && !matches!(
-            candidates.first(),
-            Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
-        )
+        && !candidates
+            .first()
+            .is_some_and(|candidate| is_local_read(ctx, candidate))
     {
         match super::extension_property::before(ctx, expr_id, name, &candidates) {
             Some(ImplicitProperty::Declared(resolved, ty)) => {
                 ctx.in_progress
                     .path_resolutions
                     .insert(expr_id, resolved.clone());
+                super::call::record_dispatch_receiver(ctx, expr_id, &resolved, None);
                 let base = InferTy::Resolved(ty);
                 return match resolved {
                     ResolvedName::Extension {
@@ -265,13 +281,19 @@ pub(super) fn infer_path<'db>(
                         member_index,
                     } => {
                         check_member_visible(ctx, owner, member_index, expr_id);
-                        member_smartcast(ctx, expr_id, name, owner, member_index, base)
+                        let receiver = implicit_receiver_for_owner(ctx, owner);
+                        member_smartcast(ctx, expr_id, name, (owner, receiver), member_index, base)
                     }
                     _ => base,
                 };
             }
             Some(ImplicitProperty::Extension(property)) => {
                 property.check_dispatch(ctx, expr_id);
+                if let Some(dispatch) = property.dispatch {
+                    ctx.in_progress
+                        .dispatch_receiver_types
+                        .insert(expr_id, dispatch);
+                }
                 ctx.in_progress
                     .path_resolutions
                     .insert(expr_id, property.name);
@@ -288,13 +310,14 @@ pub(super) fn infer_path<'db>(
         // The implicit receiver tower has exhausted its accessible and
         // recovery candidates. A hidden lexical property, such as a private
         // top-level property from another file, still supplies its type.
-        candidates = vlie_resolve::resolve_kotlin_variable_in_body_any(
+        candidates = vlie_resolve::resolve_kotlin_variable_in_body_any_for_use(
             ctx.db,
             ctx.fim(),
             ctx.func,
             &ctx.bwsm,
             scope,
             name,
+            write,
             &ctx.resolution_facts(),
         );
         candidates.retain(|candidate| {
@@ -401,7 +424,8 @@ pub(super) fn infer_path<'db>(
             QualifierOutcome::NotQualifier => {
                 if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
                     && !file_declares_type_named(ctx, name.as_str())
-                    && !file_declares_enum_constant_named(ctx, name.as_str())
+                    && !(file_declares_enum_constant_named(ctx, name.as_str())
+                        && ctx.is_case_constant(expr_id))
                     && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
                     && enclosing_supertypes_fully_resolved(ctx)
                     // Resolve-then-flag: `resolve_name_in_body` returned empty above,
@@ -443,7 +467,9 @@ pub(super) fn infer_path<'db>(
         // binding the body resolver does not yet surface.
         && !name_is_enclosing_context_parameter(ctx, expr_id)
         // An assignment target is resolved for navigation only: a name that
-        // fails to resolve there is not reported.
+        // fails to resolve there is not reported, unless the bare property is
+        // readable at this API version while its `@set:SinceKotlin` setter is
+        // unavailable.
         && !ctx.is_assignment_target(expr_id)
     {
         match kotlin_classify_qualifier(ctx, expr_id) {
@@ -460,7 +486,6 @@ pub(super) fn infer_path<'db>(
             KtQualifier::NotQualifier => {
                 if !name_resolves_as_type(ctx, name, ctx.expr_position(expr_id))
                     && !file_declares_type_named(ctx, name.as_str())
-                    && !file_declares_enum_constant_named(ctx, name.as_str())
                     && !file_declares_top_level_value_named(ctx, name.as_str())
                     && !super::entry::in_scope_type_param_names(ctx).contains(name.as_str())
                     && enclosing_supertypes_fully_resolved(ctx)
@@ -478,6 +503,29 @@ pub(super) fn infer_path<'db>(
                 }
             }
         }
+    }
+
+    if candidates.is_empty()
+        && segments.len() == 1
+        && write
+        && !vlie_resolve::resolve_kotlin_variable_in_body(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            &ctx.resolution_facts(),
+        )
+        .is_empty()
+    {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::with_args(
+                vlie_common::DiagnosticKind::KUnresolvedReference,
+                ctx.expr_diagnostic_range(expr_id),
+                [name.clone()],
+            ));
     }
 
     let mut resolved = value_candidate(ctx, &candidates);
@@ -510,6 +558,7 @@ pub(super) fn infer_path<'db>(
     ctx.in_progress
         .path_resolutions
         .insert(expr_id, resolved.clone());
+    super::call::record_dispatch_receiver(ctx, expr_id, &resolved, None);
 
     match resolved {
         ResolvedName::ScriptProperty { file, item_index } => {
@@ -576,40 +625,20 @@ pub(super) fn infer_path<'db>(
                     vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
                 )
                 && kotlin_classifier_in_value_position(ctx, expr_id);
-            let mut companion_value = None;
-            if value_use {
-                match classify_classifier_value(ctx, tid) {
-                    ClassifierValue::Object | ClassifierValue::Unknown => {}
-                    ClassifierValue::Companion(companion) => companion_value = Some(companion),
-                    ClassifierValue::NoCompanion => {
-                        ctx.in_progress
-                            .diagnostics
-                            .push(vlie_common::Diagnostic::with_args(
-                                vlie_common::DiagnosticKind::KNoCompanionObject,
-                                ctx.expr_diagnostic_range(expr_id),
-                                [name.clone()],
-                            ));
-                        ctx.in_progress.record_type_name(expr_id, tid);
-                        return ctx.error_ty();
-                    }
-                }
+            if value_use && let Some(value) = kotlin_classifier_value(ctx, expr_id, tid, name) {
+                return value;
             }
             // A bare name resolving to a type is a static type reference — record
             // it so a following `.Nested` access is seen as static, not instance
             // (K06006). A companion value is a value, not a type reference.
-            if companion_value.is_none() {
-                ctx.in_progress.record_type_name(expr_id, tid);
-            }
-            // A class javac can't read from its class file completes as an
-            // erroneous symbol, so nothing selected from it reports again;
-            // its use is J06009 (`report_unreadable`).
-            if vlie_def::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db)).is_some() {
+            ctx.in_progress.record_type_name(expr_id, tid);
+            if erroneous_class(ctx, tid) {
                 return ctx.error_ty();
             }
             InferTy::Resolved(Type::new(
                 ctx.db,
                 TypeKind::Applied {
-                    base: companion_value.unwrap_or(tid),
+                    base: tid,
                     args: Box::new([]),
                     outer: if super::flow::is_java(ctx) {
                         crate::context::enclosing_type_of(
@@ -630,7 +659,10 @@ pub(super) fn infer_path<'db>(
             receiver,
             member_index,
         } => {
-            let around = super::receivers::receivers_around_class(ctx);
+            let around: Vec<_> = super::receivers::receivers_around_class(ctx)
+                .into_iter()
+                .map(|around| around.ty)
+                .collect();
             let extended: Vec<Type<'db>> = super::receivers::extension_type(ctx, None)
                 .into_iter()
                 .chain(around)
@@ -644,7 +676,7 @@ pub(super) fn infer_path<'db>(
             };
             check_member_visible(ctx, receiver, member_index, expr_id);
             let base = member_type_on_extension_receiver(ctx, receiver, member_index, ty);
-            member_smartcast(ctx, expr_id, name, receiver, member_index, base)
+            member_smartcast(ctx, expr_id, name, (receiver, ty), member_index, base)
         }
         ResolvedName::Member {
             owner,
@@ -688,7 +720,8 @@ pub(super) fn infer_path<'db>(
             // read under an active narrowing guard is narrowed when the property
             // is stable, or reported as impossible when it is not.
             if segments.len() == 1 {
-                member_smartcast(ctx, expr_id, name, owner, member_index, base)
+                let receiver = implicit_receiver_for_owner(ctx, owner);
+                member_smartcast(ctx, expr_id, name, (owner, receiver), member_index, base)
             } else {
                 base
             }
@@ -704,19 +737,35 @@ pub(super) fn infer_path<'db>(
 fn file_declares_enum_constant_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
     use vlie_def::{ClassItem, Item, MemberItem};
 
-    fn class_has_constant(cls: &ClassItem, name: &str) -> bool {
+    fn class_has_constant(
+        cls: &ClassItem,
+        name: &str,
+        available: &dyn Fn(&[vlie_def::Annotation]) -> bool,
+    ) -> bool {
         cls.members.iter().any(|m| match m {
-            MemberItem::EnumConstant(c) => c.name.as_str() == name,
-            MemberItem::Nested(nested) => class_has_constant(nested, name),
+            MemberItem::EnumConstant(c) => c.name.as_str() == name && available(&c.annotations),
+            MemberItem::Nested(nested) => class_has_constant(nested, name, available),
             _ => false,
         })
     }
 
-    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+    let file = ctx.func.file(ctx.db);
+    let Some(sf) = ctx.db.lookup_file(file) else {
         return false;
     };
+    let kotlin_api = ctx
+        .fim()
+        .language
+        .is_kotlin()
+        .then(|| vlie_salsa::kotlin_api_version(ctx.db, file));
+    let available = |annotations: &[vlie_def::Annotation]| {
+        kotlin_api.is_none_or(|api| {
+            vlie_def::source_api_availability(ctx.db, file, annotations)
+                .available_at(api, vlie_def::KotlinApiUseSite::Read)
+        })
+    };
     ctx.declarations(sf).items.iter().any(|it| match it {
-        Item::Class(cls) => class_has_constant(cls, name),
+        Item::Class(cls) => class_has_constant(cls, name, &available),
         _ => false,
     })
 }
@@ -735,9 +784,31 @@ pub(super) fn resolve_name_as_type_id<'db>(
     name: &str,
     at: Option<rowan::TextSize>,
 ) -> Option<TypeId<'db>> {
-    match body_scope_type_name(ctx, name, at)? {
-        crate::context::BodyTypeName::Class(tid) => Some(tid),
-        crate::context::BodyTypeName::TypeVariable { .. } => None,
+    match body_scope_type_name(ctx, name, at) {
+        Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
+        Some(crate::context::BodyTypeName::TypeVariable { .. }) => None,
+        None => {
+            let type_ref = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
+            vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref)
+        }
+    }
+}
+
+/// Like [`resolve_name_as_type_id`], for Kotlin constructor-call and
+/// constructor-reference position: skips any typealias whose `@SinceKotlin`
+/// requirement exceeds the file's effective Kotlin API version.
+pub(super) fn resolve_callable_name_as_type_id<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+) -> Option<TypeId<'db>> {
+    if super::flow::is_java(ctx) {
+        return resolve_name_as_type_id(ctx, name, at);
+    }
+    match body_scope_type_name_impl(ctx, name, at, true) {
+        Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
+        Some(crate::context::BodyTypeName::TypeVariable { .. }) => None,
+        None => vlie_resolve::resolve_callable_type_name(ctx.db, ctx.fim(), ctx.fim().file, name),
     }
 }
 
@@ -758,16 +829,26 @@ pub(super) fn inner_signature_type_name<'db>(
 
 /// What the simple type name `name`, written in the body, names when no local
 /// class or type variable of the method does: javac's `Resolve.findType` walk
-/// over the classes around the body, innermost first, then the file's imports
-/// and package. In each class a member type it declares comes first, then its
-/// own type variable, then a member type it inherits, so `Item` inside
+/// over the classes around the body, innermost first. In each class a member
+/// type it declares comes first, then its own type variable, then a member
+/// type it inherits, so `Item` inside
 /// `class Box<Item>` is the type variable beside a class `Item` the package
 /// or an import names (JLS 6.4.1). `at` is where the name is written; see
-/// [`local_class_type_id`].
+/// [`local_class_type_id`]. When no lexical classifier is found, the caller
+/// resolves the complete written type through the file's imports and package.
 fn body_scope_type_name<'db>(
     ctx: &InferenceContext<'db>,
     name: &str,
     at: Option<rowan::TextSize>,
+) -> Option<crate::context::BodyTypeName<'db>> {
+    body_scope_type_name_impl(ctx, name, at, false)
+}
+
+fn body_scope_type_name_impl<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &str,
+    at: Option<rowan::TextSize>,
+    check_typealias_api: bool,
 ) -> Option<crate::context::BodyTypeName<'db>> {
     use crate::context::BodyTypeName;
     // JLS §6.5.5/§6.4.1: a member type declared or inherited by the
@@ -791,6 +872,8 @@ fn body_scope_type_name<'db>(
     {
         return Some(found);
     }
+    let kotlin_api = (check_typealias_api && !super::flow::is_java(ctx))
+        .then(|| vlie_salsa::kotlin_api_version(ctx.db, ctx.fim().file));
     for class in vlie_resolve::enclosing_type_ids(ctx.db, ctx.func) {
         if let Some(index) = vlie_hir::class_type_params(ctx.db, ctx.view, class)
             .iter()
@@ -805,7 +888,7 @@ fn body_scope_type_name<'db>(
                 }),
             };
         }
-        if let Some(tid) = member_alias_class(ctx, class, name) {
+        if let Some(tid) = member_alias_class(ctx, class, name, kotlin_api) {
             return Some(BodyTypeName::Class(tid));
         }
         if let Some(tid) = nested_type_in(ctx.db, ctx.view, class, name) {
@@ -820,8 +903,7 @@ fn body_scope_type_name<'db>(
             return Some(BodyTypeName::Class(tid));
         }
     }
-    let type_ref = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
-    vlie_resolve::resolve_type_ref_to_id(ctx.db, ctx.fim(), &type_ref).map(BodyTypeName::Class)
+    None
 }
 
 use crate::supertypes::nested_type_in;
@@ -832,7 +914,15 @@ fn member_alias_class<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     name: &str,
+    kotlin_api: Option<vlie_common::KotlinVersion>,
 ) -> Option<TypeId<'db>> {
+    if let Some(api) = kotlin_api
+        && let Some(alias) = vlie_def::declared_type_alias(ctx.db, ctx.view, class, name)
+        && !vlie_def::type_alias_api_availability(ctx.db, ctx.fim().file, alias)
+            .available_at(api, vlie_def::KotlinApiUseSite::Read)
+    {
+        return None;
+    }
     let written = vlie_def::TypeRef::named([], vlie_def::Name::new(name));
     let aliased =
         vlie_def::expand_enclosing_type_alias(ctx.db, ctx.fim().file, &[class], &written)?;
@@ -1393,6 +1483,21 @@ pub(super) fn kotlin_member_hidden<'db>(
                 .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
 }
 
+/// Whether the Kotlin body under inference can call `candidate`, a member
+/// function, through a receiver of the class `site`.
+pub(super) fn reaches_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    site: TypeId<'db>,
+    candidate: &super::candidate::Candidate<'db>,
+) -> bool {
+    candidate.accessible
+        && !matches!(
+            candidate.name,
+            ResolvedName::Member { owner, member_index }
+                if kotlin_member_hidden(ctx, site, owner, member_index)
+        )
+}
+
 pub(super) use vlie_def::FieldScope;
 
 /// Whether the value member belongs only to the owner's static scope.
@@ -1412,6 +1517,7 @@ pub(super) fn is_class_static_value<'db>(
             Some(MemberItem::Property(p)) => {
                 FieldScope::StaticOnly.allows_property(DeclKind::Class, p.modifiers)
             }
+            Some(MemberItem::EnumConstant(_)) => true,
             _ => false,
         };
     }
@@ -1463,10 +1569,15 @@ fn body_value_member<'a>(
         matches!(member, MemberItem::Field(f) if f.name.as_str() == name
             && scope.allows_field(f.modifiers))
     });
-    fields.or_else(|| members.iter().enumerate().find(|(_, member)| {
-        matches!(member, MemberItem::Property(p) if p.receiver_type.is_none() && p.name.as_str() == name
-            && scope.allows_property(DeclKind::Class, p.modifiers))
-    })).map(|(index, member)| (index as u32, member))
+    fields
+        .or_else(|| {
+            members.iter().enumerate().find(|(_, member)| {
+                matches!(member, MemberItem::Property(p) if p.receiver_type.is_none()
+                    && p.name.as_str() == name
+                    && scope.allows_property(DeclKind::Class, p.modifiers))
+            })
+        })
+        .map(|(index, member)| (index as u32, member))
 }
 
 /// Whether `member_index` of `owner` is a Kotlin property (as opposed to a
@@ -1501,6 +1612,16 @@ pub(super) fn kotlin_property_hidden<'db>(
     receiver: Type<'db>,
     name: &str,
     scope: FieldScope,
+) -> bool {
+    kotlin_property_hidden_for_use(ctx, receiver, name, scope, vlie_def::KotlinApiUseSite::Read)
+}
+
+pub(super) fn kotlin_property_hidden_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    name: &str,
+    scope: FieldScope,
+    use_site: vlie_def::KotlinApiUseSite,
 ) -> bool {
     let declared = |ty: Type<'db>, site_scope: FieldScope| {
         let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
@@ -1537,7 +1658,9 @@ pub(super) fn kotlin_property_hidden<'db>(
             if !kotlin_member_hidden(ctx, *base, owner, index) {
                 return false;
             }
-            saw_hidden = true;
+            if vlie_resolve::is_kotlin_member_available(ctx.db, owner, index, ctx.file, use_site) {
+                saw_hidden = true;
+            }
             if !is_property {
                 saw_field = true;
             }
@@ -1553,7 +1676,9 @@ pub(super) fn kotlin_property_hidden<'db>(
             if !kotlin_member_hidden(ctx, *base, owner, index) {
                 return false;
             }
-            saw_hidden = true;
+            if vlie_resolve::is_kotlin_member_available(ctx.db, owner, index, ctx.file, use_site) {
+                saw_hidden = true;
+            }
             if !is_property {
                 saw_field = true;
             }
@@ -1800,17 +1925,14 @@ pub(super) fn report_inaccessible_enclosing_type<'db>(
 }
 
 /// The access the type `type_id` declares when it forbids the body being
-/// typed to use the type, `None` when the body may use it (JLS 6.6.1). A
-/// classpath type is judged for Java code only; Kotlin's view of compiled
-/// classes waits with Kotlin conformance.
+/// typed to use the type, `None` when the body may use it. Both languages
+/// use the declaration's visibility in the current compilation view.
 pub(super) fn inaccessible_type_visibility<'db>(
     ctx: &InferenceContext<'db>,
     type_id: TypeId<'db>,
 ) -> Option<vlie_def::Visibility> {
-    let java = matches!(ctx.fim().language, vlie_common::Language::Java);
     match type_id.origin(ctx.db) {
-        DeclOrigin::Source(_) => {}
-        DeclOrigin::Bytecode if java => {}
+        DeclOrigin::Source(_) | DeclOrigin::Bytecode => {}
         _ => return None,
     }
     let visibility = ctx.type_decl(type_id).visibility(ctx.db);
@@ -1874,79 +1996,46 @@ pub(super) fn report_inaccessible_type<'db>(
         ));
 }
 
-/// Whether `super.m(<arg_count args>)` can only resolve to an `abstract`
-/// declaration of `m` on `tid`. Used to flag `super.m()` calls that reach an
-/// unimplemented method.
-///
-/// JLS §15.12: `super.m(args)` picks its target via ordinary overload
-/// resolution among `m`'s overloads — by arity first, then by argument type
-/// — not by name alone. A same-named *sibling* overload's abstractness says
-/// nothing about the overload the call actually binds to:
-/// `MapperConfigBase` declares both an abstract `with(ContextAttributes)`
-/// and a concrete `with(DateFormat)`, and `super.with(df)` always resolves
-/// to the latter. This only narrows by arity (full type-based
-/// disambiguation is overload selection's job, not this abstractness
-/// pre-check's), so it flags a call only when *every* arity-compatible
-/// overload is abstract — the one case where the real target is provably
-/// abstract regardless of the finer disambiguation it skips.
-pub(super) fn method_is_abstract<'db>(
-    ctx: &InferenceContext<'db>,
-    tid: TypeId<'db>,
-    method_name: &str,
-    arg_count: usize,
-) -> bool {
-    use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
-    let DeclOrigin::Source(file_id) = tid.origin(ctx.db) else {
-        return false;
-    };
-    let Some(sf) = ctx.db.lookup_file(file_id) else {
-        return false;
-    };
-    let tree = ctx.declarations(sf);
-    let owner_fqn = tid.fqn(ctx.db);
-    let Some(cls) = class_item_for_fqn(tree, &owner_fqn) else {
-        return false;
-    };
-    let mut any_matching = false;
-    cls.members
-        .iter()
-        .filter_map(|member| {
-            let MemberItem::Method(m) = member else {
-                return None;
-            };
-            if m.name.as_str() != method_name {
-                return None;
-            }
-            let is_vararg = m
-                .params
-                .last()
-                .is_some_and(|p| p.modifiers.contains(Modifiers::VARARG));
-            let arity_matches =
-                m.params.len() == arg_count || (is_vararg && arg_count + 1 >= m.params.len());
-            arity_matches.then(|| m.modifiers.contains(Modifiers::ABSTRACT))
-        })
-        .inspect(|_| any_matching = true)
-        .all(|is_abstract| is_abstract)
-        && any_matching
-}
-
 /// Smart-cast stability of a member property: `Ok(())` when it can be narrowed,
 /// `Err(kind)` when it cannot (the specific `EK17xx` diagnostic to raise), or
-/// `None` when `(owner, member_index)` is not a property.
+/// `None` when `(owner, member_index)` is not a property. `receiver` is the
+/// type of the value the property is read through.
+///
+/// The reasons are judged in the order kotlinc judges them
+/// (`DfaVariables.getStability`): class delegation, the declaration's own
+/// instability, an overridable property on a receiver of a type that can be
+/// subclassed, and last a declaration the reading module can't be sure to be
+/// recompiled with.
 pub(super) fn member_property_stability<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
+    receiver: Type<'db>,
 ) -> Option<Result<(), vlie_common::DiagnosticKind>> {
     use vlie_def::MemberDeclKind;
     let decl = ctx.type_decl(owner);
-    if !matches!(owner.origin(ctx.db), DeclOrigin::Source(_)) {
-        // A library val may be recompiled with a different getter.
-        return decl
-            .member_is_kotlin_property(ctx.db, member_index)
-            .then_some(Err(
-                vlie_common::DiagnosticKind::KCrossModulePropertySmartcastImpossible,
-            ));
+    if inherited_by_class_delegation(ctx, receiver, owner)
+        && vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
+            .kotlin_feature_enabled("UnstableSmartcastOnDelegatedProperties")
+    {
+        return Some(Err(
+            vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
+        ));
+    }
+    let in_source = matches!(owner.origin(ctx.db), DeclOrigin::Source(_));
+    // A class file's `val` may be recompiled with a different getter.
+    let cross_module = vlie_common::DiagnosticKind::KCrossModulePropertySmartcastImpossible;
+    if !in_source {
+        if !decl.member_is_kotlin_property(ctx.db, member_index) {
+            return None;
+        }
+        // A backing field read by name states no property facts.
+        if !matches!(
+            decl.member(ctx.db, member_index)?.kind,
+            MemberDeclKind::Property { .. }
+        ) {
+            return Some(Err(cross_module));
+        }
     }
     let member = decl.member(ctx.db, member_index)?;
     let MemberDeclKind::Property {
@@ -1963,10 +2052,18 @@ pub(super) fn member_property_stability<'db>(
         Some(vlie_common::DiagnosticKind::KMutablePropertySmartcastImpossible)
     } else if has_custom_getter {
         Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
-    } else if has_delegate {
+    } else if has_delegate && in_source {
         Some(vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible)
-    } else if member_is_open(ctx, owner, member.modifiers) {
+    } else if has_delegate {
+        // A class file says only that the getter isn't the default one.
+        Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
+    } else if member_is_open(ctx, owner, member.modifiers) && !has_final_type(ctx, receiver) {
         Some(vlie_common::DiagnosticKind::KOpenPropertySmartcastImpossible)
+    } else if !matches!(
+        owner.origin(ctx.db),
+        DeclOrigin::Source(file) if vlie_salsa::can_read_internal(ctx.db, ctx.file, file)
+    ) {
+        Some(cross_module)
     } else {
         None
     };
@@ -1981,7 +2078,7 @@ pub(super) fn member_property_stability<'db>(
 /// `abstract` member, every member of an interface, and an `override` not
 /// marked `final` in a class that can itself be subclassed. An `override`
 /// in a final class, an object or an enum stays final
-/// (`OverridePropertyStability.kt`).
+/// (`OpenPropertySmartcastImpossible_override_property.kt`).
 fn member_is_open<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
@@ -2005,6 +2102,92 @@ fn member_is_open<'db>(
         && (class.contains(Modifiers::OPEN)
             || class.contains(Modifiers::ABSTRACT)
             || class.contains(Modifiers::SEALED))
+}
+
+/// Whether no subclass can override a property read through `ty`, so that an
+/// `open` or interface property read through it keeps a smart cast.
+fn has_final_type<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    use vlie_def::{DeclKind, Modifiers};
+    super::receivers::member_classes(ctx, ty)
+        .into_iter()
+        .any(|class| {
+            let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+                return false;
+            };
+            let decl = ctx.type_decl(base);
+            let modifiers = decl.modifiers(ctx.db);
+            match decl.kind(ctx.db) {
+                DeclKind::Object | DeclKind::CompanionObject => true,
+                DeclKind::Class | DeclKind::Enum | DeclKind::ValueClass => {
+                    // A Java class is open unless it says `final`.
+                    modifiers.contains(Modifiers::FINAL)
+                        || is_kotlin_source(ctx, base)
+                            && ![Modifiers::OPEN, Modifiers::ABSTRACT, Modifiers::SEALED]
+                                .into_iter()
+                                .any(|modifier| modifiers.contains(modifier))
+                }
+                _ => false,
+            }
+        })
+}
+
+/// Whether Kotlin source declares the class `tid`, which is final unless it
+/// says otherwise. A class file marks its own final classes.
+fn is_kotlin_source<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
+    match tid.origin(ctx.db) {
+        DeclOrigin::Source(file) => ctx
+            .db
+            .lookup_file(file)
+            .is_some_and(|source| source.language(ctx.db).is_kotlin()),
+        // A local or anonymous class is written in the body's own file.
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => true,
+        _ => false,
+    }
+}
+
+/// Whether the class of `receiver`, or a superclass of it, gets the members of
+/// the interface `owner` by delegating (`class C(i: I) : I by i`).
+fn inherited_by_class_delegation<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    owner: TypeId<'db>,
+) -> bool {
+    super::receivers::member_classes(ctx, receiver)
+        .into_iter()
+        .flat_map(|class| {
+            let mut classes =
+                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec();
+            classes.push(class);
+            classes
+        })
+        .any(|class| {
+            let &TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+                return false;
+            };
+            base != owner
+                && crate::super_members::delegated_interfaces(ctx.db, ctx.view, base)
+                    .into_iter()
+                    .any(|interface| {
+                        interface == owner
+                            || crate::supertypes::parameterized_supertypes(
+                                ctx.db,
+                                ctx.view,
+                                Type::new(
+                                    ctx.db,
+                                    TypeKind::Applied {
+                                        base: interface,
+                                        args: Box::new([]),
+                                        outer: None,
+                                    },
+                                    Nullability::NotNull,
+                                ),
+                            )
+                            .iter()
+                            .any(|s| {
+                                matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner)
+                            })
+                    })
+        })
 }
 
 /// Resolve `field_name` against the narrowed type of an unstable non-null
@@ -2033,6 +2216,19 @@ fn resolve_field_on_narrowed<'db>(
     super::extension_property::infer_access(ctx, expr_id, receiver_expr, narrowed, field_name)
 }
 
+/// The name of `binding` when a `by` delegate gives its value.
+fn delegated_local_name<'db>(
+    ctx: &InferenceContext<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<SmolStr> {
+    let body = &ctx.bwsm.body;
+    let delegated = body.stmts.iter().any(|(_, stmt)| {
+        matches!(stmt, vlie_hir::Stmt::Let { pat, delegate: Some(_), .. }
+            if matches!(body.pats[*pat], vlie_hir::Pat::Bind { binding: bound, .. } if bound == binding))
+    });
+    delegated.then(|| body.bindings[binding].name.clone())
+}
+
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
 /// report that it is impossible. Called for a `ResolvedName::Member`
 /// single-segment path, and narrows one with an active narrowing guard. When the property is stable the narrowed type is returned
@@ -2043,12 +2239,12 @@ fn member_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     name: &SmolStr,
-    owner: TypeId<'db>,
+    (owner, receiver): (TypeId<'db>, Type<'db>),
     member_index: u32,
     base: InferTy<'db>,
 ) -> InferTy<'db> {
     apply_member_smartcast(ctx, expr_id, base, |ctx| {
-        match member_property_stability(ctx, owner, member_index) {
+        match member_property_stability(ctx, owner, member_index, receiver) {
             Some(Ok(())) => super::narrow_places::ChainStability::Stable {
                 is_kotlin_property: true,
             },
@@ -2082,9 +2278,15 @@ fn apply_member_smartcast<'db>(
         return base;
     };
     ctx.smart_casts.remove(&expr_id);
+    ctx.property_receivers.remove(&expr_id);
     let Some(target) = super::resolve_narrow_target(ctx, expr_id) else {
         return base;
     };
+    if ctx.refinements.narrows_receivers()
+        && let crate::refinements::NarrowTarget::Property { receiver, .. } = &target
+    {
+        ctx.property_receivers.insert(expr_id, *receiver);
+    }
     if !ctx.refinements.has_narrowing(&target) {
         return base;
     }
@@ -2095,9 +2297,9 @@ fn apply_member_smartcast<'db>(
     let stability = stability(ctx);
     // A non-null property narrowed by a type test is smart-cast directly only
     // when stable. When unstable, keep its declared type so reads that only
-    // need it stay silent (`MemberTypeTestWithoutASmartcast.kt`), and record
+    // need it stay silent (`MutablePropertySmartcastImpossible_declared_type_suffices.kt`), and record
     // the narrowed type + report for any consumer that needs it
-    // (`InterfacePropertySmartcastImpossible.kt`, `OverridePropertyStability.kt`).
+    // (`OpenPropertySmartcastImpossible_interface_property.kt`, `OpenPropertySmartcastImpossible_override_property.kt`).
     if t.nullability(ctx.db) == Nullability::NotNull {
         return match stability {
             ChainStability::Stable {
@@ -2120,7 +2322,12 @@ fn apply_member_smartcast<'db>(
                     expr_id,
                     crate::context::UnstableTypeTest {
                         narrowed,
-                        demand: crate::context::SmartcastDemand::Member(report),
+                        demands: smallvec::smallvec![crate::context::SmartcastDemand::Member(
+                            crate::context::UnstableSmartcast {
+                                declared: t,
+                                report,
+                            },
+                        )],
                     },
                 );
                 base
@@ -2164,7 +2371,7 @@ fn apply_member_smartcast<'db>(
 /// `this` has a label, and `a.x` or `a.b.x`, which it keys by a receiver
 /// chain. Any untrackable receiver leaves the read at its declared type, as
 /// does the target of an assignment, which is written.
-fn field_smartcast<'db>(
+pub(super) fn field_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_expr: ExprId<'db>,
@@ -2202,14 +2409,26 @@ pub(super) struct CalleeCast<'db> {
     pub(super) unstable_report: Option<vlie_common::Diagnostic>,
 }
 
+/// The type of a member property of `on`, declared as `declared`, under the
+/// smart casts that hold where `call` calls its value.
+pub(super) fn member_callee_type<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    on: super::narrow_places::CalledOn<'db>,
+    declared: Type<'db>,
+) -> Type<'db> {
+    super::narrow_places::callee_narrow_target(ctx, call, on)
+        .map_or(declared, |target| ctx.callee_type(call, &target, declared))
+}
+
 /// Compute the smart-cast type and any deferred stability diagnostic for the
-/// member property `(owner, member_index)` invoked as a value at `call`
+/// member property `(owner, member_index)` of `on` invoked as a value at `call`
 /// (`f()`, `this.f()`, or `a.f()`).
 pub(super) fn member_callee_cast<'db>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
+    on: super::narrow_places::CalledOn<'db>,
+    (owner, member_index): (TypeId<'db>, u32),
     declared: Type<'db>,
 ) -> CalleeCast<'db> {
     use super::narrow_places::ChainStability;
@@ -2221,10 +2440,7 @@ pub(super) fn member_callee_cast<'db>(
     if super::flow::is_java(ctx) {
         return unchanged;
     }
-    let Some(target) = super::narrow_places::callee_narrow_target(ctx, call, owner) else {
-        return unchanged;
-    };
-    let narrowed = ctx.callee_type(call, &target, declared);
+    let narrowed = member_callee_type(ctx, call, on, declared);
     if narrowed == declared {
         return unchanged;
     }
@@ -2232,18 +2448,26 @@ pub(super) fn member_callee_cast<'db>(
         Expr::Call { method_name, .. } => method_name.clone(),
         _ => SmolStr::default(),
     };
-    let stability = match &ctx.bwsm.body.exprs[call] {
-        Expr::Call {
-            receiver: Some(recv),
-            ..
-        } => super::narrow_places::receiver_chain_stability(
+    let stability = match (on, &ctx.bwsm.body.exprs[call]) {
+        (
+            super::narrow_places::CalledOn::Written,
+            Expr::Call {
+                receiver: Some(recv),
+                ..
+            },
+        ) => super::narrow_places::receiver_chain_stability(
             ctx,
             *recv,
             owner,
             member_index,
             &callee_name,
         ),
-        _ => match member_property_stability(ctx, owner, member_index) {
+        _ => match member_property_stability(
+            ctx,
+            owner,
+            member_index,
+            implicit_receiver_for_owner(ctx, owner),
+        ) {
             Some(Ok(())) => ChainStability::Stable {
                 is_kotlin_property: true,
             },
@@ -2333,6 +2557,21 @@ pub(super) fn local_smartcast<'db>(
         ctx.smart_cast_reads.insert(expr_id);
     }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
+    if narrowed != base
+        && !super::flow::is_java(ctx)
+        && let Some(name) = delegated_local_name(ctx, binding)
+    {
+        // A delegated local runs `getValue` on each read, as a delegated
+        // member property does (K17003).
+        let stability = super::narrow_places::ChainStability::Unstable {
+            kind: vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible,
+            property_name: name,
+        };
+        return match apply_member_smartcast(ctx, expr_id, InferTy::Resolved(base), |_| stability) {
+            InferTy::Resolved(ty) => ty,
+            _ => base,
+        };
+    }
     record_local_smartcast(ctx, expr_id, ctx.func, binding, base, narrowed);
     narrowed
 }
@@ -2469,6 +2708,23 @@ pub(super) fn member_type_from_index<'db>(
     let Some(cls) = vlie_def::navigate_class_item(tree, &loc) else {
         return ctx.error_ty();
     };
+    if member_index == vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX {
+        let decl = ctx.type_decl(owner);
+        return match decl.member_type_ref(ctx.db, member_index) {
+            Some(type_ref) => {
+                let resolved = crate::context::resolve_type_ref_with_owner(
+                    ctx.db,
+                    ctx.fim(),
+                    &type_ref,
+                    Some(owner),
+                );
+                InferTy::Resolved(crate::context::canonicalize_type_in_view(
+                    ctx.db, ctx.view, resolved,
+                ))
+            }
+            None => ctx.error_ty(),
+        };
+    }
     if cls.members.len() <= member_index as usize {
         return ctx.error_ty();
     }
@@ -2969,12 +3225,23 @@ pub(super) fn enclosing_class_type_with_identity_args<'db>(
 /// `Outer.Inner` (JLS 8.1.3).
 pub(super) fn identity_class_type<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> Type<'db> {
     let type_param_count = vlie_hir::class_type_params(ctx.db, ctx.view, tid).len();
+    // A Kotlin identity argument names the bare type parameter. A
+    // platform occurrence here would introduce Java flexibility when an
+    // explicitly written Kotlin type argument replaces it.
+    let nullability = if !super::flow::is_java(ctx)
+        && vlie_def::declaring_language(ctx.db, ctx.view, tid)
+            == Some(vlie_common::Language::Kotlin)
+    {
+        vlie_types::Nullability::NotNull
+    } else {
+        vlie_types::Nullability::Unknown
+    };
     let args: Box<[TypeArg<'db>]> = (0..type_param_count as u16)
         .map(|index| {
             TypeArg::Invariant(Type::new(
                 ctx.db,
                 TypeKind::TypeParam { owner: tid, index },
-                vlie_types::Nullability::Unknown,
+                nullability,
             ))
         })
         .collect();
@@ -3588,6 +3855,9 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
         {
             return method_type_param;
         }
+        // A file-scope Kotlin typealias can stand for a parameterized class
+        // or function type. Its complete expansion belongs to type-ref
+        // resolution below; a classifier ID alone loses the type arguments.
         match body_scope_type_name(ctx, name.as_str(), at) {
             Some(crate::context::BodyTypeName::Class(tid)) => {
                 return bare_class_type_in_body(ctx, tid, *nullable);
@@ -3612,12 +3882,8 @@ pub(super) fn resolve_type_ref_in_body_scope<'db>(
         ..
     } = type_ref
         && let [first, rest @ ..] = &qualifier[..]
-        && let Some(head) = local_class_type_id(ctx, first.as_str(), at).or_else(|| {
-            match body_scope_type_name(ctx, first.as_str(), at) {
-                Some(crate::context::BodyTypeName::Class(tid)) => Some(tid),
-                _ => None,
-            }
-        })
+        && let Some(head) = local_class_type_id(ctx, first.as_str(), at)
+            .or_else(|| resolve_name_as_type_id(ctx, first.as_str(), at))
         && let Some(tid) = rest
             .iter()
             .map(|s| s.as_str())
@@ -4280,7 +4546,15 @@ pub(super) fn lookup_field_in_type<'db>(
                 )
             }
             MemberItem::EnumConstant(ec) if scope != FieldScope::InstanceOnly => {
-                if ec.name.as_str() == field_name {
+                if ec.name.as_str() == field_name
+                    && vlie_resolve::is_kotlin_member_available(
+                        ctx.db,
+                        tid,
+                        idx as u32,
+                        ctx.file,
+                        vlie_def::KotlinApiUseSite::Read,
+                    )
+                {
                     let enum_ty = Type::new(
                         ctx.db,
                         TypeKind::Applied {
@@ -4324,6 +4598,18 @@ pub(super) fn lookup_field_in_type<'db>(
             return Some((resolved_ty, idx as u32));
         }
     }
+    if !super::flow::is_java(ctx)
+        && field_name == "entries"
+        && scope != FieldScope::InstanceOnly
+        && ctx
+            .type_decl(tid)
+            .member(ctx.db, vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX)
+            .is_some()
+        && let InferTy::Resolved(ty) =
+            member_type_from_index(ctx, tid, vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX)
+    {
+        return Some((ty, vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX));
+    }
     // Found the class but not the field at this level.
     None
 }
@@ -4356,6 +4642,11 @@ fn record_selected_field<'db>(
         .field_resolutions
         .insert(expr, Some((field.owner, field.member_index)));
     if !super::flow::is_java(ctx) {
+        if !ctx.in_progress.is_type_name(receiver_expr) {
+            ctx.in_progress
+                .dispatch_receiver_types
+                .insert(expr, receiver);
+        }
         super::contract_returns::apply_getter_contracts(
             ctx,
             expr,
@@ -4386,6 +4677,26 @@ pub(super) fn select_field<'db>(
     name: &str,
     scope: FieldScope,
 ) -> Option<SelectedField<'db>> {
+    select_field_for_use(
+        ctx,
+        receiver_t,
+        name,
+        scope,
+        vlie_def::KotlinApiUseSite::Read,
+    )
+}
+
+/// Like [`select_field`], resolving overrides over all declared properties
+/// first and then checking Kotlin API availability for `use_site` so a hidden
+/// overriding property shadows the inherited declaration rather than falling
+/// back to it.
+pub(super) fn select_field_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_t: Type<'db>,
+    name: &str,
+    scope: FieldScope,
+    use_site: vlie_def::KotlinApiUseSite,
+) -> Option<SelectedField<'db>> {
     let TypeKind::Applied { base, .. } = receiver_t.kind(ctx.db) else {
         return None;
     };
@@ -4403,12 +4714,21 @@ pub(super) fn select_field<'db>(
     for part in vlie_def::source_facade_parts(ctx.db, *base) {
         if let Some((ty, index)) = lookup_field_in_type(ctx, part, name, scope) {
             if is_java || !kotlin_member_hidden(ctx, *base, part, index) {
+                if !is_java
+                    && !vlie_resolve::is_kotlin_member_available(
+                        ctx.db, part, index, ctx.file, use_site,
+                    )
+                {
+                    return None;
+                }
                 return Some(selected(part, receiver_t, ty, index, false));
             }
             if !is_kotlin_property(ctx, part, index) {
                 saw_field = true;
             }
-            hidden_fallback.get_or_insert_with(|| selected(part, receiver_t, ty, index, true));
+            if vlie_resolve::is_kotlin_member_available(ctx.db, part, index, ctx.file, use_site) {
+                hidden_fallback.get_or_insert_with(|| selected(part, receiver_t, ty, index, true));
+            }
         }
     }
     // Not found among accessible direct members — walk the supertypes. A Java
@@ -4438,12 +4758,21 @@ pub(super) fn select_field<'db>(
             continue;
         }
         if is_java || !kotlin_member_hidden(ctx, *base, *owner, index) {
+            if !is_java
+                && !vlie_resolve::is_kotlin_member_available(
+                    ctx.db, *owner, index, ctx.file, use_site,
+                )
+            {
+                return None;
+            }
             return Some(selected(*owner, super_ty, ty, index, false));
         }
         if !is_property {
             saw_field = true;
         }
-        hidden_fallback.get_or_insert_with(|| selected(*owner, super_ty, ty, index, true));
+        if vlie_resolve::is_kotlin_member_available(ctx.db, *owner, index, ctx.file, use_site) {
+            hidden_fallback.get_or_insert_with(|| selected(*owner, super_ty, ty, index, true));
+        }
     }
     hidden_fallback
 }
@@ -4458,10 +4787,28 @@ pub(super) fn select_field_on_receiver<'db>(
     name: &str,
     scope: FieldScope,
 ) -> Option<SelectedField<'db>> {
+    select_field_on_receiver_for_use(
+        ctx,
+        receiver_t,
+        name,
+        scope,
+        vlie_def::KotlinApiUseSite::Read,
+    )
+}
+
+/// Like [`select_field_on_receiver`], observing Kotlin API-version bounds for
+/// `use_site`.
+pub(super) fn select_field_on_receiver_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver_t: Type<'db>,
+    name: &str,
+    scope: FieldScope,
+    use_site: vlie_def::KotlinApiUseSite,
+) -> Option<SelectedField<'db>> {
     let mut hidden_fallback = None;
     for site in super::receivers::member_classes(ctx, receiver_t) {
         let site_scope = super::receivers::narrow_field_scope(ctx, site, scope);
-        let Some(field) = select_field(ctx, site, name, site_scope) else {
+        let Some(field) = select_field_for_use(ctx, site, name, site_scope, use_site) else {
             continue;
         };
         if !field.hidden {
@@ -4484,6 +4831,12 @@ fn finish_selected_field<'db>(
     ctx.in_progress
         .field_resolutions
         .insert(expr_id, Some((field.owner, field.member_index)));
+    if !super::flow::is_java(ctx)
+        && !ctx.in_progress.is_type_name(receiver_expr)
+        && let InferTy::Resolved(rt) = ctx.expr_ty(receiver_expr)
+    {
+        ctx.in_progress.dispatch_receiver_types.insert(expr_id, rt);
+    }
     check_member_visible(ctx, field.owner, field.member_index, expr_id);
     report_instance_field_through_type(
         ctx,
@@ -4550,18 +4903,20 @@ fn package_qualified_property<'db>(
     expr: ExprId<'db>,
     receiver: ExprId<'db>,
     name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
 ) -> Option<vlie_def::SourceTopLevel<'db>> {
     let package = qualifier_prefix_package(ctx, receiver)?;
-    let property = source_package_property(ctx, &package, name)?;
+    let property = source_package_property(ctx, &package, name, use_site)?;
     let head = package.split('.').next()?;
     (!names_a_value_or_type(ctx, expr, head)).then_some(property)
 }
 
-/// The top-level source property `name` of `package` that the file can read.
+/// The top-level source property `name` of `package` that the file can use.
 fn source_package_property<'db>(
     ctx: &InferenceContext<'db>,
     package: &str,
     name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
 ) -> Option<vlie_def::SourceTopLevel<'db>> {
     let from = ctx.fim().file;
     vlie_def::source_package_members(ctx.db, from, package, name)
@@ -4571,6 +4926,13 @@ fn source_package_property<'db>(
                 && !member.is_extension
                 && (member.visibility != vlie_def::Visibility::Private
                     || vlie_salsa::same_declaring_file(ctx.db, member.file, from))
+                && vlie_resolve::is_kotlin_member_available(
+                    ctx.db,
+                    member.facade,
+                    member.item_index,
+                    from,
+                    use_site,
+                )
         })
 }
 
@@ -4707,19 +5069,16 @@ fn nested_type_access<'db>(
         if !super::flow::is_java(ctx) && ctx.in_progress.is_type_name(receiver_expr) {
             let range = ctx.selected_name_range(expr_id);
             report_inaccessible_type(ctx, nested_tid, range);
+            if kotlin_classifier_in_value_position(ctx, expr_id)
+                && let Some(value) =
+                    kotlin_classifier_value(ctx, expr_id, nested_tid, &SmolStr::new(field_name))
+            {
+                return Some(value);
+            }
         }
         // This access is itself a static type reference (`Outer.Inner`), so record
         // it for an outer `.Nested` in a longer chain.
-        ctx.in_progress.record_type_name(expr_id, nested_tid);
-        return Some(InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: nested_tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )));
+        return Some(class_name_type(ctx, expr_id, nested_tid));
     }
     None
 }
@@ -4738,7 +5097,24 @@ fn infer_class_name_access<'db>(
     let TypeKind::Applied { base: class, .. } = *receiver_t.kind(ctx.db) else {
         return ctx.error_ty();
     };
-    if let Some(field) = select_field(ctx, receiver_t, field_name, FieldScope::StaticOnly) {
+    let use_site = if ctx.is_assignment_target(expr_id) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
+    if let Some(field) = select_field_for_use(
+        ctx,
+        receiver_t,
+        field_name,
+        FieldScope::StaticOnly,
+        use_site,
+    ) {
+        if field.member_index == vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX
+            && let Some(ty) =
+                nested_type_access(ctx, expr_id, receiver_expr, receiver_t, class, field_name)
+        {
+            return ty;
+        }
         ctx.in_progress
             .field_resolutions
             .insert(expr_id, Some((field.owner, field.member_index)));
@@ -4833,6 +5209,11 @@ pub(super) fn infer_field_access<'db>(
         }
         _ => receiver_t,
     };
+    let use_site = if ctx.is_assignment_target(expr_id) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
     // A type variable's fields are its bounds' (JLS 4.4, 4.9), so spring's
     // `entity.createdDate` with `entity` an `E extends Entity` is `Entity`'s
     // `Instant` field, as a method call on it is `Entity`'s method.
@@ -4847,7 +5228,8 @@ pub(super) fn infer_field_access<'db>(
             } else {
                 FieldScope::InstanceOnly
             };
-            if let Some(field) = select_field_on_receiver(ctx, receiver_t, field_name, base_scope)
+            if let Some(field) =
+                select_field_on_receiver_for_use(ctx, receiver_t, field_name, base_scope, use_site)
                 && !field.hidden
             {
                 return finish_selected_field(ctx, expr_id, receiver_expr, field_name, field);
@@ -4958,16 +5340,7 @@ pub(super) fn infer_field_access<'db>(
         if let Some(pkg) = qualifier_prefix_package(ctx, receiver_expr)
             && let Some(tid) = vlie_resolve::package_class(ctx.db, ctx.fim().file, &pkg, field_name)
         {
-            ctx.in_progress.record_type_name(expr_id, tid);
-            return InferTy::Resolved(Type::new(
-                ctx.db,
-                TypeKind::Applied {
-                    base: tid,
-                    args: Box::new([]),
-                    outer: None,
-                },
-                Nullability::NotNull,
-            ));
+            return class_name_type(ctx, expr_id, tid);
         }
         // A receiver that is itself `Error` — an unresolved name already
         // reported (J06001/J06004) — knows nothing about `field_name`, so
@@ -4982,7 +5355,7 @@ pub(super) fn infer_field_access<'db>(
         if matches!(receiver_t.kind(ctx.db), TypeKind::Error) {
             if ctx.fim().language.is_kotlin()
                 && let Some(property) =
-                    package_qualified_property(ctx, expr_id, receiver_expr, field_name)
+                    package_qualified_property(ctx, expr_id, receiver_expr, field_name, use_site)
             {
                 let owner = property.facade;
                 let member = property.item_index;
@@ -5006,7 +5379,7 @@ pub(super) fn infer_field_access<'db>(
         if ctx.fim().language.is_kotlin()
             && matches!(receiver_t.kind(ctx.db), TypeKind::Intersection(_))
             && super::call::members_are_known(ctx, receiver_t)
-            && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t)
+            && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t, use_site)
         {
             return ctx.error_ty();
         }
@@ -5028,7 +5401,7 @@ pub(super) fn infer_field_access<'db>(
     // A field or property the code can't access yields to the property of a
     // Java getter it can, and then to an extension (REQ-9917).
     if !super::flow::is_java(ctx)
-        && kotlin_property_hidden(ctx, receiver_t, field_name, field_scope)
+        && kotlin_property_hidden_for_use(ctx, receiver_t, field_name, field_scope, use_site)
     {
         if let Some(property) =
             super::java_property::find(ctx, expr_id, receiver_t, field_name, Getters::Accessible)
@@ -5046,7 +5419,7 @@ pub(super) fn infer_field_access<'db>(
         }
     }
 
-    if let Some(field) = select_field(ctx, receiver_t, field_name, field_scope) {
+    if let Some(field) = select_field_for_use(ctx, receiver_t, field_name, field_scope, use_site) {
         record_selected_field(ctx, expr_id, receiver_expr, receiver_t, &field);
         check_member_visible(ctx, field.owner, field.member_index, expr_id);
         report_instance_field_through_type(
@@ -5143,16 +5516,7 @@ pub(super) fn infer_field_access<'db>(
         })
     };
     if let Some(tid) = qualified {
-        ctx.in_progress.record_type_name(expr_id, tid);
-        return InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: tid,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        ));
+        return class_name_type(ctx, expr_id, tid);
     }
 
     // J06006: the field is absent from the receiver and every *resolved*
@@ -5190,12 +5554,13 @@ pub(super) fn infer_field_access<'db>(
     // type from a type test provides it, report the stability diagnostic on
     // the receiver and type the access against the narrowed type.
     if !super::flow::is_java(ctx)
-        && let Some(test) = ctx.in_progress.unstable_type_tests.remove(&receiver_expr)
+        && let Some(test) =
+            super::unstable_smartcast::take_receiver_test(ctx, receiver_expr, receiver_t)
     {
         if let Some(ty) =
             resolve_field_on_narrowed(ctx, expr_id, receiver_expr, test.narrowed, field_name)
         {
-            ctx.in_progress.require_type_test(receiver_expr, test);
+            ctx.in_progress.require_type_test(test);
             return ty;
         }
         ctx.in_progress
@@ -5217,7 +5582,7 @@ pub(super) fn infer_field_access<'db>(
     ) && !receiver_t.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
         && every_class_is_declared(ctx, receiver_t)
         && supertypes_fully_resolved(ctx, receiver_t)
-        && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t)
+        && report_missing_kotlin_field(ctx, expr_id, field_name, receiver_t, use_site)
     {
         return ctx.error_ty();
     }
@@ -5272,6 +5637,40 @@ pub(super) fn names_a_value_or_type<'db>(
         })
 }
 
+/// Whether javac can't complete the class `tid` from its class file, one it
+/// rejects (J06009) or, for a Java reader, can't load (J04005). It completes
+/// as an erroneous symbol, so nothing selected from it reports again; its use
+/// is reported where its name is written (`report_unreadable`,
+/// `report_unloadable`).
+fn erroneous_class<'db>(ctx: &InferenceContext<'db>, tid: TypeId<'db>) -> bool {
+    let from = ctx.func.file(ctx.db);
+    vlie_def::class_file_unreadable(ctx.db, tid, from).is_some()
+        || (super::flow::is_java(ctx)
+            && matches!(tid.origin(ctx.db), DeclOrigin::Bytecode)
+            && vlie_def::classpath_class_unloadable(ctx.db, from, tid))
+}
+
+/// Records that the expression names the class `tid`, and types it.
+fn class_name_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    tid: TypeId<'db>,
+) -> InferTy<'db> {
+    ctx.in_progress.record_type_name(expr_id, tid);
+    if erroneous_class(ctx, tid) {
+        return ctx.error_ty();
+    }
+    InferTy::Resolved(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: tid,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
+}
+
 /// The `TypeId` of the fully-qualified `package.Name` a `FIELD_ACCESS_EXPR`
 /// chain (or a bare `NAME_EXPR`) spells out, if every segment's `IDENT`
 /// token collected in document order forms a real package followed by a
@@ -5310,10 +5709,41 @@ pub(super) fn report_unresolved_type_ref<'db>(
     expr_id: ExprId<'db>,
     type_ref: &vlie_def::TypeRef,
 ) {
-    use vlie_def::TypeRef;
     if !matches!(ctx.fim().language, vlie_common::Language::Java) {
         return;
     }
+    // Each component of a cast's intersection is a type of its own.
+    if let vlie_def::TypeRef::Intersection(parts) = type_ref.unannotated() {
+        let sites = ctx
+            .java_sites()
+            .intersection_casts
+            .get(&expr_id)
+            .map(|site| site.components.clone());
+        for (part, site) in parts.iter().zip(sites.iter().flatten()) {
+            report_unresolved_type_name(ctx, expr_id, part, Some(*site));
+        }
+        return;
+    }
+    // A creation's class type is where javac reports the type it names; a
+    // cast's or a pattern's type has no site of its own, so it is reported
+    // at its expression.
+    let site = ctx
+        .java_sites()
+        .creations
+        .get(&expr_id)
+        .and_then(|creation| creation.class_type);
+    report_unresolved_type_name(ctx, expr_id, type_ref, site);
+}
+
+/// Reports the type `type_ref` names, written at `site` in the expression
+/// `expr_id`, when nothing declares it.
+fn report_unresolved_type_name<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    type_ref: &vlie_def::TypeRef,
+    site: Option<vlie_hir::JavacSite>,
+) {
+    use vlie_def::TypeRef;
     let TypeRef::Named {
         qualifier, name, ..
     } = type_ref.unannotated()
@@ -5372,14 +5802,6 @@ pub(super) fn report_unresolved_type_ref<'db>(
     ) {
         return;
     }
-    // A creation's class type is where javac reports the type it names; a
-    // cast's or a pattern's type has no site of its own, so it is reported
-    // at its expression.
-    let site = ctx
-        .java_sites()
-        .creations
-        .get(&expr_id)
-        .and_then(|creation| creation.class_type);
     let range = site.map_or_else(|| ctx.expr_diagnostic_range(expr_id), |s| s.range);
     // A simple name nothing in the body's scope names gets the code a
     // signature's would (JLS 7.5.2, ADR-0570).
@@ -5548,7 +5970,7 @@ pub(super) fn report_diamond_on_non_generic<'db>(
         ));
 }
 
-/// What a Kotlin classifier `tid` is when it stands in bare value position.
+/// What a Kotlin classifier `tid` is when it stands in value position.
 enum ClassifierValue<'db> {
     /// An `object`, `companion object`, or `kotlin.Unit`: the name is itself a
     /// value.
@@ -5564,7 +5986,7 @@ enum ClassifierValue<'db> {
     Unknown,
 }
 
-/// Classify the classifier `tid` used as a bare value, read through the
+/// Classify the classifier `tid` used as a value, read through the
 /// compilation view `ctx.view`.
 ///
 /// - `kotlin.Unit` is the one builtin declared `object`; the builtin table
@@ -5600,6 +6022,61 @@ fn classify_classifier_value<'db>(
             CompanionFact::Unknown => ClassifierValue::Unknown,
         },
         DeclKind::TypeAlias | DeclKind::Error => ClassifierValue::Unknown,
+    }
+}
+
+/// A classifier used as a value has the same companion semantics whether it
+/// was named directly or selected from an enclosing classifier.
+fn kotlin_classifier_value<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    tid: TypeId<'db>,
+    name: &SmolStr,
+) -> Option<InferTy<'db>> {
+    match classify_classifier_value(ctx, tid) {
+        ClassifierValue::Object | ClassifierValue::Unknown => None,
+        ClassifierValue::Companion(companion) => {
+            if vlie_def::class_file_unreadable(ctx.db, tid, ctx.func.file(ctx.db)).is_some() {
+                return Some(ctx.error_ty());
+            }
+            ctx.in_progress
+                .path_resolutions
+                .insert(expr, ResolvedName::Type(tid));
+            Some(InferTy::Resolved(Type::new(
+                ctx.db,
+                TypeKind::Applied {
+                    base: companion,
+                    args: Box::new([]),
+                    outer: None,
+                },
+                Nullability::NotNull,
+            )))
+        }
+        ClassifierValue::NoCompanion => {
+            ctx.in_progress
+                .diagnostics
+                .push(vlie_common::Diagnostic::with_args(
+                    vlie_common::DiagnosticKind::KNoCompanionObject,
+                    ctx.selected_name_range(expr),
+                    [name.clone()],
+                ));
+            ctx.in_progress.record_type_name(expr, tid);
+            Some(ctx.error_ty())
+        }
+    }
+}
+
+/// True when the Kotlin classifier expression `expr` stands in **value
+/// Whether a Kotlin classifier itself denotes a singleton value.
+pub(super) fn is_singleton_classifier<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            matches!(
+                classify_classifier_value(ctx, *base),
+                ClassifierValue::Object
+            )
+        }
+        _ => false,
     }
 }
 
@@ -5763,17 +6240,191 @@ fn enum_constant_member<'db>(
         return vlie_hir::local_class_item(ctx.db, tid).and_then(|item| {
             item.members
                 .iter()
-                .position(
-                    |m| matches!(m, vlie_def::MemberItem::EnumConstant(c) if c.name.as_str() == name),
-                )
-                .map(|i| i as u32)
+                .enumerate()
+                .find(|(index, m)| {
+                    matches!(m, vlie_def::MemberItem::EnumConstant(c) if c.name.as_str() == name)
+                        && vlie_resolve::is_kotlin_member_available(
+                            ctx.db,
+                            tid,
+                            *index as u32,
+                            ctx.file,
+                            vlie_def::KotlinApiUseSite::Read,
+                        )
+                })
+                .map(|(i, _)| i as u32)
         });
     }
     ctx.type_decl(tid)
         .members_by_name(ctx.db, &vlie_def::Name::new(name))
         .iter()
-        .find(|m| matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. }))
+        .find(|m| {
+            matches!(m.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
+                && vlie_resolve::is_kotlin_member_available(
+                    ctx.db,
+                    tid,
+                    m.member_index,
+                    ctx.file,
+                    vlie_def::KotlinApiUseSite::Read,
+                )
+        })
         .map(|m| m.member_index)
+}
+
+/// The classifier whose static scope Kotlin context-sensitive resolution
+/// searches for a bare name expected to be `ty`: the class behind aliases, a
+/// type parameter's bound and a smart cast's intersection. None without the
+/// language feature, which leaves such a name to ordinary resolution.
+fn context_classifier<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> Option<TypeId<'db>> {
+    if !vlie_salsa::resolve_target_versions(ctx.db, ctx.file)
+        .kotlin_feature_enabled("ContextSensitiveResolutionUsingExpectedType")
+    {
+        return None;
+    }
+    let InferTy::Resolved(ty) = ty else {
+        return None;
+    };
+    let mut pending = vec![*ty];
+    let mut seen = rustc_hash::FxHashSet::default();
+    while let Some(ty) = pending.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        match ty.kind(ctx.db) {
+            TypeKind::Applied { base, .. }
+                if !base.fqn(ctx.db).is(vlie_salsa::WellKnownType::KotlinAny) =>
+            {
+                return Some(*base);
+            }
+            TypeKind::Alias { expansion, .. } => pending.push(*expansion),
+            TypeKind::Flexible { lower, .. } => pending.push(*lower),
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::TypeParam { owner, index } => pending.extend(
+                crate::type_parameter_upper_bounds(ctx.db, ctx.view, *owner, *index),
+            ),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The type an `is` check or `is` condition names. A bare name that ordinary
+/// resolution doesn't find is a classifier nested in the expected type
+/// (context-sensitive resolution). Reports a name that neither finds when
+/// `report` names the expression to report it at.
+pub(super) fn resolve_tested_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    type_ref: &vlie_def::TypeRef,
+    at: Option<rowan::TextSize>,
+    expected: &InferTy<'db>,
+    report: Option<ExprId<'db>>,
+) -> Type<'db> {
+    let written = resolve_type_ref_in_body_scope(ctx, type_ref, at);
+    if written.has_error(ctx.db)
+        && !super::flow::is_java(ctx)
+        && let vlie_def::TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            ..
+        } = type_ref.unannotated()
+        && qualifier.is_empty()
+        && type_args.is_empty()
+        && let Some(base) = context_classifier(ctx, expected)
+        && let Some(nested) =
+            crate::supertypes::nested_type_in(ctx.db, ctx.view, base, name.as_str())
+    {
+        return Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: nested,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        );
+    }
+    if let Some(expr) = report {
+        report_unresolved_type_ref(ctx, expr, type_ref);
+    }
+    written
+}
+
+/// The right operand of a Kotlin equality that context-sensitive resolution
+/// takes from the left operand's type: a bare name of an enum entry or
+/// singleton there that ordinary resolution doesn't find. Records the
+/// resolution and returns its type.
+pub(super) fn resolve_context_operand<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    expected: &InferTy<'db>,
+) -> Option<InferTy<'db>> {
+    let vlie_hir::Expr::Path(path) = &ctx.bwsm.body.exprs[expr_id] else {
+        return None;
+    };
+    let [name] = path.segments.as_ref() else {
+        return None;
+    };
+    let base = context_classifier(ctx, expected)?;
+    let entry = enum_constant_member(ctx, base, name.as_str());
+    let leaves = sealed_object_leaves(ctx, base, name.as_str());
+    if entry.is_none() && leaves.len() != 1 {
+        return None;
+    }
+    let site = UseSite {
+        imports: ctx.fim(),
+        func: ctx.func,
+        body: &ctx.bwsm,
+        scope: path_scope(ctx, expr_id),
+    };
+    let ordinary = resolve_matching_value_in_body(
+        ctx.db,
+        &site,
+        name.as_str(),
+        &ctx.resolution_facts(),
+        &|candidate| is_read_candidate(ctx, candidate),
+    );
+    if !ordinary.is_empty()
+        || resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id)).is_some()
+    {
+        return None;
+    }
+    Some(record_context_name(ctx, expr_id, base, entry, &leaves))
+}
+
+/// Records `expr_id` as the enum entry `entry` of `base`, or as the one
+/// object of `leaves`, and returns its type.
+fn record_context_name<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    base: TypeId<'db>,
+    entry: Option<u32>,
+    leaves: &[TypeId<'db>],
+) -> InferTy<'db> {
+    let (class, resolved) = match (entry, leaves) {
+        (Some(member_index), _) => (
+            base,
+            ResolvedName::Member {
+                owner: base,
+                member_index,
+            },
+        ),
+        (None, [leaf, ..]) => {
+            let range = ctx.expr_diagnostic_range(expr_id);
+            report_inaccessible_type(ctx, *leaf, range);
+            (*leaf, ResolvedName::Type(*leaf))
+        }
+        (None, []) => return ctx.error_ty(),
+    };
+    ctx.in_progress.path_resolutions.insert(expr_id, resolved);
+    InferTy::Resolved(Type::new(
+        ctx.db,
+        TypeKind::Applied {
+            base: class,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    ))
 }
 
 /// The singleton objects of a sealed hierarchy whose simple name matches the
@@ -5812,15 +6463,27 @@ fn sealed_object_leaves<'db>(
     leaves
 }
 
-/// A bare `when` arm can compete with a value, including an enum entry,
-/// but functions and constructors require a call or callable reference.
-fn is_when_value<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+/// Whether a Kotlin local or captured binding supplies a value read.
+pub(super) fn is_local_read<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    matches!(
+        candidate,
+        ResolvedName::Local(_) | ResolvedName::Captured { .. }
+    ) && !super::call::is_local_function_declaration(ctx, candidate)
+}
+
+/// Whether a declaration can supply a Kotlin value read, including Java
+/// methods that Kotlin exposes as properties.
+pub(super) fn is_read_candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
     use vlie_def::{MemberDeclKind, MemberItem};
     match candidate {
-        ResolvedName::Local(_)
-        | ResolvedName::Captured { .. }
-        | ResolvedName::ScriptProperty { .. }
-        | ResolvedName::Type(_) => true,
+        ResolvedName::Local(_) | ResolvedName::Captured { .. } => is_local_read(ctx, candidate),
+        ResolvedName::ScriptProperty { .. } | ResolvedName::Type(_) => true,
         ResolvedName::Member {
             owner,
             member_index,
@@ -5847,7 +6510,7 @@ fn is_when_value<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>
                         MemberDeclKind::Field { .. }
                             | MemberDeclKind::Property { .. }
                             | MemberDeclKind::EnumConstant { .. }
-                    )
+                    ) || super::java_property::is_direct_read_accessor(ctx, *owner, &member)
                 })
         }
         ResolvedName::TopLevelFn { .. } | ResolvedName::Package(_) | ResolvedName::Error => false,
@@ -5874,18 +6537,14 @@ pub(super) fn resolve_when_shorthand<'db>(
     let [name] = path.segments.as_ref() else {
         return None;
     };
-    let InferTy::Resolved(ty) = scrutinee_ty else {
+    let name = name.clone();
+    let InferTy::Resolved(expected) = scrutinee_ty else {
         return None;
     };
-    let TypeKind::Applied {
-        base: scrutinee_tid,
-        ..
-    } = ty.kind(ctx.db)
-    else {
-        return None;
-    };
-    let leaves = sealed_object_leaves(ctx, *scrutinee_tid, name.as_str());
-    let is_enum = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str());
+    let scrutinee_tid = context_classifier(ctx, scrutinee_ty)?;
+    let leaves = sealed_object_leaves(ctx, scrutinee_tid, name.as_str());
+    let entry = enum_constant_member(ctx, scrutinee_tid, name.as_str());
+    let is_enum = entry.is_some();
     if !is_enum && leaves.is_empty() {
         return None;
     }
@@ -5901,13 +6560,13 @@ pub(super) fn resolve_when_shorthand<'db>(
         &site,
         name.as_str(),
         &ctx.resolution_facts(),
-        &|candidate| is_when_value(ctx, candidate),
+        &|candidate| is_read_candidate(ctx, candidate),
     );
     // The value tower leaves classifier names to infer_path's type fallback.
     // A visible Kotlin classifier that denotes a value can compete too.
     if !leaves.is_empty()
         && ordinary_candidates.is_empty()
-        && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+        && let Some(tid) = resolve_name_as_type_id(ctx, name.as_str(), ctx.expr_position(expr_id))
             .map(|tid| vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
         && inaccessible_type_visibility(ctx, tid).is_none()
         && matches!(
@@ -5926,7 +6585,7 @@ pub(super) fn resolve_when_shorthand<'db>(
         } => {
             is_enum
                 && vlie_def::canonical_in_view(ctx.db, ctx.view, *owner)
-                    == vlie_def::canonical_in_view(ctx.db, ctx.view, *scrutinee_tid)
+                    == vlie_def::canonical_in_view(ctx.db, ctx.view, scrutinee_tid)
                 && ctx
                     .type_decl(*owner)
                     .member(ctx.db, *member_index)
@@ -5940,24 +6599,36 @@ pub(super) fn resolve_when_shorthand<'db>(
         _ => false,
     };
     if leaves.len() <= 1 && ordinary_candidates.iter().all(same) {
-        let [leaf] = leaves.as_slice() else {
+        // An entry that ordinary lookup reaches too resolves that way.
+        if is_enum && leaves.is_empty() && !ordinary_candidates.is_empty() {
             return None;
-        };
-        let range = ctx.expr_diagnostic_range(expr_id);
-        report_inaccessible_type(ctx, *leaf, range);
-        ctx.in_progress
-            .path_resolutions
-            .insert(expr_id, ResolvedName::Type(*leaf));
-        return Some(InferTy::Resolved(Type::new(
-            ctx.db,
-            TypeKind::Applied {
-                base: *leaf,
-                args: Box::new([]),
-                outer: None,
-            },
-            Nullability::NotNull,
-        )));
+        }
+        return Some(record_context_name(
+            ctx,
+            expr_id,
+            scrutinee_tid,
+            entry,
+            &leaves,
+        ));
     }
+
+    // Ordinary resolution is sufficient when its value already satisfies the
+    // expected type. The contextual candidate only competes with an ordinary
+    // value whose resolved type cannot satisfy that expectation. Type the
+    // selected ordinary path once, retaining its binding and recovery facts.
+    let ordinary = if ordinary_candidates.is_empty() {
+        None
+    } else {
+        let inferred = infer_path(ctx, expr_id, std::slice::from_ref(&name));
+        match &inferred {
+            InferTy::Resolved(value)
+                if !value.has_error(ctx.db)
+                    && !crate::SubtypeChecker::new(ctx.db, ctx.view)
+                        .is_subtype(*value, *expected) => {}
+            _ => return Some(inferred),
+        }
+        Some(inferred)
+    };
 
     let scrutinee_name = scrutinee_tid
         .fqn(ctx.db)
@@ -5970,82 +6641,39 @@ pub(super) fn resolve_when_shorthand<'db>(
         .push(vlie_common::Diagnostic::with_args(
             vlie_common::DiagnosticKind::KContextSensitiveResolutionAmbiguity,
             ctx.expr_diagnostic_range(expr_id),
-            [scrutinee_name, name.clone()],
+            [scrutinee_name, name],
         ));
-    if ordinary_candidates.is_empty() {
-        Some(ctx.error_ty())
-    } else {
-        None
-    }
+    Some(ordinary.unwrap_or_else(|| ctx.error_ty()))
 }
 
-/// The receiver types of every **extension** member — a top-level or nested
-/// `fun`/`var` with a receiver type — named `name` declared in the file under
-/// inference. Such a member resolves on a receiver of the matching type without
-/// being a class member of it.
-pub(super) fn file_extension_receivers_named<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &str,
-) -> Vec<vlie_def::TypeRef> {
-    use vlie_def::{ClassItem, Item, MemberItem};
-
-    fn collect_class(cls: &ClassItem, name: &str, out: &mut Vec<vlie_def::TypeRef>) {
-        for m in cls.members.iter() {
-            match m {
-                MemberItem::Method(f) if f.name.as_str() == name => {
-                    out.extend(f.receiver_type.clone());
-                }
-                MemberItem::Property(p) if p.name.as_str() == name => {
-                    out.extend(p.receiver_type.clone());
-                }
-                MemberItem::Nested(nested) => collect_class(nested, name, out),
-                _ => {}
-            }
-        }
-    }
-
-    let mut out = Vec::new();
-    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
-        return out;
-    };
-    for it in ctx.declarations(sf).items.iter() {
-        match it {
-            Item::Function(f) if f.name.as_str() == name => out.extend(f.receiver_type.clone()),
-            Item::Property(p) if p.name.as_str() == name => out.extend(p.receiver_type.clone()),
-            Item::Class(cls) => collect_class(cls, name, &mut out),
-            _ => {}
-        }
-    }
-    out
-}
-
-/// How an in-scope same-file extension named `name` relates to the actual
-/// receiver type at a member access.
-enum ExtensionMatch {
-    /// An extension whose receiver the actual receiver satisfies exists — the
-    /// access resolves, so nothing is reported.
-    Matches,
-    /// Extensions of that name exist but every one has a receiver type the actual
-    /// receiver does not satisfy — the member exists only on a wrong receiver.
-    WrongReceiver,
-    /// No same-file extension of that name exists.
-    None,
-}
-
-/// Report an absent Kotlin member once lookup has exhausted the known receiver.
+/// Report an absent Kotlin member once lookup has exhausted the known receiver,
+/// unless an extension of the name in scope takes it.
 fn report_missing_kotlin_field<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     field_name: &str,
     receiver: Type<'db>,
+    use_site: vlie_def::KotlinApiUseSite,
 ) -> bool {
-    let kind = match classify_extension_receiver(ctx, field_name, receiver) {
-        ExtensionMatch::Matches => return false,
-        ExtensionMatch::WrongReceiver => {
-            vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
-        }
-        ExtensionMatch::None => vlie_common::DiagnosticKind::KUnresolvedReference,
-    };
+    let taken = !super::call::extensions_in_scope_matching(
+        ctx,
+        expr_id,
+        field_name,
+        receiver,
+        &|candidate| super::call::is_extension_function(ctx, candidate),
+    )
+    .is_empty();
+    if taken {
+        return false;
+    }
+    let kind = super::call::receiver_miss(
+        ctx,
+        expr_id,
+        field_name,
+        receiver,
+        super::call::ReceiverAccess::Property(use_site),
+    )
+    .diagnostic();
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
@@ -6054,53 +6682,6 @@ fn report_missing_kotlin_field<'db>(
             [SmolStr::new(field_name)],
         ));
     true
-}
-
-/// Classify a member access `receiver.name` against the same-file extensions named
-/// `name`: the actual receiver satisfies one (resolved), satisfies none of several
-/// (wrong receiver), or there are none. When any extension receiver cannot be
-/// resolved the result is `Matches` (conservative — never a false wrong-receiver).
-fn classify_extension_receiver<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &str,
-    receiver_t: Type<'db>,
-) -> ExtensionMatch {
-    let receivers = file_extension_receivers_named(ctx, name);
-    if receivers.is_empty() {
-        return ExtensionMatch::None;
-    }
-    // Cannot decide the receiver's nominal base → assume a match (do not misreport).
-    if !matches!(receiver_t.kind(ctx.db), TypeKind::Applied { .. }) {
-        return ExtensionMatch::Matches;
-    }
-    let import_map = ctx.fim();
-    let mut any_unresolved = false;
-    for ext_recv in &receivers {
-        match vlie_resolve::resolve_type_ref_to_id(ctx.db, import_map, ext_recv) {
-            Some(ext_tid) => {
-                let ext_ty = Type::new(
-                    ctx.db,
-                    TypeKind::Applied {
-                        base: ext_tid,
-                        args: Box::new([]),
-                        outer: None,
-                    },
-                    Nullability::NotNull,
-                );
-                if crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view)
-                    .is_subtype(receiver_t, ext_ty)
-                {
-                    return ExtensionMatch::Matches;
-                }
-            }
-            None => any_unresolved = true,
-        }
-    }
-    if any_unresolved {
-        ExtensionMatch::Matches
-    } else {
-        ExtensionMatch::WrongReceiver
-    }
 }
 
 /// Whether the file under inference declares a top-level **value** — a `val`/`var`
@@ -6112,12 +6693,36 @@ fn classify_extension_receiver<'db>(
 /// function supplies no value, so [`unresolved_read`] decides it.
 fn file_declares_top_level_value_named<'db>(ctx: &InferenceContext<'db>, name: &str) -> bool {
     use vlie_def::Item;
-    let Some(sf) = ctx.db.lookup_file(ctx.func.file(ctx.db)) else {
+    let file = ctx.func.file(ctx.db);
+    let Some(sf) = ctx.db.lookup_file(file) else {
         return false;
     };
+    let kotlin_api = ctx
+        .fim()
+        .language
+        .is_kotlin()
+        .then(|| vlie_salsa::kotlin_api_version(ctx.db, file));
     ctx.declarations(sf).items.iter().any(|it| match it {
-        Item::Property(p) => p.name.as_str() == name,
-        Item::Function(f) => f.receiver_type.is_none() && f.name.as_str() == name,
+        Item::Property(p) => {
+            p.name.as_str() == name
+                && kotlin_api.is_none_or(|api| {
+                    vlie_def::source_property_api_availability(
+                        ctx.db,
+                        file,
+                        &p.annotations,
+                        &p.accessors,
+                    )
+                    .available_at(api, vlie_def::KotlinApiUseSite::Read)
+                })
+        }
+        Item::Function(f) => {
+            f.receiver_type.is_none()
+                && f.name.as_str() == name
+                && kotlin_api.is_none_or(|api| {
+                    vlie_def::source_api_availability(ctx.db, file, &f.annotations)
+                        .available_at(api, vlie_def::KotlinApiUseSite::Read)
+                })
+        }
         _ => false,
     })
 }
@@ -6190,7 +6795,9 @@ fn kotlin_classify_qualifier<'db>(
             // no diagnostic at all.
             report_inaccessible_type(ctx, tid, *range);
             return KtQualifier::Resolved;
-        } else if source_package_property(ctx, &pkg, seg).is_some() {
+        } else if source_package_property(ctx, &pkg, seg, vlie_def::KotlinApiUseSite::Read)
+            .is_some()
+        {
             // The rest of the chain selects members of its value.
             return KtQualifier::Resolved;
         }
@@ -6287,59 +6894,54 @@ pub(super) fn every_class_is_declared<'db>(
         .all(|ty| declared(ty, true))
 }
 
+/// Whether everything a value of type `ty` may be is known: a primitive type,
+/// a class whose supertypes resolve, or a type variable or an intersection
+/// all of whose bounds are such.
+pub(super) fn bounds_fully_resolved<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
+    let mut pending = vec![ty];
+    let mut seen: Vec<Type<'db>> = Vec::new();
+    while let Some(ty) = pending.pop() {
+        if seen.contains(&ty) {
+            continue;
+        }
+        seen.push(ty);
+        match ty.kind(ctx.db) {
+            TypeKind::Primitive(_) => {}
+            TypeKind::Applied { .. } if supertypes_fully_resolved(ctx, ty) => {}
+            TypeKind::Intersection(parts) => pending.extend(parts.iter().copied()),
+            TypeKind::TypeParam { owner, index } => {
+                let bounds = crate::declared_bounds::declared_bounds_as_written(
+                    ctx.db, ctx.view, *owner, *index,
+                );
+                match bounds {
+                    Some(bounds) => pending.extend(bounds),
+                    None => return false,
+                }
+            }
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// Whether every written supertype edge resolves throughout the class's
+/// hierarchy, including bytecode declarations and modeled Kotlin builtins.
 pub(super) fn supertypes_fully_resolved<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
 ) -> bool {
-    // Every type on the receiver's resolved supertype chain, plus the receiver.
-    let mut chain = vec![receiver_t];
-    chain.extend(
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
-            .iter()
-            .copied(),
-    );
-
-    for ty in chain {
-        let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
-            continue;
-        };
-        let DeclOrigin::Source(file_id) = base.origin(ctx.db) else {
-            // A bytecode ancestor's member table comes straight from its
-            // real, already-parsed classfile — complete by construction,
-            // not an unknown gap. (Its own superclass/interface chain is
-            // already walked transitively by `parameterized_supertypes`,
-            // which built `chain` in the first place — including it via
-            // `vlie_resolve::direct_supertypes_in` for both `Source` and
-            // `Bytecode` origins alike — so reaching a bytecode ancestor
-            // here is not itself missing information.) Treating every
-            // bytecode ancestor as an unconditional gap made this return
-            // `false` for nearly all real Java code once a class's implicit
-            // `java.lang.Object` superclass started resolving to a real
-            // bytecode `TypeId` — silently disabling `UnresolvedName`
-            // (J06004) almost everywhere a JDK classpath is configured.
-            continue;
-        };
-        let Some(sf) = ctx.db.lookup_file(file_id) else {
-            return false;
-        };
-        // A Kotlin file's facade names no supertype.
-        if ctx.type_decl(*base).is_kotlin_file_facade(ctx.db) {
-            continue;
+    let resolved = |ty: Type<'db>| match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            crate::supertypes::supertypes_resolved(ctx.db, ctx.view, *base)
         }
-        let owner_fqn = base.fqn(ctx.db);
-        let fim = vlie_resolve::file_import_map(ctx.db, sf);
-        let tree = ctx.declarations(sf);
-        let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner_fqn) else {
-            return false;
-        };
-        let refs = cls.interfaces.iter().chain(cls.superclass.as_ref());
-        for r in refs {
-            if vlie_resolve::resolve_type_ref_to_id(ctx.db, &fim, r).is_none() {
-                return false;
-            }
-        }
+        _ => true,
+    };
+    if matches!(receiver_t.kind(ctx.db), TypeKind::Applied { .. }) {
+        return resolved(receiver_t);
     }
-    true
+    crate::declared_bounds::applied_bound_parts_in_view(ctx.db, ctx.view, receiver_t)
+        .into_iter()
+        .all(resolved)
 }
 
 // ── Index expression ──────────────────────────────────────────────────────
@@ -7249,8 +7851,7 @@ fn star_capture_bound_in_mode<'db>(
     // unchecked (spring's `Jaxb2CollectionHttpMessageConverter<?>`); one known
     // only by its class keeps `?` for each argument.
     let written =
-        crate::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index)
-            .or_else(|| super::call::type_param_bound_types_as_written(ctx, owner, index));
+        crate::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index);
     let known_raw = written.is_some();
     let applied: Vec<Type<'db>> = written
         .unwrap_or_else(|| super::call::resolve_type_param_bound_types(ctx, owner, index))

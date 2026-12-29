@@ -2,7 +2,7 @@
 //! tests: J43002 nullable-or-nested-return
 //! expect: none
 //! enable: J43002
-//! verdict: javac 25.0.5 accept h=7a2ef619d2713c9b
+//! verdict: javac 27.0.1.1 accept h=7a2ef619d2713c9b
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Target;
 import java.util.List;

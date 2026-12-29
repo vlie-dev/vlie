@@ -1,5 +1,6 @@
+//! release: 25
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=f2b11f7a30f095f2 compiler.err.override.meth(compiler.misc.cant.override,-)@43:16 compiler.err.override.meth(compiler.misc.cant.override,-)@49:17 compiler.err.override.meth(compiler.misc.cant.override,-)@56:16
+//! verdict: javac 25.0.5 reject h=2fdcdd2d6347c3fb compiler.err.override.meth(compiler.misc.cant.override,-)@44:16 compiler.err.override.meth(compiler.misc.cant.override,-)@50:17 compiler.err.override.meth(compiler.misc.cant.override,-)@57:16
 // ===== file: q/lombok.config =====
 lombok.accessors.makeFinal = true
 // ===== file: lombok/Generated.java =====

@@ -43,9 +43,10 @@ pub fn document_links(db: &dyn Db, document: &SyntaxDocument) -> Vec<(TextRange,
             continue;
         }
         let base = token.text_range().start();
-        if token.kind() == SyntaxKind::DOC_COMMENT && matches!(document, SyntaxDocument::File(_)) {
+        if matches!(document, SyntaxDocument::File(_)) {
             links.extend(
                 references(&token, document.language(db))
+                    .into_iter()
                     .map(|range| (range, LinkTarget::Declaration)),
             );
         }
@@ -92,13 +93,17 @@ pub fn document_link_destination(
     file: SourceFile,
     range: TextRange,
 ) -> Option<Destination> {
+    if file.language(db) == vlie_common::Language::Java {
+        let target = vlie_analysis::documentation::java_reference_at(db, file, range)?;
+        return destination_of(db, file, target);
+    }
     let reference = file
         .content(db)
         .get(usize::from(range.start())..usize::from(range.end()))?;
     let root = SyntaxDocument::File(file).root(db);
     let token = vlie_parser::positioning::token_at_offset(&root, range.start()).right_biased()?;
     if token.kind() != SyntaxKind::DOC_COMMENT
-        || !references(&token, file.language(db)).any(|r| r == range)
+        || !references(&token, file.language(db)).contains(&range)
     {
         return None;
     }
@@ -112,9 +117,15 @@ pub(crate) fn resolve_reference(
     doc: &SyntaxToken,
     reference: &str,
 ) -> Option<Destination> {
-    match vlie_analysis::documentation::resolve_reference(db, file, doc, reference, accepts)? {
+    let target =
+        vlie_analysis::documentation::resolve_reference(db, file, doc, reference, accepts)?;
+    destination_of(db, file, target)
+}
+
+fn destination_of(db: &dyn Db, file: SourceFile, target: DocTarget<'_>) -> Option<Destination> {
+    match target {
         DocTarget::Symbol(symbol) => navigation::destination(db, Some(file.file_id(db)), &symbol),
-        DocTarget::Parameter(target) => Some(Destination::Workspace(target)),
+        DocTarget::Local(target) => Some(Destination::Workspace(target)),
     }
 }
 
@@ -151,7 +162,7 @@ mod tests {
 
     #[test]
     fn text_blocks_and_doc_comments_have_distinct_links() {
-        let text = "class A { String s = \"\"\"\nhttp://x\n\"\"\"; /** {@link A} {@linkplain A#f()} @see A */ void f() {} }";
+        let text = "class A { String s = \"\"\"\nhttp://x\n\"\"\"; /** {@link A} {@linkplain A#f()}\n@see A */ void f() {} }";
         let mut db = TestDb::new();
         let file = SyntaxDocument::File(db.add_java(text).0);
         db.seal_workspace();
@@ -223,6 +234,55 @@ mod tests {
         let file = db.add_java(text).0;
         db.seal_workspace();
         assert_eq!(targets(&db, file, text), ["J", "inh", "of"]);
+    }
+
+    #[test]
+    fn javadoc_links_pick_the_overload_the_signature_names() {
+        let text = "class J {\n  void take(int first) {}\n  void take(boolean second) {}\n  /** {@link #take(boolean)} {@link #take(int)} */\n  void g() {}\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        let lines: Vec<usize> = document_links(db.db(), &SyntaxDocument::File(file))
+            .into_iter()
+            .filter_map(|(range, _)| document_link_destination(db.db(), file, range))
+            .filter_map(|destination| match destination {
+                Destination::Workspace(t) => {
+                    Some(text[..t.focus_range.start().into()].matches('\n').count())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(lines, [2, 1]);
+    }
+
+    /// The references are the parsed ones: of `///` comments too, past type
+    /// arguments, and never in code or for a parameter's name alone.
+    #[test]
+    fn javadoc_links_are_the_references_javac_reads() {
+        let text = "class Box<T> {\n  void put(T item) {}\n  /// [the put][Box#put] and `[#put]`\n  /// {@link Box<T>#put}\n  int a;\n  /** {@code {@link #put}} {@link item} */\n  void g(int item) {}\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(targets(&db, file, text), ["put", "put", "<none item>"]);
+    }
+
+    /// javac reads a block tag only where it starts a line.
+    #[test]
+    fn a_block_tag_in_the_middle_of_a_line_links_nothing() {
+        let text = "class A { /** {@link A} and @see A */ void f() {} }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(targets(&db, file, text), ["A"]);
+    }
+
+    #[test]
+    fn javadoc_links_reach_anonymous_class_members() {
+        let text = "class J {\n  Object o = new Object() {\n    void take() {}\n    /** {@link #take()} */\n    int q;\n  };\n}";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(targets(&db, file, text), ["take"]);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=b78b467a60386ff1 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@4:25 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@6:32
+//! verdict: javac 27.0.1.1 reject h=b78b467a60386ff1 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@4:25 compiler.err.prob.found.req(compiler.misc.possible.loss.of.precision,-)@6:32
 class LossyConversionBinary {
     void f() {
         byte b = Integer.MAX_VALUE;

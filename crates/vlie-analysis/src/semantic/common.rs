@@ -57,7 +57,7 @@ pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
 /// to a bare `Dog` in the package whose supertypes declare nothing the class
 /// actually overrides.
 pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
-    let own = declared_name(node)?;
+    let own = crate::navigation::type_name(node)?;
     let mut qualifier: Vec<vlie_def::Name> = node
         .ancestors()
         .skip(1) // `ancestors()` yields `node` itself first
@@ -73,29 +73,30 @@ pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
                     | SyntaxKind::KT_OBJECT_DECL
             )
         })
-        .filter_map(|a| declared_name(&a))
+        .filter_map(|a| crate::navigation::type_name(&a))
         .map(|n| vlie_def::Name::new(n.as_str()))
         .collect();
     qualifier.reverse(); // ancestors() is innermost-first; a qualifier is outermost-first
     Some(TypeRef::named(qualifier, vlie_def::Name::new(own.as_str())))
 }
 
-/// Whether the Kotlin declaration `node` is declared in a body, so it is
-/// visible there alone.
+/// Whether `node` is a Kotlin anonymous object or a declaration local to
+/// a body, whose class scope has no nominal declaration path.
 pub(crate) fn is_kotlin_local(node: &SyntaxNode) -> bool {
-    node.ancestors().skip(1).any(|around| {
-        matches!(
-            around.kind(),
-            SyntaxKind::KT_FUN_DECL
-                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-                | SyntaxKind::KT_LAMBDA_EXPR
-                | SyntaxKind::KT_OBJECT_LITERAL
-                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                | SyntaxKind::KT_GETTER
-                | SyntaxKind::KT_SETTER
-                | SyntaxKind::KT_INIT_BLOCK
-        )
-    })
+    node.kind() == SyntaxKind::KT_OBJECT_LITERAL
+        || node.ancestors().skip(1).any(|around| {
+            matches!(
+                around.kind(),
+                SyntaxKind::KT_FUN_DECL
+                    | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                    | SyntaxKind::KT_LAMBDA_EXPR
+                    | SyntaxKind::KT_OBJECT_LITERAL
+                    | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                    | SyntaxKind::KT_GETTER
+                    | SyntaxKind::KT_SETTER
+                    | SyntaxKind::KT_INIT_BLOCK
+            )
+        })
 }
 
 /// The class `node` declares, identified by its file and class path: a lookup
@@ -126,17 +127,6 @@ pub(crate) fn declared_class<'db>(
     }
 }
 
-/// The name the class `node` declares is known by.
-fn declared_name(node: &SyntaxNode) -> Option<SmolStr> {
-    node.children()
-        .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
-        .and_then(|n| last_ident(&n))
-        // Only a companion object can be a class without a name.
-        .or_else(|| {
-            (node.kind() == SyntaxKind::KT_OBJECT_DECL).then(|| SmolStr::new_static("Companion"))
-        })
-}
-
 /// A bare `TypeRef::Named` from a simple class name, for resolution.
 pub(super) fn named_ref(name: &str) -> TypeRef {
     TypeRef::named([], Name::new(name))
@@ -165,6 +155,25 @@ pub(crate) fn class_item_of(cx: &SemanticContext<'_>, tid: TypeId<'_>) -> Option
     // level of nesting via `locate_class_path`, not be discarded.
     let loc = vlie_def::locate_class_path(tree, &tid.fqn(cx.db()).class_path)?;
     vlie_def::navigate_class_item(tree, &loc).cloned()
+}
+
+/// The classes of its compilation unit that the source type `tid` permits
+/// where no `permits` clause is read (JLS 8.1.6), none for a type that
+/// isn't declared in source.
+pub(crate) fn implied_permits_of(
+    cx: &SemanticContext<'_>,
+    tid: TypeId<'_>,
+) -> Box<[vlie_def::TypeRef]> {
+    let DeclOrigin::Source(file_id) = cx.type_decl(tid).origin() else {
+        return Box::default();
+    };
+    cx.db()
+        .lookup_file(file_id)
+        .map(|sf| {
+            let tree = vlie_def::declarations_in(cx.db(), cx.view(), sf);
+            vlie_def::implied_permits(tree, &tid.fqn(cx.db()).class_path)
+        })
+        .unwrap_or_default()
 }
 
 /// Where the source declaration of `tid` stands, as its file's path and its

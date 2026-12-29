@@ -246,7 +246,6 @@ impl Session {
             db,
             &loaded.project_root,
             reported.iter().map(|(file, d)| (*file, d)),
-            loaded.config,
             class_file_diags,
             None,
             &loaded.working_set,

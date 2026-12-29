@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=06b1c0ce4dcaa1e4 compiler.err.var.might.already.be.assigned@6:43 compiler.err.var.might.already.be.assigned@13:23
+//! verdict: javac 27.0.1.1 reject h=06b1c0ce4dcaa1e4 compiler.err.var.might.already.be.assigned@6:43 compiler.err.var.might.already.be.assigned@13:23
 class T {
     boolean c() { return true; }
 

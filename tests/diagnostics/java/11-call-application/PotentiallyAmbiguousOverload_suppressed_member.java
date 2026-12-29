@@ -1,6 +1,6 @@
 //! tests: J11009 suppressed-method-leaves-the-rest
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=365e4bcebd73b031 compiler.warn.potentially.ambiguous.overload@12:10 compiler.warn.potentially.ambiguous.overload@22:10
+//! verdict: javac 27.0.1.1 accept h=365e4bcebd73b031 compiler.warn.potentially.ambiguous.overload@12:10 compiler.warn.potentially.ambiguous.overload@22:10
 interface A1 { void a(String s); }
 interface B1 { void b(String s); }
 interface C1 { void c(String s); }

@@ -12,7 +12,6 @@
 //! bare type names resolving to `ResolvedName::Type` in value position, which
 //! `infer_path` does (`resolve_name_as_type_id`).
 
-use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_hir::{Expr, ExprId};
@@ -20,50 +19,29 @@ use vlie_resolve::ResolvedName;
 
 use crate::context::InferenceContext;
 
+/// Whether the Java name `id`, already resolved, names a type where a value
+/// is required, which [`check_unexpected_type`] reports. It has no value, so
+/// its type is erroneous, as javac's is.
+pub(super) fn is_type_as_value<'db>(ctx: &InferenceContext<'db>, id: ExprId<'db>) -> bool {
+    ctx.fim().language == Language::Java
+        && matches!(
+            ctx.in_progress.path_resolutions.get(id),
+            Some(ResolvedName::Type(_))
+        )
+        && !ctx.is_receiver(id)
+}
+
 pub(crate) fn check_unexpected_type(ctx: &mut InferenceContext<'_>) {
     if ctx.fim().language != Language::Java {
         return;
     }
-
-    // Exprs that sit in a *static-access receiver* position, where a type name is
-    // legitimate. A type in any other value position is the misuse.
-    let mut receiver_ok: FxHashSet<ExprId> = FxHashSet::default();
-    for (_, expr) in ctx.bwsm.body.exprs.iter() {
-        match expr {
-            Expr::FieldAccess { receiver, .. } => {
-                receiver_ok.insert(*receiver);
-            }
-            Expr::Call {
-                receiver: Some(r), ..
-            }
-            | Expr::MethodRef {
-                receiver: Some(r), ..
-            } => {
-                receiver_ok.insert(*r);
-            }
-            _ => {}
-        }
-    }
-
-    // A case label's constant that names a type: javac reports that a
-    // pattern is expected there, as `case String s`, rather than a value.
-    let case_constants: FxHashSet<ExprId> = ctx
-        .bwsm
-        .body
-        .pats
-        .iter()
-        .filter_map(|(_, pat)| match pat {
-            vlie_hir::Pat::Literal(expr) => Some(*expr),
-            _ => None,
-        })
-        .collect();
 
     let mut diags: Vec<Diagnostic> = Vec::new();
     for (id, resolved) in ctx.in_progress.path_resolutions.iter() {
         let ResolvedName::Type(tid) = resolved else {
             continue;
         };
-        if receiver_ok.contains(&id) {
+        if ctx.is_receiver(id) {
             continue;
         }
         // Only a genuine source-written `Path` node (a bare name) qualifies; a
@@ -87,7 +65,9 @@ pub(crate) fn check_unexpected_type(ctx: &mut InferenceContext<'_>) {
             .last()
             .map(|s| SmolStr::new(s.as_str()))
             .unwrap_or_default();
-        if case_constants.contains(&id) {
+        // A case label's constant that names a type: javac reports that a
+        // pattern is expected there, as `case String s`, rather than a value.
+        if ctx.is_case_constant(id) {
             diags.push(Diagnostic::new(
                 DiagnosticKind::JPatternExpected,
                 ctx.expr_diagnostic_range(id),

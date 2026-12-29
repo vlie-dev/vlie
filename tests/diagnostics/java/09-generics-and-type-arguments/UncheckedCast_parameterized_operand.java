@@ -1,5 +1,5 @@
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=b9bc958cc17655de compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@7:26 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@12:35 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@14:20
+//! verdict: javac 27.0.1.1 accept h=b9bc958cc17655de compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@7:26 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@12:35 compiler.warn.prob.found.req(compiler.misc.unchecked.cast.to.type,-)@14:20
 import java.util.List;
 
 class Casts {

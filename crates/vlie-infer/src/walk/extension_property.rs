@@ -39,14 +39,16 @@ impl<'db> Property<'db> {
     }
 }
 
-/// The nearest applicable extension property on a receiver.
-pub(super) fn on_receiver<'db>(
+/// The nearest applicable extension property on a receiver, observing Kotlin
+/// API-version bounds for `use_site`.
+pub(super) fn on_receiver_for_use<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     receiver: Type<'db>,
+    use_site: vlie_def::KotlinApiUseSite,
 ) -> Option<Property<'db>> {
-    on_receiver_matching(ctx, expr, name, receiver, &|_| true)
+    on_receiver_matching_for_use(ctx, expr, name, receiver, use_site, &|_| true)
 }
 
 /// Search the property tower with the invocation's applicability predicate.
@@ -57,17 +59,52 @@ pub(super) fn on_receiver_matching<'db>(
     receiver: Type<'db>,
     accepts: &dyn Fn(&Property<'db>) -> bool,
 ) -> Option<Property<'db>> {
+    on_receiver_matching_for_use(
+        ctx,
+        expr,
+        name,
+        receiver,
+        vlie_def::KotlinApiUseSite::Read,
+        accepts,
+    )
+}
+
+fn on_receiver_matching_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+    use_site: vlie_def::KotlinApiUseSite,
+    accepts: &dyn Fn(&Property<'db>) -> bool,
+) -> Option<Property<'db>> {
     if receiver.has_error(ctx.db) {
         return None;
     }
-    taking_receiver(ctx, expr, name, receiver, accepts).or_else(|| {
+    taking_receiver_for_use(ctx, expr, name, receiver, use_site, accepts).or_else(|| {
         // Recovery for a nullable receiver no property takes: the access
         // itself reports it.
         (receiver.nullability(ctx.db) == Nullability::Nullable).then(|| {
             let not_null = Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull);
-            taking_receiver(ctx, expr, name, not_null, accepts)
+            taking_receiver_for_use(ctx, expr, name, not_null, use_site, accepts)
         })?
     })
+}
+
+/// Whether a property `name` can be read at `expr` on a value of type
+/// `receiver` as it is: a member of its type, unless the value may be null,
+/// or an extension in scope.
+pub(super) fn takes_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> bool {
+    use super::resolve::{FieldScope, select_field};
+    let member = receiver.nullability(ctx.db) == Nullability::NotNull
+        && super::receivers::member_classes(ctx, receiver)
+            .into_iter()
+            .any(|class| select_field(ctx, class, name, FieldScope::InstanceOnly).is_some());
+    member || taking_receiver(ctx, expr, name, receiver, &|_| true).is_some()
 }
 
 /// The accepted extension property of the nearest level that takes `receiver`
@@ -81,6 +118,24 @@ pub(super) fn taking_receiver<'db>(
     receiver: Type<'db>,
     accepts: &dyn Fn(&Property<'db>) -> bool,
 ) -> Option<Property<'db>> {
+    taking_receiver_for_use(
+        ctx,
+        expr,
+        name,
+        receiver,
+        vlie_def::KotlinApiUseSite::Read,
+        accepts,
+    )
+}
+
+fn taking_receiver_for_use<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+    use_site: vlie_def::KotlinApiUseSite,
+    accepts: &dyn Fn(&Property<'db>) -> bool,
+) -> Option<Property<'db>> {
     let probe = |name: &ResolvedName<'db>, dispatch| {
         let property = Candidate::extension_property(ctx, name, dispatch)?;
         let result = super::delegate::extension_probe(ctx, &property, receiver)?;
@@ -92,7 +147,7 @@ pub(super) fn taking_receiver<'db>(
         };
         Some((property, result))
     };
-    let level = in_scope(ctx, expr, name, &|candidate, dispatch| {
+    let level = in_scope(ctx, expr, name, use_site, &|candidate, dispatch| {
         ctx.reads_if(|| probe(candidate, dispatch).is_some_and(|(property, _)| accepts(&property)))
     })?;
     let (mut property, result) = probe(&most_specific(ctx, &level, receiver), level.dispatch)?;
@@ -154,13 +209,25 @@ pub(super) fn before<'db>(
     name: &str,
     found: &[ResolvedName<'db>],
 ) -> Option<ImplicitProperty<'db>> {
-    let extends = in_scope(ctx, expr, name, &|_, _| true).is_some();
+    // A recovery candidate that is a function cannot stop a property read
+    // at its implicit receiver. Only a declared value sets that boundary.
+    let found = found
+        .iter()
+        .position(|candidate| super::resolve::is_read_candidate(ctx, candidate))
+        .map_or(&[][..], |index| &found[index..]);
+    let use_site = if ctx.is_assignment_target(expr) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
+    let extends = in_scope(ctx, expr, name, use_site, &|_, _| true).is_some();
     let member = |receiver: Type<'db>| {
-        super::receivers::member_property(
+        super::receivers::member_property_for_use(
             ctx,
             receiver,
             name,
             super::resolve::FieldScope::InstanceOnly,
+            use_site,
         )
         .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
     };
@@ -170,7 +237,7 @@ pub(super) fn before<'db>(
             .map(|property| ImplicitProperty::Java(Box::new(property)))
             .or_else(|| {
                 extends
-                    .then(|| on_receiver(ctx, expr, name, receiver))
+                    .then(|| on_receiver_for_use(ctx, expr, name, receiver, use_site))
                     .flatten()
                     .map(ImplicitProperty::Extension)
             })
@@ -180,11 +247,12 @@ pub(super) fn before<'db>(
             .map(|property| ImplicitProperty::Java(Box::new(property)))
     };
     let hidden = |receiver: Type<'db>| {
-        super::resolve::kotlin_property_hidden(
+        super::resolve::kotlin_property_hidden_for_use(
             ctx,
             receiver,
             name,
             super::resolve::FieldScope::InstanceOnly,
+            use_site,
         )
     };
     // Walk the interleaved lexical receiver tower up to the receiver that
@@ -208,6 +276,8 @@ pub(super) fn before<'db>(
         ResolvedName::ScriptProperty { .. } => true,
         _ => false,
     });
+    // A readable accessor also prevents hidden-member recovery, even
+    // though its method declaration still needs property projection.
     let found_has_accessible_value = found.iter().any(|candidate| match candidate {
         ResolvedName::Member {
             owner,
@@ -217,7 +287,7 @@ pub(super) fn before<'db>(
             receiver: owner,
             member_index,
         } => {
-            super::resolve::member_is_value(ctx, *owner, *member_index)
+            super::resolve::is_read_candidate(ctx, candidate)
                 && !super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
         }
         ResolvedName::ScriptProperty { .. } => true,
@@ -298,10 +368,15 @@ pub(super) fn on_implicit_receiver<'db>(
     expr: ExprId<'db>,
     name: &str,
 ) -> Option<Property<'db>> {
-    in_scope(ctx, expr, name, &|_, _| true)?;
+    let use_site = if ctx.is_assignment_target(expr) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
+    in_scope(ctx, expr, name, use_site, &|_, _| true)?;
     super::receivers::implicit_receivers(ctx, expr)
         .into_iter()
-        .find_map(|receiver| on_receiver(ctx, expr, name, receiver))
+        .find_map(|receiver| on_receiver_for_use(ctx, expr, name, receiver, use_site))
 }
 
 /// The implicit receiver a bare name at `expr` that reads the extension
@@ -344,8 +419,14 @@ pub(super) fn infer_access<'db>(
         Some(class) => super::receivers::companion_value(ctx, class)?,
         None => receiver,
     };
-    let property = on_receiver(ctx, expr, name, receiver)?;
+    let use_site = if ctx.is_assignment_target(expr) {
+        vlie_def::KotlinApiUseSite::Write
+    } else {
+        vlie_def::KotlinApiUseSite::Read
+    };
+    let property = on_receiver_for_use(ctx, expr, name, receiver, use_site)?;
     property.check_dispatch(ctx, expr);
+    let mut ty = property.ty;
     if let ResolvedName::Member {
         owner,
         member_index,
@@ -358,6 +439,11 @@ pub(super) fn infer_access<'db>(
         ctx.in_progress
             .field_resolutions
             .insert(expr, Some((owner, member_index)));
+        if let Some(dispatch) = property.dispatch {
+            ctx.in_progress
+                .dispatch_receiver_types
+                .insert(expr, dispatch);
+        }
         super::contract_returns::apply_getter_contracts(
             ctx,
             expr,
@@ -369,24 +455,22 @@ pub(super) fn infer_access<'db>(
                 dispatch: property.dispatch,
             },
         );
+        ty = super::resolve::field_smartcast(
+            ctx,
+            expr,
+            receiver_expr,
+            name,
+            owner,
+            member_index,
+            ty,
+        );
     }
-    Some(InferTy::Resolved(property.ty))
+    Some(InferTy::Resolved(ty))
 }
 
-/// The accepted properties of the nearest level and the dispatch receiver
-/// that supplies them. The lexical resolver still handles imported and
-/// top-level declarations.
-fn in_scope<'db>(
-    ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-    name: &str,
-    accepts: &dyn Fn(&ResolvedName<'db>, Option<Type<'db>>) -> bool,
-) -> Option<Level<'db>> {
-    let level = |names: Vec<ResolvedName<'db>>, dispatch| {
-        (!names.is_empty()).then_some(Level { names, dispatch })
-    };
-    let dispatches = super::receivers::implicit_receivers(ctx, expr);
-    let visible = |candidate: &ResolvedName<'db>| match *candidate {
+/// Whether the code can access the member property `candidate` names.
+fn visible<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+    match *candidate {
         ResolvedName::Member {
             owner,
             member_index,
@@ -396,34 +480,77 @@ fn in_scope<'db>(
             member_index,
         } => !super::resolve::kotlin_member_denied(ctx, owner, member_index),
         _ => false,
+    }
+}
+
+/// The extension properties named `name` that `accepts` takes among the
+/// members of a dispatch receiver of type `dispatch` the code can access,
+/// those of the first of its classes with one.
+pub(super) fn of_dispatch<'db>(
+    ctx: &InferenceContext<'db>,
+    dispatch: Type<'db>,
+    name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> Vec<ResolvedName<'db>> {
+    super::receivers::member_classes(ctx, dispatch)
+        .into_iter()
+        .find_map(|class| {
+            let TypeKind::Applied { base, .. } = *class.kind(ctx.db) else {
+                return None;
+            };
+            let supers = if vlie_hir::is_local_or_anonymous(ctx.db, base) {
+                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec()
+            } else {
+                Vec::new()
+            };
+            let names: Vec<_> = std::iter::once(class)
+                .chain(supers)
+                .flat_map(|ty| declared_by(ctx, ty, name, use_site))
+                .filter(|candidate| accepts(candidate))
+                .collect();
+            (!names.is_empty()).then_some(names)
+        })
+        .unwrap_or_default()
+}
+
+/// The extension properties named `name` that the code can access among the
+/// members of the class `ty`, its inherited ones included unless it is local
+/// or anonymous, and that the Kotlin API version has for `use_site`.
+pub(super) fn declared_by<'db>(
+    ctx: &InferenceContext<'db>,
+    ty: Type<'db>,
+    name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
+) -> Vec<ResolvedName<'db>> {
+    let TypeKind::Applied { base, .. } = *ty.kind(ctx.db) else {
+        return Vec::new();
     };
+    vlie_resolve::extension_properties_of_dispatch_for_use(ctx.db, ctx.file, base, name, use_site)
+        .into_iter()
+        .filter(|candidate| visible(ctx, candidate))
+        .collect()
+}
+
+/// The accepted properties of the nearest level and the dispatch receiver
+/// that supplies them. The lexical resolver still handles imported and
+/// top-level declarations.
+fn in_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    use_site: vlie_def::KotlinApiUseSite,
+    accepts: &dyn Fn(&ResolvedName<'db>, Option<Type<'db>>) -> bool,
+) -> Option<Level<'db>> {
+    let level = |names: Vec<ResolvedName<'db>>, dispatch| {
+        (!names.is_empty()).then_some(Level { names, dispatch })
+    };
+    let dispatches = super::receivers::implicit_receivers(ctx, expr);
     let through = |dispatch: Type<'db>| {
-        super::receivers::member_classes(ctx, dispatch)
-            .into_iter()
-            .find_map(|class| {
-                let TypeKind::Applied { base, .. } = *class.kind(ctx.db) else {
-                    return None;
-                };
-                let supers = if vlie_hir::is_local_or_anonymous(ctx.db, base) {
-                    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec()
-                } else {
-                    Vec::new()
-                };
-                let names = std::iter::once(class)
-                    .chain(supers)
-                    .filter_map(|ty| match *ty.kind(ctx.db) {
-                        TypeKind::Applied { base, .. } => Some(base),
-                        _ => None,
-                    })
-                    .flat_map(|owner| {
-                        vlie_resolve::extension_properties_of_dispatch(
-                            ctx.db, ctx.file, owner, name,
-                        )
-                    })
-                    .filter(|candidate| visible(candidate) && accepts(candidate, Some(dispatch)))
-                    .collect();
-                level(names, Some(dispatch))
-            })
+        let names = of_dispatch(ctx, dispatch, name, use_site, &|candidate| {
+            accepts(candidate, Some(dispatch))
+        });
+        level(names, Some(dispatch))
     };
     // A nullable dispatch receiver answers only when no safe receiver or
     // lexical declaration can be used.
@@ -435,7 +562,7 @@ fn in_scope<'db>(
     {
         return Some(found);
     }
-    let lexical = vlie_resolve::resolve_extension_property_in_body(
+    let lexical = vlie_resolve::resolve_extension_property_in_body_for_use(
         ctx.db,
         &vlie_resolve::UseSite {
             imports: ctx.fim(),
@@ -444,6 +571,7 @@ fn in_scope<'db>(
             scope: super::resolve::path_scope(ctx, expr),
         },
         name,
+        use_site,
         &ctx.resolution_facts(),
         &|candidate| {
             let (ResolvedName::Member { owner, .. }
@@ -456,7 +584,7 @@ fn in_scope<'db>(
             !dispatches
                 .iter()
                 .any(|ty| super::receivers::class_with_members_of(ctx, *ty, owner).is_some())
-                && visible(candidate)
+                && visible(ctx, candidate)
                 && accepts(candidate, None)
         },
     );

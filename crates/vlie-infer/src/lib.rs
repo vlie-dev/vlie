@@ -9,6 +9,8 @@
 //! | Fixed inference variables are substituted in every compound type position while preserving occurrence nullability. | pure data structure or algorithm | — | `infer::substitution::tests::compound_substitution_replaces_fixed_variables` |
 //! | A selected inference variable is replaced throughout compound types. | pure data structure or algorithm | — | `infer::substitution::tests::compound_replace_var_rewrites_all_occurrences` |
 //! | Owner substitution rewrites compound bounds and expansions while preserving capture self-placeholders. | pure data structure or algorithm | — | `infer::substitution::tests::compound_owner_substitution_rewrites_bounds_and_expansions` |
+//! | Platform occurrences retain warning projections in owner and inference substitution. | pure data structure or algorithm | REQ-7460 | `infer::tests::platform_occurrence_preserves_warning_projection` |
+//! | Positional declaration renaming keeps each occurrence's nullability. | pure data structure or algorithm | REQ-2443 | `context::tests::declaration_renaming_preserves_occurrence_nullability` |
 //! | Final fixup replaces solved and unsolved inference variables in every compound type position. | pure data structure or algorithm | REQ-2204, REQ-2401 | `walk::tests::fixup_substitutes_inference_variables_in_every_compound_position` |
 //! | Final fixup settles a definitely non-null intersection when its inference variable is resolved or missing. | pure data structure or algorithm | REQ-2204, REQ-2401 | `walk::tests::fixup_settles_a_definitely_non_null_inference_variable` |
 //! | Wildcard containment retries with stripped nullability when platform nullability occurs inside an intersection or captured bound. | pure data structure or algorithm | REQ-8473 | `subtype_checker::tests::bounded_argument_retries_nullability_inside_intersection_and_capture` |
@@ -32,6 +34,8 @@
 //! | A call an unresolved argument leaves decided keeps its type. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_call_an_unresolved_argument_leaves_decided_keeps_its_type` |
 //! | Resolved arguments select their overload in the phase that applies it. | pure data structure or algorithm | REQ-4657 | `tests/java_unresolved_arguments.rs::a_resolved_argument_selects_across_phases` |
 //! | A collection-bounded receiver selects `Iterable.intersect` with the common element type instead of an array overload. | pure data structure or algorithm | REQ-5858 | `tests::collection_bounded_receiver_intersect_selects_iterable_extension` |
+//! | Iterable extrema select library declarations with the correct result nullability. | pure data structure or algorithm | REQ-9716 | `tests::iterable_extrema_select_declarations_with_correct_nullability` |
+//! | Iterable extrema skip the compatibility declaration hidden at every supported API version. | pure data structure or algorithm | REQ-9716 | `tests::iterable_extrema_skip_the_hidden_compatibility_declaration` |
 //! | Kotlin fork-point resolution commits the first consistent branch by backtracking and preserves declared-bound attribution when every branch violates a declared bound. | pure data structure or algorithm | REQ-6054, REQ-6055, REQ-8499 | `infer::forks::tests::fork_point_picks_first_consistent_branch_and_backtracks_on_contradiction` |
 //! | `KotlinCompletionMode::Full` commits fork points, fixes return-type variables, and pins uninferred variables to `Error`. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_full_mode_resolves_forks_fixes_return_vars_and_pins_uninferred_to_error` |
 //! | `KotlinCompletionMode::Partial` leaves return-type and linked variables open, preserves satisfiable forks, and detects unsatisfiable forks. | pure data structure or algorithm | REQ-6053, REQ-8499 | `infer::kotlin::completion::tests::kotlin_partial_mode_skips_return_vars_preserves_forks_and_detects_fork_contradiction` |
@@ -87,13 +91,14 @@ mod supertypes;
 mod table;
 mod type_printer;
 mod walk;
+mod when_case;
 
 pub use abstract_members::{
     InheritedConflict, InheritedConflictReason, InheritedImplementation, InheritedMethod,
     InheritedMethodClosure, ParameterizedCollision, ParameterizedCollisionKind,
     UnimplementedAbstract, deprecation_checked_overrides, first_unimplemented_abstract,
     inherited_interface_conflicts, inherited_interface_implementations, inherited_method_closure,
-    overridden_methods, parameterized_collisions,
+    intersection_conflict, overridden_methods, parameterized_collisions,
 };
 pub use castability::{
     boxed_primitive_of, is_unconditional_pattern_match, is_unconditionally_exact_primitive,
@@ -110,7 +115,7 @@ pub use member_parameters::{
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
     member_field_type, member_parameters, member_throws, method_type_param_names,
     parameter_erasure, parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
-    same_parameter_erasures,
+    same_parameter_erasures, type_variable_parameters,
 };
 pub use override_return::ReturnSubstitution;
 pub use override_table::{
@@ -138,6 +143,7 @@ pub use walk::{
     ExtensionKind, ExtensionOverload, callables_applicable_to_call, extension_overloads,
     extensions_accepting, implicit_receivers_at,
 };
+pub use when_case::when_case;
 
 /// The type arguments inference solved for the own type parameters of the
 /// method or constructor `member_index` of `owner`, which the call `expr` in
@@ -4442,13 +4448,10 @@ class A {
     }
 
     #[test]
-    fn java_bare_static_import_of_inaccessible_member_flags_inaccessible_not_unresolved() {
-        // resolve_name_in_body silently filters an invisible static-import
-        // candidate and falls through the tower, exactly like a true miss —
-        // so `hidden` used bare here must NOT be reported as UnresolvedName
-        // (J06004): resolve_name_in_body_any recovers the filtered candidate,
-        // and infer_path's bare-name fallback must flag it as inaccessible
-        // instead (resolve-then-flag).
+    fn java_bare_use_of_an_inaccessible_static_import_is_unresolved() {
+        // A static import binds only the members the file can access (JLS
+        // 7.5.3), so javac reports the import and then finds no symbol where
+        // the name is used.
         let mut db = TestDb::new();
         db.add_java("package a; class Owner { static int hidden; }");
         let (sf, _) = db.add_java(
@@ -4456,18 +4459,8 @@ class A {
         );
         db.seal_workspace();
         let diags = type_diagnostics(db.db(), sf);
-        assert!(
-            diags
-                .iter()
-                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::InaccessibleMember)),
-            "expected InaccessibleMember, got {diags:?}"
-        );
-        assert!(
-            !diags
-                .iter()
-                .any(|d| matches!(d.kind, vlie_common::DiagnosticKind::UnresolvedName)),
-            "must not also report UnresolvedName for the same name, got {diags:?}"
-        );
+        let kinds: Vec<_> = diags.iter().map(|d| d.kind).collect();
+        assert_eq!(kinds, [vlie_common::DiagnosticKind::UnresolvedName]);
     }
 
     #[test]
@@ -7607,6 +7600,99 @@ class A {
     }
 
     #[test]
+    fn iterable_extrema_select_declarations_with_correct_nullability() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let mut actual = Vec::new();
+        for (receiver, callee) in [
+            ("List<Long>", "min"),
+            ("Iterable<Long>", "max"),
+            ("Iterable<Long>", "minOrNull"),
+            ("List<Long>", "maxOrNull"),
+        ] {
+            let source = format!("fun check(values: {receiver}) = values.{callee}()");
+            let (mut test_db, file) = TestDb::single_kotlin(&source);
+            if over_stdlib(&mut test_db, stdlib.clone()).is_none() {
+                return;
+            }
+            let db = test_db.db();
+            let func = func_loc(db, file);
+            let result = inference(db, func);
+            let expr = function_body(db, func)
+                .body
+                .body_expr
+                .expect("function body");
+            let ty = result.expr_types.get(expr).expect("extremum type");
+            let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+            let nullable = result.call_resolutions.iter().find_map(|(_, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                (function.name == callee).then_some(function.return_type.nullable)
+            });
+            actual.push((callee, TypePrinter::new(db).display_type(ty), nullable));
+        }
+        assert_eq!(
+            actual,
+            [
+                ("min", "Long".to_string(), Some(false)),
+                ("max", "Long".to_string(), Some(false)),
+                ("minOrNull", "Long?".to_string(), Some(true)),
+                ("maxOrNull", "Long?".to_string(), Some(true)),
+            ]
+        );
+    }
+
+    #[test]
+    fn iterable_extrema_skip_the_hidden_compatibility_declaration() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions};
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let (mut test_db, file) =
+            TestDb::single_kotlin("fun check(values: Iterable<Long>) = values.minBy { it }");
+        if over_stdlib(&mut test_db, stdlib).is_none() {
+            return;
+        }
+        let file_id = file.file_id(test_db.db());
+        let id = CompilationId {
+            module: "m".into(),
+            name: "main".into(),
+        };
+        for api_version in [Some(vlie_common::KotlinVersion::MIN), None] {
+            let compilation = Compilation {
+                kotlinc: Some(std::sync::Arc::new(KotlincOptions {
+                    language_version: Some(vlie_common::KotlinVersion::V2_1),
+                    api_version,
+                    ..KotlincOptions::default()
+                })),
+                ..Compilation::default()
+            };
+            let input = FileCompilations::new(
+                test_db.db(),
+                std::collections::BTreeMap::from([(file_id, id.clone())]),
+                std::collections::BTreeMap::from([(id.clone(), compilation)]),
+            );
+            test_db.db_mut().set_file_compilations(input);
+            let db = test_db.db();
+            let result = inference(db, func_loc(db, file));
+            let view = vlie_def::ClassViewKey::of_file(db, file_id);
+            let nullable = result.call_resolutions.iter().find_map(|(_, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                (function.name == "minBy").then_some(function.return_type.nullable)
+            });
+            assert_eq!(nullable, Some(false));
+        }
+    }
+
+    #[test]
     fn string_contains_resolves_to_the_matching_library_extension() {
         let Some(stdlib) = stdlib_jar() else {
             return;
@@ -8067,6 +8153,295 @@ fun check(s0: S0, s2: S2, sext: SExt) {
             ),
             "expected suspend Box.(Int) -> String for SExt, got {}",
             printer.display_type(ty(3))
+        );
+    }
+
+    #[test]
+    fn java_sam_nullable_param_tostring_resolves_without_unsafe_call() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let mut test_db = TestDb::new();
+        test_db.add_java(
+            "package org.jspecify.annotations;\n\
+             import java.lang.annotation.*;\n\
+             @Target(ElementType.TYPE_USE)\n\
+             @Retention(RetentionPolicy.RUNTIME)\n\
+             public @interface Nullable {}",
+        );
+        test_db.add_java(
+            "import org.jspecify.annotations.Nullable;\n\
+             public class Api {\n\
+                 public interface After {\n\
+                     void apply(String ctx, @Nullable Object value, @Nullable Throwable failure);\n\
+                 }\n\
+                 public Api after(After callback) { return this; }\n\
+             }",
+        );
+        let (use_sf, _) = test_db.add_kotlin(
+            "class Scope\n\
+             class Use : Api() {\n\
+                 fun after(handler: Scope.() -> Unit): Use = this\n\
+                 fun check() {\n\
+                     after { ctx, value, failure -> println(value.toString()) }\n\
+                 }\n\
+             }",
+        );
+        if over_stdlib(&mut test_db, stdlib).is_none() {
+            return;
+        }
+        let db = test_db.db();
+        let file_id = use_sf.file_id(db);
+        // `Use` is item 1 (`Scope` is item 0); `check` is member 1 (`after` is member 0).
+        let check_loc = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(1), 1);
+        let result = inference(db, check_loc);
+        assert!(
+            !result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+            "expected Any?.toString() on nullable Java SAM lambda parameter without K12004, got: {:?}",
+            result.diagnostics
+        );
+        // Verify call attribution: `value.toString()` must select the stdlib
+        // nullable-receiver extension (`Any?.toString()`), not `Any.toString()`
+        // or `Object.toString()`, with receiver `Any?` and result `String`.
+        let bwsm = vlie_hir::function_body(db, check_loc);
+        let (tostring_expr, recv_expr) = bwsm
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, expr)| match expr {
+                vlie_hir::Expr::Call {
+                    receiver: Some(r),
+                    method_name,
+                    ..
+                } if method_name == "toString" => Some((id, *r)),
+                _ => None,
+            })
+            .expect("expected `value.toString()` call in check()");
+        let view = vlie_def::ClassViewKey::of_file(db, file_id);
+        let printer = TypePrinter::new(db);
+        let recv_ty = result
+            .expr_types
+            .get(recv_expr)
+            .expect("expected inferred receiver type");
+        let call_ty = result
+            .expr_types
+            .get(tostring_expr)
+            .expect("expected inferred call type");
+        assert_eq!(
+            printer.display_type(recv_ty),
+            "Any?",
+            "expected nullable receiver type `Any?`"
+        );
+        assert_eq!(
+            printer.display_type(call_ty),
+            "String",
+            "expected `toString()` result type `String`"
+        );
+        let def = result
+            .call_resolutions
+            .get(tostring_expr)
+            .expect("expected resolved declaration for `value.toString()`");
+        let DefKind::Function(member) = def.kind else {
+            panic!("expected facade extension function for `value.toString()`");
+        };
+        let decl = vlie_def::type_decl_in(db, view, member.owner);
+        assert!(
+            decl.is_kotlin_file_facade(db),
+            "expected Kotlin stdlib facade extension `Any?.toString()`, got member of {:?}",
+            member.owner.fqn(db)
+        );
+        assert!(
+            decl.kotlin_receiver_type(member.index).is_some(),
+            "expected nullable-receiver extension `Any?.toString()`"
+        );
+    }
+
+    #[test]
+    fn nullable_type_parameter_tostring_selects_stdlib_extension() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let (mut test_db, file) = TestDb::single_kotlin(include_str!(
+            "../../../tests/diagnostics/kotlin/12-nullability/NullableTypeParameterToStringInSafeLet.kt"
+        ));
+        if over_stdlib(&mut test_db, stdlib).is_none() {
+            return;
+        }
+        let db = test_db.db();
+        let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+        let printer = TypePrinter::new(db);
+        let tree = vlie_def::queries::item_tree(db, file);
+        let vlie_def::Item::Class(editor) = &tree.items[0] else {
+            panic!("expected Editor class");
+        };
+        let parse_member = (0..)
+            .zip(editor.members.iter())
+            .find_map(|(index, member)| {
+                matches!(member, vlie_def::MemberItem::Method(method) if method.name.as_str() == "parse")
+                    .then_some(index)
+            })
+            .expect("parse method");
+        // Editor.parse and the top-level format function exercise two
+        // different expression contexts with nullable receivers.
+        for (item, member, expected_receiver) in [(0, parse_member, "T?"), (1, 0, "Any?")] {
+            let loc = func_loc_at(db, file, item, member);
+            let result = inference(db, loc);
+            assert!(
+                !result
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+                "unexpected unsafe call: {:?}",
+                result.diagnostics
+            );
+            let body = function_body(db, loc);
+            let (call, receiver) = body
+                .body
+                .exprs
+                .iter()
+                .find_map(|(id, expr)| match expr {
+                    vlie_hir::Expr::Call {
+                        receiver: Some(receiver),
+                        method_name,
+                        ..
+                    } if method_name == "toString" => Some((id, *receiver)),
+                    _ => None,
+                })
+                .expect("toString call");
+            let receiver_type = result.expr_types.get(receiver).expect("receiver type");
+            assert_eq!(printer.display_type(receiver_type), expected_receiver);
+            let call_type = result.expr_types.get(call).expect("call result type");
+            assert_eq!(printer.display_type(call_type), "String");
+            let resolved = result.call_resolutions.get(call).expect("resolved call");
+            let DefKind::Function(member) = resolved.kind else {
+                panic!("expected a stdlib extension function");
+            };
+            let declaration = vlie_def::type_decl_in(db, view, member.owner);
+            assert!(declaration.is_kotlin_file_facade(db));
+            assert!(matches!(
+                declaration.kotlin_receiver_type(member.index),
+                Some(vlie_def::TypeRef::Named {
+                    name,
+                    nullable: vlie_types::Nullability::Nullable,
+                    ..
+                }) if name.as_str() == "Any"
+            ));
+        }
+    }
+
+    #[test]
+    fn nullable_receiver_selects_applicable_nullable_extension_over_member_and_rejects_wrong_arity()
+    {
+        let (mut test_db, file) = TestDb::single_kotlin(
+            "class Box {\n\
+                 fun value(): Int = 1\n\
+                 fun count(): Int = 2\n\
+             }\n\
+             fun Box?.value(): String = \"ext\"\n\
+             fun Box?.count(x: Int): String = \"ext\"\n\
+             fun ok(b: Box?) = b.value()\n\
+             fun bad(b: Box?) = b.count()\n",
+        );
+        test_db.seal_workspace();
+        let db = test_db.db();
+        let file_id = file.file_id(db);
+        let view = vlie_def::ClassViewKey::of_file(db, file_id);
+        let printer = TypePrinter::new(db);
+
+        // `ok` is top-level item 3 (`Box`=0, `Box?.value`=1, `Box?.count`=2, `ok`=3, `bad`=4).
+        let ok_loc = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(3), 0);
+        let ok_result = inference(db, ok_loc);
+        assert!(
+            !ok_result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+            "applicable nullable extension must suppress K12004, got: {:?}",
+            ok_result.diagnostics
+        );
+        let ok_body = vlie_hir::function_body(db, ok_loc);
+        let ok_call = ok_body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| matches!(e, vlie_hir::Expr::Call { .. }).then_some(id))
+            .expect("call in ok");
+        let ok_ty = ok_result
+            .expr_types
+            .get(ok_call)
+            .expect("inferred call type in ok");
+        assert_eq!(
+            printer.display_type(ok_ty),
+            "String",
+            "nullable receiver must select `Box?.value(): String` over member `Box.value(): Int`"
+        );
+        let ok_def = ok_result
+            .call_resolutions
+            .get(ok_call)
+            .expect("resolved call in ok");
+        let DefKind::Function(ok_member) = ok_def.kind else {
+            panic!("expected extension function `Box?.value`");
+        };
+        assert!(
+            vlie_def::type_decl_in(db, view, ok_member.owner).is_kotlin_file_facade(db),
+            "expected top-level extension `Box?.value`, got member of {:?}",
+            ok_member.owner.fqn(db)
+        );
+
+        let bad_loc = FunctionLoc::of_member(db, file_id, vlie_def::ItemLoc::top_level(4), 0);
+        let bad_result = inference(db, bad_loc);
+        assert!(
+            bad_result
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+            "wrong-arity nullable extension must not suppress K12004, got: {:?}",
+            bad_result.diagnostics
+        );
+        let bad_body = vlie_hir::function_body(db, bad_loc);
+        let bad_call = bad_body
+            .body
+            .exprs
+            .iter()
+            .find_map(|(id, e)| matches!(e, vlie_hir::Expr::Call { .. }).then_some(id))
+            .expect("call in bad");
+        let bad_ty = bad_result
+            .expr_types
+            .get(bad_call)
+            .expect("inferred call type in bad");
+        assert_eq!(
+            printer.display_type(bad_ty),
+            "Int",
+            "unsafe member recovery should preserve `Box.count(): Int`"
+        );
+    }
+
+    #[test]
+    fn java_enum_entries_records_synthetic_field_resolution() {
+        let mut db = TestDb::new();
+        db.add_java("package p;\npublic enum Color { RED, BLUE; }\n");
+        db.add_kotlin("package kotlin.enums\ninterface EnumEntries<E : Enum<E>>\n");
+        let (kt, _) = db.add_kotlin("import p.Color\nfun f() = Color.entries\n");
+        db.seal_workspace();
+        let db = db.db();
+        let color = vlie_def::resolve_type_id(db, "p", "Color").expect("Color");
+        let func = func_loc(db, kt);
+        let result = inference(db, func);
+        let resolved = result
+            .field_resolutions
+            .iter()
+            .any(|(_, def)| match def.kind {
+                DefKind::Property(m) => {
+                    m.owner == color && m.index == vlie_def::SYNTHETIC_ENUM_ENTRIES_INDEX
+                }
+                _ => false,
+            });
+        assert!(
+            resolved,
+            "Color.entries must record synthetic field resolution identity"
         );
     }
 

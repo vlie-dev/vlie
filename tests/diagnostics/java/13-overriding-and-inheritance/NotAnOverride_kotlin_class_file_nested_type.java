@@ -1,6 +1,6 @@
 //! release: 8
 //! compilation: J33005 J33006 J33007
-//! verdict: javac 25.0.5 reject h=9762ed4b51ec9c45 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.method.does.not.override.superclass@83:9
+//! verdict: javac 27.0.1.1 reject h=9762ed4b51ec9c45 compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0 compiler.err.method.does.not.override.superclass@83:9
 // ===== file: classfiles/okhttp3/Response.class =====
 cafebabe0000003400160100106f6b68747470332f526573706f6e7365070001
 0100106a6176612f6c616e672f4f626a6563740700030100114c6b6f746c696e

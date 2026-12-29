@@ -308,7 +308,10 @@ fn sync_in(
         assert!(options.capture.is_some(), "the capture plugin didn't build");
     }
     crate::sync::sync(root, &options).map_err(|error| Unbuilt {
-        lacks_an_artifact: matches!(error, SyncError::NetworkUnavailable { offline: true, .. }),
+        lacks_an_artifact: matches!(
+            &error,
+            SyncError::Download(failures) if failures.iter().any(|failure| failure.offline)
+        ),
         report: format!("{error}\n{}", progress.lock().join("\n")),
     })
 }
@@ -398,8 +401,8 @@ fn sync_maven_populates_test_compilation_release_and_args() {
   <properties>\n\
 <maven.compiler.release>8</maven.compiler.release>\n\
 <maven.compiler.testRelease>17</maven.compiler.testRelease>\n\
-<kotlin.compiler.languageVersion>1.9</kotlin.compiler.languageVersion>\n\
-<kotlin.compiler.apiVersion>1.8</kotlin.compiler.apiVersion>\n\
+<kotlin.compiler.languageVersion>2.2</kotlin.compiler.languageVersion>\n\
+<kotlin.compiler.apiVersion>2.1</kotlin.compiler.apiVersion>\n\
   </properties>\n\
   <build>\n\
 <directory>{canon}/target</directory>\n\
@@ -436,8 +439,8 @@ EOF\nexit 0\n",
     let compiler = module.compiler.as_ref().unwrap();
     assert_eq!(compiler.java_release, Some(8));
     assert_eq!(compiler.kotlin_version.as_deref(), Some("2.1.20"));
-    assert_eq!(compiler.kotlin_language_version.as_deref(), Some("1.9"));
-    assert_eq!(compiler.kotlin_api_version.as_deref(), Some("1.8"));
+    assert_eq!(compiler.kotlin_language_version.as_deref(), Some("2.2"));
+    assert_eq!(compiler.kotlin_api_version.as_deref(), Some("2.1"));
     let test = module
         .compilations
         .iter()

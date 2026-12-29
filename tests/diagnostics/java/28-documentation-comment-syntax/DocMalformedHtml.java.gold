@@ -2,7 +2,7 @@
 //! tests: J28006 unclosed-tag
 //! tests: J28006 less-than-starts-no-tag
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 reject h=fb577fcaf569245c compiler.err.dc.malformed.html@7:13 compiler.err.dc.malformed.html@11:15
+//! verdict: javac 27.0.1.1 reject h=fb577fcaf569245c compiler.err.dc.malformed.html@7:13 compiler.err.dc.malformed.html@11:15
 /** Checks. */
 interface Checks {
     /** Doc <b bold */

@@ -1,0 +1,16 @@
+## Source
+//! tests: K07004 incomplete-classpath
+//! workspace-classpath: incomplete
+//! compilation: J33061
+class Outer {
+    val value = 1
+    class Nested : Missing() {
+        fun read() = value
+    }
+}
+
+## Diagnostics
+  (count: 0)
+
+## Compilation diagnostics
+J33061 Workspace root '.' has unknown dependencies (affected file count 1). Sync the build or use a supported source layout so a build module claims them.

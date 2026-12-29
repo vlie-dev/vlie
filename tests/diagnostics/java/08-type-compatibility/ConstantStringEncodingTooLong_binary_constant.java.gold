@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 reject h=7606518bb49c2eb0 compiler.err.limit.string.overflow@17:1
+//! verdict: javac 27.0.1.1 reject h=7606518bb49c2eb0 compiler.err.limit.string.overflow@17:1
 // ===== file: classpath/api/p/Wide.java =====
 package p;
 

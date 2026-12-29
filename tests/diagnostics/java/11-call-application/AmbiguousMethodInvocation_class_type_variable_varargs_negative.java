@@ -1,6 +1,6 @@
 //! tests: J11006 class-type-variable-varargs
 //! expect: none
-//! verdict: javac 25.0.5 accept h=18e7829d617f8fd8
+//! verdict: javac 27.0.1.1 accept h=18e7829d617f8fd8
 import java.util.Collection;
 
 abstract class ContainerTester<C, E> {

@@ -1,7 +1,7 @@
 //! tests: J09010 inferred-variable-type-unchecked
 //! expect: none
 //! xlint: rawtypes
-//! verdict: javac 25.0.5 accept h=64d283ff59a6fcb4
+//! verdict: javac 27.0.1.1 accept h=64d283ff59a6fcb4
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;

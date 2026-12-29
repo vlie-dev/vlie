@@ -31,35 +31,53 @@ type Answers<'db> = FxHashMap<SmolStr, Answer<'db>>;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
     Visible(Namespace),
-    /// A Kotlin name read with no call: functions are no candidates and
-    /// end no level of the lookup.
+    /// A Kotlin callable reference `::name`: uses the property's own
+    /// `@SinceKotlin` bound alone (`KotlinApiUseSite::Reference`).
+    Reference(Namespace),
+    /// A Kotlin name read or written with no call: functions are no candidates
+    /// and end no level of the lookup.
     KotlinVariable {
         /// Whether a declaration the use can't access is left out.
         access: bool,
+        /// Whether the use is a plain assignment write (`x = v`), selecting
+        /// setter rather than getter API availability.
+        write: bool,
     },
     KotlinCallee(Namespace),
     Any(Namespace),
     JavaCallee,
     /// Kotlin extension properties, which no other mode finds.
-    ExtensionProperty,
+    ExtensionProperty(vlie_def::KotlinApiUseSite),
 }
 
 impl Mode {
     fn namespace(self) -> Namespace {
         match self {
-            Self::Visible(ns) | Self::Any(ns) | Self::KotlinCallee(ns) => ns,
-            Self::KotlinVariable { .. } | Self::JavaCallee | Self::ExtensionProperty => {
+            Self::Visible(ns) | Self::Reference(ns) | Self::Any(ns) | Self::KotlinCallee(ns) => ns,
+            Self::KotlinVariable { .. } | Self::JavaCallee | Self::ExtensionProperty(_) => {
                 Namespace::Value
             }
         }
     }
 
     pub(super) fn check_access(self) -> bool {
-        !matches!(self, Self::Any(_) | Self::KotlinVariable { access: false })
+        !matches!(
+            self,
+            Self::Any(_) | Self::KotlinVariable { access: false, .. }
+        )
     }
 
     fn reads_variables(self) -> bool {
         matches!(self, Self::KotlinVariable { .. })
+    }
+
+    pub(super) fn api_use_site(self) -> vlie_def::KotlinApiUseSite {
+        match self {
+            Self::Reference(_) => vlie_def::KotlinApiUseSite::Reference,
+            Self::KotlinVariable { write: true, .. } => vlie_def::KotlinApiUseSite::Write,
+            Self::ExtensionProperty(site) => site,
+            _ => vlie_def::KotlinApiUseSite::Read,
+        }
     }
 }
 
@@ -218,7 +236,7 @@ impl<'db> Lookup<'_, 'db> {
             }
         }
         if self.imports.language.is_kotlin()
-            && self.mode != Mode::ExtensionProperty
+            && !matches!(self.mode, Mode::ExtensionProperty(_))
             && self.mode.namespace() != Namespace::Type
         {
             let captured = self.captured(name);
@@ -309,13 +327,22 @@ impl<'db> Lookup<'_, 'db> {
     // JLS 6.5.7.1 separates method lookup from variables at every layer.
     fn keep(&self, mut candidates: Names<'db>) -> Names<'db> {
         if self.imports.language.is_kotlin() {
-            let extensions = self.mode == Mode::ExtensionProperty;
+            let extensions = matches!(self.mode, Mode::ExtensionProperty(_));
+            let use_site = self.mode.api_use_site();
             candidates.retain(|candidate| {
-                shared::is_extension_property(self.db, self.imports.file, candidate) == extensions
+                super::is_kotlin_callable_available_at(
+                    self.db,
+                    candidate,
+                    self.imports.file,
+                    use_site,
+                ) && shared::is_extension_property(self.db, self.imports.file, candidate)
+                    == extensions
             });
         }
         candidates.retain(|candidate| self.takes(candidate));
-        if self.mode.reads_variables() {
+        // A matching Kotlin read supplies its own declaration filter,
+        // including Java methods that represent Kotlin properties.
+        if self.mode.reads_variables() && self.accepts.is_none() {
             shared::without_functions(self.db, self.imports.file, candidates)
         } else if self.mode == Mode::JavaCallee {
             shared::filter_callable(self.db, self.imports.file, candidates)
@@ -335,7 +362,7 @@ impl<'db> Lookup<'_, 'db> {
         if ns != Namespace::Type
             && !matches!(
                 self.mode,
-                Mode::JavaCallee | Mode::ExtensionProperty | Mode::KotlinCallee(_)
+                Mode::JavaCallee | Mode::ExtensionProperty(_) | Mode::KotlinCallee(_)
             )
             && let Some((declaring, binding)) = scopes
                 .bindings_named(self.scope, name)
@@ -393,6 +420,7 @@ impl<'db> Lookup<'_, 'db> {
             ns,
             enforce_visibility: access,
             default_imports: self.default_imports,
+            use_site: self.mode.api_use_site(),
         };
         resolve_name_via_import_map(db, self.imports, self.func.file(db), name, asks, &|c| {
             self.keep(c)

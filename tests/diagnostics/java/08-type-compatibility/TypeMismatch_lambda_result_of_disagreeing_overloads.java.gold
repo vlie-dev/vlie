@@ -1,6 +1,6 @@
 ## Source
 //! tests: J08001 lambda-result-of-disagreeing-overloads
-//! verdict: javac 25.0.5 reject h=6122287fa210d77a compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@49:28
+//! verdict: javac 27.0.1.1 reject h=6122287fa210d77a compiler.err.prob.found.req(compiler.misc.infer.no.conforming.instance.exists,-)@49:28
 // An implicitly typed lambda where two generic overloads disagree on the
 // functional interface, `Function` and its subinterface `Extractor`, joins
 // the selected method's inference once `Extractor` is chosen, so its result

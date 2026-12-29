@@ -1,7 +1,7 @@
 //! tests: J08027 reference-to-an-abstract-redeclaration-of-a-default
 //! tests: J08001 reference-to-an-abstract-redeclaration-of-a-default
 //! expect: none
-//! verdict: javac 25.0.5 accept h=c99c41205cce5924
+//! verdict: javac 27.0.1.1 accept h=c99c41205cce5924
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=991f68a2709025cf compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@18:16
+//! verdict: javac 27.0.1.1 reject h=991f68a2709025cf compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@18:16
 // ===== file: lombok/AccessLevel.java =====
 package lombok;
 public enum AccessLevel { PUBLIC, MODULE, PROTECTED, PACKAGE, PRIVATE, NONE }

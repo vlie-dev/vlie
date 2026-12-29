@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11001 every-invocation-form-applicable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=530a01d9245a01bd
+//! verdict: javac 27.0.1.1 accept h=530a01d9245a01bd
 class B { void g(int x) {} }
 class C2 { C2(int a) {} }
 class Box {}

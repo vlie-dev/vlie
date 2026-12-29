@@ -1306,8 +1306,8 @@ fn language_level_bounds_use_kotlin_language_version_including_scripts() {
     ];
     db.seal_workspace();
     let provider = LevelBounded(
-        LanguageLevel::Kotlin(KotlinVersion::V1_5),
-        LanguageLevel::Kotlin(KotlinVersion::V1_9),
+        LanguageLevel::Kotlin(KotlinVersion::V2_1),
+        LanguageLevel::Kotlin(KotlinVersion::V2_3),
     );
     let registry: &[&dyn FixProvider] = &[&provider];
     let data = FixData::OrganizeImports {
@@ -1316,10 +1316,10 @@ fn language_level_bounds_use_kotlin_language_version_including_scripts() {
         thresholds: false,
     };
     for (version, allowed) in [
-        (KotlinVersion::V1_4, false),
-        (KotlinVersion::V1_5, true),
-        (KotlinVersion::V1_9, true),
-        (KotlinVersion::V2_2, false),
+        (KotlinVersion::V2_0, false),
+        (KotlinVersion::V2_1, true),
+        (KotlinVersion::V2_3, true),
+        (KotlinVersion::V2_4, false),
     ] {
         let versions = vlie_salsa::LanguageVersions::new(
             db.db(),

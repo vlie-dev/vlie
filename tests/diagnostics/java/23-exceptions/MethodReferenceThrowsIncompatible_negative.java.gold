@@ -1,7 +1,7 @@
 ## Source
 //! tests: J23007 function-type-declares-exception
 //! expect: none
-//! verdict: javac 25.0.5 accept h=20ab620082c35c72
+//! verdict: javac 27.0.1.1 accept h=20ab620082c35c72
 import java.io.IOException;
 import java.util.concurrent.Callable;
 class T {

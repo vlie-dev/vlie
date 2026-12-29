@@ -1,5 +1,5 @@
 //! varies: BMP character and unicode escape before import
-//! verdict: javac 25.0.5 reject h=e3753bbb7eb23e2d compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:33
+//! verdict: javac 27.0.1.1 reject h=e3753bbb7eb23e2d compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@8:33
 package example;
 
 import java.util.List;

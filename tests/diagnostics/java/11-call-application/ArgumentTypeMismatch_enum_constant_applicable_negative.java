@@ -1,6 +1,6 @@
 //! tests: J11003 enum-constant-applicable
 //! expect: none
-//! verdict: javac 25.0.5 accept h=e147f5ffb8694613
+//! verdict: javac 27.0.1.1 accept h=e147f5ffb8694613
 import java.util.List;
 import java.util.function.Supplier;
 

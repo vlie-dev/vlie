@@ -1,0 +1,22 @@
+## Source
+// ===== file: j/Holder.java =====
+package j;
+public class Holder<T> {
+    public T field;
+    public T get() { return field; }
+}
+// ===== file: Use.kt =====
+import j.Holder
+
+fun read(holder: Holder<String>, nullable: Holder<String?>) {
+    val a: String = holder.get() //~ K46001 generic-member-initializer
+    val b: String = holder.field //~ K46001 generic-member-initializer
+    val c = nullable.get()
+    c.length //~ K12004
+}
+
+## Diagnostics
+  (count: 3)
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  11:21..11:33  "holder.get()"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  12:21..12:33  "holder.field"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  14:5..14:6    "c"

@@ -82,8 +82,7 @@ DataClassInvalidParameter at that parameter.
 - revised: 2026-12-20
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_overload.kt,
+  [tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_overload.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_concrete_override.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_distinct_inherited_primitive_and_wrapper.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_abstract_overload.kt,
@@ -91,6 +90,7 @@ DataClassInvalidParameter at that parameter.
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_single.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_inherited_two.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInvalidMembers_reabstracts_default.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeMismatch_legal-sam-conversion.kt,
   crates/vlie-parser/src/analysis/kotlin/class_object.rs]
 
 When a Kotlin fun interface does not have exactly one effective abstract
@@ -418,35 +418,40 @@ type inference MUST report K14030 IncompatibleEnumComparison.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassCallsAreFlagged.kt,
-  tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
+  [tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_calls_are_flagged.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedClassViaInstance_qualified_nested_class_constructor_calls.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-binary-factory.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassInstantiated_call_with_arguments.kt,
-  tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassInstantiated_bare_call.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt]
+  tests/diagnostics/kotlin/14-class-kind-semantics/NonInstantiableCallableConstructor.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassInstantiated_bare_call.kt]
 
 When a Kotlin call constructs an abstract class that is not sealed,
 through a receiverless callee, a package-qualified callee, or a nested
 class's name qualified by its outer class with no `invoke` that takes
 the call, the type inference MUST report K14031
-AbstractClassInstantiated.
+AbstractClassInstantiated. A callable reference to a visible abstract
+class constructor that no other callable answers MUST report it too.
 
 ## REQ-6282
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassInstantiated_bare_call.kt,
+  [tests/diagnostics/kotlin/14-class-kind-semantics/NonInstantiableCallableConstructor.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassInstantiated_bare_call.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassInstantiated_call_with_arguments.kt]
 
 When a Kotlin call constructs a sealed class, through a receiverless
 callee, a package-qualified callee, or a nested class's name qualified
 by its outer class with no `invoke` that takes the call, the type
-inference MUST report K14032 SealedClassInstantiated.
+inference MUST report K14032 SealedClassInstantiated. A callable
+reference to a visible sealed class constructor that no other callable
+answers MUST report it too.
 
 ## REQ-6283
 

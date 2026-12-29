@@ -1,7 +1,7 @@
 //! tests: J25023 record-header-through-the-generated-canonical-constructor
 //! expect: none
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=1a5dbdec91e65390
+//! verdict: javac 27.0.1.1 accept h=1a5dbdec91e65390
 // The generated canonical constructor's parameter keeps only the component
 // annotations that apply to a parameter, so a `@Documented` annotation for
 // fields, methods or record components alone leaks nothing from a header.

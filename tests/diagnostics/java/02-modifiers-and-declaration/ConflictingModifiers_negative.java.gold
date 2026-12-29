@@ -1,6 +1,6 @@
 ## Source
 //! expect: none
-//! verdict: javac 25.0.5 accept h=379f7db8b1b126fc
+//! verdict: javac 27.0.1.1 accept h=379f7db8b1b126fc
 abstract class Foo {
     public static void several() {}
     public void single() {}

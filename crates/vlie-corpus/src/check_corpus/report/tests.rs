@@ -115,7 +115,16 @@ fn the_latest_run_of_a_project_wins() {
     older.harness_jobs = 4;
     let mut newer = run("bbb", &[("hikaricp", 7)]);
     newer.started_unix = 2;
+    older.projects[0].by_code.insert("J06004".into(), 5);
+    older.projects[1].by_code.insert("J06005".into(), 1);
+    newer.projects[0].by_code.insert("K06004".into(), 7);
     let merged = merge(&[newer, older]);
+    assert_eq!(
+        merged.observed_codes,
+        ["J06005".to_owned(), "K06004".to_owned()]
+            .into_iter()
+            .collect()
+    );
     let counted: Vec<(&str, usize)> = merged
         .projects
         .iter()

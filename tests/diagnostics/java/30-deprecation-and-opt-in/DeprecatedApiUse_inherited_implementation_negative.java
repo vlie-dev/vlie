@@ -1,7 +1,7 @@
 //! tests: J30002 inherited-implementation-exempt
 //! expect: none
 //! xlint: deprecation
-//! verdict: javac 25.0.5 accept h=bb5396aeda3b9971
+//! verdict: javac 27.0.1.1 accept h=bb5396aeda3b9971
 // The interface reached through a superclass, which javac's
 // `isDeprecatedOverrideIgnorable` passes over, a class that declares the
 // method itself as deprecated, and a deprecated class.

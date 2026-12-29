@@ -71,7 +71,7 @@ pub(crate) fn non_null_facts<'db>(
 
 /// Facts on a diverging Elvis continuation. Kotlin also keeps the fact
 /// from a safe cast of the source receiver if a selector writes that
-/// receiver, as in `SafeCastElvisWriteIsClean.kt`. The chain's recorded
+/// receiver, as in `UnresolvedReference_safe_cast_elvis_write.kt`. The chain's recorded
 /// end facts still describe its other places. Follow only the original
 /// source for this additional fact, without replaying intermediate
 /// selectors' facts.

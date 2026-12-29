@@ -1,6 +1,6 @@
 //! tests: J11003 unchecked-nested-call-stays-apart
 //! expect: none
-//! verdict: javac 25.0.5 accept h=68edaff8d7ffd4fe
+//! verdict: javac 27.0.1.1 accept h=68edaff8d7ffd4fe
 // A class-file generic call applicable only by an unchecked conversion, here
 // `sendAsync` given a raw `BodyHandler`, has an erased result and joins no
 // enclosing call's inference (JLS 18.5.2.1), so `when(...)` stubs a raw

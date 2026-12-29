@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=1bcad67a69f140ed IMPLICIT_NOTHING_RETURN_TYPE@3:5
+//! tests: K10002 throw-body
+fun rethrow(e: RuntimeException) = throw e
+                              // ^^^^^^^^^ K10002
+
+## Diagnostics
+  (count: 1)
+K10002    KImplicitNothingType                 Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear.  3:34..3:43    "= throw e"

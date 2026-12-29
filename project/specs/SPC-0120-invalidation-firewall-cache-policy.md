@@ -2,7 +2,7 @@
 id: SPC-0120
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 ---
 
@@ -165,8 +165,8 @@ comment edit leaves `ItemTree` equal and that toggling `@deprecated`
 changes it. `a_doc_comment_edit_leaves_the_declaration_readers_memoized`
 and `toggling_a_deprecated_doc_tag_reruns_the_declaration_readers`
 (`crates/vlie-lsp/tests/it/invalidation.rs`) log the executed queries: a
-comment edit above the imports and inside doc comments re-extracts the
-tree, which backdates, so `item_tree`, `file_import_map`,
+comment edit above the imports and inside doc comments re-runs
+`item_tree`, which backdates, so `file_import_map`,
 `resolution_diagnostics` and `type_decl` stay memoized, while
 `full_cst`, `function_body` and the inference over a body whose position
 moved run again, as their results carry source positions; adding a Java
@@ -323,6 +323,7 @@ Cross-file query cache policies:
 | `import_spans`                    | `vlie-def`      | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                                                    |
 | `classpath_facade_members`        | `vlie-def`      | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                                        |
 | `file_references`                 | `vlie-analysis` | LRU 128             | Shared per-file semantic reference index                                                                                                       |
+| `doc_reference_targets`           | `vlie-analysis` | LRU 128             | What each documentation reference of a Java file names                                                                                         |
 | `declaration_hashes`              | `vlie-service`  | LRU 128             | Hash of each declaration of a file, backed by `declaration_hashes_with_headers`                                                                |
 | `declaration_hashes_with_headers` | `vlie-service`  | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                                                     |
 | `doc_comment`                     | `vlie-service`  | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                                                |

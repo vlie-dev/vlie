@@ -1,0 +1,21 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun summaries(groups: List<List<Int>>) {
+    fun <T> Collection<T>.summary(): CharSequence = "collection"
+    fun <T> List<T>.summary(): String = "list"
+    val result = groups.map(List<Int>::summary)
+}
+
+## Inference: summaries
+  <no range>  <?>                   Literal             String
+  186..199    " \"collection\""     StringConcat        String
+  134..199    ""                    Lambda              () -> CharSequence
+  <no range>  <?>                   Literal             String
+  239..246    " \"list\""           StringConcat        String
+  199..246    ""                    Lambda              () -> String
+  263..270    " groups"             Path                List<List<Int>>
+  275..293    "List<Int>::summary"  MethodRef           (List<Int>!) -> String
+  263..294    " groups.map(List<Int>::summary)"  Call                List<String>
+  132..296    " {"                  Block               Unit

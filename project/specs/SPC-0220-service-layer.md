@@ -120,9 +120,9 @@ flowchart LR
   `report_view` and `merge_reported_views` for severity resolution,
   origin and floor filtering, and compilation labels. They use
   `report_compilations` for compilation reports. An explicit diagnostic
-  configuration overrides the file or compilation configuration in the
-  database. With no override, reporting selects that configuration.
-  Workspace diagnostic pulls use
+  configuration overrides the one the database has for a file. With no
+  override, `report_view` selects the database's. A compilation report
+  has the level its finding carries. Workspace diagnostic pulls use
   `vlie_analysis::diagnostics_for_streaming` to deliver results in
   schedule order (`SPC-0130`). `vlie_service::fixes::code_actions`
   receives already-computed diagnostics from the caller rather than

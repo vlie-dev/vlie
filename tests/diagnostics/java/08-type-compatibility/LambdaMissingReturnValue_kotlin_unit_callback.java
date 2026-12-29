@@ -1,5 +1,5 @@
 //! kotlin-module-name: api
-//! verdict: javac 25.0.5 reject h=7717e6d7ea65e263 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:28 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@18:24
+//! verdict: javac 27.0.1.1 reject h=7717e6d7ea65e263 compiler.err.prob.found.req(compiler.misc.incompatible.ret.type.in.lambda,-)@16:28 compiler.err.prob.found.req(compiler.misc.unexpected.ret.val,-)@18:24
 // ===== file: Api.kt =====
 import java.util.function.Consumer
 

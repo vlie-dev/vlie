@@ -1,6 +1,6 @@
 //! tests: J13011 lombok-value-makes-the-class-final
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=88f634ba34c252f2 compiler.err.cant.inherit.from.final@22:19
+//! verdict: javac 27.0.1.1 reject h=88f634ba34c252f2 compiler.err.cant.inherit.from.final@22:19
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

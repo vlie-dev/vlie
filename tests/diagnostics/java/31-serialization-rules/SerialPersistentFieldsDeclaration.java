@@ -1,6 +1,6 @@
 //! tests: J31007 ineffective-serial-persistent-fields
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=fb8909138d277ab8 compiler.warn.improper.SPF@8:38 compiler.warn.OSF.array.SPF@13:33 compiler.warn.SPF.null.init@13:58 compiler.warn.SPF.null.init@19:71
+//! verdict: javac 27.0.1.1 accept h=fb8909138d277ab8 compiler.warn.improper.SPF@8:38 compiler.warn.OSF.array.SPF@13:33 compiler.warn.SPF.null.init@13:58 compiler.warn.SPF.null.init@19:71
 import java.io.*;
 
 class Loose implements Serializable {

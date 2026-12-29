@@ -1,6 +1,6 @@
 //! tests: J06004 pattern-in-scope-of-its-operand
 //! expect: none
-//! verdict: javac 25.0.5 accept h=438d5b8919376ab9
+//! verdict: javac 27.0.1.1 accept h=438d5b8919376ab9
 // JLS 6.3.1: `&&` passes its left operand's when-true bindings to its right,
 // `||` its when-false bindings, `!` swaps them, parentheses keep them, and
 // `?:` gives the true arm the when-true set and the false arm the when-false

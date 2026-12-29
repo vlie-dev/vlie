@@ -1,7 +1,7 @@
 ## Source
 //! tests: J23005 overriding-close
 //! expect: none
-//! verdict: javac 25.0.5 accept h=59fb528c0d99bf7f
+//! verdict: javac 27.0.1.1 accept h=59fb528c0d99bf7f
 // A method another superinterface overrides is not inherited (JLS 8.4.8,
 // 9.4.1): `Client` extends `Closeable` and `LifeCycle`, whose default
 // `close()` overrides `Closeable.close()` and throws nothing, so neither a

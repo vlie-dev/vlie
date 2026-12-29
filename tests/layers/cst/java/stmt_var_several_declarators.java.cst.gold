@@ -125,7 +125,8 @@ SOURCE_FILE
                     NAME_REF
                       WHITESPACE " "
                       IDENT "e"
-              R_PAREN ")"
+              ERROR
+                R_PAREN ")"
               BLOCK
                 WHITESPACE " "
                 L_BRACE "{"

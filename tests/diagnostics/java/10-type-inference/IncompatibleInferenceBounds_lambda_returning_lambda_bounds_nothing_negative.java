@@ -1,6 +1,6 @@
 //! tests: J10002 lambda-returning-lambda-bounds-nothing
 //! expect: none
-//! verdict: javac 25.0.5 accept h=41f9938b21f8e2f5
+//! verdict: javac 27.0.1.1 accept h=41f9938b21f8e2f5
 import java.util.function.Supplier;
 
 // spring's `GenericApplicationContextTests`: `() -> () -> { throw ...; }`

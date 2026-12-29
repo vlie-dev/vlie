@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06004 local-enum-constant
 //! expect: none
-//! verdict: javac 25.0.5 accept h=fc06f8769f9bdbcd
+//! verdict: javac 27.0.1.1 accept h=fc06f8769f9bdbcd
 class Selectors {
     int local() {
         enum Local { ONE, TWO }

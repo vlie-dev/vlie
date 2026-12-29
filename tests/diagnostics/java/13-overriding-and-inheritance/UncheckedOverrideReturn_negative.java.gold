@@ -3,7 +3,7 @@
 //! tests: J13018 concrete-override-not-repeated
 //! expect: none
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=20796936223d48fb
+//! verdict: javac 27.0.1.1 accept h=20796936223d48fb
 class Box<T> {}
 class SubBox<T> extends Box<T> {}
 

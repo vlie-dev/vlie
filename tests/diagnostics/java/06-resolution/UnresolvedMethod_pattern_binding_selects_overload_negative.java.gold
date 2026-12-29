@@ -1,7 +1,7 @@
 ## Source
 //! tests: J06005 pattern-binding-selects-overload
 //! expect: none
-//! verdict: javac 25.0.5 accept h=7649599de6e831b1
+//! verdict: javac 27.0.1.1 accept h=7649599de6e831b1
 // A pattern variable of a member class typed by its simple name gives its
 // field's `int` to overload selection, so `assertThat(int)` is chosen and its
 // result has `isZero` (spring's `DefaultHttpMessageConvertersTests`, inside a

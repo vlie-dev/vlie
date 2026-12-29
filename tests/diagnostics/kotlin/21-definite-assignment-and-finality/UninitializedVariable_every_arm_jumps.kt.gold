@@ -1,0 +1,18 @@
+## Source
+//! tests: K21001 every-arm-jumps
+// Every arm of the `when` returns, so the code after it is dead and starts
+// from the arms' jumps, where `x` is still unassigned.
+fun f(b: Boolean): Int {
+    val x: Int
+    when (b) {
+        true -> return 0
+        else -> return 1
+    }
+    return x //~ K21001
+ // ^ K20003
+}
+
+## Diagnostics
+  (count: 2)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  10:5..10:13   "return x"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  10:12..10:13  "x"

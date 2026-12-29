@@ -1,4 +1,4 @@
-//! language-version: 1.9
+//! language-version: 2.0
 //! expect: none
 enum class Source { A }
 val library = LazyThreadSafetyMode.entries

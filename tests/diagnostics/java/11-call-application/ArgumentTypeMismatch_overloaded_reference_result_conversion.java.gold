@@ -1,6 +1,6 @@
 ## Source
 //! tests: J11003 overloaded-reference-result-conversion
-//! verdict: javac 25.0.5 reject h=48948ba254d1cdca compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@13:15
+//! verdict: javac 27.0.1.1 reject h=48948ba254d1cdca compiler.err.prob.found.req(compiler.misc.infer.no.conforming.assignment.exists,-)@13:15
 import java.util.List;
 import java.util.Set;
 

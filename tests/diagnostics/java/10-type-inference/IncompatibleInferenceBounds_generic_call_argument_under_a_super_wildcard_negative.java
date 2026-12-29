@@ -1,6 +1,6 @@
 //! tests: J10002 generic-call-argument-under-a-super-wildcard
 //! expect: none
-//! verdict: javac 25.0.5 accept h=da753cf779338977
+//! verdict: javac 27.0.1.1 accept h=da753cf779338977
 import java.lang.reflect.Type;
 
 interface Pred<T> {

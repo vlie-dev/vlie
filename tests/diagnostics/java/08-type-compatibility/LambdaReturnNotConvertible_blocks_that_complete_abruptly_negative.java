@@ -1,6 +1,6 @@
 //! tests: J08009 blocks-that-complete-abruptly
 //! expect: none
-//! verdict: javac 25.0.5 accept h=d45048c23d2e4b4a
+//! verdict: javac 27.0.1.1 accept h=d45048c23d2e4b4a
 import java.util.function.Supplier;
 
 class Lambdas {

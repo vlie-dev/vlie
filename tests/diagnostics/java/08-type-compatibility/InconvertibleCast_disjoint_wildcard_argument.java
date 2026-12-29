@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=0f84444e79741b9e compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:56 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:45
+//! verdict: javac 27.0.1.1 reject h=0f84444e79741b9e compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@10:56 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@12:45
 import java.util.List;
 
 class Casts {

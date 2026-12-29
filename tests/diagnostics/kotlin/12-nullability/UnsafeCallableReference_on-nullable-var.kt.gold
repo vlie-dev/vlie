@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=58ce31abf4fe27fd UNSAFE_CALLABLE_REFERENCE@5:18
+//! tests: K12011 on-nullable-var
+fun f(s: String?) {
+    var t: String? = s
+    val ref = t::length
+           // ^ K12011
+}
+
+## Diagnostics
+  (count: 1)
+K12011    KUnsafeCallableReference             Bound callable reference on a nullable receiver of type 'String?'. Assert non-null, or guard before '::'.  5:15..5:16    "t"

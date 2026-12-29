@@ -553,7 +553,6 @@ pub(crate) fn check_staged_overlays(
             &db,
             project_root,
             found.iter().map(|(file, d)| (*file, d)),
-            config,
             completed.into_diagnostics(&db),
             None,
             &working_set,

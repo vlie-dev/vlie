@@ -1,0 +1,39 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=c6af15b9e2f666c0 EXPOSED_PARAMETER_TYPE@8:14 EXPOSED_PARAMETER_TYPE@9:25 EXPOSED_FUNCTION_RETURN_TYPE@10:19 EXPOSED_FUNCTION_RETURN_TYPE@11:19 EXPOSED_FUNCTION_RETURN_TYPE@14:23 EXPOSED_PARAMETER_TYPE@18:33
+private class Secret
+internal class Module
+
+open class Base {
+    protected class Nested
+    protected fun same(n: Nested) {}
+    fun leak(n: Nested) {} //~ K04001 protected-type-in-a-public-member
+    internal fun module(n: Nested) {} //~ K04001 protected-type-in-an-internal-member
+    protected fun hidden(): Module? = null //~ K04001 internal-type-in-a-protected-member
+    protected fun secret(): Secret? = null //~ K04001 private-type-in-a-protected-member
+
+    class Other {
+        protected fun unrelated(): Nested? = null //~ K04001 unrelated-container
+    }
+
+    companion object {
+        protected fun companion(n: Nested) {} //~ K04001 companion-container
+    }
+
+    protected class Inner {
+        protected fun deeper(n: Nested) {}
+        fun inside(n: Nested) {}
+        internal fun module(n: Module) {}
+    }
+
+    protected constructor(n: Nested)
+    constructor()
+}
+
+## Diagnostics
+  (count: 6)
+K04001    KExposedVisibility                   'leak' exposes the parameter type 'Nested', which is less visible than 'leak' itself. Widen 'Nested', or reduce the visibility of 'leak'.  8:17..8:23    "Nested"
+K04001    KExposedVisibility                   'module' exposes the parameter type 'Nested', which is less visible than 'module' itself. Widen 'Nested', or reduce the visibility of 'module'.  9:28..9:34    "Nested"
+K04001    KExposedVisibility                   'hidden' exposes the return type 'Module', which is less visible than 'hidden' itself. Widen 'Module', or reduce the visibility of 'hidden'.  10:29..10:35  "Module"
+K04001    KExposedVisibility                   'secret' exposes the return type 'Secret', which is less visible than 'secret' itself. Widen 'Secret', or reduce the visibility of 'secret'.  11:29..11:35  "Secret"
+K04001    KExposedVisibility                   'unrelated' exposes the return type 'Nested', which is less visible than 'unrelated' itself. Widen 'Nested', or reduce the visibility of 'unrelated'.  14:36..14:42  "Nested"
+K04001    KExposedVisibility                   'companion' exposes the parameter type 'Nested', which is less visible than 'companion' itself. Widen 'Nested', or reduce the visibility of 'companion'.  18:36..18:42  "Nested"

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J08007 parameterizations-that-may-meet
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8b3d8babf89ea4c3
+//! verdict: javac 27.0.1.1 accept h=8b3d8babf89ea4c3
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;

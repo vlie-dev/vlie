@@ -1,6 +1,6 @@
 //! tests: J14009 interfaces-as-additional-bounds
 //! expect: none
-//! verdict: javac 25.0.5 accept h=52dfc11fb07482bd
+//! verdict: javac 27.0.1.1 accept h=52dfc11fb07482bd
 class Bounds<U> {
     interface Named { }
     static class Base { }

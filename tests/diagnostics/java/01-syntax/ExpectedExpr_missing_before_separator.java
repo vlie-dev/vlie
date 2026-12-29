@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=33bd577f5d6b69ab compiler.err.illegal.start.of.expr@3:46 compiler.err.illegal.start.of.expr@3:48 compiler.err.illegal.start.of.expr@5:53 compiler.err.illegal.start.of.expr@6:54 compiler.err.illegal.start.of.expr@7:55 compiler.err.illegal.start.of.expr@8:44 compiler.err.illegal.start.of.expr@9:41 compiler.err.illegal.start.of.expr@10:37 compiler.err.illegal.start.of.expr@11:48 compiler.err.illegal.start.of.expr@12:34 compiler.err.illegal.start.of.expr@13:36
+//! verdict: javac 27.0.1.1 reject h=33bd577f5d6b69ab compiler.err.illegal.start.of.expr@3:46 compiler.err.illegal.start.of.expr@3:48 compiler.err.illegal.start.of.expr@5:53 compiler.err.illegal.start.of.expr@6:54 compiler.err.illegal.start.of.expr@7:55 compiler.err.illegal.start.of.expr@8:44 compiler.err.illegal.start.of.expr@9:41 compiler.err.illegal.start.of.expr@10:37 compiler.err.illegal.start.of.expr@11:48 compiler.err.illegal.start.of.expr@12:34 compiler.err.illegal.start.of.expr@13:36
 class A {
     void operatorWithoutOperands() { int x = * ; } //~ J01029
     //~^ J01008

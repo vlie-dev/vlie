@@ -1,5 +1,5 @@
 //! tests: J02001 validator-syntax-error-in-initializer
-//! verdict: javac 25.0.5 reject h=b8fdacd0fff0f5c0 compiler.err.expected@7:34 compiler.err.default.label.not.allowed@9:45
+//! verdict: javac 27.0.1.1 reject h=b8fdacd0fff0f5c0 compiler.err.expected@7:34 compiler.err.default.label.not.allowed@9:45
 // javac's parser reports `new int[][2]` and `case 1, default` as syntax
 // errors, which hide the compound declaration that holds them.
 class C {

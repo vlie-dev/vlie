@@ -5,8 +5,12 @@
 //! lexical declarations, implicit receivers, and imports supply further
 //! levels through the scope resolver. Selection compares applicable candidates
 //! within a level, and the next level is queried only after an applicability miss.
+//! The levels are searched twice when an argument is under an unstable smart
+//! cast ([`super::unstable_smartcast`]): first without it and then with it.
 
 mod applicability;
+mod callee;
+mod candidate;
 mod diagnostics;
 mod mapping;
 mod postponed;
@@ -17,9 +21,12 @@ pub(super) use postponed::{
     record_nested, schedule_call,
 };
 
+pub(super) use candidate::{
+    KotlinCandidate, extension_receiver, signature_types_at_least_as_specific,
+};
 pub(super) use diagnostics::{
     KotlinChoice, diagnose_kt_call_application, diagnose_kt_mapping_errors,
-    diagnose_refused_java_named_arguments, fixed_value_param_refs, kotlin_choice,
+    diagnose_kt_nullability_arg_errors, diagnose_refused_java_named_arguments, kotlin_choice,
     kotlin_overload_ambiguity, kt_arguments_are_judged, mentions_function_type,
     report_kotlin_overload,
 };
@@ -27,9 +34,8 @@ pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
     kt_candidate_params, map_arguments,
 };
-pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
+pub(super) use selection::{KotlinSelection, select_reference};
 
-use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -54,8 +60,9 @@ pub(super) struct ReceiverMember<'db> {
 /// each read as a member of the receiver through that supertype's
 /// arguments. A Kotlin class's members are its own and the ones it inherits
 /// and doesn't override, so a supertype's method whose parameter types, read
-/// through the receiver and erased, are those of a method already met in
-/// another class is overridden there and is no member of the receiver.
+/// through the receiver and erased, are those of a method already met in a
+/// class that extends it is overridden there and is no member of the
+/// receiver.
 /// Member extensions are excluded because they require an extension
 /// receiver of their own. Each class's methods include those of every part
 /// of a multi-file facade.
@@ -67,6 +74,66 @@ pub(super) fn receiver_members<'db>(
     supers: &[Type<'db>],
     method_name: &str,
 ) -> Vec<ReceiverMember<'db>> {
+    let root = MemberRoot {
+        tid,
+        args: receiver_args,
+        written,
+        supers: supers.into(),
+    };
+    inherited_members(ctx, &[root], method_name)
+        .into_iter()
+        .map(|(_, member)| member)
+        .collect()
+}
+
+/// [`receiver_members`] of a receiver whose members come from several
+/// classes, a type parameter's bounds or an intersection's parts, with
+/// inheritance applied across all of them: a method two of them inherit is
+/// met once, and one that a class of either overrides is no member. Each
+/// method comes with the class in `classes` that reaches it first.
+pub(super) fn members_of_classes<'db>(
+    ctx: &InferenceContext<'db>,
+    classes: &[Type<'db>],
+    method_name: &str,
+) -> Vec<(Type<'db>, ReceiverMember<'db>)> {
+    let roots: Vec<MemberRoot<'_, 'db>> = classes
+        .iter()
+        .filter_map(|&class| match class.kind(ctx.db) {
+            TypeKind::Applied { base, args, .. } => Some(MemberRoot {
+                tid: *base,
+                args,
+                written: Some(class),
+                supers: crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class)
+                    .iter()
+                    .copied()
+                    .collect(),
+            }),
+            _ => None,
+        })
+        .collect();
+    inherited_members(ctx, &roots, method_name)
+        .into_iter()
+        .filter_map(|(root, member)| Some((roots[root].written?, member)))
+        .collect()
+}
+
+/// One class a receiver has members of.
+struct MemberRoot<'a, 'db> {
+    tid: TypeId<'db>,
+    args: &'a [TypeArg<'db>],
+    /// The receiver as the call reads it.
+    written: Option<Type<'db>>,
+    /// The class's supertypes, breadth first.
+    supers: smallvec::SmallVec<[Type<'db>; 8]>,
+}
+
+/// The methods named `method_name` of the classes `roots` and their
+/// supertypes, each with the index of the root that reaches it first.
+fn inherited_members<'db>(
+    ctx: &InferenceContext<'db>,
+    roots: &[MemberRoot<'_, 'db>],
+    method_name: &str,
+) -> Vec<(usize, ReceiverMember<'db>)> {
     let applied = |base: TypeId<'db>, args: &[TypeArg<'db>]| {
         Type::new(
             ctx.db,
@@ -78,36 +145,64 @@ pub(super) fn receiver_members<'db>(
             Nullability::NotNull,
         )
     };
-    let whole = applied(tid, receiver_args);
-    let any_fallback = (!tid.is(ctx.db, WellKnownType::KotlinAny)
-        && !supers.iter().any(|s| {
-            matches!(
-                s.kind(ctx.db),
-                TypeKind::Applied { base, .. }
-                    if base.is(ctx.db, WellKnownType::KotlinAny)
-                        || base.is(ctx.db, WellKnownType::JavaLangObject)
-            )
-        }))
-    .then(|| crate::kotlin_view::top_class(ctx.db, ctx.view))
-    .and_then(|any| match any.kind(ctx.db) {
-        TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
-        _ => None,
-    });
-    let classes = std::iter::once((tid, receiver_args.to_vec(), None))
-        .chain(
-            super::call::overriders_first(ctx, supers, method_name)
-                .into_iter()
-                .filter_map(|s| match s.kind(ctx.db) {
-                    TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
-                    _ => None,
-                }),
-        )
-        .chain(any_fallback);
-    let mut met: Vec<(TypeId<'db>, Vec<Type<'db>>, ReceiverMember<'db>)> = Vec::new();
-    for (class, args, outer) in classes {
+    // Every root and supertype once, with the root that reaches it.
+    let mut types: Vec<Type<'db>> = Vec::new();
+    let mut reached: Vec<usize> = Vec::new();
+    for (index, root) in roots.iter().enumerate() {
+        let own = applied(root.tid, root.args);
+        for ty in std::iter::once(own).chain(root.supers.iter().copied()) {
+            if !types.contains(&ty) {
+                types.push(ty);
+                reached.push(index);
+            }
+        }
+    }
+    let is_top = |base: TypeId<'db>| {
+        base.is(ctx.db, WellKnownType::KotlinAny) || base.is(ctx.db, WellKnownType::JavaLangObject)
+    };
+    let is = |ty: Type<'db>, class| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if base.is(ctx.db, class));
+    let mut classes: Vec<_> = super::call::overriders_first(ctx, &types, method_name)
+        .into_iter()
+        .map(|ty| {
+            let root = types
+                .iter()
+                .position(|t| *t == ty)
+                .map_or(0, |i| reached[i]);
+            (root, ty)
+        })
+        .collect();
+    // Kotlin reads `java.lang.Object` as `kotlin.Any`, so the members that
+    // `Any` declares come before the ones of the class file: `toString()` is
+    // a `String` on a Java class, not a `String!`.
+    if !types.is_empty() && !types.iter().any(|&ty| is(ty, WellKnownType::KotlinAny)) {
+        let object = classes.iter().position(|&(root, ty)| {
+            is(ty, WellKnownType::JavaLangObject)
+                && !roots[root].tid.is(ctx.db, WellKnownType::JavaLangObject)
+        });
+        let root = object.map_or(0, |at| classes[at].0);
+        classes.insert(
+            object.unwrap_or(classes.len()),
+            (root, crate::kotlin_view::top_class(ctx.db, ctx.view)),
+        );
+    }
+    // Each method met, with the class type declaring it and its erased
+    // parameters.
+    let mut met: Vec<(Type<'db>, Vec<Type<'db>>, usize, ReceiverMember<'db>)> = Vec::new();
+    for (root, ty) in classes {
+        let TypeKind::Applied {
+            base: class,
+            args,
+            outer,
+        } = ty.kind(ctx.db)
+        else {
+            continue;
+        };
+        let (class, outer) = (*class, *outer);
+        let written = roots[root].written;
+        let whole = applied(roots[root].tid, roots[root].args);
         for part in vlie_def::source_facade_parts(ctx.db, class) {
             let receiver = Receiver {
-                ty: applied(part, &args),
+                ty: applied(part, args),
                 whole,
                 written,
             };
@@ -117,7 +212,7 @@ pub(super) fn receiver_members<'db>(
                     member_index,
                 };
                 if super::call::is_extension_function(ctx, &name)
-                    || met.iter().any(|(_, _, m)| m.candidate.name == name)
+                    || met.iter().any(|(_, _, _, m)| m.candidate.name == name)
                 {
                     continue;
                 }
@@ -129,21 +224,77 @@ pub(super) fn receiver_members<'db>(
                     .iter()
                     .map(|p| super::overload::erasure(ctx, *p))
                     .collect();
-                let overridden = met.iter().any(|(declaring, params, m)| {
-                    *declaring != class
-                        && same_override_parameters(
-                            ctx,
-                            (&m.candidate, params),
-                            (&candidate, &erased),
-                        )
+                // A method overrides one of equal erasure among the members
+                // of one class. Between unrelated classes, those of two
+                // bounds, equal erasures leave two overloads: `f(List<Int>)`
+                // beside `f(List<String>)`.
+                let overridden = met.iter().any(|(declaring, params, from, m)| {
+                    let TypeKind::Applied { base, .. } = declaring.kind(ctx.db) else {
+                        return false;
+                    };
+                    if *base == class {
+                        return false;
+                    }
+                    if *from == root || is_top(class) || extends(ctx, *declaring, class) {
+                        same_override_parameters(ctx, (&m.candidate, params), (&candidate, &erased))
+                    } else {
+                        same_signature(ctx, &m.candidate, &candidate)
+                    }
                 });
                 if !overridden {
-                    met.push((class, erased, ReceiverMember { candidate, outer }));
+                    met.push((ty, erased, root, ReceiverMember { candidate, outer }));
                 }
             }
         }
     }
-    met.into_iter().map(|(_, _, member)| member).collect()
+    met.into_iter()
+        .map(|(_, _, root, member)| (root, member))
+        .filter(|(_, member)| {
+            vlie_resolve::is_kotlin_callable_available(ctx.db, &member.candidate.name, ctx.file)
+        })
+        .collect()
+}
+
+/// Whether `class` is among the supertypes of the class type `sub`.
+fn extends<'db>(ctx: &InferenceContext<'db>, sub: Type<'db>, class: TypeId<'db>) -> bool {
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, sub)
+        .iter()
+        .any(|ty| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if *base == class))
+}
+
+/// Whether two methods declare one signature: the same type parameter
+/// bounds and parameter types, type arguments included and nullness aside,
+/// each one's own type parameters matched by position.
+fn same_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    a: &Candidate<'db>,
+    b: &Candidate<'db>,
+) -> bool {
+    let own = |candidate: &Candidate<'db>| candidate.type_params.as_ref().map(|own| own.owner);
+    let same = |x: &Type<'db>, y: &Type<'db>| {
+        super::func::same_candidate_type(
+            ctx.db,
+            x.with_nullability_stripped(ctx.db),
+            own(a),
+            y.with_nullability_stripped(ctx.db),
+            own(b),
+        )
+    };
+    let bounds = |candidate: &Candidate<'db>| {
+        candidate
+            .type_params
+            .as_ref()
+            .map_or_else(Vec::new, |own| own.bounds.clone())
+    };
+    let (a_bounds, b_bounds) = (bounds(a), bounds(b));
+    a.varargs == b.varargs
+        && a.params.len() == b.params.len()
+        && a_bounds.len() == b_bounds.len()
+        && a_bounds
+            .iter()
+            .zip(&b_bounds)
+            .all(|(x, y)| x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y)))
+        && a.params.iter().zip(&b.params).all(|(x, y)| same(x, y))
 }
 
 /// Argument-mapped functional parameter types for specificity. Keep the
@@ -209,7 +360,7 @@ impl<'db> ConvertedParameters<'db> {
 
 /// Compare erased parameters using the Kotlin view of JVM signatures, shared
 /// by inherited-member lookup and Java-override recognition.
-fn same_override_parameters<'db>(
+pub(super) fn same_override_parameters<'db>(
     ctx: &InferenceContext<'db>,
     (a, a_params): (&Candidate<'db>, &[Type<'db>]),
     (b, b_params): (&Candidate<'db>, &[Type<'db>]),
@@ -378,94 +529,43 @@ pub(super) enum ArityFallback {
 /// it, the member recovery takes among those of the call's arity, else the
 /// declared result of the first member of the name, a best-effort type for
 /// a call nothing fits; `None` when it refuses.
-/// When a Kotlin call has no applicable candidate with the arguments' declared
-/// types and at least one argument carries a pending `UnstableTypeTest`,
-/// retry selection with those arguments narrowed. If a candidate becomes
-/// applicable, demand the stability check for every argument whose narrowing
-/// was actually required and return the narrowed selection and argument types.
-pub(super) fn retry_with_unstable_type_test_args<'db>(
-    ctx: &mut InferenceContext<'db>,
-    candidates: &[Candidate<'db>],
-    call: ExprId<'db>,
-    arg_tys: &[InferTy<'db>],
-    args: &[ExprId<'db>],
-    witnesses: &[Type<'db>],
-) -> Option<(KotlinSelection<'db>, Vec<InferTy<'db>>)> {
-    if !args
-        .iter()
-        .any(|arg| ctx.in_progress.unstable_type_tests.contains_key(arg))
-    {
-        return None;
-    }
-    let narrowed_tys: Vec<InferTy<'db>> = args
-        .iter()
-        .enumerate()
-        .map(
-            |(i, arg)| match ctx.in_progress.unstable_type_tests.get(arg) {
-                Some(test) => InferTy::Resolved(test.narrowed),
-                None => arg_tys[i].clone(),
-            },
-        )
-        .collect();
-    let selection = KotlinSelection::of_candidates(
-        ctx,
-        candidates.to_vec(),
-        call,
-        &narrowed_tys,
-        args,
-        witnesses,
-    );
-    selection.applicable_candidate()?;
-    let mut needed = Vec::new();
-    for (i, &arg) in args.iter().enumerate() {
-        if !ctx.in_progress.unstable_type_tests.contains_key(&arg) {
-            continue;
-        }
-        let mut without = narrowed_tys.clone();
-        without[i] = arg_tys[i].clone();
-        let test_sel = KotlinSelection::of_candidates(
-            ctx,
-            candidates.to_vec(),
-            call,
-            &without,
-            args,
-            witnesses,
-        );
-        if test_sel.applicable_candidate().is_none() {
-            needed.push(arg);
-        }
-    }
-    for arg in needed {
-        if let Some(test) = ctx.in_progress.unstable_type_tests.remove(&arg) {
-            ctx.in_progress.require_type_test(arg, test);
-        }
-    }
-    Some((selection, narrowed_tys))
-}
-
 pub(super) fn type_receiver_call<'db>(
     ctx: &mut InferenceContext<'db>,
     lookup: &super::call::SelectionLookup<'_, 'db>,
     fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
-    let call = lookup.call;
-    let mut members = receiver_members(
-        ctx,
-        lookup.tid,
-        &lookup.receiver_args,
-        lookup.written,
-        &lookup.supers,
-        call.method_name,
-    );
-    if lookup.through_class_name {
-        members.retain(|member| {
-            !matches!(
+    type_receiver_call_among(ctx, std::slice::from_ref(lookup), fallback).map(|(_, result)| result)
+}
+
+/// [`type_receiver_call`] through every class in `lookups`, one call's
+/// lookups through a type parameter's bounds or an intersection's parts:
+/// selected once among the members of all of them ([`members_of_classes`]).
+/// The result comes with the index of the lookup that reaches the selected
+/// member.
+pub(super) fn type_receiver_call_among<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lookups: &[super::call::SelectionLookup<'_, 'db>],
+    fallback: ArityFallback,
+) -> Option<(usize, InferTy<'db>)> {
+    let call = lookups.first()?.call;
+    let roots: Vec<MemberRoot<'_, 'db>> = lookups
+        .iter()
+        .map(|lookup| MemberRoot {
+            tid: lookup.tid,
+            args: &lookup.receiver_args,
+            written: lookup.written,
+            supers: lookup.supers.iter().copied().collect(),
+        })
+        .collect();
+    let mut members = inherited_members(ctx, &roots, call.method_name);
+    members.retain(|(root, member)| {
+        !lookups[*root].through_class_name
+            || !matches!(
                 member.candidate.name,
                 ResolvedName::Member { owner, member_index }
                     if super::resolve::is_instance_member(ctx, owner, member_index)
             )
-        });
-    }
+    });
     if members.is_empty() {
         return None;
     }
@@ -476,7 +576,7 @@ pub(super) fn type_receiver_call<'db>(
     );
     let candidate_list: Vec<Candidate<'db>> = members
         .iter()
-        .filter(|member| {
+        .filter(|(root, member)| {
             fallback == ArityFallback::Allowed
                 || (member.candidate.accessible
                     && !matches!(
@@ -486,49 +586,35 @@ pub(super) fn type_receiver_call<'db>(
                             member_index
                         } if super::resolve::kotlin_member_hidden(
                             ctx,
-                            lookup.tid,
+                            lookups[*root].tid,
                             *owner,
                             *member_index
                         )
                     ))
         })
-        .map(|m| m.candidate.clone())
+        .map(|(_, m)| m.candidate.clone())
         .collect();
-    let mut selection = KotlinSelection::of_candidates(
+    let selection = KotlinSelection::of_candidates(
         ctx,
-        candidate_list.clone(),
+        candidate_list,
         call.expr_id,
         call.arg_tys,
         call.args,
         &witnesses,
     );
-    let mut narrowed_arg_tys: Option<Vec<InferTy<'db>>> = None;
-    if fallback == ArityFallback::Refused
-        && selection.applicable_candidate().is_none()
-        && let Some((retried, tys)) = retry_with_unstable_type_test_args(
-            ctx,
-            &candidate_list,
-            call.expr_id,
-            call.arg_tys,
-            call.args,
-            &witnesses,
-        )
-    {
-        selection = retried;
-        narrowed_arg_tys = Some(tys);
-    }
-    let effective_arg_tys = narrowed_arg_tys.as_deref().unwrap_or(call.arg_tys);
     let chosen = match fallback {
         ArityFallback::Refused => selection.applicable_candidate(),
-        ArityFallback::Allowed => selection.typed_candidate(effective_arg_tys.len()),
+        ArityFallback::Allowed => selection.typed_candidate(call.arg_tys.len()),
     };
+    let lookup = &lookups[0];
     if fallback == ArityFallback::Allowed
         && selection.applicable_candidate().is_none()
         && super::call::is_written_receiver_call(ctx, call.expr_id)
-        && super::resolve::supertypes_fully_resolved(ctx, lookup.site)
+        && !super::receiver_bounds::has_incomplete_members(ctx, lookup.site)
         && super::mapped_members::java_receiver(ctx, lookup.site, call.method_name).is_none()
+        && !diagnose_kt_nullability_arg_errors(ctx, &selection, call.args, call.arg_tys)
     {
-        diagnose_kt_mapping_errors(
+        diagnose_kt_call_application(
             ctx,
             call.expr_id,
             call.method_name,
@@ -544,26 +630,42 @@ pub(super) fn type_receiver_call<'db>(
                     .refused_call_candidates
                     .entry(call.expr_id)
                     .or_default()
-                    .extend(members.iter().map(|member| member.candidate.name.clone()));
+                    .extend(
+                        members
+                            .iter()
+                            .map(|(_, member)| member.candidate.name.clone()),
+                    );
                 None
             }
             ArityFallback::Allowed => {
                 selection.record_navigation_candidates(
                     ctx,
                     call.expr_id,
-                    members.iter().map(|member| member.candidate.name.clone()),
+                    members
+                        .iter()
+                        .map(|(_, member)| member.candidate.name.clone()),
                 );
-                Some(InferTy::Resolved(members[0].candidate.result.read(ctx)))
+                let (root, member) = &members[0];
+                Some((*root, InferTy::Resolved(member.candidate.result.read(ctx))))
             }
         };
     };
+    let selected = members
+        .iter()
+        .find(|(_, m)| m.candidate.name == candidate.name);
+    let root = selected.map_or(0, |(root, _)| *root);
+    // An inner supertype carries the enclosing type the clause naming it
+    // gives (`extends Out<Long>.A`), which a return type naming an
+    // enclosing class's parameter reads.
+    let outer = selected.and_then(|(_, m)| m.outer);
+    let lookup = &lookups[root];
     if super::call::is_written_receiver_call(ctx, call.expr_id) {
         kotlin_overload_ambiguity(
             ctx,
             call.expr_id,
             call.method_name,
             &selection,
-            effective_arg_tys,
+            call.arg_tys,
             lookup.written,
         );
     }
@@ -572,18 +674,11 @@ pub(super) fn type_receiver_call<'db>(
         call.expr_id,
         selection.context_parameters(&candidate.name),
     );
-    // An inner supertype carries the enclosing type the clause naming it
-    // gives (`extends Out<Long>.A`), which a return type naming an
-    // enclosing class's parameter reads.
-    let outer = members
-        .iter()
-        .find(|m| m.candidate.name == candidate.name)
-        .and_then(|m| m.outer);
     let result = super::call::type_selected_member(
         ctx,
         call.expr_id,
         &candidate,
-        effective_arg_tys,
+        call.arg_tys,
         call.args,
         call.type_args,
         lookup.written,
@@ -591,14 +686,17 @@ pub(super) fn type_receiver_call<'db>(
     selection.record_navigation_candidates(
         ctx,
         call.expr_id,
-        members.iter().map(|member| member.candidate.name.clone()),
+        members
+            .iter()
+            .map(|(_, member)| member.candidate.name.clone()),
     );
-    Some(match result {
+    let result = match result {
         InferTy::Resolved(t) => {
             InferTy::Resolved(crate::context::substitute_enclosing(ctx.db, outer, t))
         }
         result => result,
-    })
+    };
+    Some((root, result))
 }
 
 /// The value parameters of a Kotlin library function, excluding its receiver.

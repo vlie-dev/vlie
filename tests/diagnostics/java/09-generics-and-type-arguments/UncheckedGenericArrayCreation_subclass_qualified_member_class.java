@@ -1,7 +1,7 @@
 //! tests: J09016 subclass-qualified-member-class
 //! tests: J09011 raw-subclass-qualified-member-class
 //! xlint: unchecked
-//! verdict: javac 25.0.5 accept h=88f15d2275ed4aa8 compiler.warn.unchecked.generic.array.creation@30:12 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@37:27
+//! verdict: javac 27.0.1.1 accept h=88f15d2275ed4aa8 compiler.warn.unchecked.generic.array.creation@30:12 compiler.warn.prob.found.req(compiler.misc.unchecked.assign,-)@37:27
 import java.util.List;
 
 class Out<T> {

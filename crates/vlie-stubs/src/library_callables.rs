@@ -504,6 +504,7 @@ mod tests {
                 setter_parameter: None,
                 jvm: JvmPropertySignature::default(),
                 annotations: Vec::new(),
+                hidden_api_since: None,
             }))),
             ..MemberStub::default()
         }

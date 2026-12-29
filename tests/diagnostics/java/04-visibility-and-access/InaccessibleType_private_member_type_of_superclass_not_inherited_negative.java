@@ -1,6 +1,6 @@
 //! tests: J04006 private-member-type-of-superclass-not-inherited
 //! expect: none
-//! verdict: javac 25.0.5 accept h=32b4ec867a66f55a
+//! verdict: javac 27.0.1.1 accept h=32b4ec867a66f55a
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Map.Entry;

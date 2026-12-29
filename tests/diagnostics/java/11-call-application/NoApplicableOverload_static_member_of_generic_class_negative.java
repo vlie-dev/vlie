@@ -1,6 +1,6 @@
 //! tests: J11002 static-member-of-generic-class
 //! expect: none
-//! verdict: javac 25.0.5 accept h=438a628888b4eab7
+//! verdict: javac 27.0.1.1 accept h=438a628888b4eab7
 // ===== file: p/NonNull.java =====
 package p;
 

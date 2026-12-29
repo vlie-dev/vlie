@@ -1,7 +1,7 @@
 //! tests: J33053 service-provider-without-a-public-no-argument-constructor
 //! options: -proc:full
 //! compilation: J33053
-//! verdict: javac 25.0.5 reject h=950cf74865b30c70 compiler.err.proc.bad.config.file@0:0
+//! verdict: javac 27.0.1.1 reject h=950cf74865b30c70 compiler.err.proc.bad.config.file@0:0
 // ===== file: classpath/procs/p/NeedsCount.java =====
 package p;
 

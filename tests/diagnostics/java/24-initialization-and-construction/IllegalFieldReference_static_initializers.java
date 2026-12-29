@@ -1,5 +1,5 @@
 //! tests: J24001 forward-reference
-//! verdict: javac 25.0.5 reject h=f957c4dee0644b2f compiler.err.illegal.forward.ref@4:20 compiler.err.illegal.forward.ref@9:20
+//! verdict: javac 27.0.1.1 reject h=f957c4dee0644b2f compiler.err.illegal.forward.ref@4:20 compiler.err.illegal.forward.ref@9:20
 class C {
     static int a = b + 1;
 //                 ^ J24001 forward-reference

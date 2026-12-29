@@ -100,7 +100,10 @@ async fn workspace_pull_streams_open_views_first_and_descriptors_last() {
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     std::fs::create_dir(root.join(".vlie")).unwrap();
-    let model = json!({"version": 2, "modules": [{
+    let model = json!({"version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
+        "modules": [{
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}],
         "compilations": [
@@ -197,8 +200,10 @@ async fn descriptor_diagnostics_respect_working_set_in_pull_mode() {
     std::fs::write(root.join("web/pom.xml"), "<project/>").unwrap();
     std::fs::write(root.join("core/src/Core.java"), "class Core {}\n").unwrap();
     std::fs::write(root.join("web/src/Web.java"), "class Web {}\n").unwrap();
-    let model = json!({
+    let mut model = json!({
         "version": 2,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": vlie_project::collect_build_file_hashes(root, None),
         "build_system": "maven",
         "working_set": [":core"],
         "modules": [
@@ -284,6 +289,8 @@ async fn descriptor_diagnostics_respect_working_set_in_pull_mode() {
     // reported across workspace pull and descriptor pull.
     std::fs::remove_file(root.join("core/pom.xml")).unwrap();
     std::fs::remove_file(root.join("web/pom.xml")).unwrap();
+    model["build_files"] = json!(vlie_project::collect_build_file_hashes(root, None));
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
     client
         .request(
             5,
@@ -354,6 +361,8 @@ async fn push_mode_clears_retired_descriptor_diagnostics_on_working_set_reload()
     let write_model = |working_set: &[&str]| {
         let model = json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(root, None),
             "build_system": "maven",
             "working_set": working_set,
             "modules": [
@@ -486,6 +495,8 @@ async fn multi_root_duplicate_module_ids_keep_independent_descriptor_diagnostics
 
         let model_a = json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(&root_a, None),
             "build_system": "maven",
             "working_set": [":app"],
             "modules": [{
@@ -498,6 +509,8 @@ async fn multi_root_duplicate_module_ids_keep_independent_descriptor_diagnostics
         });
         let model_b = json!({
             "version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": vlie_project::collect_build_file_hashes(&root_b, None),
             "build_system": "maven",
             "working_set": [":core"],
             "modules": [
@@ -685,6 +698,8 @@ impl TwoModules {
         };
         let model = json!({
             "version": 4,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
             "build_system": "gradle",
             "working_set": working_set,
             "modules": [
@@ -905,14 +920,19 @@ async fn a_reload_applies_the_new_working_set_to_pulls() {
     }
 }
 
-/// The next publish of `uri`.
-async fn publish_of(client: &mut TestClient, uri: &str) -> Value {
-    let until = deadline();
+/// The next publish of `uri`, preserving messages for other awaits.
+async fn publish_of(client: &mut TestClient, uri: &str, until: tokio::time::Instant) -> Value {
+    let matches = |message: &Value| message["method"] == PUBLISH && message["params"]["uri"] == uri;
+    if let Some(index) = client.skipped.iter().position(matches) {
+        return client.skipped.remove(index)["params"].clone();
+    }
+    let awaited = format!("diagnostics for {uri}");
     loop {
-        let published = client.notification_by(PUBLISH, until).await;
-        if published["params"]["uri"] == uri {
-            return published["params"].clone();
+        let message = client.receive_by(until, &awaited).await;
+        if matches(&message) {
+            return message["params"].clone();
         }
+        client.skipped.push(message);
     }
 }
 
@@ -932,17 +952,37 @@ async fn push_forgets_an_excluded_file_on_close() {
         let (mut client, _server) = modules.start(json!({})).await;
         modules.open(&mut client, other).await;
         modules.open(&mut client, modules.core).await;
-        publish_of(&mut client, &core).await;
+        let until = deadline();
+        let initial = loop {
+            let report = publish_of(&mut client, &core, until).await;
+            if report["diagnostics"] != json!([]) {
+                break report;
+            }
+        };
+        assert_eq!(initial["version"], 1, "{initial}");
+        assert_eq!(
+            initial["diagnostics"].as_array().unwrap().len(),
+            1,
+            "{initial}"
+        );
         modules.close(&mut client, modules.core.0).await;
         modules.open(&mut client, modules.web).await;
-        let shown = publish_of(&mut client, &web).await;
+        let until = deadline();
+        let shown = publish_of(&mut client, &web, until).await;
         assert_eq!(shown["diagnostics"].as_array().unwrap().len(), 1, "{shown}");
-        // Opening a file rechecks the included closed one, which an edit
-        // would otherwise drop before it ran.
-        while publish_of(&mut client, &core).await["diagnostics"] == json!([]) {}
+        // The included closed file can be rechecked before or after the
+        // web report, depending on which outstanding publish finishes first.
+        let rechecked = loop {
+            let report = publish_of(&mut client, &core, until).await;
+            if report["diagnostics"] != json!([]) {
+                break report;
+            }
+        };
+        assert!(rechecked["version"].is_null(), "{rechecked}");
+        assert_eq!(rechecked["diagnostics"], initial["diagnostics"]);
 
         modules.close(&mut client, modules.web.0).await;
-        let cleared = publish_of(&mut client, &web).await;
+        let cleared = publish_of(&mut client, &web, deadline()).await;
         assert_eq!(cleared["diagnostics"], json!([]), "{cleared}");
         client.skipped.clear();
 

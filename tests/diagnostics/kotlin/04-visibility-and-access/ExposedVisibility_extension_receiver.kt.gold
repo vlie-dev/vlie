@@ -1,0 +1,16 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=556a196ddbb5a57b EXPOSED_RECEIVER_TYPE@7:5 EXPOSED_TYPEALIAS_EXPANDED_TYPE@8:11 EXPOSED_TYPE_PARAMETER_BOUND@9:10
+//! tests: K04001 extension-receiver
+//! tests: K04001 typealias-expansion
+//! tests: K04001 type-parameter-bound
+private open class Hidden
+
+fun Hidden.expose(): Int = 1 //~ K04001
+typealias PublicAlias = Hidden //~ K04001
+fun <T : Hidden> bound(value: T) {} //~ K04001
+
+## Diagnostics
+  (count: 3)
+K04001    KExposedVisibility                   'expose' exposes the receiver type 'Hidden', which is less visible than 'expose' itself. Widen 'Hidden', or reduce the visibility of 'expose'.  7:5..7:11     "Hidden"
+K04001    KExposedVisibility                   'PublicAlias' exposes the expanded type 'Hidden', which is less visible than 'PublicAlias' itself. Widen 'Hidden', or reduce the visibility of 'PublicAlias'.  8:25..8:31    "Hidden"
+K04001    KExposedVisibility                   'bound' exposes the type-parameter bound type 'Hidden', which is less visible than 'bound' itself. Widen 'Hidden', or reduce the visibility of 'bound'.  9:10..9:16    "Hidden"

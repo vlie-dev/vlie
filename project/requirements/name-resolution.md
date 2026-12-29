@@ -83,8 +83,8 @@ member type of the name is private or package-private in another package
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-resolve/src/resolve/tests.rs,
-  tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt]
+  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_java_static_excludes_instance.kt,
+  tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
 
 When a name denotes an overload set, name resolution MUST return every
 candidate eligible for the lookup and leave the final selection to type
@@ -228,19 +228,25 @@ member of `C` named `member` into scope.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/03-declarations/Lambda.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfExtensionOfAnotherFile.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/StarImportOfExtensionOfAnotherFile.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/ImportOfPlatformOnlyFunctionFromCommonFires.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileInThePackage.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionOverPrivateFunctionOfAnotherFile.kt,
-  tests/diagnostics/kotlin/06-resolution/PackageExtensionThatDoesNotFitLeavesDefaultImport.kt,
-  tests/diagnostics/kotlin/06-resolution/CommonExtensionUsedFromRefiningSourceSet.kt,
-  tests/diagnostics/kotlin/06-resolution/CommonCallToPlatformOnlyFunctionFires.kt,
-  tests/it/kotlin_source_sets.rs,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromModuleWithoutEdgeFires.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromDependencyModule.kt,
-  tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt]
+- tests: [crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-infer/src/lib.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfIterableExtremaIsClean.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_dependency_module_import.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_extension_of_another_file.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_function_of_a_module_without_an_edge.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_platform_only_function.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_star_extension_of_another_file.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_common_extension_used_from_refining_source_set.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_of_another_file_in_the_package.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_over_private_function_of_another_file.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_package_extension_that_does_not_fit_leaves_default_import.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_default_import_of_another_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_platform_only_function.kt,
+  tests/diagnostics/kotlin/12-nullability/HiddenCallableSourceExtrema.kt,
+  tests/pipeline/kotlin/03-declarations/Lambda.kt,
+  tests/it/kotlin_source_sets.rs]
 
 Kotlin named, star and implicit imports, and a file's own package, MUST
 make every visible overload of a compiled or source top-level function
@@ -248,7 +254,11 @@ or property available to call resolution under its name, extensions
 among them, whichever file of the package declares it. A source
 declaration is visible only where the file's compilation sees the
 declaring file. Selection MUST consider the extension receiver and value
-arguments.
+arguments. A callable declaration MUST be available at the file's Kotlin
+API version to participate in lookup. Named-import existence MUST be
+independent of API availability. A declaration hidden by a Kotlin
+deprecation or an API-version requirement MUST be excluded before
+overload selection.
 
 ## REQ-2516
 
@@ -352,9 +362,10 @@ name.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitReceiverExtensionOrder.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/MutablePropertySmartcastImpossible_enclosing_receiver_only.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_implicit_receiver_extension_order.kt,
+  crates/vlie-testsuite/tests/layers.rs]
 
 Kotlin implicit receivers MUST be searched from the innermost outward,
 with a member extension function's extension receiver before its
@@ -369,9 +380,9 @@ receiver outward and before a top-level declaration.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-resolve/src/receivers.rs,
-  tests/diagnostics/kotlin/06-resolution/DslMarkerHidesOuterReceiver.kt,
-  tests/diagnostics/kotlin/06-resolution/DslMarkerInNestedLiterals.kt]
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_hides_outer_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_dsl_marker_in_nested_literals.kt,
+  crates/vlie-resolve/src/receivers.rs]
 
 When an inner implicit receiver's type carries a `@DslMarker`
 annotation, resolution MUST hide every outer implicit receiver whose
@@ -529,11 +540,11 @@ condition, update and body.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_in_members_of_a_nested_class.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_of_the_innermost_lambda.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_parameter.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_implicit_it_without_a_target_is_the_outer_one.kt,
   tests/layers/types/kotlin/ImplicitIt.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitItOfTheInnermostLambdaIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutAParameterFires.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitItInMembersOfANestedClass.kt,
   crates/vlie-service/src/hover.rs]
 
 The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin
@@ -583,23 +594,26 @@ resolved prefix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/kotlin_compilations.rs,
-  crates/vlie-salsa/src/kotlinc_options.rs,
-  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/InternalFromFriendsAncestorIsClean.kt]
+- tests: [crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-workspace/tests/kotlin_compilations.rs,
+  tests/diagnostics/kotlin/04-visibility-and-access/AndroidTestFriendMembersAreVisible.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_from_friends_ancestor.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_internal_through_refined_friend.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleReference_invisible_internal_across_compilations.kt,
+  crates/vlie-salsa/src/kotlinc_options.rs]
 
 A Kotlin `internal` declaration MUST be visible in its compilation, in
 source sets that refine it, and from a compilation that names it as a
 friend. A refining source set inherits the direct friends of its
 ancestors. Access includes the source sets each friend refines. It MUST
 NOT extend to a friend's other friends. Library access follows the
-compilation’s `-Xfriend-paths`. The default test compilation reads main
-internals. Main gains no access to test internals. An ordinary
-dependency alone grants no internal access. Files without compilation
-assignments use the module boundary.
+compilation’s `-Xfriend-paths`. The default test compilation and Android
+unit and instrumentation test compilations read main internals. Main
+gains no access to test internals. An ordinary dependency alone grants
+no internal access. Files without compilation assignments use the module
+boundary.
 
 ## REQ-2547
 
@@ -609,8 +623,8 @@ assignments use the module boundary.
 - verification: behavioural
 - tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs,
   crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs,
-  crates/vlie-service/src/multiplatform_tests.rs,
-  tests/diagnostics/kotlin/03-imports-and-packages/ImportOfActualClassIsClean.kt]
+  tests/diagnostics/kotlin/03-imports-and-packages/UnresolvedImport_actual_class_import.kt,
+  crates/vlie-service/src/multiplatform_tests.rs]
 
 A declaration in a Kotlin multiplatform source set MUST have one
 identity in every compilation that refines the source set. A compilation
@@ -644,44 +658,63 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs,
-  tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
-  tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
+- tests: [crates/vlie-infer/src/lib.rs,
+  crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryAmbiguityIsFlagged.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteCallbackAndHandlerSpecBinaryOverloadIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteHandlerSpecOverloadIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/ConcreteSamCallbackOverloadIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
-  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionCallChain.kt,
-  tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
+  tests/diagnostics/kotlin/06-resolution/EnumEntriesStayOffInstanceReceivers.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOnNestedPlatformResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOnWrongPlatformReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyOnPlatformSyntheticPropertyFeedsCallIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionSiblingsOnPlatformResultAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItCalledOnAReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItOnAReceiverFires.kt,
   tests/diagnostics/kotlin/06-resolution/KtorEmbeddedServerReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorParametersBuilderReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorRouteHandlerReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/KtorTestApplicationReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionPropertyOnPlatformResultIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_priority.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_call_tower_review.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_explicit_generic_callback_tower.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_explicit_java_generic_callback.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_package_qualified_overload_ambiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_vararg_and_fixed_generic_overload_arities.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadResolutionAmbiguity_vararg_overload_genuine_ambiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_extension_property_dispatch_tower.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_implicit_dispatch_extension_property_call.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_invariant_inner_extension_call_chain.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_invariant_inner_extension_receivers.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_explicit_java_generic_overload_keeps_receiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nullable_java_generic_call_chain_direct.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nullable_java_generic_call_chain_finally.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_receiver_tower.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyBounds.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyInapplicable.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyRefused.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionPropertyTowerLevel.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueErrors.kt,
+  tests/diagnostics/kotlin/11-call-application/ImplicitReceiverFunctionValueTower.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-binary-factory.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-binary-functions-are.kt,
+  tests/diagnostics/kotlin/11-call-application/InapplicableCandidate_package-qualified-shadowed-by-implicit-receiver.kt,
+  tests/diagnostics/kotlin/11-call-application/InvalidArgumentCount_package-qualified-binary-alias-constructor.kt,
+  tests/diagnostics/kotlin/11-call-application/LocalReceiverFunctionValues.kt,
+  tests/diagnostics/kotlin/11-call-application/MemberReceiverFunctionPropertyBeatsUnfitExtension.kt,
+  tests/diagnostics/kotlin/11-call-application/MemberReceiverFunctionPropertyKeepsCallErrors.kt,
+  tests/diagnostics/kotlin/11-call-application/PropertyNotInvokedAddsNoRecursion.kt,
   tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
-  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt,
   crates/vlie-infer/tests/kotlin_constructors.rs,
   crates/vlie-infer/tests/kotlin_multifile_overload.rs,
   crates/vlie-stubs/tests/it/jar_integration.rs,
   crates/vlie-testsuite/tests/ktor_dsl_receivers.rs,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFunctionsAreClean.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryAliasConstructorIsClean.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedShadowedByImplicitReceiverIsClean.kt,
   crates/vlie-testsuite/tests/nullable_java_generic_call_chain.rs,
   tests/diagnostics/kotlin/06-resolution/BoundedFunctionTypeParameterOverloadIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainDirect.kt,
-  tests/diagnostics/kotlin/06-resolution/NullableJavaGenericCallChainFinally.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericOverloadKeepsReceiver.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitJavaGenericCallback.kt,
-  tests/diagnostics/kotlin/06-resolution/ExplicitGenericCallbackTower.kt,
-  crates/vlie-infer/tests/java_kotlin_overload.rs,
-  tests/diagnostics/kotlin/06-resolution/VarargAndFixedGenericOverloadAritiesAreClean.kt,
-  tests/diagnostics/kotlin/06-resolution/VarargOverloadGenuineAmbiguity.kt,
-  tests/diagnostics/kotlin/06-resolution/PackageQualifiedOverloadAmbiguity.kt]
+  crates/vlie-infer/tests/java_kotlin_overload.rs]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that
@@ -741,9 +774,9 @@ with the highest-priority layer winning for a repeated name.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_unresolved_name_in_member_delegate.kt,
   crates/vlie-hir/src/tests.rs, crates/vlie-hir/src/scope_index.rs,
-  crates/vlie-analysis/src/incremental_property.rs,
-  tests/diagnostics/kotlin/06-resolution/UnresolvedNameInMemberDelegate.kt]
+  crates/vlie-analysis/src/incremental_property.rs]
 
 Name resolution MUST read a scope index against the same function body
 that minted it.
@@ -1036,11 +1069,11 @@ base class.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/06-resolution/InvariantInnerExtensionReceivers.kt,
-  tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt,
-  tests/diagnostics/kotlin/06-resolution/LocalClassScopeIsItsBlock.kt,
-  tests/diagnostics/kotlin/06-resolution/ReceiversAroundLocalClassIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/NestedClassConstructorCalls.kt]
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedReferenceWrongReceiver_invariant_inner_extension_receivers.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_local_class_scope_is_its_block.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_local_declarations_before_members.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_nested_class_constructor_calls.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedReference_receivers_around_local_class.kt]
 
 In a Kotlin body, a bare name MUST resolve to a local declaration of any
 body around it before a member of an implicit receiver or of a class
@@ -1062,8 +1095,10 @@ name to a different declaration than kotlinc does.
 - tests: [crates/vlie-analysis/src/semantic/kotlin/resolution.rs,
   crates/vlie-def/src/type_aliases.rs,
   crates/vlie-resolve/tests/type_aliases.rs,
-  tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt,
   tests/diagnostics/kotlin/06-resolution/OversizedTypeAliasRecovery.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedTypeRef_alias_of_an_interface.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/BareGenericAliasCastsKeepTypeArguments.kt,
   tests/layers/resolve/kotlin/TypeAliasBoundedAndRecursive.kt,
   tests/layers/resolve/kotlin/TypeAliasDeclaringScope.kt,
   tests/layers/resolve/kotlin/TypeAliasEnclosingArgs.kt,

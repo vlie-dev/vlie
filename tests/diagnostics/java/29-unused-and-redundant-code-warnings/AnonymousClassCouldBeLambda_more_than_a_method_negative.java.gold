@@ -2,7 +2,7 @@
 //! tests: J29005 more-than-a-method
 //! expect: none
 //! xlint: -XDfind=lambda
-//! verdict: javac 25.0.5 accept h=b2268180122713f9
+//! verdict: javac 27.0.1.1 accept h=b2268180122713f9
 class Tasks {
     interface Task {
         void run();

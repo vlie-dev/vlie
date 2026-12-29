@@ -10,5 +10,5 @@ fun first(values: List<Int>): Int {
 ## Diagnostics
   (count: 3)
 K01072    KSpaceBeforeLabel                    A label reference must follow its keyword directly, as in 'return@label'. Remove the space or comment before '@'.  3:41..3:42    "@"
+K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  4:18..4:29    "break @done"
 K01072    KSpaceBeforeLabel                    A label reference must follow its keyword directly, as in 'return@label'. Remove the space or comment before '@'.  4:24..4:25    "@"
-K19004    KUndefinedLabel                      The label is not defined in any enclosing scope. Add a matching 'label@' before the enclosing loop, or remove the label from the jump.  4:24..4:29    "@done"

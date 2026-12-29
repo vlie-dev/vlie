@@ -1,6 +1,6 @@
 //! tests: J08001 array-element-varargs
 //! expect: none
-//! verdict: javac 25.0.5 accept h=a82fe2d9b2cacd6d
+//! verdict: javac 27.0.1.1 accept h=a82fe2d9b2cacd6d
 import java.util.List;
 
 abstract class ListCheck<SELF extends ListCheck<SELF, E>, E> {

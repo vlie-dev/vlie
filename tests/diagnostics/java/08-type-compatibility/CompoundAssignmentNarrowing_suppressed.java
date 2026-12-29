@@ -1,6 +1,6 @@
 //! tests: J08012 suppressed
 //! xlint: lossy-conversions
-//! verdict: javac 25.0.5 accept h=f3a3e5f8426289da compiler.warn.possible.loss.of.precision@12:14 compiler.warn.possible.loss.of.precision@16:14
+//! verdict: javac 27.0.1.1 accept h=f3a3e5f8426289da compiler.warn.possible.loss.of.precision@12:14 compiler.warn.possible.loss.of.precision@16:14
 class CompoundAssignmentNarrowingSuppressed {
     @SuppressWarnings("lossy-conversions")
     void byCategory(byte b, long n) {

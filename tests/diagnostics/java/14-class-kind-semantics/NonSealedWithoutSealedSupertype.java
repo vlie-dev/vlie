@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=8d4f5a5e77db8bea compiler.err.non.sealed.with.no.sealed.supertype@4:12 compiler.err.non.sealed.with.no.sealed.supertype@9:12
+//! verdict: javac 27.0.1.1 reject h=8d4f5a5e77db8bea compiler.err.non.sealed.with.no.sealed.supertype@4:12 compiler.err.non.sealed.with.no.sealed.supertype@9:12
 class Base {}
 
 non-sealed class Child extends Base {}

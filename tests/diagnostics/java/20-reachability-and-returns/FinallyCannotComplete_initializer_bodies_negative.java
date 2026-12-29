@@ -1,7 +1,7 @@
 //! tests: J20008 initializer-bodies-complete
 //! xlint: finally
 //! expect: none
-//! verdict: javac 25.0.5 accept h=4b3a26267538096e
+//! verdict: javac 27.0.1.1 accept h=4b3a26267538096e
 class FinallyCompletesInInitializers {
     int count;
 

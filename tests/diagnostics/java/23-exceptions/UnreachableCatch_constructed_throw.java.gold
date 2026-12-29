@@ -1,5 +1,5 @@
 ## Source
-//! verdict: javac 25.0.5 accept h=3001ffdb607f9c29 compiler.warn.unreachable.catch@9:9 compiler.warn.unreachable.catch.1@22:9
+//! verdict: javac 27.0.1.1 accept h=3001ffdb607f9c29 compiler.warn.unreachable.catch@9:9 compiler.warn.unreachable.catch.1@22:9
 import java.io.*;
 class T {
     void a() {

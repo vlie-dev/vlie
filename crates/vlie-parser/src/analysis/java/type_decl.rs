@@ -1,7 +1,6 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! J14001 — EnumWithExtendsClause
 //! J14002 — RecordWithExtendsClause
 //! J14003 — InterfaceWithConstructor
 //! J14004 — AnnotationTypeWithBody
@@ -13,7 +12,7 @@
 
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
-use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, reported_after_construct};
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext, checked_after_construct};
 use crate::ast::java::MethodDecl;
 use crate::parser::{AstNode, SyntaxNode};
 use crate::positioning::{clause_keyword, clause_range};
@@ -23,7 +22,6 @@ pub(super) struct TypeDeclCheck;
 impl SyntaxCheck for TypeDeclCheck {
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
-            DiagnosticKind::JEnumWithExtendsClause,
             DiagnosticKind::JRecordWithExtendsClause,
             DiagnosticKind::GenericEnum,
             DiagnosticKind::SealedLocalClass,
@@ -82,28 +80,27 @@ impl SyntaxCheck for TypeDeclCheck {
                 modifier.text_range(),
             ));
         }
-        let diagnostic_kind = match node.kind() {
-            SyntaxKind::ENUM_DECL => DiagnosticKind::JEnumWithExtendsClause,
-            SyntaxKind::RECORD_DECL => DiagnosticKind::JRecordWithExtendsClause,
-            _ => return,
-        };
+        if node.kind() != SyntaxKind::RECORD_DECL {
+            return;
+        }
         let Some(extends) = node
             .children()
             .find(|child| child.kind() == SyntaxKind::EXTENDS_LIST)
         else {
             return;
         };
-        let diagnostic = Diagnostic::new(diagnostic_kind, clause_range(&extends));
+        let diagnostic = Diagnostic::new(
+            DiagnosticKind::JRecordWithExtendsClause,
+            clause_range(&extends),
+        );
         // javac reads a record's `extends` as the token where its body's `{`
         // is missing, and reports that at the end of the header before it.
         let diagnostic = match clause_keyword(&extends).and_then(|k| {
             std::iter::successors(k.prev_token(), |t| t.prev_token())
                 .find(|t| !t.kind().is_trivia())
         }) {
-            Some(before) if node.kind() == SyntaxKind::RECORD_DECL => {
-                diagnostic.with_reported_at(before.text_range().end())
-            }
-            _ => diagnostic,
+            Some(before) => diagnostic.with_reported_at(before.text_range().end()),
+            None => diagnostic,
         };
         out.push(diagnostic);
     }
@@ -231,15 +228,18 @@ impl SyntaxCheck for TypeMemberCheck {
                             .children_with_tokens()
                             .any(|element| element.kind() == SyntaxKind::STATIC_KW)
                     });
-                if !is_static {
-                    // javac reports it at the first name, once it has read
-                    // the declaration and its `;`.
+                // javac reports it at the first name, once it has read the
+                // declaration and its `;`, so a missing `;` hides it.
+                let ended = node
+                    .children_with_tokens()
+                    .any(|element| element.kind() == SyntaxKind::SEMICOLON);
+                if !is_static && ended {
                     let name = node
                         .children()
                         .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
                         .find_map(|d| d.children().find(|c| c.kind() == SyntaxKind::NAME))
                         .map_or(node.text_range(), |n| n.text_range());
-                    out.push(reported_after_construct(
+                    out.push(checked_after_construct(
                         Diagnostic::new(DiagnosticKind::RecordInstanceField, name),
                         &node.clone().into(),
                     ));

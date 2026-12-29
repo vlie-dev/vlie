@@ -1,9 +1,10 @@
 ## Source
+//! release: 25
 //! tests: J33041 supported-type-string-that-is-no-pattern
 //! options: -proc:full -processor p.Malformed
 //! xlint: processing
 //! compilation: J33041
-//! verdict: javac 25.0.5 accept h=2ef316bb35221801 compiler.warn.proc.malformed.supported.string@0:0
+//! verdict: javac 25.0.5 accept h=708a9fe87fd44659 compiler.warn.proc.malformed.supported.string@0:0
 // ===== file: classpath/procs/p/Malformed.java =====
 package p;
 

@@ -1,7 +1,7 @@
 ## Source
 //! tests: J28019 unknown-supertype-or-signature
 //! xlint: -Xdoclint
-//! verdict: javac 25.0.5 reject h=e7d6bfbe05f057e2 compiler.err.cant.resolve(-,kindname.class)@5:19 compiler.warn.dc.missing.comment@10:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@22:19
+//! verdict: javac 27.0.1.1 reject h=e7d6bfbe05f057e2 compiler.err.cant.resolve(-,kindname.class)@5:19 compiler.warn.dc.missing.comment@10:17 compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@22:19
 /** Sub with unresolved supertype. */
 class Sub extends MissingBase {
                // ^^^^^^^^^^^ J06007

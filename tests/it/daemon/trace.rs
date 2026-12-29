@@ -892,3 +892,132 @@ fn daemon_trace_lifecycle_and_edge_cases() {
     let _ = read_trace_events(&stopped_path);
     eventually("daemon stops", || !is_running(daemon_pid));
 }
+
+#[test]
+fn in_process_scripts_trace_admission_work_and_reply() {
+    let home = Home::new();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("A.java"),
+        "class A { int n() { return 1; } }",
+    )
+    .unwrap();
+    std::fs::write(root.path().join("B.kt"), "fun answer(): Int = 42\n").unwrap();
+    let script = root.path().join("pure.star");
+    std::fs::write(
+        &script,
+        "def main(args):\n    api(\"scripts\")\n    return 42\n",
+    )
+    .unwrap();
+    let granted = home
+        .vlie()
+        .args(["--no-daemon", "trust", "--grant"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(granted.status.success(), "{granted:?}");
+    assert!(
+        home.vlie()
+            .env("VLIE_LOG", TRACE_LOG_FILTER)
+            .args(["daemon", "start"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let trace_path = root.path().join("trace.json");
+    let (mut trace, _stderr) = start_trace(&home, &trace_path, &[]);
+    let evaluated = home
+        .vlie()
+        .env("VLIE_LOG", TRACE_LOG_FILTER)
+        .args([
+            "eval",
+            "workspace.diagnostics().items",
+            "--no-sync",
+            "--root",
+        ])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(evaluated.status.success(), "{evaluated:?}");
+    let run = home
+        .vlie()
+        .env("VLIE_LOG", TRACE_LOG_FILTER)
+        .arg("run")
+        .arg(&script)
+        .args(["--no-sync", "--root"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(run.status.success(), "{run:?}");
+    assert_eq!(run.stdout, b"42\n");
+    let eval_id = extract_request_id(&String::from_utf8_lossy(&evaluated.stderr));
+    let run_id = extract_request_id(&String::from_utf8_lossy(&run.stderr));
+    let failed = home
+        .vlie()
+        .env("VLIE_LOG", TRACE_LOG_FILTER)
+        .args(["eval", "api(", "--no-sync", "--root"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(!failed.status.success(), "{failed:?}");
+    let failed_id = extract_request_id(&String::from_utf8_lossy(&failed.stderr));
+    eventually("all script requests finished", || {
+        let log = home.log();
+        [&eval_id, &run_id, &failed_id]
+            .iter()
+            .all(|id| log.contains(&format!("request_id={id} status=")))
+    });
+    interrupt(trace.id());
+    assert!(trace.wait().unwrap().success());
+    let (_, events) = read_trace_events(&trace_path);
+    for (id, passes, status) in [
+        (&eval_id, 2, "ok"),
+        (&run_id, 1, "ok"),
+        (&failed_id, 1, "failed"),
+    ] {
+        let spans: Vec<_> = events
+            .iter()
+            .filter(|event| event["args"]["request_id"].as_str() == Some(id.as_str()))
+            .collect();
+        let request = spans
+            .iter()
+            .find(|event| event["name"] == "daemon_request")
+            .expect("script request");
+        for phase in ["handshake", "slot_wait", "work", "write_reply"] {
+            assert!(
+                spans
+                    .iter()
+                    .any(|event| event["name"] == phase && event["tid"] == request["tid"]),
+                "missing {phase} for {id}: {spans:?}"
+            );
+        }
+        assert_eq!(request["args"]["session_kind"], "script");
+        assert_eq!(request["args"]["status"], status);
+        for phase in ["slot_wait", "work"] {
+            assert_eq!(
+                spans.iter().filter(|event| event["name"] == phase).count(),
+                passes,
+                "{phase} for {id}"
+            );
+        }
+        assert!(
+            spans
+                .iter()
+                .any(|event| event["name"] == "work" && event["args"]["status"] == status),
+            "work outcome for {id}"
+        );
+        assert_eq!(
+            request["args"]["workspace"],
+            root.path()
+                .canonicalize()
+                .unwrap()
+                .to_string_lossy()
+                .as_ref()
+        );
+    }
+    assert!(
+        events.iter().any(|event| event["name"] == "analysis_stage"
+            && event["args"]["request_id"].as_str() == Some(eval_id.as_str())),
+        "semantic script stages lack correlation"
+    );
+}

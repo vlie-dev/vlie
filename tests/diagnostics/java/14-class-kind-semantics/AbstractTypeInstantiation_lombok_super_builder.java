@@ -1,5 +1,5 @@
 //! processors: lombok
-//! verdict: javac 25.0.5 reject h=eb46d967dd174e72 compiler.err.abstract.cant.be.instantiated@32:16
+//! verdict: javac 27.0.1.1 reject h=eb46d967dd174e72 compiler.err.abstract.cant.be.instantiated@32:16
 // ===== file: lombok/Generated.java =====
 package lombok;
 public @interface Generated {}

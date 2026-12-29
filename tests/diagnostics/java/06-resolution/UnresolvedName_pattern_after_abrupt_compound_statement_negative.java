@@ -1,6 +1,6 @@
 //! tests: J06004 pattern-after-abrupt-compound-statement
 //! expect: none
-//! verdict: javac 25.0.5 accept h=78532ccbd2ba4f77
+//! verdict: javac 27.0.1.1 accept h=78532ccbd2ba4f77
 // JLS 14.22 for the statements a then branch can end in: a `try` whose
 // block and every `catch` can't complete normally, a `synchronized` block
 // that returns, a `switch` with a `default` every group of which returns or

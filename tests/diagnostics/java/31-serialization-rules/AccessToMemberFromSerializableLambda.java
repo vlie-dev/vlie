@@ -1,7 +1,7 @@
 //! tests: J31015 protected-platform-member
 //! tests: J31015 not-serializable-lambda
 //! xlint: serial
-//! verdict: javac 25.0.5 accept h=b722feca48daab45 compiler.warn.access.to.member.from.serializable.lambda@12:22 compiler.warn.access.to.member.from.serializable.lambda@16:22
+//! verdict: javac 27.0.1.1 accept h=b722feca48daab45 compiler.warn.access.to.member.from.serializable.lambda@12:22 compiler.warn.access.to.member.from.serializable.lambda@16:22
 import java.io.Serializable;
 import java.util.AbstractList;
 class Items extends AbstractList<String> {

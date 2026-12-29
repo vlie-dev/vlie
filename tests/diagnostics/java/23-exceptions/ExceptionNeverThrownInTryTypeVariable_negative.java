@@ -1,6 +1,6 @@
 //! tests: J23003 type-variable-throws
 //! expect: none
-//! verdict: javac 25.0.5 accept h=f6f7f29da685f188
+//! verdict: javac 27.0.1.1 accept h=f6f7f29da685f188
 import java.io.IOException;
 
 class T {

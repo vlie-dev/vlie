@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=81d0e0b16979c94c compiler.err.var.might.already.be.assigned@5:9
+//! verdict: javac 27.0.1.1 reject h=81d0e0b16979c94c compiler.err.var.might.already.be.assigned@5:9
 class K {
     final int x;
     {

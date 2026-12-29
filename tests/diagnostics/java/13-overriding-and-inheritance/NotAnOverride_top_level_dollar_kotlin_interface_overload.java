@@ -1,5 +1,5 @@
 //! kotlin-module-name: example
-//! verdict: javac 25.0.5 reject h=6db5b4b08eaa4d0f compiler.err.method.does.not.override.superclass@12:5
+//! verdict: javac 27.0.1.1 reject h=6db5b4b08eaa4d0f compiler.err.method.does.not.override.superclass@12:5
 // ===== file: example/Action.kt =====
 package example
 interface Action {

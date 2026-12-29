@@ -148,7 +148,10 @@ impl Scenario {
             .collect();
         // A model with every library lets a name that resolves nowhere be an
         // error, as it is in a synced project.
-        let model = json!({"version": 2, "modules": [{
+        let model = json!({"version": 2,
+            "model_features": vlie_project::MODEL_FEATURES,
+            "build_files": {},
+            "modules": [{
             "id": ":app", "path": ".", "dependencies": dependencies,
             "source_roots": [
                 {"path": "src", "kind": "source", "language": "java"},

@@ -1,6 +1,6 @@
 //! tests: J23001 override-equivalent-abstract-methods-narrow-throws
 //! tests: J23001 override-equivalent-abstract-methods-near-miss
-//! verdict: javac 25.0.5 reject h=ca5b6f59a749875d compiler.err.unreported.exception.need.to.catch.or.throw@41:15 compiler.err.unreported.exception.need.to.catch.or.throw@46:15 compiler.err.unreported.exception.need.to.catch.or.throw@51:15
+//! verdict: javac 27.0.1.1 reject h=ca5b6f59a749875d compiler.err.unreported.exception.need.to.catch.or.throw@41:15 compiler.err.unreported.exception.need.to.catch.or.throw@46:15 compiler.err.unreported.exception.need.to.catch.or.throw@51:15
 // A call whose maximally specific methods are abstract with one signature
 // throws each type one of them throws that every one's `throws` allows (JLS
 // 15.12.2.5, REQ-5764): `test()` for `<T extends A & B>`, and for an

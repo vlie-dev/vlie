@@ -1,6 +1,6 @@
 //! tests: J25021 package-only-opened
 //! xlint: exports
-//! verdict: javac 25.0.5 accept h=84cbf42a6a77c563 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@17:22
+//! verdict: javac 27.0.1.1 accept h=84cbf42a6a77c563 compiler.warn.leaks.not.accessible.unexported(-,kindname.class)@17:22
 // ===== file: m/module-info.java =====
 module m {
     exports m.api;

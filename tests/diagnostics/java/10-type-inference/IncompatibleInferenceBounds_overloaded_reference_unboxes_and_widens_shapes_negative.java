@@ -1,7 +1,7 @@
 //! release: 17
 //! tests: J10002 overloaded-reference-unboxes-and-widens
 //! expect: none
-//! verdict: javac 25.0.5 accept h=477aa1c475d2bf6c
+//! verdict: javac 27.0.1.1 accept h=477aa1c475d2bf6c
 class Probe {
     interface F<T, R> { R apply(T value); }
     interface Call<A, T, U, R> { R apply(A receiver, T first, U second); }

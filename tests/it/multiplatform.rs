@@ -42,6 +42,8 @@ fn project_with_jars(
     }
     let model = json!({
         "version": 3,
+        "model_features": vlie_project::MODEL_FEATURES,
+        "build_files": {},
         "module_edges_complete": true,
         "jar_pool": jar_pool,
         "modules": modules,

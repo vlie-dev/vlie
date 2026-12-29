@@ -10,11 +10,14 @@ use std::hint::black_box;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use walkdir::WalkDir;
 
-use vlie_parser::{ParseMode, parse_java, parse_kotlin};
+use vlie_parser::{ParseMode, parse_java, parse_kotlin, parse_kotlin_script};
+
+use super::probe;
+use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
 /// Which parse mode `bench parse` times.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, ValueEnum)]
@@ -35,6 +38,14 @@ impl BenchMode {
             Self::Full => &[ParseMode::Full],
             Self::Diet => &[ParseMode::Diet],
             Self::Compare => &[ParseMode::Full, ParseMode::Diet],
+        }
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Diet => "diet",
+            Self::Compare => "compare",
         }
     }
 }
@@ -63,6 +74,10 @@ pub(crate) struct ParseArgs {
     /// Parse mode to time: `full`, `diet`, or `compare` (both, paired).
     #[arg(long, value_enum, default_value_t)]
     mode: BenchMode,
+
+    /// The name the results are saved under in `target/bench/`.
+    #[arg(long)]
+    label: Option<String>,
 }
 
 enum Language {
@@ -86,11 +101,10 @@ impl Language {
         }
     }
 
-    fn default_dir(&self) -> &str {
-        match self {
-            Self::Kotlin => "../../tests/.cache/kotlin-psi-full",
-            Self::Java => "../../tests/.cache/java",
-        }
+    fn default_dir(&self, workspace_root: &Path) -> PathBuf {
+        workspace_root
+            .join("tests/.cache")
+            .join(self.display_name())
     }
 
     fn display_name(&self) -> &str {
@@ -101,8 +115,11 @@ impl Language {
     }
 
     fn parse_all(&self, sources: &SourceFiles, mode: ParseMode) {
-        for (_, src) in &sources.entries {
+        for (name, src) in &sources.entries {
             match self {
+                Self::Kotlin if name.ends_with(".kts") => {
+                    drop(black_box(parse_kotlin_script(black_box(src), mode)));
+                }
                 Self::Kotlin => drop(black_box(parse_kotlin(black_box(src), mode))),
                 Self::Java => drop(black_box(parse_java(black_box(src), mode))),
             }
@@ -116,11 +133,18 @@ struct SourceFiles {
 }
 
 impl SourceFiles {
-    fn load(dir: &Path, extensions: &[&str]) -> Self {
+    fn load(dir: &Path, extensions: &[&str]) -> Result<Self> {
+        if !dir.is_dir() {
+            bail!(
+                "corpus directory does not exist: {}. Download it with `cargo xtask corpus download`.",
+                dir.display()
+            );
+        }
         let mut entries = Vec::new();
         let mut total_bytes: u64 = 0;
 
-        for entry in WalkDir::new(dir).into_iter().filter_map(|e| e.ok()) {
+        for entry in WalkDir::new(dir) {
+            let entry = entry.with_context(|| format!("listing {}", dir.display()))?;
             if !entry.file_type().is_file() {
                 continue;
             }
@@ -139,16 +163,19 @@ impl SourceFiles {
                         .to_string();
                     entries.push((name, content));
                 }
-                Err(_) => {
+                Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
                     eprintln!("  warning: skipping non-UTF8 file: {}", path.display());
+                }
+                Err(error) => {
+                    return Err(error).with_context(|| format!("reading {}", path.display()));
                 }
             }
         }
 
-        Self {
+        Ok(Self {
             entries,
             total_bytes,
-        }
+        })
     }
 
     fn len(&self) -> usize {
@@ -168,10 +195,15 @@ struct BenchStats {
     parser_name: String,
 }
 
+fn per_sec(amount: f64, secs: f64) -> f64 {
+    if secs > 0.0 { amount / secs } else { 0.0 }
+}
+
 fn print_iteration(label: &str, i: usize, elapsed: Duration, total_mb: f64, file_count: usize) {
-    let ms = elapsed.as_secs_f64() * 1000.0;
-    let throughput = total_mb / elapsed.as_secs_f64();
-    let files_per_sec = file_count as f64 / elapsed.as_secs_f64();
+    let secs = elapsed.as_secs_f64();
+    let ms = secs * 1000.0;
+    let throughput = per_sec(total_mb, secs);
+    let files_per_sec = per_sec(file_count as f64, secs);
     println!(
         "  {label} {i}: {ms:.1} ms  ({throughput:.1} MB/s, {files_per_sec:.0} files/s)",
         label = label,
@@ -258,14 +290,14 @@ fn print_summary(stats: &BenchStats, total_bytes: u64) {
     println!("  Median:     {:.1} ms", median_secs * 1000.0);
     println!(
         "  Throughput: {:.1} MB/s  ({:.0} files/s)",
-        stats.total_mb / median_secs,
-        stats.file_count as f64 / median_secs
+        per_sec(stats.total_mb, median_secs),
+        per_sec(stats.file_count as f64, median_secs)
     );
 }
 
 /// How many times faster `diet` is than `full`, by median: above 1.0 the diet parse wins.
 fn diet_speedup(full: &BenchStats, diet: &BenchStats) -> f64 {
-    full.median.as_secs_f64() / diet.median.as_secs_f64()
+    per_sec(full.median.as_secs_f64(), diet.median.as_secs_f64())
 }
 
 fn print_comparison(full: &BenchStats, diet: &BenchStats) {
@@ -273,17 +305,23 @@ fn print_comparison(full: &BenchStats, diet: &BenchStats) {
     println!(
         "  full: {:.1} ms  ({:.1} MB/s)",
         full.median.as_secs_f64() * 1000.0,
-        full.total_mb / full.median.as_secs_f64()
+        per_sec(full.total_mb, full.median.as_secs_f64())
     );
     println!(
         "  diet: {:.1} ms  ({:.1} MB/s)",
         diet.median.as_secs_f64() * 1000.0,
-        diet.total_mb / diet.median.as_secs_f64()
+        per_sec(diet.total_mb, diet.median.as_secs_f64())
     );
     println!("  full / diet: {:.2}x", diet_speedup(full, diet));
 }
 
 pub(crate) fn run(args: ParseArgs) -> Result<()> {
+    let root = probe::workspace_root()?;
+    run_in(args, &root)?;
+    Ok(())
+}
+
+fn run_in(args: ParseArgs, workspace_root: &Path) -> Result<PathBuf> {
     if args.iterations == 0 {
         bail!("--iterations must be at least 1");
     }
@@ -291,10 +329,12 @@ pub(crate) fn run(args: ParseArgs) -> Result<()> {
 
     let corpus_dir = args
         .dir
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(language.default_dir()));
+        .unwrap_or_else(|| language.default_dir(workspace_root));
 
+    let conditions = Conditions::current(&probe::own_profile(), None, false);
+    println!("{}", conditions.describe());
     println!("Loading files from: {}", corpus_dir.display());
-    let sources = SourceFiles::load(&corpus_dir, language.extensions());
+    let sources = SourceFiles::load(&corpus_dir, language.extensions())?;
     println!(
         "Loaded {} files ({:.2} MB, {} bytes) into memory.",
         sources.len(),
@@ -316,6 +356,30 @@ pub(crate) fn run(args: ParseArgs) -> Result<()> {
     println!();
 
     let mut durations = run_passes(&sources, &language, modes, args.iterations, "iter");
+    let mut figures = Vec::with_capacity(modes.len() + 3);
+    for (mode, mode_durations) in modes.iter().zip(&durations) {
+        figures.push(Figure::new(
+            mode_label(*mode),
+            Unit::Seconds,
+            mode_durations.iter().map(Duration::as_secs_f64).collect(),
+        ));
+    }
+    figures.push(Figure::new(
+        "iterations",
+        Unit::Count,
+        vec![args.iterations as f64],
+    ));
+    figures.push(Figure::new(
+        "files",
+        Unit::Count,
+        vec![sources.len() as f64],
+    ));
+    figures.push(Figure::new(
+        "bytes",
+        Unit::Count,
+        vec![sources.total_bytes as f64],
+    ));
+
     let stats: Vec<BenchStats> = durations
         .iter_mut()
         .map(|d| compute_stats(d, &sources, language.display_name()))
@@ -328,7 +392,21 @@ pub(crate) fn run(args: ParseArgs) -> Result<()> {
         print_comparison(full, diet);
     }
 
-    Ok(())
+    let record = Record {
+        kind: "parse".to_string(),
+        label: args
+            .label
+            .unwrap_or_else(|| format!("parse-{}-{}", language.display_name(), args.mode.label())),
+        conditions,
+        projects: vec![ProjectRecord {
+            name: format!("{} ({})", language.display_name(), args.mode.label()),
+            figures,
+        }],
+    };
+    let path = record.save(workspace_root)?;
+    println!();
+    println!("saved {}", path.display());
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -471,8 +549,80 @@ mod tests {
             iterations: 0,
             warmup: 0,
             mode: BenchMode::Compare,
+            label: None,
         };
         let error = run(args).expect_err("zero iterations");
         assert!(error.to_string().contains("--iterations"));
+    }
+
+    #[test]
+    fn default_corpus_dir_matches_corpus_download_layout() {
+        let root = Path::new("/workspace");
+        assert_eq!(
+            Language::Kotlin.default_dir(root),
+            root.join("tests/.cache/kotlin")
+        );
+        assert_eq!(
+            Language::Java.default_dir(root),
+            root.join("tests/.cache/java")
+        );
+    }
+
+    #[test]
+    fn run_in_writes_record_with_mode_iterations_and_conditions() {
+        let root = tempfile::tempdir().unwrap();
+        let corpus = root.path().join("tests/.cache/kotlin");
+        fs::create_dir_all(&corpus).unwrap();
+        let source = "class A { fun f(): Int = 1 }\n";
+        let script = "println(1)\n";
+        fs::write(corpus.join("A.kt"), source).unwrap();
+        fs::write(corpus.join("build.gradle.kts"), script).unwrap();
+
+        let args = ParseArgs {
+            lang: "kotlin".into(),
+            dir: None,
+            iterations: 3,
+            warmup: 1,
+            mode: BenchMode::Compare,
+            label: Some("parse-test".into()),
+        };
+        let saved = run_in(args, root.path()).unwrap();
+        assert!(saved.is_file());
+
+        let record = Record::load(root.path(), saved.to_str().unwrap()).unwrap();
+        assert_eq!(record.kind, "parse");
+        assert_eq!(record.label, "parse-test");
+        assert!(!record.conditions.machine.is_empty());
+        assert!(!record.conditions.profile.is_empty());
+        assert_eq!(record.projects.len(), 1);
+        let project = &record.projects[0];
+        assert_eq!(project.name, "kotlin (compare)");
+        assert_eq!(project.figure("full").unwrap().samples.len(), 3);
+        assert_eq!(project.figure("diet").unwrap().samples.len(), 3);
+        assert_eq!(project.figure("iterations").unwrap().samples, [3.0]);
+        assert_eq!(project.figure("files").unwrap().samples, [2.0]);
+        let bytes = project.figure("bytes").unwrap();
+        assert_eq!(bytes.unit, Unit::Count);
+        assert_eq!(bytes.samples, [(source.len() + script.len()) as f64]);
+    }
+
+    #[test]
+    fn run_in_fails_when_corpus_directory_is_missing() {
+        let root = tempfile::tempdir().unwrap();
+        let args = ParseArgs {
+            lang: "kotlin".into(),
+            dir: None,
+            iterations: 1,
+            warmup: 0,
+            mode: BenchMode::Full,
+            label: None,
+        };
+        let error = run_in(args, root.path()).unwrap_err();
+        assert!(error.to_string().contains("does not exist"), "{error}");
+    }
+
+    #[test]
+    fn diet_speedup_handles_zero_duration() {
+        assert_eq!(diet_speedup(&stats(10), &stats(0)), 0.0);
     }
 }

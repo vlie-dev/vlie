@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=a4636ce13280943a CATCH_PARAMETER_WITH_DEFAULT_VALUE@4:14
+fun f(): Int {
+    try {
+    } catch (e: Exception = Exception()) { //~ K02005 continues-after-default
+    }
+    return 1
+}
+
+## Diagnostics
+  (count: 1)
+K02005    KCatchParamNoDefault                 A catch-clause parameter cannot have a default value. Remove '= <expr>' — catch parameters only declare the exception variable and its type.  4:27..4:28    "="

@@ -1,6 +1,6 @@
 //! tests: J06001 field-inherited-from-an-inner-class-by-an-anonymous-subclass
 //! expect: none
-//! verdict: javac 25.0.5 accept h=90ff4e2079488327
+//! verdict: javac 27.0.1.1 accept h=90ff4e2079488327
 import java.util.Iterator;
 
 class Deque<E> {

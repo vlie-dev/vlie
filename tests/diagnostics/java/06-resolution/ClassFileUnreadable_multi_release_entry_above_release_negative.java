@@ -2,7 +2,7 @@
 //! from: httpcomponents-client/httpclient5-testing/src/test/java/org/apache/hc/client5/testing/extension/sync/UnixDomainProxyServer.java
 //! release: 8
 //! compilation: J33005 J33006 J33007
-//! verdict: javac 25.0.5 accept h=3c878f26140f41bc compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0
+//! verdict: javac 27.0.1.1 accept h=3c878f26140f41bc compiler.warn.option.obsolete.source@0:0 compiler.warn.option.obsolete.suppression@0:0 compiler.warn.option.obsolete.target@0:0
 // A Java 8 compilation reads a multi-release socket library's base class,
 // never its versioned entry above the release, whose class file javac
 // can't read.

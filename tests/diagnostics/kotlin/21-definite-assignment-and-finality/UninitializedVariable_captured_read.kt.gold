@@ -1,0 +1,22 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+// A lambda or local function starts from what is assigned where it appears.
+fun inLambda() {
+    var x: Int
+    run { println(x) } //~ K21001 captured-read
+}
+
+fun inLocalFunction() {
+    val x: Int
+    fun show() {
+        println(x) //~ K21001 captured-read
+    }
+    x = 1
+    show()
+}
+
+## Diagnostics
+  (count: 2)
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  6:19..6:20    "x"
+K21001    KUninitializedVariable               Variable 'x' is read before it is assigned. Assign it on every path before this use.  12:17..12:18  "x"

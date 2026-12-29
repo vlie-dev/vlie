@@ -100,6 +100,23 @@ pub fn is_null_marked_annotation(type_str: &str) -> bool {
     )
 }
 
+/// Whether `type_str` opts its scope out of an enclosing `@NullMarked`
+/// default, as JSpecify's `@NullUnmarked` does.
+pub fn is_null_unmarked_annotation(type_str: &str) -> bool {
+    matches!(
+        type_str,
+        "Lorg/jspecify/annotations/NullUnmarked;" | "Lorg/jspecify/nullness/NullUnmarked;"
+    )
+}
+
+/// Whether dotted FQN `fqn` names JSpecify's `@NullUnmarked`.
+pub fn is_null_unmarked_fqn(fqn: &str) -> bool {
+    matches!(
+        fqn,
+        "org.jspecify.annotations.NullUnmarked" | "org.jspecify.nullness.NullUnmarked"
+    )
+}
+
 fn is_mutability_annotation(type_str: &str) -> bool {
     matches!(
         type_str,
@@ -337,7 +354,15 @@ pub(crate) fn class_defaults(attributes: &[AttributeInfo<'_>]) -> ClassNullabili
         {
             for a in annotations {
                 let d = a.type_descriptor.to_string();
-                if is_null_marked_annotation(&d) {
+                if is_null_unmarked_annotation(&d) {
+                    out.nullability_default = Nullability::Unknown;
+                    out.nullability_default_annotation = Some(descriptor_to_fqn(&d));
+                } else if is_null_marked_annotation(&d)
+                    && out
+                        .nullability_default_annotation
+                        .as_deref()
+                        .is_none_or(|f| !is_null_unmarked_fqn(f))
+                {
                     out.nullability_default = Nullability::NonNull;
                     out.nullability_default_annotation = Some(descriptor_to_fqn(&d));
                 }

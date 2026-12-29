@@ -1,6 +1,6 @@
 //! tests: J50001 import-used
 //! expect: none
-//! verdict: javac 25.0.5 accept h=8b629d90311b6e54
+//! verdict: javac 27.0.1.1 accept h=8b629d90311b6e54
 // ===== file: a/Marker.java =====
 package a;
 

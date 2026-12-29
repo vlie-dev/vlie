@@ -1,0 +1,14 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=100682e0e2cdf5b0 BREAK_OR_CONTINUE_OUTSIDE_A_LOOP@6:12 INITIALIZER_TYPE_MISMATCH@7:16
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun f(c: Boolean) {
+    if (c) continue //~ K19002 later-errors
+    val x: Int = "" //~ K08001
+}
+
+## Diagnostics
+  (count: 2)
+K19002    KContinueOutsideLoop                 A 'continue' can only appear inside a 'for', 'while', or 'do-while' loop. Remove it, or move it inside a loop.  6:12..6:20    "continue"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:18..7:20    """"

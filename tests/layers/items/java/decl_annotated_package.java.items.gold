@@ -23,5 +23,35 @@ ItemTree {
             ],
         ),
     ),
-    file_annotations: [],
+    file_annotations: [
+        Annotation {
+            name: Name(
+                "Deprecated",
+            ),
+            qualifier: None,
+            arguments: [],
+            use_site: None,
+        },
+        Annotation {
+            name: Name(
+                "SuppressWarnings",
+            ),
+            qualifier: None,
+            arguments: [
+                AnnotationArgument {
+                    name: None,
+                    class_literal: None,
+                    enum_constant: None,
+                    boolean: None,
+                    number: None,
+                    string_value: Some(
+                        "all",
+                    ),
+                    elements: None,
+                    annotation: None,
+                },
+            ],
+            use_site: None,
+        },
+    ],
 }

@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=455917372b8f640a compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@6:9
+//! verdict: javac 27.0.1.1 reject h=455917372b8f640a compiler.err.cant.resolve.location(compiler.misc.location,kindname.class)@6:9
 // ===== file: p/A.java =====
 package p;
 public class A {}

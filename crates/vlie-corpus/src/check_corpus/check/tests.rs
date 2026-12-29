@@ -3,6 +3,20 @@
 
 use super::*;
 
+/// The implicit build uses the workspace for both Cargo and its output.
+#[test]
+fn vlie_build_uses_the_workspace_root() {
+    let root = tempfile::tempdir().unwrap();
+    for profile in ["release", "dist"] {
+        let (command, binary) = vlie_build(root.path(), profile);
+        assert_eq!(command.get_current_dir(), Some(root.path()));
+        assert_eq!(
+            binary,
+            root.path().join("target").join(profile).join("vlie")
+        );
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn corpus_check_accepts_skipped_extension_notices() {
@@ -82,6 +96,7 @@ fn check_with(
         no_cache: true,
         resync: false,
         detach: false,
+        detached_child: false,
         profile: "release".to_string(),
         vlie: None,
         jobs: None,
@@ -419,10 +434,11 @@ fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
     let here = env("laptop", "jdk21");
     let project = tempfile::TempDir::new().unwrap();
     let files = tempfile::TempDir::new().unwrap();
-    let path = files.path().join("baseline.json");
+    let name = projects::all().next().unwrap().name;
+    let path = super::super::baseline::baseline_path(files.path(), name);
 
     // No file yet: the update starts from an empty baseline.
-    check_with(
+    let updated = check_with(
         project.path(),
         ONE_ERROR,
         true,
@@ -435,6 +451,29 @@ fn update_baseline_stamps_the_environment_and_leaves_an_invalid_file_alone() {
     let written = load_existing_baseline(&path).unwrap().unwrap();
     assert_eq!(written.environment.as_ref(), Some(&here));
     assert_eq!(written.entries.len(), 1);
+    assert_eq!(updated.artifact.baseline, 1);
+
+    // A rewrite preserves the existing exclusions.
+    std::fs::write(
+        &path,
+        r#"{"excluded_paths": [{"prefix": "gen", "reason": "generated"}]}"#,
+    )
+    .unwrap();
+    check_with(
+        project.path(),
+        ONE_ERROR,
+        true,
+        false,
+        None,
+        Some(&here),
+        &path,
+    )
+    .unwrap();
+    let rewritten = load_existing_baseline(&path).unwrap().unwrap();
+    assert_eq!(rewritten.entries.len(), 1);
+    assert_eq!(rewritten.excluded_paths.len(), 1);
+    assert_eq!(rewritten.excluded_paths[0].prefix, "gen");
+    assert_eq!(rewritten.excluded_paths[0].reason, "generated");
 
     // Invalid files stay byte for byte.
     for invalid in [
@@ -491,6 +530,15 @@ fn each_exclusion_prints_its_drop_count_or_a_stale_notice() {
         report.stdout
     );
     assert!(!report.regressed, "a stale prefix does not fail the run");
+    assert_eq!(
+        report
+            .artifact
+            .exclusions
+            .iter()
+            .map(|e| e.count)
+            .collect::<Vec<_>>(),
+        [1, 0]
+    );
 }
 
 #[test]
@@ -505,4 +553,20 @@ fn relativize_leaves_a_path_without_the_prefix_unchanged() {
     let dir = Path::new("/home/ci/tests/.cache/check-corpus/small-java-util");
     let file = "/somewhere/else/Foo.java";
     assert_eq!(relativize(file, dir), file);
+}
+
+#[test]
+#[cfg(unix)]
+fn one_error_prints_its_top_file() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let report = report_of(
+        dir.path(),
+        r#"printf '%s\n' '{"file":"A.java","code":"J06005","severity":"error","range":{"start":{"line":0}}}'
+exit 1"#,
+        false,
+        None,
+    );
+    assert!(report.stdout.contains("most affected files:"));
+    assert!(report.stdout.contains("1  A.java"));
+    assert_eq!(report.artifact.top_files, [("A.java".to_owned(), 1)]);
 }

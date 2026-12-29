@@ -1,6 +1,6 @@
 //! tests: J11004 capture-bound-takes-the-receiver-arguments
 //! expect: none
-//! verdict: javac 25.0.5 accept h=178ac703cb8162cd
+//! verdict: javac 27.0.1.1 accept h=178ac703cb8162cd
 import java.util.Collection;
 
 abstract class IterableCheck<SELF extends IterableCheck<SELF, ACTUAL, ELEMENT>, ACTUAL extends Iterable<? extends ELEMENT>, ELEMENT> {

@@ -283,15 +283,20 @@ impl<'a> JavaIncrementalLexer<'a> {
             let range =
                 rowan::TextRange::at(rowan::TextSize::from(offset), rowan::TextSize::from(len));
             let diagnostic = vlie_common::Diagnostic::new(kind, range);
-            // javac reports text after a text block's opening delimiter at
-            // that text, where the token ends, so the error it reports there
-            // hides any other at that position.
-            self.diagnostics
-                .push(if kind == DiagnosticKind::JIllegalTextBlockOpen {
+            // javac reports text after a text block's opening delimiter and
+            // an unexpected second fractional part at the end of the token.
+            // Record that position so the diagnostic collector can merge
+            // reports of the same error there.
+            self.diagnostics.push(
+                if matches!(
+                    kind,
+                    DiagnosticKind::JIllegalTextBlockOpen | DiagnosticKind::JMalformedFpLit
+                ) {
                     diagnostic.with_reported_at(range.end())
                 } else {
                     diagnostic
-                });
+                },
+            );
         }
 
         Some((token, offset))

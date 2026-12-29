@@ -11,6 +11,11 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Buffered atomic publication supports seeking and replaces the entire file. | a pure data structure or algorithm | REQ-8627 | `fs::tests::atomic_replaces_the_whole_file` |
+//! | A writer failure preserves the old file and removes the temporary file. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_writer_failure_preserves_the_old_file` |
+//! | A rename failure removes the temporary file. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_rename_failure_removes_the_temporary_file` |
+//! | Directory synchronization reports real I/O errors. | an error path that no source file can reach | REQ-8627 | `fs::tests::atomic_directory_sync_only_ignores_unsupported_errors` |
+//! | Concurrent writers publish whole files. | concurrency or cancellation | REQ-8627 | `fs::tests::atomic_concurrent_writers_publish_whole_files` |
 //! | Batch and background saturation leaves an interactive worker free. | concurrency or cancellation | REQ-1300 | `scheduler::tests::saturated_lanes_leave_an_interactive_worker` |
 //! | Every session shares the fixed workers and batch permits. | concurrency or cancellation | REQ-6222 | `scheduler::tests::sessions_share_fixed_workers_and_batch_admission` |
 //! | The end of a session cancels its detached tasks on a shared runtime. | concurrency or cancellation | REQ-9959 | `context::tests::ending_a_session_cancels_only_its_detached_tasks` |
@@ -37,7 +42,12 @@
 //! | A name outside the built-in set names no group. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::a_name_outside_the_built_in_set_is_rejected` |
 //! | An unknown group name suggests the closest valid one. | a pure data structure or algorithm | REQ-6227 | `diagnostics::groups::tests::an_unknown_name_suggests_the_closest_one` |
 //! | A suggestion has the fewest edits, ignoring case, and is the first of equals. | a pure data structure or algorithm | — | `spelling::tests::picks_the_fewest_edits_and_the_first_of_equals` |
+//! | Every descriptor's compiler counterpart maps back to its code. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::every_descriptor_with_a_compiler_counterpart_is_in_the_map` |
+//! | A fragment narrows a shared javac key to its own codes. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_fragment_narrows_a_shared_javac_key` |
+//! | A symbol kind narrows a shared javac key to its own codes. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_symbol_kind_narrows_a_shared_javac_key` |
+//! | A key about javac's own start is outside the comparison, not unmapped. | a pure data structure or algorithm | REQ-9428 | `diagnostics::keymap::tests::a_key_outside_the_comparison_is_not_unmapped` |
 //! | Primitive patterns have a preview window from Java 23 through Java 27. | a pure data structure or algorithm | REQ-6224 | `version::tests::primitive_patterns_preview_window` |
+//! | A comment in a fixture's file declares no module | pure algorithm | REQ-9424 | `fixture::tests::a_comment_names_no_module` |
 
 pub mod alloc_stats;
 pub mod cancellation;
@@ -50,6 +60,7 @@ pub mod evaluation;
 mod file_id;
 pub mod filesystem;
 mod fixture;
+pub mod fs;
 mod generated;
 mod import_order;
 mod indent;
@@ -77,8 +88,9 @@ mod verdict;
 mod version;
 
 pub use diagnostics::{
-    Category, Counterpart, DecidingTier, Diagnostic, DiagnosticContext, DiagnosticGroup,
-    DiagnosticKind, DiagnosticReport, DiagnosticTag, GroupLanguage, JavacStage, LevelRule,
+    Category, CompilerKeyMap, Counterpart, DecidingTier, Diagnostic, DiagnosticContext,
+    DiagnosticGroup, DiagnosticKind, DiagnosticReport, DiagnosticTag, GroupLanguage, InvalidGlob,
+    JavacStage, LevelRule, LevelTable, PathGlobs, PathLints, PathOverride, PathSettings,
     RelatedInformation, RuleParamSpec, RuleParamType, RuleParamValue, Severity, SeverityDecision,
     SeverityOverrides, SourceOrigin, SuppressionIndex, SuppressionName, SuppressionTool,
     TextReplacement, ThemeKind, Tier, TypeName, UnknownGroup, XlintCategory,

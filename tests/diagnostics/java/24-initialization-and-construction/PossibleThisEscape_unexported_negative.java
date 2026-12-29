@@ -1,7 +1,7 @@
 //! tests: J24011 package-not-exported
 //! expect: none
 //! xlint: this-escape
-//! verdict: javac 25.0.5 accept h=e0d5142a76b519ec
+//! verdict: javac 27.0.1.1 accept h=e0d5142a76b519ec
 // ===== file: m/module-info.java =====
 module m {
     exports p;

@@ -1,6 +1,6 @@
 ## Source
 //! tests: J21001 local-class-constructor-leaves-field
-//! verdict: javac 25.0.5 reject h=887cdd2906af6fb8 compiler.err.var.might.not.have.been.initialized@12:13
+//! verdict: javac 27.0.1.1 reject h=887cdd2906af6fb8 compiler.err.var.might.not.have.been.initialized@12:13
 class Holder {
     void make(boolean ready) {
         class Local {

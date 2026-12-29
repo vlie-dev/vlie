@@ -1,5 +1,5 @@
 //! tests: J22001 exhaustive-generic-record-patterns
-//! verdict: javac 25.0.5 reject h=ab8e9cb19bdaa577 compiler.err.not.exhaustive@9:16
+//! verdict: javac 27.0.1.1 reject h=ab8e9cb19bdaa577 compiler.err.not.exhaustive.details@9:16
 sealed interface Shape permits Circle, Square {}
 record Circle() implements Shape {}
 record Square() implements Shape {}

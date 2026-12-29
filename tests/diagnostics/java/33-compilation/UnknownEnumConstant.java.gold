@@ -1,7 +1,8 @@
 ## Source
+//! release: 25
 //! tests: J33057 enum-class-already-not-found
 //! compilation: J33056 J33057
-//! verdict: javac 25.0.5 accept h=f176571e76444df1 compiler.warn.unknown.enum.constant@0:0 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0
+//! verdict: javac 25.0.5 accept h=6039efa9d3a0b1e2 compiler.warn.unknown.enum.constant@0:0 compiler.warn.unknown.enum.constant.reason(compiler.misc.class.file.not.found,-)@0:0
 // A class file whose annotations name `Level.HIGH` and `Level.LOW`, read with
 // no class file for `Level` on the class path: javac reports why its first
 // look fails, and only the constant at the second, the class being marked

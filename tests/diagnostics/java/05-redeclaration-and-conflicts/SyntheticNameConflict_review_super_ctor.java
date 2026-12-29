@@ -1,5 +1,5 @@
 //! tests: J05016 superclass-constructor-capture
-//! verdict: javac 25.0.5 reject h=096bbd44c48624f2 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@6:5 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@10:5
+//! verdict: javac 27.0.1.1 reject h=096bbd44c48624f2 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@6:5 compiler.err.cannot.generate.class(compiler.misc.synthetic.name.conflict,-)@10:5
 class Outer {
     class A {}
     static class Holder { Outer this$0; }

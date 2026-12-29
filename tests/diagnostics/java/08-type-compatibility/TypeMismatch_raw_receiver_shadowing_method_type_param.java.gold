@@ -1,6 +1,6 @@
 ## Source
 //! tests: J08001 raw-receiver-shadowing-method-type-param
-//! verdict: javac 25.0.5 reject h=08e526c898fa5ad8 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@109:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@114:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@131:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@136:25
+//! verdict: javac 27.0.1.1 reject h=08e526c898fa5ad8 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@109:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@114:22 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@131:25 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@136:25
 // JLS 4.8, 6.4.1: a generic instance method reached through a raw type takes
 // the erasure of its declared return type using the method's own type
 // parameters, which shadow the declaring class's of the same name — for both

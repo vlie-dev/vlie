@@ -1,0 +1,41 @@
+## Source
+//! tests: K06004 class-file-property-jvm-getter
+//! verdict: kotlinc 2.4.20 reject h=04399916cb5166a6 UNRESOLVED_REFERENCE@22:7 UNRESOLVED_REFERENCE@24:7 ARGUMENT_TYPE_MISMATCH@29:10 ARGUMENT_TYPE_MISMATCH@31:10
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+// ===== file: J.java =====
+package r02;
+
+public class J {
+    public int getValue() {
+        return 1;
+    }
+}
+// ===== file: Use.kt =====
+package r02
+
+import kotlin.reflect.KClass
+
+internal fun J.getValue(flag: Boolean = false): String = ""
+internal fun take(name: String) {}
+
+fun unresolvedKotlinGetters(k: KClass<*>, p: Pair<String, Int>) {
+    k.getSimpleName()
+//  ^ K06004
+    p.getFirst()
+//  ^ K06004
+}
+
+fun propertyAndJavaGetterStillApply(k: KClass<*>, j: J) {
+    take(k.simpleName)
+//  ^ K11003
+    take(j.getValue())
+//  ^ K11003
+}
+
+## Diagnostics
+  (count: 4)
+K06004    KUnresolvedReference                 Unresolved reference 'getSimpleName'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  22:5..22:22   "k.getSimpleName()"
+K06004    KUnresolvedReference                 Unresolved reference 'getFirst'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  24:5..24:17   "p.getFirst()"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  29:5..29:23   "take(k.simpleName)"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  31:5..31:23   "take(j.getValue())"

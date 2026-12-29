@@ -1,6 +1,6 @@
 //! from: derive4j/derive4j@3be949de processor
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6512e369b7b0d364
+//! verdict: javac 27.0.1.1 accept h=6512e369b7b0d364
 // ===== file: library/generate/Visitor.java =====
 // MODULE: :library ->
 package generate;

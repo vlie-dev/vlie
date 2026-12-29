@@ -1,4 +1,4 @@
-//! verdict: javac 25.0.5 reject h=d3e549a692903f22 compiler.err.ref.ambiguous@28:10
+//! verdict: javac 27.0.1.1 reject h=d3e549a692903f22 compiler.err.ref.ambiguous@28:10
 // `D` declares `<T extends Object & CharSequence> m(T)` and the abstract
 // `<T extends CharSequence> m(T)`. Each is as specific as the other for a
 // `String`, but their type parameters have different bounds, so the two

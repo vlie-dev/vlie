@@ -30,6 +30,7 @@ use vlie_resolve::constant::BodyConstants;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::builder::KotlinInputs;
+use crate::when_coverage::WhenCoverage;
 use crate::{Cfg, DefiniteAssignmentResult, LivenessResult, UnreachableResult};
 
 /// The inputs of a Java graph beyond the body.
@@ -95,15 +96,30 @@ impl<'db> KotlinInputs<'db> {
         bwsm: &BodyWithSourceMap<'db>,
         infer: &InferenceResult<'db>,
     ) -> Self {
+        let mut exhaustive = FxHashSet::default();
+        let mut missing_cases = Vec::new();
+        for (when, coverage) in
+            crate::when_coverage::kotlin_when_coverage(db, func.file(db), bwsm, infer)
+        {
+            match coverage {
+                WhenCoverage::Exhaustive => {
+                    exhaustive.insert(when);
+                }
+                WhenCoverage::Missing { finite } => missing_cases.push((when, finite)),
+                WhenCoverage::Unknown => {}
+            }
+        }
         Self {
-            exhaustive: crate::exhaustiveness::exhaustive_whens(db, func.file(db), bwsm, infer),
+            exhaustive,
+            missing_cases,
             nothing_calls: nothing_calls(db, bwsm, infer),
         }
     }
 }
 
 /// The Kotlin graph of a lowered body. A compound assignment writes its local
-/// unless inference selects an assignment operator; when inference leaves the
+/// unless inference selects an assignment operator, as it does for a plain
+/// assignment that a compiler plugin turns into a call; when inference leaves the
 /// choice open, only a `var` can take the value operator, which reassigns it.
 /// A lambda is called in place when inference found a `callsInPlace` contract
 /// that runs it at least once.
@@ -113,12 +129,15 @@ pub(crate) fn kotlin_body_cfg<'db>(
     inputs: &KotlinInputs<'db>,
 ) -> Cfg<'db> {
     crate::builder::kotlin_cfg(
-        &bwsm.body,
-        &bwsm.scopes,
+        bwsm,
         &|assignment, b| match infer.compound_assign_operator(assignment) {
             Some(vlie_hir::CompoundAssignOperator::Assign) => false,
             Some(vlie_hir::CompoundAssignOperator::Value) => true,
-            None => bwsm.body.bindings[b].is_mutable,
+            // A plain assignment writes unless inference made it a call.
+            None => {
+                matches!(bwsm.body.exprs[assignment], Expr::Assign { .. })
+                    || bwsm.body.bindings[b].is_mutable
+            }
         },
         &|lambda| infer.is_called_in_place(lambda),
         &|lambda| infer.nonlocal_loop_jumps(lambda).to_vec(),

@@ -179,58 +179,62 @@ fn assert_jobs_invariant(batch: &Batch) -> Vec<String> {
 /// none; the Java bodies infer `var` locals through methods with declared
 /// return types, the control, and report the one mismatch each states.
 const RECURSION_FIXTURES: [(&str, &str, &[&str]); 14] = [
-    (KOTLIN_THEME, "TargetedGenericOverloadProbeIsClean.kt", &[]),
     (
         KOTLIN_THEME,
-        "GenericSelfRecursiveImplicitReturnIsFlagged.kt",
-        &["K10001@1:13"],
+        "NoInformationForTypeParameter_targeted-generic-overload-probe.kt",
+        &[],
     ),
     (
         KOTLIN_THEME,
-        "SelfRecursiveImplicitReturnIsFlagged.kt",
-        &["K10001@1:9"],
+        "RecursionInImplicitTypes_generic-self-recursion.kt",
+        &["K10001@3:13"],
     ),
     (
         KOTLIN_THEME,
-        "SelfRecursiveMethodImplicitReturnIsFlagged.kt",
-        &["K10001@2:16"],
+        "RecursionInImplicitTypes_self-recursion.kt",
+        &["K10001@3:9"],
     ),
     (
         KOTLIN_THEME,
-        "MutuallyRecursiveImplicitReturnsAreFlagged.kt",
-        &["K10001@1:9", "K10001@3:9"],
+        "RecursionInImplicitTypes_member-self-recursion.kt",
+        &["K10001@4:16"],
     ),
     (
         KOTLIN_THEME,
-        "CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt",
-        &["K10001@2:9", "K10001@4:9"],
+        "RecursionInImplicitTypes_mutual-recursion-mutually-recursive-implicit-returns-are-flagged.kt",
+        &["K10001@3:9", "K10001@5:9"],
     ),
     (
         KOTLIN_THEME,
-        "IndirectRecursiveImplicitReturnsAreFlagged.kt",
-        &["K10001@1:9", "K10001@3:9", "K10001@5:9"],
+        "RecursionInImplicitTypes_mutual-recursion-cross-file-mutually-recursive-implicit-returns-are-flagged.kt",
+        &["K10001@4:9", "K10001@6:9"],
     ),
     (
         KOTLIN_THEME,
-        "CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt",
-        &["K10001@2:9", "K10001@4:9", "K10001@6:9"],
+        "RecursionInImplicitTypes_indirect-recursion-indirect-recursive-implicit-returns-are-flagged.kt",
+        &["K10001@3:9", "K10001@5:9", "K10001@7:9"],
     ),
     (
         KOTLIN_THEME,
-        "CallsReachingAnImplicitReturnCycleAreFlagged.kt",
+        "RecursionInImplicitTypes_indirect-recursion.kt",
+        &["K10001@4:9", "K10001@6:9", "K10001@8:9"],
+    ),
+    (
+        KOTLIN_THEME,
+        "RecursionInImplicitTypes_call-into-cycle-calls-reaching-an-implicit-return-cycle-are-flagged.kt",
         &[
-            "K10001@1:9",
-            "K10001@3:9",
-            "K10001@5:11",
-            "K10001@7:11",
-            "K10001@9:16",
-            "K10001@11:9",
-            "K10001@11:11",
+            "K10001@4:9",
+            "K10001@6:9",
+            "K10001@8:11",
+            "K10001@10:11",
+            "K10001@12:16",
+            "K10001@14:9",
+            "K10001@14:11",
         ],
     ),
     (
         KOTLIN_THEME,
-        "CallToAnOverloadWithDeclaredTypeIsClean.kt",
+        "RecursionInImplicitTypes_call-to-an-overload-with-declared-type.kt",
         &[],
     ),
     (
@@ -313,7 +317,13 @@ fn batch_with_diagnostics_is_jobs_invariant() {
     ]));
     assert_eq!(
         located,
-        ["J00002@2:16", "K10001@6:9", "K10001@7:9", "J20001@10:38"]
+        [
+            "J00002@2:16",
+            "J01053@3:1",
+            "K10001@6:9",
+            "K10001@7:9",
+            "J20001@10:38"
+        ]
     );
 }
 

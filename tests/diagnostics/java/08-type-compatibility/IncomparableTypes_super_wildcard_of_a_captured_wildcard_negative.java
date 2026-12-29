@@ -1,6 +1,6 @@
 //! tests: J08005 super-wildcard-of-a-captured-wildcard
 //! expect: none
-//! verdict: javac 25.0.5 accept h=6304775ac16878fd
+//! verdict: javac 27.0.1.1 accept h=6304775ac16878fd
 class Holder<T> {
     Class<? super T> sup;
 

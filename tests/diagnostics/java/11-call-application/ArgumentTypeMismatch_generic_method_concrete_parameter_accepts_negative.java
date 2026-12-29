@@ -1,6 +1,6 @@
 //! tests: J11003 generic-method-concrete-parameter-accepts
 //! expect: none
-//! verdict: javac 25.0.5 accept h=29f5a28a6c724c13
+//! verdict: javac 27.0.1.1 accept h=29f5a28a6c724c13
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;

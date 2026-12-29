@@ -1,6 +1,6 @@
 //! tests: J07001 doubly-nested-anonymous-class-in-static-method
 //! expect: none
-//! verdict: javac 25.0.5 accept h=bb14dacd4243c5bd
+//! verdict: javac 27.0.1.1 accept h=bb14dacd4243c5bd
 class Outer {
     static class Promise {
         Object channel() { return null; }

@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-1209,
@@ -79,7 +79,7 @@ a `capped` flag for a reduced per-file level. `all_diagnostics` requests
 full availability and returns the resulting diagnostic list. Both
 consumers resolve each view's per-file base level via
 `vlie_salsa::diagnostic_level` and display severity via
-`DiagnosticsConfig::resolve_severity_in` with the view's
+`FileDiagnosticsConfig::resolve` with the view's
 `vlie_salsa::source_origin`, and merge the views of each physical file.
 During startup, the editor uses the stages available at the current
 level.
@@ -170,17 +170,32 @@ and source-path-only requests before measuring a full parse.
 - `place_not_a_statement`: sets `reported_at` on `J01073`
   (`JNotAStatement`) to `javac_expression_position(&expr)` so inner name
   errors are not shadowed by per-position deduplication.
-- `drop_syntax_errors_javac_drops` (REQ-9787): walks `Error`-severity
-  syntax findings whose `JavacStage` is `Lexer` or `Syntax` in
-  `(reported_at.max(range.start), rank, range.start)` order (`Lexer`
-  first, inline `Syntax` second, post-construct `Syntax` with
-  `reported_at > range.start` third). A `Syntax` error is dropped if
-  `start <= mark`; every visited `Lexer` or `Syntax` error (kept or
-  dropped) updates `mark = Some(start)`. `Parser` and `Attribution`
-  findings are never dropped and never move the mark. (In
-  `syntax_diagnostics`, lexer findings default to `JavacStage::Lexer`,
-  parser errors to `JavacStage::Syntax`, and CST checks to
-  `JavacStage::Attribution`.)
+- `drop_syntax_errors_javac_drops` (REQ-9787): walks the
+  `Error`-severity syntax findings in javac's report order: those of the
+  parse (`JavacStage` `Lexer`, `Parser` and `Syntax`) before the
+  `Attribution` ones, each by the offset javac's parser stands at, then
+  by rank, then by `range.start`. The offset is `checked_at` for a check
+  on a construct already read and `reported_at.max(range.start)` for any
+  other finding. `Lexer` findings rank first, an error found where it is
+  reported second, and one found later third; of the checks made at one
+  token, the innermost construct's, which starts last, comes first.
+  Where the parser found a `;` missing before that token, the checks
+  come right before it, because javac makes them before it looks for the
+  `;`, as in `var a = 1, b = 2` without one. Two rules drop a finding. A
+  `Syntax` error is dropped if its position is at or before the mark,
+  and every `Lexer` or `Syntax` error, dropped or not, sets the mark to
+  its position: `reported_at` for a check on a construct already read,
+  else `range.start`. `Parser` and `Attribution` findings neither read
+  nor move the mark. A finding of any stage is dropped if one kept
+  before it has its `reported_at`, because javac's log keeps one error
+  per offset. In a compilation unit, the end of the file stands past
+  every lexer error before it, so a file that ends after an illegal
+  character, an unclosed comment or an unclosed literal reports `J01053`
+  beside it; after a module declaration, where javac expects nothing but
+  the end, it isn't reported. (In `syntax_diagnostics`, lexer findings
+  default to `JavacStage::Lexer`, parser errors to `JavacStage::Syntax`,
+  and CST checks to `JavacStage::Attribution`, and a token a CST check
+  finds missing yields to a parser error at the same offset.)
 - `keep_first_use_of_each_feature`: keeps only the first occurrence per
   `(code, feature_name)` for single-report Java version gates,
   preferring syntax-stage detections over later stages.
@@ -225,8 +240,12 @@ and source-path-only requests before measuring a full parse.
   level is configurable.
 - **Java one-Error-per-position deduplication (REQ-1272)**: Retains at
   most one `Error`-severity diagnostic per `d.reported_at` offset,
-  keeping the earliest stage's error (syntax first). Warnings are not
-  collapsed.
+  keeping the earliest stage's error (syntax first). Among the syntax
+  stage's own errors at one offset, one found there stays before one
+  about a construct that starts earlier, as `J01006` for a missing name
+  before `J01077` for its declaration. Warnings are not collapsed, and
+  doclint errors (`doclint_group`) are neither collapsed nor hide
+  another error, as `javac` reports them outside its `Log` check.
 - **No per-file count cap (REQ-1273)**: Composition imposes no
   diagnostic count limit; the parser's own error budget (`REQ-1745`) is
   the sole bound. `javac`'s `-Xmaxerrs` and `-Xmaxwarns` count across a
@@ -322,15 +341,19 @@ class so a class-level suppression applies (REQ-3434).
 
 A diagnostic configurable at the file's base level can be suppressed. A
 Kotlin `@Suppress` also silences the invisible-access errors `K04002`,
-`K04003`, and `K04004`, by their kotlinc names alone
-(`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`): kotlinc builds code that
-suppresses them, as libraries do to use another module's `internal`
-declarations. Their Vlie codes, `"all"`, every other source suppression
-mechanism, and `.vlie.toml` leave them visible. `INVISIBLE_MEMBER` is no
-kotlinc diagnostic and silences nothing. Internal diagnostics and all
-other compiler errors remain visible, including feature-gated
-diagnostics whose resolved base level is a compiler error. Unmatched
-names have no effect (REQ-3427, REQ-8765).
+`K04003`, and `K04004` (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) and
+`K13005` (`ABSTRACT_MEMBER_NOT_IMPLEMENTED`,
+`ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED`,
+`ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY`,
+`INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR`) by their kotlinc names
+alone: kotlinc compiles code that suppresses them, as libraries do to
+use another module's `internal` declarations or proxy interfaces whose
+methods are satisfied at runtime. Their Vlie codes, `"all"`, every other
+source suppression mechanism, and `.vlie.toml` leave them visible.
+`INVISIBLE_MEMBER` is no kotlinc diagnostic and silences nothing.
+Internal diagnostics and all other compiler errors remain visible,
+including feature-gated diagnostics whose resolved base level is a
+compiler error. Unmatched names have no effect (REQ-3427, REQ-8765).
 
 ### Multi-compilation merging, availability gating, and consumer filtering
 
@@ -343,11 +366,15 @@ names have no effect (REQ-3427, REQ-8765).
   labels.
 - **Consumer severity resolution**: CLI batch, watch, and LSP use the
   shared service reporting functions. They apply
-  `DiagnosticsConfig::resolve_severity_in` and the configured severity
-  floor, dropping disabled findings. LSP selects the configuration from
-  the containing workspace folder (`SPC-0266`). Compilation and
-  class-file findings resolve with written source origin. The service
-  includes completed class-file findings and `-Werror` from CLI
+  `FileDiagnosticsConfig::resolve` and the configured severity floor,
+  dropping disabled findings. LSP selects the configuration from the
+  containing workspace folder (`SPC-0266`). A compilation or class-file
+  finding carries its severity from the check that emits it, which reads
+  the configurations of the files it speaks for (`SPC-0250`). When
+  several compilations of a module report the same finding, the merged
+  one has the most severe level of theirs, so a compilation without the
+  finding has no say in its level or in whether it meets the floor. The
+  service includes completed class-file findings and `-Werror` from CLI
   analysis; open-file LSP delivery uses compilation-option findings.
   When a working set is active (`REQ-9907`), `report_compilations`
   filters module-owned compilation findings (compiler options, completed
@@ -398,5 +425,5 @@ names have no effect (REQ-3427, REQ-8765).
 - **Non-configurable compiler errors**: Hard compiler errors
   (`!kind.configurable_at(base)`) cannot be disabled or downgraded by
   `.vlie.toml` or source suppressions (`SPC-0100`), except that a Kotlin
-  `@Suppress` silences the invisible-access errors by their kotlinc
+  `@Suppress` silences `K04002`–`K04004` and `K13005` by their kotlinc
   names.
