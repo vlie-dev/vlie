@@ -30,6 +30,7 @@ states:
     REQ-9519,
     REQ-9520,
     REQ-9521,
+    REQ-9522,
     REQ-9523,
     REQ-9524,
     REQ-1134,
@@ -1790,9 +1791,9 @@ keeps the rest of its model.
 `sync/bazel.rs` (`sync::bazel`, with `sync/bazel/bep.rs`,
 `sync/bazel/javac.rs`, `sync/bazel/actions.rs`, `sync/bazel/sources.rs`,
 `sync/bazel/model.rs`, `sync/bazel/incremental.rs`, and the bundled
-Starlark aspect `sync/bazel/vlie_aspect.bzl`) imports Java and Kotlin
-JVM targets of a Bazel workspace into `.vlie/project.json` in the same
-project model Maven and Gradle produce (`REQ-9519`, `REQ-9520`). Vlie
+Starlark aspect `sync/bazel/vlie_aspect.bzl`) imports Java, Kotlin,
+and Android JVM targets of a Bazel workspace into `.vlie/project.json` in the same
+project model Maven and Gradle produce (`REQ-9519`, `REQ-9520`, `REQ-9522`). Vlie
 does not parse `BUILD` files directly; Bazel resolves rules, macros,
 generating rules, and toolchain options and reports the resolved
 compiler inputs through the aspect.
@@ -1909,7 +1910,9 @@ compiler inputs through the aspect.
   writes `<name>.vlie-target.json` to `vlie_info` and requests generated
   `.java` files, `.srcjar` archives, `compilation_classpath`,
   `boot_classpath`, and `annotation_processing.processor_classpath` jars
-  in `vlie_artifacts`. `compilation_info.javac_options` is reversed from
+  in `vlie_artifacts`. Class jars are requested for Kotlin and Android
+  rules and for targets without `compilation_info`.
+  `compilation_info.javac_options` is reversed from
   Bazel's preorder depset and shell-tokenized (matching `rules_java`'s
   `tokenize_javacopts`), and `java_home` is read from the target runtime
   toolchain (`@bazel_tools//tools/jdk:runtime_toolchain_type`, falling
@@ -1931,6 +1934,21 @@ compiler inputs through the aspect.
   retains aspect metadata and records a failed build, with missing
   Kotlin actions marked incomplete. Network failures use the usual sync
   network-error classification.
+- **Android JVM compilations (`REQ-9522`)**: Android libraries and
+  binaries use the ordinary JVM model, and their resolved compiler
+  actions supply what merged providers leave out. In a scoped query,
+  Android targets widen the scope to their dependency graph, which
+  reaches configurations behind platform transitions. A target reads the
+  actions that write under its configured output root. A Javac action
+  that compiles its declared or KAPT-generated sources is preferred;
+  another Javac action of an Android target, such as resource
+  compilation, leaves its jar an archive. Each label's model uses one
+  complete configured target when available, while dependency edges can
+  resolve its other built configurations. Android boot jars precede
+  other classpath entries of the Java compilation, as in Gradle, and the
+  Kotlin compilation takes the platform from its action's classpath. A
+  target with no compiler action for its sources is marked incomplete,
+  as is every Android target after a failed query.
 - **BEP discovery and model construction**: `sync/bazel/bep.rs` parses
   the Build Event Protocol NDJSON file to collect `.vlie-target.json`
   paths (from percent-encoded `file://` URIs or `pathPrefix` + `name`

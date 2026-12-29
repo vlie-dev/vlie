@@ -14,7 +14,7 @@ use serde_json::json;
 
 use super::{BUNDLED_ASPECT_BODY, aspect_source, bep, extract_with_bazel, model};
 use crate::detector::{DetectedBuildSystem, detect_project, enclosing_workspace};
-use crate::sync::config::{ClasspathItem, ProjectConfig};
+use crate::sync::config::{ClasspathItem, CompilationConfig, ProjectConfig};
 use crate::sync::hashes::collect_build_file_hashes;
 use crate::sync::model_file::load_project_config;
 use crate::sync::options::{BuildTool, SyncError, SyncOptions};
@@ -1602,8 +1602,8 @@ fn configured_kotlin_actions_create_mixed_compilations() {
             ]}
         ]
     });
-    let mut actions = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
-    target.actions = actions.remove("//app:app").unwrap();
+    let actions = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    target.actions = actions.actions_for(&target);
     let config =
         model::build_project_config(root, &exec, vec![target, friend], &FxHashSet::default())
             .unwrap();
@@ -1715,8 +1715,12 @@ fn kotlin_actions_prefer_target_configuration_and_validate_plugins() {
         ]
     });
     let parsed = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
-    assert!(parsed["//app:lib"].kapt.is_none());
-    let inputs = parsed["//app:lib"].kotlin.as_ref().unwrap();
+    let target = |label: &str| {
+        serde_json::from_value::<model::AspectTarget>(json!({"label": label})).unwrap()
+    };
+    let actions = parsed.actions_for(&target("//app:lib"));
+    assert!(actions.kapt.is_none());
+    let inputs = actions.kotlin.as_ref().unwrap();
     let root = Path::new("/exec");
     let args = inputs.kotlin_args(root).unwrap();
     assert!(args.windows(2).any(|pair| pair == ["-jvm-target", "17"]));
@@ -1730,7 +1734,8 @@ fn kotlin_actions_prefer_target_configuration_and_validate_plugins() {
     });
     let parsed = super::actions::parse_actions(&serde_json::to_vec(&invalid).unwrap()).unwrap();
     assert!(matches!(
-        parsed["//app:bad"]
+        parsed
+            .actions_for(&target("//app:bad"))
             .kotlin
             .as_ref()
             .unwrap()
@@ -1965,3 +1970,333 @@ esac
 #[cfg(unix)]
 #[path = "incremental_tests.rs"]
 mod incremental_tests;
+
+/// Android application providers can merge away compilation metadata.
+/// The resolved actions supply that data, including Kotlin worker inputs.
+#[cfg(unix)]
+#[test]
+fn android_jvm_compiler_actions() {
+    let ws = tempfile::tempdir().unwrap();
+    let exec = tempfile::tempdir().unwrap();
+    write_file(&ws.path().join("MODULE.bazel"), "");
+    let mut target_files = Vec::new();
+    let mut action_targets = Vec::new();
+    let mut actions = Vec::new();
+    let output_root = "bazel-out/cfg/bin";
+    let resource_jar = format!("{output_root}/resources.jar");
+    let lib_jar = "bazel-out/split/bin/lib-kt.jar";
+    for (id, name, kind) in [
+        (1, "lib", "android_library"),
+        (2, "app", "android_binary_internal"),
+        (3, "jvm", "kt_jvm_library"),
+        (4, "test", "android_local_test"),
+        (6, "helper", "kt_android_library_helper"),
+        (7, "android_jvm", "kt_jvm_library"),
+    ] {
+        let label = format!("//{name}:{name}");
+        let java = format!("{name}/App.java");
+        let kotlin = format!("{name}/App.kt");
+        let generated = format!("{output_root}/{name}-kapt.srcjar");
+        let kt_jar = format!("{output_root}/{name}-kt.jar");
+        let java_jar = format!("{output_root}/{name}-java.jar");
+        let platform_jar = if name == "jvm" {
+            "sdk/jvm.jar"
+        } else {
+            "sdk/android.jar"
+        };
+        write_file(&ws.path().join(&java), "class App {}");
+        write_file(&ws.path().join(&kotlin), "class KApp");
+        write_srcjar(
+            &exec.path().join(&generated),
+            &[("Gen.kt", "class Gen"), ("Gen.java", "class JGen {}")],
+        );
+        write_file(&exec.path().join(&kt_jar), "jar");
+        write_file(&exec.path().join(&java_jar), "jar");
+        let target_path = exec.path().join(format!("{name}.vlie-target.json"));
+        let mut class_jars = vec![java_jar.clone(), kt_jar.clone()];
+        if name == "lib" {
+            class_jars.push(resource_jar.clone());
+        }
+        write_file(
+            &target_path,
+            &json!({
+                "label": label, "kind": kind, "package": name,
+                "output_root": output_root,
+                "is_test": name == "test",
+                "srcs": [{"path": java}, {"path": kotlin}],
+                "class_jars": class_jars,
+            })
+            .to_string(),
+        );
+        target_files.push(json!({
+            "name": format!("{name}.vlie-target.json"),
+            "uri": format!("file://{}", target_path.display()),
+        }));
+        action_targets.push(json!({"id": id, "label": label}));
+        let mut java_args = vec![
+            "--output",
+            &java_jar,
+            "--sources",
+            &java,
+            "--source_jars",
+            &generated,
+            "--classpath",
+            platform_jar,
+            &kt_jar,
+        ];
+        if name != "jvm" {
+            java_args.push(&resource_jar);
+        }
+        if name == "app" {
+            java_args.push(lib_jar);
+        }
+        java_args.extend([
+            "--bootclasspath",
+            "sdk/platform.jar",
+            "--javacopts",
+            "--source",
+            "11",
+            "--",
+            "--processors",
+            "sample.Processor",
+            "--processorpath",
+            "proc.jar",
+        ]);
+        actions.push(json!({"targetId": id, "mnemonic": "Javac", "arguments": java_args}));
+        actions.push(json!({"targetId": id, "mnemonic": "KotlinCompile",
+            "arguments": ["--output", kt_jar, "--flagfile=compile.params"],
+            "paramFiles": [{"execPath": "compile.params", "arguments": [
+                "--sources", kotlin, "--source_jars", generated,
+                "--classpath", platform_jar, "--kotlin_jvm_target=11",
+                "--kotlin_passthrough_flags", "-Werror", "-jvm-target", "17",
+                "--plugins_payload", concat!(
+                    r#"{"plugins":[{"id":"fixture.plugin","classpath":["plugin.jar"],"#,
+                    r#""options":[{"key":"mode","value":"strict"}],"#,
+                    r#""phases":["PLUGIN_PHASE_COMPILE"]}]}"#,
+                ),
+            ]}]
+        }));
+        actions.push(
+            json!({"targetId": id, "mnemonic": "KotlinKapt", "arguments": [
+                "--sources", kotlin, "--processors", "sample.KaptProcessor",
+                "--processorpath", "kapt.jar", "--generated_java_srcjar", generated,
+            ]}),
+        );
+        // Another configuration shares the label and sources but was not built.
+        actions.push(json!({"targetId": id, "mnemonic": "Javac", "arguments": [
+            "--output", format!("bazel-out/other/bin/{name}.jar"),
+            "--sources", java, "--classpath", "unbuilt.jar",
+            "--javacopts", "-source", "8", "--",
+        ]}));
+    }
+    // A built split configuration has its own action outputs. The app
+    // consumes its lib jar while the model uses lib's primary configuration.
+    let split_target = exec.path().join("split.vlie-target.json");
+    write_file(
+        &split_target,
+        &json!({
+            "label": "//lib:lib", "kind": "android_library", "package": "lib",
+            "output_root": "bazel-out/split/bin",
+            "srcs": [{"path": "lib/App.java"}, {"path": "lib/App.kt"}],
+            "class_jars": [lib_jar, "bazel-out/split/bin/lib-java.jar"],
+        })
+        .to_string(),
+    );
+    target_files.push(json!({
+        "name": "split.vlie-target.json", "uri": format!("file://{}", split_target.display()),
+    }));
+    action_targets.push(json!({"id": 5, "label": "//lib:lib"}));
+    actions.push(json!({"targetId": 5, "mnemonic": "Javac", "arguments": [
+        "--output", "bazel-out/split/bin/lib-java.jar", "--sources", "lib/App.java",
+        "--classpath", lib_jar, "--javacopts", "-source", "8", "--",
+    ]}));
+    actions.push(
+        json!({"targetId": 5, "mnemonic": "KotlinCompile", "arguments": [
+            "--output", lib_jar, "--sources", "lib/App.kt", "--classpath", "sdk/android.jar",
+        ]}),
+    );
+    write_file(&exec.path().join(lib_jar), "jar");
+    write_file(&exec.path().join("bazel-out/split/bin/lib-java.jar"), "jar");
+    for jar in [
+        "sdk/android.jar",
+        "sdk/jvm.jar",
+        "sdk/platform.jar",
+        "proc.jar",
+        "kapt.jar",
+        "plugin.jar",
+        &resource_jar,
+    ] {
+        write_file(&exec.path().join(jar), "jar");
+    }
+    let graph = json!({"targets": action_targets, "actions": actions});
+    let bep = json!({"namedSetOfFiles": {"files": target_files}});
+    let bin = tempfile::tempdir().unwrap();
+    let bazel = bin.path().join("bazel");
+    let partial = bin.path().join("partial.json");
+    let status = bin.path().join("status");
+    write_executable(
+        &bazel,
+        &format!(
+            r#"#!/bin/sh
+set -eu
+if [ "$1" = info ]; then
+  printf 'release: release 8.9.0\nexecution_root: %s\n' "{exec_root}"
+  exit 0
+fi
+if [ "$1" = aquery ]; then
+  for arg in "$@"; do
+    case "$arg" in
+      --query_file=*) test -s "${{arg#--query_file=}}" ;;
+    esac
+  done
+  if [ -f "{partial}" ]; then
+    cat "{partial}"
+    exit "$(cat "{status}")"
+  fi
+  cat <<'EOF'
+{graph}
+EOF
+  exit 0
+fi
+for arg in "$@"; do
+  case "$arg" in
+    --build_event_json_file=*) bep="${{arg#--build_event_json_file=}}" ;;
+  esac
+done
+cat > "$bep" <<'EOF'
+{bep}
+EOF
+"#,
+            exec_root = exec.path().display(),
+            partial = partial.display(),
+            status = status.display()
+        ),
+    );
+    let cache = tempfile::tempdir().unwrap();
+    let options = trusted_options(ws.path()).with_cache_root(cache.path().to_path_buf());
+    let project = sync_alone(ws.path(), &options, || {
+        extract_with_bazel(&bazel, ws.path(), &options)
+    })
+    .unwrap();
+    assert_eq!(project.modules.len(), 6);
+    for module in &project.modules {
+        let [kotlin, java] = module.compilations.as_slice() else {
+            panic!("{}: expected Kotlin and Java compilations", module.id);
+        };
+        assert_eq!(java.java_source, Some(11));
+        let kotlin_args = kotlin.kotlin_compiler_args.as_ref().unwrap();
+        assert_eq!(
+            kotlin_args,
+            &[
+                "-jvm-target",
+                "11",
+                "-Werror",
+                "-jvm-target",
+                "17",
+                &format!("-Xplugin={}", exec.path().join("plugin.jar").display()),
+                "-P",
+                "plugin:fixture.plugin:mode=strict",
+            ]
+        );
+        assert_eq!(
+            module.compiler.as_ref().unwrap().annotation_processors,
+            ["sample.KaptProcessor", "sample.Processor"]
+        );
+        for compilation in [kotlin, java] {
+            assert_eq!(
+                compilation.target_platform,
+                vlie_common::TargetPlatform::Jvm
+            );
+            assert!(!compilation.classpath_incomplete);
+        }
+        let archives = |compilation: &CompilationConfig| {
+            compilation
+                .classpath
+                .iter()
+                .filter_map(|item| match item {
+                    ClasspathItem::Archive { index } => {
+                        Some(project.jar_pool[*index].path.as_str())
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        if module.id == "//jvm:jvm" {
+            for archives in [archives(kotlin), archives(java)] {
+                assert_eq!(archives.len(), 1);
+                assert!(archives[0].ends_with("jvm.jar"));
+            }
+        } else {
+            let kotlin_archives = archives(kotlin);
+            assert_eq!(kotlin_archives.len(), 1);
+            assert!(kotlin_archives[0].ends_with("android.jar"));
+            let java_archives = archives(java);
+            assert_eq!(java_archives.len(), 3);
+            assert!(java_archives[0].ends_with("platform.jar"));
+            assert!(java_archives[1].ends_with("android.jar"));
+            assert!(java_archives[2].ends_with("resources.jar"));
+        }
+        if module.id == "//app:app" {
+            assert!(java.classpath.contains(&ClasspathItem::Compilation {
+                module: "//lib:lib".to_owned(),
+                compilation: "main".to_owned(),
+            }));
+        }
+        assert!(
+            module
+                .source_roots
+                .iter()
+                .all(|root| root.language.is_some())
+        );
+        for generated in [false, true] {
+            for language in ["java", "kotlin"] {
+                assert!(
+                    module
+                        .source_roots
+                        .iter()
+                        .any(|root| root.generated == generated
+                            && root.language.as_deref() == Some(language))
+                );
+            }
+        }
+        let root = module
+            .source_roots
+            .iter()
+            .find(|root| root.generated)
+            .unwrap();
+        assert!(ws.path().join(&root.path).join("Gen.kt").is_file());
+        assert!(ws.path().join(&root.path).join("Gen.java").is_file());
+        for (compilation, source) in [(kotlin, "App.kt"), (java, "App.java")] {
+            let filter = compilation.source_filter.as_ref().unwrap();
+            assert!(filter.includes.iter().any(|path| path == source));
+        }
+    }
+
+    let mut partial_graph = graph;
+    partial_graph["actions"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|action| action["targetId"] != 6);
+    write_file(&partial, &partial_graph.to_string());
+    // A successful query without a target's actions leaves only that target
+    // incomplete. A failed one cannot certify any compiler inputs.
+    for (code, failed_builds) in [("0", 0), ("1", 1)] {
+        write_file(&status, code);
+        let project = extract_with_bazel(&bazel, ws.path(), &options)
+            .unwrap()
+            .config;
+        assert_eq!(project.failed_builds.len(), failed_builds);
+        for module in project.modules {
+            let expected = failed_builds == 1 || module.id == "//helper:helper";
+            assert_eq!(
+                module
+                    .compilations
+                    .iter()
+                    .any(|compilation| compilation.classpath_incomplete),
+                expected,
+                "{}",
+                module.id
+            );
+        }
+    }
+}

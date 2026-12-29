@@ -1022,6 +1022,10 @@ model size bounded to the targets being worked on.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-project/src/sync/bazel/actions.rs,
+  crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/tests/bazel_sync.rs,
+  crates/vlie-workspace/tests/bazel_bootstrap.rs]
 
 `vlie sync` MUST import the Java and Kotlin compilations of Bazel
 `android_library` and `android_binary` targets as plain JVM targets, and

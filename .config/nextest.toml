@@ -21,6 +21,13 @@ real-gradle = { max-threads = 2 }
 filter = "package(vlie-project) and test(/^sync::gradle::/)"
 test-group = "real-gradle"
 
+# Bazel's build and action-query processes use the runner's CPUs and memory
+# internally. Reserve the test slots for the real builds so they do not
+# compete with each other or the Gradle JVMs during their deadlines.
+[[profile.default.overrides]]
+filter = "(binary(bazel_sync) and test(/^real_.*bazel_sync/)) or (binary(bazel_bootstrap) and test(syncs_and_bootstraps_real_bazel_workspace))"
+threads-required = "num-test-threads"
+
 # CI's Test job runs this profile. It inherits the limits above and runs every
 # test past a failure so one failure never hides the rest.
 [profile.ci]

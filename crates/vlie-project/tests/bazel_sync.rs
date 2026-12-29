@@ -736,3 +736,526 @@ java_library(
         "Bazel-rejected pattern error must name pattern: {nonexistent_err}"
     );
 }
+
+/// REQ-9522: Android Java and Kotlin rules produce ordinary JVM modules.
+/// The fixture resolves its Android SDK through a Bazel toolchain.
+#[test]
+fn real_android_bazel_sync_matches_compiler_actions() {
+    fn action_section<'a>(args: &[&'a str], flag: &str) -> Vec<&'a str> {
+        let Some(start) = args.iter().position(|word| {
+            *word == flag
+                || word
+                    .strip_prefix(flag)
+                    .is_some_and(|rest| rest.starts_with('='))
+        }) else {
+            return Vec::new();
+        };
+        let mut values = args[start]
+            .split_once('=')
+            .map(|(_, value)| value)
+            .into_iter()
+            .collect::<Vec<_>>();
+        values.extend(args[start + 1..].iter().copied().take_while(|word| {
+            if flag == "--javacopts" {
+                *word != "--"
+            } else {
+                !word.starts_with("--")
+            }
+        }));
+        values
+    }
+
+    let bazel = which::which("bazel").or_else(|_| which::which("bazelisk"));
+    if lacks("bazel on PATH", bazel.is_ok()) {
+        return;
+    }
+    let bazel = bazel.unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    // CI fetches the external repositories and builds the Android tools in this
+    // same workspace before starting the test deadline. Local runs use a fresh
+    // temporary workspace.
+    let prepared = std::env::var_os("VLIE_TEST_BAZEL_ANDROID_WORKSPACE").map(PathBuf::from);
+    let root = prepared.as_deref().unwrap_or(workspace.path());
+    let _shutdown = BazelShutdownGuard {
+        bazel: bazel.clone(),
+        workspace: root.to_path_buf(),
+    };
+    if prepared.is_none() {
+        write_file(
+            &root.join("MODULE.bazel"),
+            include_str!("fixtures/bazel-android/MODULE.bazel"),
+        );
+        write_file(
+            &root.join("BUILD.bazel"),
+            include_str!("fixtures/bazel-android/BUILD.bazel"),
+        );
+        write_file(
+            &root.join("AndroidManifest.xml"),
+            include_str!("fixtures/bazel-android/AndroidManifest.xml"),
+        );
+        write_file(
+            &root.join("res/values/strings.xml"),
+            include_str!("fixtures/bazel-android/res/values/strings.xml"),
+        );
+        write_file(
+            &root.join("Lib.java"),
+            include_str!("fixtures/bazel-android/Lib.java"),
+        );
+        write_file(
+            &root.join("App.java"),
+            include_str!("fixtures/bazel-android/App.java"),
+        );
+        write_file(
+            &root.join("KLib.kt"),
+            include_str!("fixtures/bazel-android/KLib.kt"),
+        );
+        write_file(
+            &root.join("Mixed.java"),
+            include_str!("fixtures/bazel-android/Mixed.java"),
+        );
+        write_file(
+            &root.join("Jvm.kt"),
+            include_str!("fixtures/bazel-android/Jvm.kt"),
+        );
+        write_file(
+            &root.join("KApp.kt"),
+            include_str!("fixtures/bazel-android/KApp.kt"),
+        );
+        write_file(
+            &root.join("Processor.java"),
+            include_str!("fixtures/bazel-android/Processor.java"),
+        );
+    }
+    let mut bazelrc = String::from(include_str!("fixtures/bazel-android/.bazelrc"));
+    if let Ok(output_root) = std::env::var("VLIE_TEST_BAZEL_OUTPUT_USER_ROOT") {
+        bazelrc.push_str(&format!("startup --output_user_root={output_root}\n"));
+    }
+    if let Ok(repo_cache) = std::env::var("VLIE_TEST_BAZEL_REPO_CACHE") {
+        bazelrc.push_str(&format!("common --repository_cache={repo_cache}\n"));
+    }
+    write_file(&root.join(".bazelrc"), &bazelrc);
+    let options = SyncOptions::new(root.to_path_buf())
+        .with_trust_policy(TrustPolicy::ClientTrusted)
+        .with_cache_root(cache.path().to_path_buf())
+        .with_progress(|message| eprintln!("{message}"));
+    let model = sync_bazel(root, &options).expect("Android sync");
+    assert!(model.is_complete(), "{:?}", model.failed_builds);
+    eprintln!("Querying Android fixture compiler actions");
+    let result = Command::new(&bazel)
+        .current_dir(root)
+        .args([
+            "aquery",
+            "--output=jsonproto",
+            "--include_param_files",
+            r#"outputs(".*[.]jar$", deps(//...))"#,
+        ])
+        .output()
+        .expect("Android compiler actions");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let graph: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    let actions = graph["actions"].as_array().unwrap();
+    let targets = graph["targets"].as_array().unwrap();
+    let label = |action: &serde_json::Value| {
+        targets
+            .iter()
+            .find(|target| target["id"] == action["targetId"])
+            .and_then(|target| target["label"].as_str())
+    };
+    let compiler_args = |mnemonic: &str, source: &str| {
+        actions
+            .iter()
+            .filter(|action| action["mnemonic"] == mnemonic)
+            .filter_map(|action| {
+                let mut args = Vec::new();
+                for word in action["arguments"].as_array()? {
+                    let word = word.as_str().unwrap();
+                    let file = word
+                        .strip_prefix('@')
+                        .or_else(|| word.strip_prefix("--flagfile="))
+                        .and_then(|path| {
+                            action["paramFiles"]
+                                .as_array()?
+                                .iter()
+                                .find(|file| file["execPath"] == path)
+                        });
+                    if let Some(file) = file {
+                        if let Some(words) = file["arguments"].as_array() {
+                            args.extend(words.iter().filter_map(serde_json::Value::as_str));
+                        }
+                    } else {
+                        args.push(word);
+                    }
+                }
+                args.contains(&source)
+                    .then(|| (label(action).unwrap(), args, action))
+            })
+            .filter_map(|(label, args, action)| {
+                let output = action_section(&args, "--output")
+                    .into_iter()
+                    .chain(action_section(&args, "--generated_java_srcjar"))
+                    .next()?;
+                // The selected configuration must have been built by the aspect.
+                root.join(output)
+                    .is_file()
+                    .then_some((output, (label, args, action)))
+            })
+            .min_by_key(|(output, _)| *output)
+            .map(|(_, action)| action)
+            .unwrap_or_else(|| panic!("missing built {mnemonic} for {source}"))
+    };
+    // Map artifacts produced by a target back to that target. Header and
+    // merged jars may be produced by separate actions from the compilers.
+    let fragments = graph["pathFragments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|fragment| (fragment["id"].as_u64().unwrap(), fragment))
+        .collect::<BTreeMap<_, _>>();
+    let artifact_path = |artifact: &serde_json::Value| {
+        let mut id = artifact["pathFragmentId"].as_u64();
+        let mut parts = Vec::new();
+        while let Some(fragment) = id.and_then(|id| fragments.get(&id)) {
+            parts.push(fragment["label"].as_str().unwrap());
+            id = fragment["parentId"].as_u64();
+        }
+        parts.reverse();
+        parts.join("/")
+    };
+    let artifacts = graph["artifacts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|artifact| (artifact["id"].as_u64().unwrap(), artifact_path(artifact)))
+        .collect::<BTreeMap<_, _>>();
+    let mut producers = BTreeMap::new();
+    for action in actions {
+        if let Some(outputs) = action["outputIds"].as_array()
+            && let Some(label) = label(action)
+        {
+            for id in outputs {
+                if let Some(path) = artifacts.get(&id.as_u64().unwrap()) {
+                    producers.insert(path.as_str(), label);
+                }
+            }
+        }
+    }
+
+    let (_, kapt_args, _) = compiler_args("KotlinKapt", "KApp.kt");
+    let kapt_java = action_section(&kapt_args, "--generated_java_srcjar")[0];
+    let cases = [
+        ("Javac", "Lib.java", true),
+        ("Javac", "App.java", true),
+        ("Javac", "Mixed.java", true),
+        ("Javac", kapt_java, true),
+        ("KotlinCompile", "KLib.kt", true),
+        ("KotlinCompile", "KApp.kt", true),
+        ("KotlinKapt", "KApp.kt", true),
+        ("KotlinCompile", "Jvm.kt", false),
+    ]
+    .map(|(mnemonic, source, android)| {
+        (mnemonic, source, android, compiler_args(mnemonic, source))
+    });
+    let mut source_outputs = BTreeMap::<&str, Vec<&str>>::new();
+    for (_, _, _, (label, args, _)) in &cases {
+        let outputs = source_outputs.entry(*label).or_default();
+        outputs.extend(action_section(args, "--output"));
+        outputs.extend(action_section(args, "--abi_jar"));
+        outputs.extend(action_section(args, "--kapt_generated_stub_jar"));
+    }
+    let mut expected_classpaths = BTreeMap::<(&str, &str), Vec<ClasspathItem>>::new();
+    for (mnemonic, source, android, (label, actual, _)) in cases {
+        let module = model
+            .modules
+            .iter()
+            .find(|module| module.id == label)
+            .unwrap_or_else(|| panic!("missing module {label} for {source}"));
+        // A target with Kotlin sources has a separate Java compilation.
+        let compilation = module
+            .compilations
+            .iter()
+            .find(|compilation| mnemonic == "Javac" && compilation.name.ends_with("Java"))
+            .unwrap_or(&module.compilations[0]);
+        assert_eq!(
+            compilation.target_platform,
+            vlie_common::TargetPlatform::Jvm
+        );
+        assert!(!compilation.classpath_incomplete, "{label}");
+        assert!(!compilation.generated_sources_incomplete, "{label}");
+        let includes = &compilation.source_filter.as_ref().unwrap().includes;
+        if source.ends_with(".java") || source.ends_with(".kt") {
+            assert!(includes.iter().any(|path| path == source));
+        }
+        let language = if mnemonic == "Javac" {
+            "java"
+        } else {
+            "kotlin"
+        };
+        assert!(
+            module
+                .source_roots
+                .iter()
+                .any(|root| root.language.as_deref() == Some(language))
+        );
+
+        let section = |flag: &str| action_section(&actual, flag);
+        let extension = if mnemonic == "Javac" {
+            "java"
+        } else {
+            "kt"
+        };
+        for path in section("--sources")
+            .into_iter()
+            .filter(|path| Path::new(path).extension().is_some_and(|e| e == extension))
+        {
+            assert!(
+                includes
+                    .iter()
+                    .any(|entry| Path::new(path).ends_with(entry)),
+                "{label}: missing source {path}"
+            );
+        }
+        for jar in section("--bootclasspath")
+            .into_iter()
+            .filter(|_| android)
+            .chain(section("--classpath"))
+        {
+            let archive = compilation.classpath.iter().find(|item| {
+                matches!(item,
+                ClasspathItem::Archive { index }
+                    if Path::new(&model.jar_pool[*index].path).ends_with(jar))
+            });
+            let producer = producers.get(jar).copied();
+            let edge = compilation.classpath.iter().find(|item| {
+                matches!(item,
+                ClasspathItem::Compilation { module, .. } if Some(module.as_str()) == producer)
+            });
+            // A source compiler output consumed by another compiler in the
+            // same target is represented by the sources already in the model.
+            let consumes_own_kotlin = mnemonic == "Javac"
+                && compilation.name != module.compilations[0].name
+                && source_outputs[label].contains(&jar);
+            if consumes_own_kotlin {
+                let item = ClasspathItem::Compilation {
+                    module: label.to_owned(),
+                    compilation: module.compilations[0].name.clone(),
+                };
+                assert!(compilation.classpath.contains(&item), "{label}: missing {jar}");
+                let expected = expected_classpaths
+                    .entry((label, compilation.name.as_str()))
+                    .or_default();
+                if !expected.contains(&item) {
+                    expected.push(item);
+                }
+            } else if source_outputs[label].contains(&jar) {
+                assert!(
+                    archive.is_none() && edge.is_none(),
+                    "{label}: self dependency {jar}"
+                );
+            } else {
+                let item = archive
+                    .or(edge)
+                    .unwrap_or_else(|| panic!("{label}: missing {jar}"));
+                let expected = expected_classpaths
+                    .entry((label, compilation.name.as_str()))
+                    .or_default();
+                if !expected.contains(item) {
+                    expected.push(item.clone());
+                }
+            }
+        }
+        for jar in section("--source_jars")
+            .into_iter()
+            .chain(section("--generated_sources_output"))
+            .chain(section("--generated_java_srcjar"))
+        {
+            let file = fs::File::open(root.join(jar))
+                .unwrap_or_else(|err| panic!("cannot open source archive {jar}: {err}"));
+            let mut archive = zip::ZipArchive::new(file).unwrap();
+            for index in 0..archive.len() {
+                let entry = archive.by_index(index).unwrap();
+                let name = entry.name().unwrap();
+                if name.ends_with(".java") || name.ends_with(".kt") {
+                    assert!(
+                        module
+                            .source_roots
+                            .iter()
+                            .filter(|root| root.generated)
+                            .any(|source_root| {
+                                root.join(&source_root.path).join(name.as_ref()).is_file()
+                            }),
+                        "{label}: missing generated source {name} from {jar}"
+                    );
+                }
+            }
+        }
+        if android {
+            assert!(compilation.classpath.iter().any(|item| matches!(item,
+                ClasspathItem::Archive { index }
+                    if model.jar_pool[*index].path.ends_with("android.jar"))));
+        }
+        if mnemonic == "Javac" {
+            let options = compilation.java_compiler_args.as_ref().unwrap();
+            let actual_options = section("--javacopts");
+            assert!(!actual_options.is_empty());
+            if source == "Lib.java" {
+                assert!(actual_options.contains(&"-Xlint:unchecked"));
+            } else if source == "App.java" {
+                assert!(actual_options.contains(&"-Xlint:deprecation"));
+            }
+            assert!(
+                options
+                    .iter()
+                    .map(String::as_str)
+                    .take(actual_options.len())
+                    .eq(actual_options)
+            );
+            for processor in section("--processors") {
+                assert!(
+                    module
+                        .compiler
+                        .as_ref()
+                        .unwrap()
+                        .annotation_processors
+                        .iter()
+                        .any(|value| value == processor)
+                );
+            }
+            for path in section("--processorpath") {
+                assert!(options.iter().any(|option| {
+                    std::env::split_paths(option).any(|entry| entry.ends_with(path))
+                }));
+            }
+            if source == "Lib.java" || source == "App.java" {
+                assert!(section("--processors").contains(&"sample.Processor"));
+                let generated = format!("sample/Generated{}", source);
+                assert!(
+                    module
+                        .source_roots
+                        .iter()
+                        .filter(|root| root.generated)
+                        .any(|source_root| root.join(&source_root.path).join(&generated).is_file())
+                );
+            }
+            if source == "Lib.java" {
+                assert!(
+                    section("--sources")
+                        .iter()
+                        .any(|path| path.ends_with("Gen.java"))
+                );
+                assert!(
+                    module
+                        .source_roots
+                        .iter()
+                        .filter(|root| root.generated)
+                        .any(|source_root| root.join(&source_root.path).join("Gen.java").is_file())
+                );
+            }
+        } else if mnemonic == "KotlinKapt" {
+            assert!(section("--processors").contains(&"sample.Processor"));
+            assert!(
+                module
+                    .compiler
+                    .as_ref()
+                    .unwrap()
+                    .annotation_processors
+                    .iter()
+                    .any(|processor| processor == "sample.Processor")
+            );
+            let options = compilation.java_compiler_args.as_ref().unwrap();
+            for path in section("--processorpath") {
+                assert!(options.iter().any(|option| {
+                    std::env::split_paths(option).any(|entry| entry.ends_with(path))
+                }));
+            }
+            assert!(!section("--generated_java_srcjar").is_empty());
+            assert!(
+                module
+                    .source_roots
+                    .iter()
+                    .filter(|root| root.generated)
+                    .any(|source_root| root
+                        .join(&source_root.path)
+                        .join("sample/GeneratedKApp.java")
+                        .is_file())
+            );
+        } else {
+            let options = compilation.kotlin_compiler_args.as_ref().unwrap();
+            for (flag, option) in [
+                ("--kotlin_jvm_target", "-jvm-target"),
+                ("--kotlin_language_version", "-language-version"),
+                ("--kotlin_api_version", "-api-version"),
+            ] {
+                let values = section(flag);
+                let expected = values
+                    .first()
+                    .unwrap_or_else(|| panic!("missing {flag}: {label}"));
+                assert!(
+                    options
+                        .windows(2)
+                        .any(|words| words[0] == option && words[1] == *expected)
+                );
+            }
+            if source == "Jvm.kt" {
+                assert!(section("--kotlin_passthrough_flags").contains(&"-Werror"));
+                assert!(section("--kotlin_jvm_target").contains(&"11"));
+            }
+            for option in section("--kotlin_passthrough_flags") {
+                assert!(options.iter().any(|value| value == option));
+            }
+        }
+    }
+    for ((label, name), expected) in expected_classpaths {
+        let module = model
+            .modules
+            .iter()
+            .find(|module| module.id == label)
+            .unwrap();
+        let compilation = module
+            .compilations
+            .iter()
+            .find(|compilation| compilation.name == name)
+            .unwrap();
+        assert_eq!(
+            compilation.classpath, expected,
+            "{label}: compiler classpath"
+        );
+    }
+    let (app, _, _) = compiler_args("Javac", "App.java");
+    let (lib, _, _) = compiler_args("Javac", "Lib.java");
+    let (kotlin, _, _) = compiler_args("KotlinCompile", "KLib.kt");
+    let (kotlin_app, _, _) = compiler_args("KotlinCompile", "KApp.kt");
+    let (jvm, _, _) = compiler_args("KotlinCompile", "Jvm.kt");
+    let app = model
+        .modules
+        .iter()
+        .find(|module| module.id == app)
+        .unwrap();
+    for dependency in [lib, kotlin, kotlin_app] {
+        assert!(
+            app.compilations
+                .iter()
+                .flat_map(|compilation| &compilation.classpath)
+                .any(|item| matches!(item,
+            ClasspathItem::Compilation { module, .. } if module == dependency))
+        );
+    }
+    let kotlin_app = model
+        .modules
+        .iter()
+        .find(|module| module.id == kotlin_app)
+        .unwrap();
+    for dependency in [kotlin, jvm] {
+        assert!(
+            kotlin_app.compilations[0]
+                .classpath
+                .iter()
+                .any(|item| matches!(item,
+            ClasspathItem::Compilation { module, .. } if module == dependency))
+        );
+    }
+}

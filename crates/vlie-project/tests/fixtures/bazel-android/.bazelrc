@@ -1,0 +1,8 @@
+common --repo_env=ACCEPTED_ANDROID_SDK_LICENSE_VERSION=35
+# Kotlin 2.5 requires a compiler runtime of at least JDK 17 for -Werror.
+common --java_runtime_version=remotejdk_21 --tool_java_runtime_version=remotejdk_21
+# rules_android compiles its build tools as Java 17, as its own .bazelrc does.
+common --java_language_version=17 --tool_java_language_version=17
+# Keep the caller's PATH and library path out of the actions, so that a build
+# from another process reuses the tools that are already built.
+common --incompatible_strict_action_env

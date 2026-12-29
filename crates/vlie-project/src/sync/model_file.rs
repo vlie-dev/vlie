@@ -453,11 +453,24 @@ fn translate_compiler_paths(
                 | "--patch-module"
                 | "--system"
                 | "-Xplugin"
+                | "-Xfriend-paths"
         )
     };
     let translate = |name: &str, value: &str| -> std::io::Result<String> {
         if name == "--system" && value == "none" {
             return Ok(value.to_owned());
+        }
+        if matches!(name, "-Xplugin" | "-Xfriend-paths") {
+            let paths = value
+                .split(',')
+                .filter(|path| !path.is_empty())
+                .map(|path| session.model_target(module, Path::new(path)))
+                .collect::<std::io::Result<Vec<_>>>()?;
+            return Ok(paths
+                .iter()
+                .map(|path| path.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(","));
         }
         if (name == "--patch-module" || name == "--module-source-path")
             && let Some((module_name, paths)) = value.split_once('=')
@@ -540,6 +553,20 @@ mod mapped_tests {
         assert_eq!(model.modules[0].dependencies[0].path, jar.to_string_lossy());
         let resolved = crate::resolve_classpath(&model);
         assert_eq!(resolved.jars[0].path, jar);
+        let friend = library.join("friend.jar");
+        std::fs::write(&friend, b"archive").unwrap();
+        let mut kotlin_args = vec![
+            format!("-Xplugin={client_cache}/example.jar,{client_cache}/friend.jar"),
+            format!("-Xfriend-paths={client_cache}/friend.jar,{client_cache}/example.jar"),
+        ];
+        translate_compiler_paths(&mut kotlin_args, &root, &session).unwrap();
+        assert_eq!(
+            kotlin_args,
+            [
+                format!("-Xplugin={},{}", jar.display(), friend.display()),
+                format!("-Xfriend-paths={},{}", friend.display(), jar.display()),
+            ]
+        );
         model.modules[0].dependencies[0].path = format!("{client_root}2/example.jar");
         assert!(translate_model(&mut model, &root, &session).is_err());
     }
