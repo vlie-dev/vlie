@@ -246,7 +246,7 @@ const RECURSION_FIXTURES: [(&str, &str, &[&str]); 14] = [
     (
         JAVA_THEME,
         "IndirectRecursiveVarInitializers.java",
-        &["J08001@15:20"],
+        &["J08001@16:20"],
     ),
     (
         JAVA_THEME,
