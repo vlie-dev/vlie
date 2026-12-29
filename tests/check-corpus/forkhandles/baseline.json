@@ -1,0 +1,395 @@
+{
+  "entries": [
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 24,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 24,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 42,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 42,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 43,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 43,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 44,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 44,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 45,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 45,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 46,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 46,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 47,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 47,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 48,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 48,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 67,
+      "code": "K10005"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 85,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/main/kotlin/dev/forkhandles/bunting/Bunting.kt",
+      "line": 85,
+      "code": "K10006"
+    },
+    {
+      "file": "bunting4k/src/test/kotlin/example.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "data4k/src/main/kotlin/dev/forkhandles/data/JsonNodeDataContainer.kt",
+      "line": 52,
+      "code": "K06011"
+    },
+    {
+      "file": "data4k/src/test/kotlin/dev/forkhandles/lens/DataContainerContract.kt",
+      "line": 236,
+      "code": "K06011"
+    },
+    {
+      "file": "fabrikate4k/src/main/kotlin/dev/forkhandles/fabrikate/fabricators.kt",
+      "line": 136,
+      "code": "K06004"
+    },
+    {
+      "file": "mock4k/src/test/kotlin/dev/forkhandles/mock4k/MockTest.kt",
+      "line": 27,
+      "code": "K10003"
+    },
+    {
+      "file": "mock4k/src/test/kotlin/dev/forkhandles/mock4k/MockTest.kt",
+      "line": 39,
+      "code": "K10003"
+    },
+    {
+      "file": "mock4k/src/test/kotlin/dev/forkhandles/mock4k/MockTest.kt",
+      "line": 59,
+      "code": "K06008"
+    },
+    {
+      "file": "mock4k/src/test/kotlin/dev/forkhandles/mock4k/MockTest.kt",
+      "line": 87,
+      "code": "K06008"
+    },
+    {
+      "file": "parser4k/src/test/kotlin/parser4k/examples/csv-parser.kt",
+      "line": 13,
+      "code": "K06008"
+    },
+    {
+      "file": "parser4k/src/test/kotlin/parser4k/examples/json/json-parser.kt",
+      "line": 52,
+      "code": "K06008"
+    },
+    {
+      "file": "parser4k/src/test/kotlin/parser4k/examples/json/json-parser.kt",
+      "line": 52,
+      "code": "K06008"
+    },
+    {
+      "file": "parser4k/src/test/kotlin/parser4k/one-of-tests.kt",
+      "line": 33,
+      "code": "K10003"
+    },
+    {
+      "file": "parser4k/src/test/kotlin/parser4k/one-of-tests.kt",
+      "line": 87,
+      "code": "K10003"
+    },
+    {
+      "file": "parser4k/src/test/kotlin/parser4k/one-of-tests.kt",
+      "line": 88,
+      "code": "K10003"
+    },
+    {
+      "file": "parser4k/src/test/kotlin/parser4k/output-cache-tests.kt",
+      "line": 17,
+      "code": "K10003"
+    },
+    {
+      "file": "partial4k/build/generated-src/main/kotlin/dev/forkhandles/partial/partials_2.kt",
+      "line": 12,
+      "code": "K06008"
+    },
+    {
+      "file": "partial4k/build/generated-src/main/kotlin/dev/forkhandles/partial/partials_3.kt",
+      "line": 30,
+      "code": "K06008"
+    },
+    {
+      "file": "partial4k/build/generated-src/main/kotlin/dev/forkhandles/partial/partials_4.kt",
+      "line": 100,
+      "code": "K06008"
+    },
+    {
+      "file": "partial4k/build/generated-src/main/kotlin/dev/forkhandles/partial/partials_5.kt",
+      "line": 201,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/WeatherExample.kt",
+      "line": 31,
+      "code": "K10003"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/bimap_tests.kt",
+      "line": 12,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/bimap_tests.kt",
+      "line": 20,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/catching_tests.kt",
+      "line": 24,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/fold_tests.kt",
+      "line": 10,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/fold_tests.kt",
+      "line": 16,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/zip_tests.kt",
+      "line": 33,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/zip_tests.kt",
+      "line": 43,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/zip_tests.kt",
+      "line": 81,
+      "code": "K10004"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/zip_tests.kt",
+      "line": 82,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/zip_tests.kt",
+      "line": 93,
+      "code": "K10004"
+    },
+    {
+      "file": "result4k/core/src/test/kotlin/dev/forkhandles/result4k/zip_tests.kt",
+      "line": 94,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/kotest/src/main/kotlin/dev/forkhandles/result4k/kotest/matchers.kt",
+      "line": 30,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/kotest/src/main/kotlin/dev/forkhandles/result4k/kotest/matchers.kt",
+      "line": 38,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/kotest/src/main/kotlin/dev/forkhandles/result4k/kotest/matchers.kt",
+      "line": 54,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/kotest/src/main/kotlin/dev/forkhandles/result4k/kotest/matchers.kt",
+      "line": 63,
+      "code": "K06008"
+    },
+    {
+      "file": "result4k/strikt/src/test/kotlin/dev/forkhandles/result4k/strikt/MatchersTest.kt",
+      "line": 80,
+      "code": "K06004"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeContract.kt",
+      "line": 442,
+      "code": "K06008"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeContract.kt",
+      "line": 444,
+      "code": "K06008"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeContract.kt",
+      "line": 456,
+      "code": "K06008"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeContract.kt",
+      "line": 458,
+      "code": "K06008"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeTest.kt",
+      "line": 597,
+      "code": "K05001"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeTest.kt",
+      "line": 603,
+      "code": "K05001"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeTest.kt",
+      "line": 609,
+      "code": "K05001"
+    },
+    {
+      "file": "ropes4k/src/test/kotlin/dev/forkhandles/ropes4k/test/RopeTest.kt",
+      "line": 610,
+      "code": "K05001"
+    },
+    {
+      "file": "time4k/src/main/kotlin/dev/forkhandles/time/TimeSource.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "time4k/src/test/kotlin/dev/forkhandles/time/DeterministicSchedulerTests.kt",
+      "line": 431,
+      "code": "K06004"
+    },
+    {
+      "file": "tuples4k/src/test/kotlin/dev/forkhandles/tuples/TupleExampleTest.kt",
+      "line": 67,
+      "code": "K12010"
+    },
+    {
+      "file": "tuples4k/src/test/kotlin/dev/forkhandles/tuples/TupleExampleTest.kt",
+      "line": 72,
+      "code": "K12010"
+    },
+    {
+      "file": "tx4k/core/src/test/kotlin/dev/forkhandles/tx/IncreasingBackoffTest.kt",
+      "line": 13,
+      "code": "K06008"
+    },
+    {
+      "file": "tx4k/core/src/test/kotlin/dev/forkhandles/tx/IncreasingBackoffTest.kt",
+      "line": 14,
+      "code": "K06008"
+    },
+    {
+      "file": "tx4k/core/src/test/kotlin/dev/forkhandles/tx/IncreasingBackoffTest.kt",
+      "line": 15,
+      "code": "K06008"
+    },
+    {
+      "file": "tx4k/core/src/test/kotlin/dev/forkhandles/tx/IncreasingBackoffTest.kt",
+      "line": 16,
+      "code": "K06008"
+    },
+    {
+      "file": "tx4k/core/src/test/kotlin/dev/forkhandles/tx/IncreasingBackoffTest.kt",
+      "line": 17,
+      "code": "K06008"
+    },
+    {
+      "file": "values4k/src/main/kotlin/dev/forkhandles/values/ValueFactory.kt",
+      "line": 13,
+      "code": "K10004"
+    },
+    {
+      "file": "values4k/src/main/kotlin/dev/forkhandles/values/kondor.kt",
+      "line": 49,
+      "code": "K08001"
+    },
+    {
+      "file": "values4k/src/main/kotlin/dev/forkhandles/values/kondor.kt",
+      "line": 64,
+      "code": "K08001"
+    },
+    {
+      "file": "values4k/src/main/kotlin/dev/forkhandles/values/kondor.kt",
+      "line": 79,
+      "code": "K08001"
+    },
+    {
+      "file": "values4k/src/test/kotlin/dev/forkhandles/values/ValidatorTest.kt",
+      "line": 89,
+      "code": "K10003"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}
