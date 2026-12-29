@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Bazel sync: invoke Bazel with the bundled Starlark aspect to extract Java
+//! Bazel sync: invoke Bazel with the bundled Starlark aspect to extract Java and Kotlin
 //! target compilation metadata into `.vlie/project.json` (REQ-9519, REQ-9520,
 //! REQ-9521).
 
+mod actions;
 mod bep;
 mod javac;
 mod model;
@@ -140,7 +141,7 @@ fn extract_with_bazel(
 
     let started = Instant::now();
     options.report_info(&format!(
-        "Running Bazel aspect over {} to extract Java targets",
+        "Running Bazel aspect over {} to extract JVM targets",
         target_patterns.join(" ")
     ));
 
@@ -222,10 +223,76 @@ fn extract_with_bazel(
         return Err(SyncError::BazelFailed(detail));
     }
 
+    let mut action_failure = None;
+    if !targets.is_empty() {
+        let mut command = Command::new(bazel);
+        let query_scope = if scoped {
+            format!(
+                "set({})",
+                targets
+                    .iter()
+                    .map(|target| format!("\"{}\"", target.label))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )
+        } else {
+            "deps(//...)".to_owned()
+        };
+        let query = format!(
+            r#"mnemonic("KotlinCompile|KotlinKapt|KotlinKsp|KotlinKsp2|Javac", {query_scope})"#
+        );
+        command.current_dir(root).args([
+            "aquery",
+            &query,
+            "--output=jsonproto",
+            "--include_param_files",
+            "--include_artifacts=false",
+            "--keep_going",
+        ]);
+        if options.offline {
+            command.arg("--nofetch");
+        }
+        let output = tool::run(&mut command, BuildTool::Bazel, options)?;
+        if !output.status.success() {
+            if let Some(err) = tool::network_failure(&output, options.offline) {
+                return Err(err);
+            }
+            let detail = tool::error_lines(BuildTool::Bazel, &output);
+            let error = if detail.is_empty() {
+                format!("Bazel aquery exited with {}", output.status)
+            } else {
+                detail
+            };
+            options.report_warn(&error);
+            action_failure = Some(error);
+        }
+        let mut graph = match actions::parse_actions(&output.stdout) {
+            Ok(graph) => graph,
+            Err(_) if action_failure.is_some() => Default::default(),
+            Err(err) => return Err(err),
+        };
+        for target in &mut targets {
+            if let Some(resolved) = graph.remove(&target.label)
+                && (target.is_kotlin || resolved.kotlin.is_some())
+            {
+                target.is_kotlin = true;
+                target.actions = resolved;
+            }
+            target.actions_incomplete = target.is_kotlin && action_failure.is_some();
+        }
+    }
+
     let failed_targets: FxHashSet<String> = bep_summary.failed_targets.iter().cloned().collect();
     let mut project =
         model::build_project_config(root, &info.execution_root, targets, &failed_targets)?;
 
+    if let Some(error) = action_failure {
+        project.failed_builds.push(FailedBuild {
+            path: ".".to_owned(),
+            error,
+            unresolved_only: false,
+        });
+    }
     if !output.status.success() {
         for failed in &bep_summary.failed_targets {
             options.report_warn(&format!(
@@ -448,6 +515,7 @@ impl AspectBuild<'_> {
             .arg(repo_flag)
             .arg(format!("--aspects={aspect_spec}"))
             .arg("--output_groups=vlie_info,vlie_artifacts")
+            .arg("--remote_download_outputs=all")
             .arg("--keep_going")
             .arg(format!(
                 "--build_event_json_file={}",

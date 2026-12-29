@@ -324,6 +324,10 @@ fn imports_java_targets_with_classpaths_options_generated_sources_and_processors
             r#"#!/bin/sh
 set -eu
 printf '%s\n' "$*" >> "{args_log}"
+if [ "$1" = "aquery" ]; then
+  printf '{{"targets":[],"actions":[]}}\n'
+  exit 0
+fi
 if [ "$1" = "info" ]; then
   printf 'release: release 8.9.0\nexecution_root: %s\n' "{exec_root}"
   exit 0
@@ -673,6 +677,10 @@ fn partial_bazel_failure_keeps_succeeded_targets_and_marks_incomplete() {
         &fake_bazel,
         &format!(
             r#"#!/bin/sh
+if [ "$1" = "aquery" ]; then
+  printf '{{"targets":[],"actions":[]}}\n'
+  exit 0
+fi
 if [ "$1" = "info" ]; then
   printf 'release: release 8.9.0\nexecution_root: %s\n' "{exec_root}"
   exit 0
@@ -834,6 +842,10 @@ fn bzlmod_falls_back_to_override_repository_when_inject_unrecognized() {
         &format!(
             r#"#!/bin/sh
 printf '%s\n' "$*" >> "{args_log}"
+if [ "$1" = "aquery" ]; then
+  printf '{{"targets":[],"actions":[]}}\n'
+  exit 0
+fi
 if [ "$1" = "info" ]; then
   printf '%s\n' "{exec_root}"
   exit 0
@@ -1038,6 +1050,10 @@ fn parses_captured_bazel_8_9_bep_and_target_payloads() {
             .join("bazel-out/aarch64-fastbuild/bin/proc/libanno-hjar.jar"),
         "hjar",
     );
+    let processor_jar = exec
+        .path()
+        .join("bazel-out/aarch64-opt-exec-ST-d57f47055a04/bin/proc/libmy_proc.jar");
+    write_file(&processor_jar, "jar");
     write_srcjar(
         &exec
             .path()
@@ -1107,6 +1123,19 @@ fn parses_captured_bazel_8_9_bep_and_target_payloads() {
             .is_file()
     );
     assert_eq!(app.compilations[0].java_source, Some(11));
+
+    // Missing processor artifacts also make an otherwise complete
+    // compilation incomplete.
+    std::fs::remove_file(processor_jar).unwrap();
+    let targets = raw_targets
+        .iter()
+        .map(|raw| serde_json::from_str(raw).unwrap())
+        .collect();
+    let cfg = model::build_project_config(ws.path(), exec.path(), targets, &FxHashSet::default())
+        .unwrap();
+    assert!(!cfg.is_complete());
+    let app = cfg.modules.iter().find(|m| m.id == "//app:app").unwrap();
+    assert!(app.compilations[0].classpath_incomplete);
 }
 
 /// REQ-9521: scoping Bazel sync to target patterns uses the non-propagating
@@ -1209,6 +1238,10 @@ fn scoped_bazel_sync_imports_only_matched_targets_and_resolves_unmatched_deps_vi
 printf '%s\n' "$*" >> "{args_log}"
 if [ "$1" = "info" ]; then
   printf 'release: release 8.9.0\nexecution_root: %s\n' "{exec_root}"
+  exit 0
+fi
+if [ "$1" = "aquery" ]; then
+  printf '%s\n' '{{}}'
   exit 0
 fi
 in_patterns=0
@@ -1498,4 +1531,295 @@ fn bazel_target_scope_affects_request_fingerprint_and_published_model_freshness(
         matches!(model_freshness(root, &model), Freshness::Stale { .. }),
         "changing [sync.bazel].targets must mark the published model stale"
     );
+}
+
+/// REQ-9519, REQ-9520: configured Kotlin worker options and generated sources
+/// are imported alongside the Java compilation of a mixed target.
+#[test]
+fn configured_kotlin_actions_create_mixed_compilations() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let exec = root.join("exec");
+    write_file(&root.join("app/Hello.kt"), "class Hello");
+    write_file(&root.join("app/Helper.java"), "class Helper {}");
+    write_file(&exec.join("external/stdlib.jar"), "");
+    write_file(&exec.join("external/processor.jar"), "");
+    write_file(&exec.join("external/ksp.jar"), "");
+    write_srcjar(
+        &exec.join("external/ksp2.jar"),
+        &[(
+            "META-INF/services/com.google.devtools.ksp.processing.SymbolProcessorProvider",
+            "example.Ksp2Provider\n",
+        )],
+    );
+    write_file(&root.join("lib/Friend.kt"), "internal class Friend");
+    write_file(&exec.join("bazel-out/friend.jar"), "");
+    let friend: model::AspectTarget = serde_json::from_value(json!({
+        "label": "//lib:friend", "package": "lib", "srcs": [{"path":"lib/Friend.kt"}],
+        "compile_jars": ["bazel-out/friend.jar"]
+    }))
+    .unwrap();
+    write_srcjar(
+        &exec.join("bazel-out/generated.jar"),
+        &[
+            ("generated/Gen.kt", "class Gen"),
+            ("generated/Gen.java", "class GenJava {}"),
+        ],
+    );
+    let mut target: model::AspectTarget = serde_json::from_value(json!({
+        "label": "//app:app",
+        "package": "app",
+        "is_kotlin": true,
+        "srcs": [{"path":"app/Hello.kt"}, {"path":"app/Helper.java"}]
+    }))
+    .unwrap();
+    let graph = json!({
+        "targets": [{"id": 1, "label": "//app:app"}],
+        "actions": [
+            {"targetId":1, "mnemonic":"KotlinCompile", "paramFiles":[{"arguments":[
+                "--sources", "app/Hello.kt", "app/Helper.java",
+                "--source_jars", "bazel-out/generated.jar",
+                "--classpath", "external/stdlib.jar", "bazel-out/friend.jar",
+                "--kotlin_friend_paths", "bazel-out/friend.jar",
+                "--kotlin_jvm_target", "17",
+                "--kotlin_api_version", "2.0",
+                "--kotlin_language_version", "2.1",
+                "--kotlin_passthrough_flags", "-Xcontext-receivers"
+            ]}]},
+            {"targetId":1, "mnemonic":"KotlinKapt", "paramFiles":[{"arguments":[
+                "--processors", "example.Processor",
+                "--processorpath", "external/processor.jar"
+            ]}]},
+            {"targetId":1, "mnemonic":"KotlinKsp", "arguments":[
+                "--processors", "example.KspProvider", "--processorpath", "external/ksp.jar"
+            ]},
+            {"targetId":1, "mnemonic":"KotlinKsp2", "arguments":[
+                "--processor_classpath", "external/ksp2.jar"
+            ]},
+            {"targetId":1, "mnemonic":"Javac", "arguments":[
+                "--sources", "app/Helper.java", "--source_jars", "bazel-out/generated.jar",
+                "--classpath", "external/stdlib.jar", "--javacopts", "-source", "17", "--"
+            ]}
+        ]
+    });
+    let mut actions = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    target.actions = actions.remove("//app:app").unwrap();
+    let config =
+        model::build_project_config(root, &exec, vec![target, friend], &FxHashSet::default())
+            .unwrap();
+    let module = &config.modules[0];
+    assert_eq!(module.compilations.len(), 2);
+    let kotlin = &module.compilations[0];
+    let java = &module.compilations[1];
+    assert_eq!(kotlin.name, "main");
+    assert_eq!(java.name, "mainJava");
+    assert_eq!(
+        kotlin.kotlin_compiler_args.as_ref().unwrap(),
+        &[
+            "-jvm-target",
+            "17",
+            "-api-version",
+            "2.0",
+            "-language-version",
+            "2.1",
+            &format!(
+                "-Xfriend-paths={}",
+                exec.join("bazel-out/friend.jar").display()
+            ),
+            "-Xcontext-receivers"
+        ]
+    );
+    assert_eq!(java.java_source, Some(17));
+    assert_eq!(kotlin.friend_module_compilations[0].module, "//lib:friend");
+    assert_eq!(kotlin.friend_module_compilations[0].compilation, "main");
+    assert_eq!(kotlin.depends_on, ["mainJava"]);
+    assert_eq!(java.depends_on, ["main"]);
+    assert!(
+        module
+            .source_roots
+            .iter()
+            .any(|r| r.path == "app" && r.language.as_deref() == Some("java"))
+    );
+    assert!(
+        module
+            .source_roots
+            .iter()
+            .any(|r| r.path == "app" && r.language.as_deref() == Some("kotlin"))
+    );
+    assert!(
+        !kotlin
+            .source_filter
+            .as_ref()
+            .unwrap()
+            .includes
+            .contains(&"Helper.java".to_owned())
+    );
+    assert_eq!(
+        module.compiler.as_ref().unwrap().annotation_processors,
+        [
+            "example.Processor",
+            "example.KspProvider",
+            "example.Ksp2Provider"
+        ]
+    );
+    let generated = module.source_roots.iter().find(|r| r.generated).unwrap();
+    assert!(
+        root.join(&generated.path)
+            .join("generated/Gen.kt")
+            .is_file()
+    );
+    assert!(
+        root.join(&generated.path)
+            .join("generated/Gen.java")
+            .is_file()
+    );
+    assert!(
+        kotlin
+            .source_filter
+            .as_ref()
+            .unwrap()
+            .includes
+            .contains(&"Hello.kt".to_owned())
+    );
+    assert!(
+        !java
+            .source_filter
+            .as_ref()
+            .unwrap()
+            .includes
+            .contains(&"Hello.kt".to_owned())
+    );
+    assert!(
+        !java
+            .source_filter
+            .as_ref()
+            .unwrap()
+            .includes
+            .contains(&"generated/Gen.kt".to_owned())
+    );
+}
+
+#[test]
+fn kotlin_actions_prefer_target_configuration_and_validate_plugins() {
+    let graph = json!({
+        "targets": [{"id":1,"label":"//app:lib"}],
+        "configuration":[{"id":1,"isTool":true},{"id":2,"isTool":false}],
+        "actions":[
+            {"targetId":1,"configurationId":1,"mnemonic":"KotlinCompile","arguments":["--kotlin_jvm_target","8"]},
+            {"targetId":1,"configurationId":1,"mnemonic":"KotlinKapt","arguments":["--processors","ToolOnly"]},
+            {"targetId":1,"configurationId":2,"mnemonic":"KotlinCompile","arguments":[
+                "--kotlin_jvm_target","17","--compiler_plugin_classpath","plugin.jar",
+                "--compiler_plugin_options","example:key=value",
+                "--plugins_payload", "{\"plugins\":[{\"id\":\"example.modern\",\"classpath\":[\"modern.jar\"],\"options\":[{\"key\":\"setting\",\"value\":\"on\"}],\"phases\":[\"PLUGIN_PHASE_COMPILE\"]}]}"
+            ]}
+        ]
+    });
+    let parsed = super::actions::parse_actions(&serde_json::to_vec(&graph).unwrap()).unwrap();
+    assert!(parsed["//app:lib"].kapt.is_none());
+    let inputs = parsed["//app:lib"].kotlin.as_ref().unwrap();
+    let root = Path::new("/exec");
+    let args = inputs.kotlin_args(root).unwrap();
+    assert!(args.windows(2).any(|pair| pair == ["-jvm-target", "17"]));
+    assert!(args.contains(&"-Xplugin=/exec/plugin.jar".to_owned()));
+    assert!(args.contains(&"plugin:example:key=value".to_owned()));
+    assert!(args.contains(&"-Xplugin=/exec/modern.jar".to_owned()));
+    assert!(args.contains(&"plugin:example.modern:setting=on".to_owned()));
+    let invalid = json!({
+        "targets":[{"id":1,"label":"//app:bad"}],
+        "actions":[{"targetId":1,"mnemonic":"KotlinCompile","arguments":["--plugins_payload","invalid"]}]
+    });
+    let parsed = super::actions::parse_actions(&serde_json::to_vec(&invalid).unwrap()).unwrap();
+    assert!(matches!(
+        parsed["//app:bad"]
+            .kotlin
+            .as_ref()
+            .unwrap()
+            .kotlin_args(root),
+        Err(SyncError::ParseError(_))
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_kotlin_action_query_preserves_aspect_targets() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    write_file(&root.join("MODULE.bazel"), "");
+    write_file(&root.join("lib/Lib.java"), "class Lib {}");
+    write_file(&root.join("app/App.kt"), "class App");
+    let java = root.join("lib.vlie-target.json");
+    let kotlin = root.join("app.vlie-target.json");
+    write_file(
+        &java,
+        &json!({"label":"//lib:lib", "package":"lib", "srcs":[{"path":"lib/Lib.java"}]})
+            .to_string(),
+    );
+    write_file(&kotlin, &json!({"label":"//app:app", "package":"app","is_kotlin":true, "srcs":[{"path":"app/App.kt"}]}).to_string());
+    let fake = root.join("bazel");
+    let bep = json!({"namedSetOfFiles":{"files":[
+        {"name":"lib.vlie-target.json","uri":format!("file://{}", java.display())},
+        {"name":"app.vlie-target.json","uri":format!("file://{}", kotlin.display())}
+    ]}});
+    write_executable(
+        &fake,
+        &format!(
+            r#"#!/bin/sh
+if [ "$1" = "info" ]; then
+  printf 'release: release 8.9.0\nexecution_root: %s\n' "{root}"
+  exit 0
+fi
+if [ "$1" = "aquery" ]; then
+  echo 'ERROR: cannot query actions' >&2
+  exit 1
+fi
+for arg in "$@"; do
+  case "$arg" in --build_event_json_file=*) bep="${{arg#--build_event_json_file=}}";; esac
+done
+cat > "$bep" <<'EOF_BEP'
+{bep}
+EOF_BEP
+"#,
+            root = root.display()
+        ),
+    );
+    let result = extract_with_bazel(&fake, root, &trusted_options(root)).unwrap();
+    assert_eq!(result.config.modules.len(), 2);
+    assert!(!result.config.failed_builds.is_empty());
+    assert!(result.config.modules[0].compilations[0].classpath_incomplete);
+    assert!(!result.config.modules[1].compilations[0].classpath_incomplete);
+    let script = fs::read_to_string(&fake).unwrap();
+    // A custom rule may expose only JavaInfo and omit the aspect's Kotlin hint.
+    write_file(&kotlin, &json!({"label":"//app:app", "package":"app","is_kotlin":false, "srcs":[{"path":"app/App.kt"}]}).to_string());
+    let partial = json!({
+        "targets":[{"id":1,"label":"//app:app"}],
+        "actions":[{"targetId":1,"mnemonic":"KotlinCompile","arguments":["--sources","app/App.kt"]}]
+    });
+    write_executable(
+        &fake,
+        &script.replace(
+            "echo 'ERROR: cannot query actions' >&2",
+            &format!("printf '%s\\n' '{partial}'\necho 'ERROR: cannot query actions' >&2"),
+        ),
+    );
+    let partial_model = extract_with_bazel(&fake, root, &trusted_options(root))
+        .unwrap()
+        .config;
+    assert!(partial_model.modules[0].compilations[0].classpath_incomplete);
+    assert!(
+        partial_model.modules[0].compilations[0]
+            .kotlin_compiler_args
+            .is_some()
+    );
+    assert!(!partial_model.modules[1].compilations[0].classpath_incomplete);
+    write_executable(
+        &fake,
+        &script.replace(
+            "ERROR: cannot query actions",
+            "ERROR: UnknownHostException: bcr.bazel.build",
+        ),
+    );
+    assert!(matches!(
+        extract_with_bazel(&fake, root, &trusted_options(root)),
+        Err(SyncError::NetworkUnavailable { .. })
+    ));
 }

@@ -956,6 +956,7 @@ element.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/tests/bazel_kotlin_sync.rs,
   crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-workspace/tests/bazel_bootstrap.rs]
 
@@ -975,6 +976,7 @@ toolchain-provided compiler options.
 - revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/tests/bazel_kotlin_sync.rs,
   crates/vlie-project/tests/bazel_sync.rs,
   crates/vlie-workspace/tests/bazel_bootstrap.rs]
 

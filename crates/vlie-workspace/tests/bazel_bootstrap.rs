@@ -353,3 +353,69 @@ java_library(
         &vlie_common::logical_path(vfs.file_path(app_file))
     ));
 }
+
+#[test]
+fn bootstraps_mixed_bazel_sources_and_qualified_kotlin_friends() {
+    let dir = tempfile::tempdir().expect("workspace");
+    let root = dir.path().canonicalize().expect("workspace root");
+    write_file(&root.join("MODULE.bazel"), "module(name = \"mixed\")");
+    write_file(
+        &root.join("pkg/Mixed.kt"),
+        "class Mixed(val friend: Friend) { fun result() = friend.value() }",
+    );
+    write_file(&root.join("pkg/Helper.java"), "class Helper {}");
+    write_file(
+        &root.join("lib/Friend.kt"),
+        "class Friend { internal fun value() = 1 }",
+    );
+    write_file(&root.join(".vlie/project.json"), &serde_json::json!({
+        "version":4, "build_system":"bazel", "module_edges_complete":true,
+        "modules":[
+            {"id":"//lib:friend","source_roots":[{"path":"lib","kind":"source","language":"kotlin"}],
+             "compilations":[{"name":"main","source_roots":["lib"],"scopes":["compile"]}]},
+            {"id":"//pkg:mixed","source_roots":[
+                {"path":"pkg","kind":"source","language":"kotlin"},
+                {"path":"pkg","kind":"source","language":"java"}],
+             "compilations":[
+                {"name":"main","source_roots":["pkg"],"scopes":["compile"],"depends_on":["mainJava"],
+                 "friend_module_compilations":[{"module":"//lib:friend","compilation":"main"}],
+                 "classpath":[{"module":"//lib:friend","compilation":"main"}],
+                 "source_filter":{"includes":["Mixed.kt"]}},
+                {"name":"mainJava","source_roots":["pkg"],"scopes":["compile"],"depends_on":["main"],
+                 "java_compiler_args":["--enable-preview","-processor","example.Processor"],
+                 "source_filter":{"includes":["Helper.java"]}}]}
+        ]
+    }).to_string());
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &root);
+    assert!(report.model_warning.is_none(), "{:?}", report.model_warning);
+    let file = |suffix: &str| {
+        report
+            .files_indexed
+            .iter()
+            .copied()
+            .find(|&id| vfs.file_path(id).ends_with(suffix))
+            .expect("indexed source")
+    };
+    let mixed = file("Mixed.kt");
+    let helper = file("Helper.java");
+    let friend = file("Friend.kt");
+    let compilations = db.file_compilations().expect("compilations");
+    assert_eq!(
+        compilations
+            .compilation_of(&db, mixed)
+            .expect("Kotlin compilation")
+            .name,
+        "main"
+    );
+    assert_eq!(
+        compilations
+            .compilation_of(&db, helper)
+            .expect("Java compilation")
+            .name,
+        "mainJava"
+    );
+    assert!(javac_options_of(&db, helper).enable_preview);
+    assert!(vlie_salsa::can_read_internal(&db, mixed, friend));
+}

@@ -37,10 +37,10 @@ use std::path::{Path, PathBuf};
 pub use build_inputs::BuildInputs;
 pub use capture_policy::last_capture_mode;
 pub use config::{
-    ClasspathItem, CompilationConfig, CompilerConfig, CompilerOutput, DependencyConfig,
-    DependencyRef, FailedBuild, JavaModulePlacement, ModuleConfig, ModuleCoordinates,
-    ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceFilter, SourceRootConfig,
-    excluded_by,
+    ClasspathItem, CompilationConfig, CompilationReference, CompilerConfig, CompilerOutput,
+    DependencyConfig, DependencyRef, FailedBuild, JavaModulePlacement, ModuleConfig,
+    ModuleCoordinates, ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceFilter,
+    SourceRootConfig, excluded_by,
 };
 pub use first::needs_first_sync;
 pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};

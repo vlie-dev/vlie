@@ -3092,7 +3092,17 @@ fn synced_modules(
                             archives: Some(archives),
                             kmp_source_sets,
                             target_platform: c.target_platform,
-                            friend_compilations: c.friend_compilations.iter().map(local).collect(),
+                            friend_compilations: c
+                                .friend_compilations
+                                .iter()
+                                .map(local)
+                                .chain(c.friend_module_compilations.iter().map(|friend| {
+                                    vlie_salsa::CompilationId {
+                                        module: smol_str::SmolStr::new(&friend.module),
+                                        name: smol_str::SmolStr::new(&friend.compilation),
+                                    }
+                                }))
+                                .collect(),
                             kmp_depends_on: c.kmp_depends_on.iter().map(local).collect(),
                             coordinates: Arc::clone(&coordinates),
                             kotlinc,
@@ -4098,6 +4108,7 @@ mod tests {
                     kmp_variants: None,
                     kmp_metadata_visibility: None,
                     kmp_default_source_set: false,
+                    friend_module_compilations: Vec::new(),
                     friend_compilations: Vec::new(),
                     kotlin_compiler_args: None,
                     java_release: None,
@@ -5414,6 +5425,7 @@ mod tests {
                 kmp_variants: None,
                 kmp_metadata_visibility: None,
                 kmp_default_source_set: false,
+                friend_module_compilations: Vec::new(),
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -5544,6 +5556,7 @@ mod tests {
                 kmp_variants: None,
                 kmp_metadata_visibility: None,
                 kmp_default_source_set: false,
+                friend_module_compilations: Vec::new(),
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -6285,6 +6298,7 @@ mod tests {
                 kmp_variants: None,
                 kmp_metadata_visibility: None,
                 kmp_default_source_set: false,
+                friend_module_compilations: Vec::new(),
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,
@@ -6360,6 +6374,7 @@ mod tests {
             kmp_variants: None,
             kmp_metadata_visibility: None,
             kmp_default_source_set: false,
+            friend_module_compilations: Vec::new(),
             friend_compilations: Vec::new(),
             kotlin_compiler_args: None,
             java_release: None,
@@ -6789,6 +6804,7 @@ mod tests {
                 kmp_variants: None,
                 kmp_metadata_visibility: None,
                 kmp_default_source_set: false,
+                friend_module_compilations: Vec::new(),
                 friend_compilations: Vec::new(),
                 kotlin_compiler_args: None,
                 java_release: None,

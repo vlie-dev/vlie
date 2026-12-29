@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 Vlie Development Team
 # SPDX-License-Identifier: Apache-2.0
 
-"""Vlie Bazel aspect for extracting Java target compilation metadata."""
+"""Vlie Bazel aspect for extracting JVM target compilation metadata."""
 
 _JAVA_RUNTIME_TOOLCHAIN_TYPE = "@bazel_tools//tools/jdk:runtime_toolchain_type"
 _JAVA_TOOLCHAIN_TYPE = "@bazel_tools//tools/jdk:toolchain_type"
@@ -60,7 +60,7 @@ def _dep_labels(ctx, attr_name):
 def _transitive_aspect_info(ctx):
     transitive_infos = []
     transitive_artifacts = []
-    for attr_name in ("deps", "exports", "runtime_deps"):
+    for attr_name in ("deps", "exports", "runtime_deps", "associates"):
         if not hasattr(ctx.rule.attr, attr_name):
             continue
         deps = getattr(ctx.rule.attr, attr_name)
@@ -133,10 +133,11 @@ def _extract_target(target, ctx, propagate):
     else:
         transitive_infos, transitive_artifacts = [], []
 
-    if JavaInfo not in target or ctx.rule.kind == "java_import":
+    if JavaInfo not in target or ctx.rule.kind in ("java_import", "kt_jvm_import"):
         return _passthrough(transitive_infos, transitive_artifacts) if propagate else []
 
     java_info = target[JavaInfo]
+    is_kotlin = ctx.rule.kind.startswith("kt_jvm_")
     comp_info = java_info.compilation_info
 
     srcs = []
@@ -149,7 +150,9 @@ def _extract_target(target, ctx, propagate):
             if f.extension == "srcjar" or f.path.endswith(".srcjar"):
                 generated_srcjars.append(_file_info(f))
                 artifact_files.append(f)
-            elif f.extension == "java":
+            elif f.extension == "java" or f.extension == "kt":
+                if f.extension == "kt":
+                    is_kotlin = True
                 if f.is_source:
                     srcs.append(_file_info(f))
                 else:
@@ -177,6 +180,11 @@ def _extract_target(target, ctx, propagate):
     for out in _to_list(java_info.java_outputs):
         if out.class_jar != None:
             class_jars.append(out.class_jar.path)
+            # A source archive may contain Kotlin even when the rule has a
+            # custom kind and no direct Kotlin files. Request its outputs
+            # so configured action inputs can be materialized.
+            if is_kotlin or generated_srcjars:
+                artifact_files.append(out.class_jar)
         if out.compile_jar != None:
             compile_jars.append(out.compile_jar.path)
         gen_srcjar = getattr(out, "generated_source_jar", None)
@@ -246,6 +254,7 @@ def _extract_target(target, ctx, propagate):
         "name": target.label.name,
         "kind": ctx.rule.kind,
         "is_test": ctx.rule.kind.endswith("_test"),
+        "is_kotlin": is_kotlin,
         "srcs": srcs,
         "generated_srcs": generated_srcs,
         "generated_srcjars": generated_srcjars,
@@ -257,7 +266,7 @@ def _extract_target(target, ctx, propagate):
         "processor_classpath": processor_classpath,
         "class_jars": class_jars,
         "compile_jars": compile_jars,
-        "deps": _dep_labels(ctx, "deps"),
+        "deps": _dep_labels(ctx, "deps") + _dep_labels(ctx, "associates"),
         "exports": _dep_labels(ctx, "exports"),
         "java_home": _java_home(ctx),
     }
@@ -303,7 +312,7 @@ _TOOLCHAINS = [
 
 vlie_java_aspect = aspect(
     implementation = _vlie_java_aspect_impl,
-    attr_aspects = ["deps", "exports", "runtime_deps"],
+    attr_aspects = ["deps", "exports", "runtime_deps", "associates"],
     toolchains = _TOOLCHAINS,
 )
 

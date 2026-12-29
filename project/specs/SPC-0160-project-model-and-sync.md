@@ -673,66 +673,70 @@ names the rule and the module (and compilation) and which writes nothing
 and leaves the model on disk as it was.
 `ProjectConfigError::InvalidModel` carries the same `ModelViolation`.
 
-| Type                | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `ProjectConfig`     | `version`, `synced_at`, `build_system` (`"gradle"`, `"maven"`, or `"bazel"`), `modules`, `jar_pool` (deduplicated shared `DependencyConfig` pool, REQ-8701), `working_set` (module IDs or `*` globs, preserved by `write_project_config`), `module_edges_complete`, `failed_builds` (failed builds, unresolved Maven modules and builds with unresolved Gradle dependencies, giving `.` for the project root; `unresolved_only` marks a build that succeeded, REQ-7067, REQ-8661, REQ-8698), transient `included_builds` (deserialized only during sync, not written to `project.json`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| `ModuleConfig`      | `id`, `display_name`, `path`, `source_roots`, `dependencies` (inline list, supported alongside `jar_pool`), `dependency_refs` (`{ ref, scope }` indices into `jar_pool`), `module_deps`, `exported_classpath` (consumer-visible Gradle `Usage.JAVA_API` / `jvmApiElements` classpath), `exported_classpath_incomplete` (omitted when `false`; `true` when resolving the exported API variant failed or dropped unresolved artifacts), `unresolved_dependencies`, `compiler`, `compilations`, `java_module` (`SourcePath` or `Patch`, REQ-6782), `declared_java_module` (plugin-declared JPMS name when no `module-info.java` exists, REQ-6964).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `SourceRootConfig`  | `path` (root-relative), `kind` (`source`, `test`, `resource`, `test-resource`), `language` (`java` or `kotlin`, omitted for resources), `generated` (default `false`), `package_prefix`, `excludes` (Ant-style patterns, REQ-9903).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `DependencyConfig`  | `id` (GAV or absolute path for coordinate-less file dependencies), `group`, `artifact`, `version`, `classifier`, `path` (absolute JAR or class directory), `source_path`, `scope` (default `"compile"`), `direct` (default `true`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `ModuleDepConfig`   | `id`, `scope` (default `"compile"`), `exported` (default `false`), `compilation` (optional target compilation such as `testFixtures`; defaults to `main`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `CompilerConfig`    | `java_release`, `java_source`, `java_target`, `kotlin_version`, `kotlin_api_version`, `kotlin_language_version`, `annotation_processors`, `java_compiler_args`, `java_compiler_command_line` (true for forked `forkOptions.executable` Gradle compiles so class-name operands are kept, REQ-6948), `kotlin_compiler_args`, `kotlin_plugin_ids`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `CompilationConfig` | `name`, `source_roots`, `scopes`, `depends_on`, `friend_compilations`, `kmp_depends_on`, `kmp_variants`, `kmp_metadata_visibility`, `kmp_default_source_set`, `target_platform`, `kotlin_compiler_args`, `java_release`, `java_source`, `java_compiler_args`, `java_compiler_command_line`, `java_home` (REQ-9985), `java_output` (class output directory `-d` as reported by Maven or Gradle, absent when none is passed or in older models), `other_outputs` (`{ compiler, path }`, REQ-9991), `source_filter` (`{ includes, excludes }`, Ant-style patterns relative to each root the compilation compiles; it replaces the roots' `excludes` for that compilation alone, REQ-9903), `classpath` (ordered `Archive { ref }` or `Compilation { module, compilation }`, REQ-9995), `classpath_incomplete` (omitted when `false`; `true` when sync could not resolve every dependency or sync a nested build covering this compilation), `generated_sources_incomplete` (omitted when `false`; `true` when a source generator feeding this compilation failed, could not be planned or created, skipped a missing native codegen plugin, or has unavailable declared outputs after an interrupted or skipped Maven lifecycle). |
+| Type                | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ProjectConfig`     | `version`, `synced_at`, `build_system` (`"gradle"`, `"maven"`, or `"bazel"`), `modules`, `jar_pool` (deduplicated shared `DependencyConfig` pool, REQ-8701), `working_set` (module IDs or `*` globs, preserved by `write_project_config`), `module_edges_complete`, `failed_builds` (failed builds, unresolved Maven modules and builds with unresolved Gradle dependencies, giving `.` for the project root; `unresolved_only` marks a build that succeeded, REQ-7067, REQ-8661, REQ-8698), transient `included_builds` (deserialized only during sync, not written to `project.json`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `ModuleConfig`      | `id`, `display_name`, `path`, `source_roots`, `dependencies` (inline list, supported alongside `jar_pool`), `dependency_refs` (`{ ref, scope }` indices into `jar_pool`), `module_deps`, `exported_classpath` (consumer-visible Gradle `Usage.JAVA_API` / `jvmApiElements` classpath), `exported_classpath_incomplete` (omitted when `false`; `true` when resolving the exported API variant failed or dropped unresolved artifacts), `unresolved_dependencies`, `compiler`, `compilations`, `java_module` (`SourcePath` or `Patch`, REQ-6782), `declared_java_module` (plugin-declared JPMS name when no `module-info.java` exists, REQ-6964).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `SourceRootConfig`  | `path` (root-relative), `kind` (`source`, `test`, `resource`, `test-resource`), `language` (`java` or `kotlin`, omitted for resources), `generated` (default `false`), `package_prefix`, `excludes` (Ant-style patterns, REQ-9903).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `DependencyConfig`  | `id` (GAV or absolute path for coordinate-less file dependencies), `group`, `artifact`, `version`, `classifier`, `path` (absolute JAR or class directory), `source_path`, `scope` (default `"compile"`), `direct` (default `true`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `ModuleDepConfig`   | `id`, `scope` (default `"compile"`), `exported` (default `false`), `compilation` (optional target compilation such as `testFixtures`; defaults to `main`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `CompilerConfig`    | `java_release`, `java_source`, `java_target`, `kotlin_version`, `kotlin_api_version`, `kotlin_language_version`, `annotation_processors`, `java_compiler_args`, `java_compiler_command_line` (true for forked `forkOptions.executable` Gradle compiles so class-name operands are kept, REQ-6948), `kotlin_compiler_args`, `kotlin_plugin_ids`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `CompilationConfig` | `name`, `source_roots`, `scopes`, `depends_on`, `friend_compilations`, `friend_module_compilations` (module-qualified friend references), `kmp_depends_on`, `kmp_variants`, `kmp_metadata_visibility`, `kmp_default_source_set`, `target_platform`, `kotlin_compiler_args`, `java_release`, `java_source`, `java_compiler_args`, `java_compiler_command_line`, `java_home` (REQ-9985), `java_output` (class output directory `-d` as reported by Maven or Gradle, absent when none is passed or in older models), `other_outputs` (`{ compiler, path }`, REQ-9991), `source_filter` (`{ includes, excludes }`, Ant-style patterns relative to each root the compilation compiles; it replaces the roots' `excludes` for that compilation alone, REQ-9903), `classpath` (ordered `Archive { ref }` or `Compilation { module, compilation }`, REQ-9995), `classpath_incomplete` (omitted when `false`; `true` when sync could not resolve every dependency or sync a nested build covering this compilation), `generated_sources_incomplete` (omitted when `false`; `true` when a source generator feeding this compilation failed, could not be planned or created, skipped a missing native codegen plugin, or has unavailable declared outputs after an interrupted or skipped Maven lifecycle). |
 
 ## Behaviour
 
 The schema accepts `target_platform` (`common`, `jvm`, `android`, `js`,
 `native`, `wasm`), `kotlin_compiler_args`, `friend_compilations`,
-`kmp_depends_on`, `kmp_variants`, `kmp_metadata_visibility`,
-`kmp_default_source_set`, `classpath_incomplete`, and
-`generated_sources_incomplete` per compilation. Omitted values default
-to JVM, inherited compiler arguments, empty edge lists, no variant
-record, the all-platform visibility rule, and `false`, including in
-version 2 models; `false` boolean flags are not written.
-`ProjectConfig::is_complete` requires an empty `failed_builds`, empty
-`unresolved_dependencies` and `exported_classpath_incomplete` `false` on
-every module, and both `classpath_incomplete` and
-`generated_sources_incomplete` `false` on every compilation, so partial
-models are never reported as synced or cached as complete templates
-(REQ-8698). `ProjectConfig::incomplete_compilations` computes the
-effective incomplete `(module, compilation)` set from explicit flags,
+`friend_module_compilations`, `kmp_depends_on`, `kmp_variants`,
+`kmp_metadata_visibility`, `kmp_default_source_set`,
+`classpath_incomplete`, and `generated_sources_incomplete` per
+compilation. Omitted values default to JVM, inherited compiler
+arguments, empty edge lists, no variant record, the all-platform
+visibility rule, and `false`, including in version 2 models; `false`
+boolean flags are not written. `ProjectConfig::is_complete` requires an
+empty `failed_builds`, empty `unresolved_dependencies` and
+`exported_classpath_incomplete` `false` on every module, and both
+`classpath_incomplete` and `generated_sources_incomplete` `false` on
+every compilation, so partial models are never reported as synced or
+cached as complete templates (REQ-8698).
+`ProjectConfig::incomplete_compilations` computes the effective
+incomplete `(module, compilation)` set from explicit flags,
 `unresolved_dependencies`, normalized failed nested build paths,
 transitive dependents of `generated_sources_incomplete` producers (along
-`depends_on`, `friend_compilations`, `kmp_depends_on`, `module_deps`,
-and ordered `classpath` compilation entries), and `unresolved_only`
-failure reports on models written without per-compilation flags.
-`kmp_variants` maps each Kotlin Multiplatform library a platform
-compilation resolves, by `group:module`, to the names of the variants it
-resolves the library to; the reader rejects a key that isn't a non-empty
-`group:module` and an empty variant name. Edges name compilations in the
-same module. The reader rejects duplicate or empty identifiers, invalid
-paths or archive indices, dangling local edges and cycles in source-set
-refinement. An archive with complete coordinates exposes its group,
-artifact and version together. `ProjectConfig::relativize_sources` turns
-absolute workspace source roots into `/`-separated workspace-relative
-paths: it first attempts a lexical `strip_prefix` against the given
-root, then strips Windows verbatim prefixes (`\\?\`, `\\?\UNC\`) and
-attempts `strip_prefix` against the resolved root, and falls back to
-resolving the longest existing ancestor with verbatim prefixes stripped
-so absent roots such as `src/test/java` under symlinked or Windows 8.3
-short-path aliases normalize cleanly. `write_model` runs
-`relativize_sources` on a clone for validation before writing the
-caller's model, and `load_project_config` runs `relativize_sources` on
-load for both current and version 2 models. Model-file paths
-(`.vlie/project.json`) and convention-detected source roots join onto
-the workspace or module directory via `vlie_common::join_path`,
-preserving native `Path::join` semantics on ordinary paths while
-normalizing relative separators under Windows verbatim (`\\?\`) roots.
-Paths outside the workspace and parent traversal are invalid in
-standalone and published models; nested Gradle builds (including
-`buildSrc`) allow relative `..` source paths during extraction so
-`merge_build` can rebase them onto the enclosing root before
-`confine_to_root` drops anything that still climbs outside the outermost
-workspace. Gradle omits external roots from the module and its
+`depends_on`, `friend_compilations`, `friend_module_compilations`,
+`kmp_depends_on`, `module_deps`, and ordered `classpath` compilation
+entries), and `unresolved_only` failure reports on models written
+without per-compilation flags. `kmp_variants` maps each Kotlin
+Multiplatform library a platform compilation resolves, by
+`group:module`, to the names of the variants it resolves the library to;
+the reader rejects a key that isn't a non-empty `group:module` and an
+empty variant name. Local edges name compilations in the same module.
+Each `friend_module_compilations` entry names a
+`{ module, compilation }` reference whose internal declarations the
+requesting compilation can read. The reader rejects duplicate or empty
+identifiers, invalid paths or archive indices, dangling local edges and
+cycles in source-set refinement. An archive with complete coordinates
+exposes its group, artifact and version together.
+`ProjectConfig::relativize_sources` turns absolute workspace source
+roots into `/`-separated workspace-relative paths: it first attempts a
+lexical `strip_prefix` against the given root, then strips Windows
+verbatim prefixes (`\\?\`, `\\?\UNC\`) and attempts `strip_prefix`
+against the resolved root, and falls back to resolving the longest
+existing ancestor with verbatim prefixes stripped so absent roots such
+as `src/test/java` under symlinked or Windows 8.3 short-path aliases
+normalize cleanly. `write_model` runs `relativize_sources` on a clone
+for validation before writing the caller's model, and
+`load_project_config` runs `relativize_sources` on load for both current
+and version 2 models. Model-file paths (`.vlie/project.json`) and
+convention-detected source roots join onto the workspace or module
+directory via `vlie_common::join_path`, preserving native `Path::join`
+semantics on ordinary paths while normalizing relative separators under
+Windows verbatim (`\\?\`) roots. Paths outside the workspace and parent
+traversal are invalid in standalone and published models; nested Gradle
+builds (including `buildSrc`) allow relative `..` source paths during
+extraction so `merge_build` can rebase them onto the enclosing root
+before `confine_to_root` drops anything that still climbs outside the
+outermost workspace. Gradle omits external roots from the module and its
 compilations when reading Kotlin source sets directly. Migration treats
 empty legacy roots as `.` and discards dangling legacy compilation
 dependencies.
@@ -1784,13 +1788,14 @@ keeps the rest of its model.
 ### Bazel sync
 
 `sync/bazel.rs` (`sync::bazel`, with `sync/bazel/bep.rs`,
-`sync/bazel/javac.rs`, `sync/bazel/sources.rs`, `sync/bazel/model.rs`,
-and the bundled Starlark aspect `sync/bazel/vlie_aspect.bzl`) imports
-Java targets of a Bazel workspace into `.vlie/project.json` in the same
-project model Maven and Gradle produce (`REQ-9519`, `REQ-9520`). Vlie
-does not parse `BUILD` files directly; Bazel resolves rules, macros,
-generating rules, and toolchain options and reports the resolved
-compiler inputs through the aspect.
+`sync/bazel/javac.rs`, `sync/bazel/actions.rs`, `sync/bazel/sources.rs`,
+`sync/bazel/model.rs`, and the bundled Starlark aspect
+`sync/bazel/vlie_aspect.bzl`) imports Java and Kotlin JVM targets of a
+Bazel workspace into `.vlie/project.json` in the same project model
+Maven and Gradle produce (`REQ-9519`, `REQ-9520`). Vlie does not parse
+`BUILD` files directly; Bazel resolves rules, macros, generating rules,
+and toolchain options and reports the resolved compiler inputs through
+the aspect.
 
 - **Workspace detection and build-file hashing**: A directory holding a
   regular `MODULE.bazel`, `WORKSPACE.bazel`, or `WORKSPACE` file
@@ -1861,24 +1866,41 @@ compiler inputs through the aspect.
   complete requested pattern list whenever any requested pattern is
   absent from Bazel's stderr.
 - **Aspect metadata**: `vlie_java_aspect` propagates a private provider
-  along `deps`, `exports`, and `runtime_deps` inside the main repository
-  (skipping external repositories and `java_import` rules) so `manual`
-  dependencies and targets behind `exports`-only facades remain included
-  in `vlie_info` and `vlie_artifacts`. For each main-repository target
-  providing `JavaInfo` with Java sources or generated sources/srcjars
-  (including generating rules whose `JavaInfo` has `compilation_info`
-  set to `None`, such as `java_proto_library`, which are extracted from
-  non-source `java_outputs.source_jars`/`source_jar` or
-  `JavaInfo.source_jars` with `transitive_compile_time_jars` as their
-  classpath), `vlie_java_aspect` writes `<name>.vlie-target.json` to
-  `vlie_info` and requests generated `.java` files, `.srcjar` archives,
-  `compilation_classpath`, `boot_classpath`, and
-  `annotation_processing.processor_classpath` jars in `vlie_artifacts`.
-  `compilation_info.javac_options` is reversed from Bazel's preorder
-  depset and shell-tokenized (matching `rules_java`'s
+  along `deps`, `exports`, `runtime_deps`, and Kotlin `associates`
+  inside the main repository (skipping external repositories and import
+  rules) so `manual` dependencies and targets behind `exports`-only
+  facades remain included in `vlie_info` and `vlie_artifacts`. For each
+  main-repository target providing `JavaInfo` with Java sources or
+  generated sources/srcjars (including generating rules whose `JavaInfo`
+  has `compilation_info` set to `None`, such as `java_proto_library`,
+  which are extracted from non-source
+  `java_outputs.source_jars`/`source_jar` or `JavaInfo.source_jars` with
+  `transitive_compile_time_jars` as their classpath), `vlie_java_aspect`
+  writes `<name>.vlie-target.json` to `vlie_info` and requests generated
+  `.java` files, `.srcjar` archives, `compilation_classpath`,
+  `boot_classpath`, and `annotation_processing.processor_classpath` jars
+  in `vlie_artifacts`. `compilation_info.javac_options` is reversed from
+  Bazel's preorder depset and shell-tokenized (matching `rules_java`'s
   `tokenize_javacopts`), and `java_home` is read from the target runtime
   toolchain (`@bazel_tools//tools/jdk:runtime_toolchain_type`, falling
   back to `@bazel_tools//tools/jdk:toolchain_type`).
+- **Kotlin JVM compilation actions**: the aspect enumerates JVM targets
+  and requests compiler artifacts, including generated source archives.
+  Build uses `--remote_download_outputs=all` so compiler-action inputs
+  are materialized locally even with remote caching. Sync queries
+  configured actions with
+  `bazel aquery 'mnemonic("KotlinCompile|KotlinKapt|KotlinKsp|KotlinKsp2|Javac", deps(//...))'`,
+  `--output=jsonproto --include_param_files --include_artifacts=false --keep_going`
+  and `--nofetch` for offline sync. It prefers target configurations
+  over tool configurations. Kotlin actions identify Kotlin targets,
+  carry toolchain and plugin options, and describe source and classpath
+  inputs. KAPT and KSP actions contribute processor names and
+  classpaths. KSP2 provider names are read from their service
+  descriptors on the processor classpath. Kotlin associates map their
+  friend jars to module-qualified compilation references. A failed query
+  retains aspect metadata and records a failed build, with missing
+  Kotlin actions marked incomplete. Network failures use the usual sync
+  network-error classification.
 - **BEP discovery and model construction**: `sync/bazel/bep.rs` parses
   the Build Event Protocol NDJSON file to collect `.vlie-target.json`
   paths (from percent-encoded `file://` URIs or `pathPrefix` + `name`
@@ -1888,24 +1910,31 @@ compiler inputs through the aspect.
   `module_edges_complete: true`: hand-written in-workspace sources are
   grouped into workspace-relative source roots scoped by
   `CompilationConfig::source_filter` so targets sharing a package
-  compile only their own `srcs`; generated `.java` files, `.srcjar`
-  entries (validated against path traversal), and external-repository
-  sources (mapping leading `../<repo>/...` under `_external/<repo>/...`)
-  are staged into a sibling directory and atomically swapped into
-  `.vlie/bazel-gen/<target-dir>/` as `generated: true` source roots only
-  after every target builds cleanly; tokenized `javac_options` populate
-  `java_release`, `java_source`, `java_target`, `java_output` (only when
-  `-d` is explicitly passed), `java_compiler_args` (including
-  `-processor`, `-processorpath`, and `-bootclasspath` when applicable),
-  and `annotation_processors`; workspace target jars map to
-  `ClasspathItem::Compilation` and `ModuleDepConfig` while external jars
-  are interned into `jar_pool` in exact Bazel classpath order. Under
-  `--keep_going`, targets with missing generated files, missing jars, or
-  failed dependencies are marked `generated_sources_incomplete` /
-  `classpath_incomplete` alongside a `failed_builds` entry so
-  `incomplete_compilations()` suppresses false unresolved-name errors;
-  total failure returns `SyncError::BazelFailed` with Bazel's `ERROR:`
-  lines.
+  compile only their own sources; generated `.java` and `.kt` files,
+  `.srcjar` entries (validated against path traversal), and
+  external-repository sources (mapping leading `../<repo>/...` under
+  `_external/<repo>/...`) are staged into a sibling directory and
+  atomically swapped into `.vlie/bazel-gen/<target-dir>/` as
+  `generated: true` source roots only after every target builds cleanly;
+  tokenized `javac_options` populate `java_release`, `java_source`,
+  `java_target`, `java_output` (only when `-d` is explicitly passed),
+  `java_compiler_args` (including `-processor`, `-processorpath`, and
+  `-bootclasspath` when applicable), and `annotation_processors`; Kotlin
+  compiler options populate `kotlin_compiler_args`,
+  `kotlin_api_version`, and `kotlin_language_version`. A mixed target
+  has a Kotlin compilation (`main` or `test`) and a Java compilation
+  (`mainJava` or `testJava`) with mutual dependency edges. Each owns its
+  own language's files and uses its compiler's options and classpath.
+  The same directory may have one source root per language. Source
+  filters exclude the other language, including in generated archives.
+  Workspace target jars map to `ClasspathItem::Compilation` and
+  `ModuleDepConfig` while external jars are interned into `jar_pool` in
+  exact Bazel classpath order. Under `--keep_going`, targets with
+  missing generated files, missing jars, or failed dependencies are
+  marked `generated_sources_incomplete` / `classpath_incomplete`
+  alongside a `failed_builds` entry so `incomplete_compilations()`
+  suppresses false unresolved-name errors; total failure returns
+  `SyncError::BazelFailed` with Bazel's `ERROR:` lines.
 
 ### Nested builds
 

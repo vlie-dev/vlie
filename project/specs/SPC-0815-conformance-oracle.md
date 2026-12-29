@@ -241,6 +241,10 @@ same standard library (`REQ-9723`). Compiler batches and `vlie check`
 projects run in parallel with Rayon (`--jobs 1` per `vlie check` when
 multiple projects run concurrently).
 
+Selected crate tests that include `vlie-oracle` also select `vlie` and
+`vlied`, so the end-to-end compiler-verdict test has both binaries built
+before its execution timeout starts.
+
 ### Kotlin compiler test data (`--kotlin-testdata`)
 
 `--kotlin-testdata` (`crates/vlie-oracle/src/oracle/kotlin_testdata.rs`,

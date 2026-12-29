@@ -16,7 +16,7 @@ use super::model::{AspectFile, AspectTarget, resolve_execroot_path, slash_string
 use crate::sync::config::{SourceFilter, SourceRootConfig};
 use crate::sync::options::SyncError;
 
-/// Directory under the workspace root where Bazel generated Java sources,
+/// Directory under the workspace root where Bazel generated JVM sources,
 /// unpacked `.srcjar` files, and external-repo sources are materialized so
 /// source roots stay workspace-relative (REQ-8721, REQ-9520).
 pub(super) const GENERATED_DIR: &str = ".vlie/bazel-gen";
@@ -171,7 +171,13 @@ fn materialize_sources(
             incomplete = true;
             continue;
         }
-        unpack_srcjar(&jar_path, &abs_root, &mut rel_paths, &mut seen)?;
+        unpack_srcjar(
+            &jar_path,
+            &abs_root,
+            &mut rel_paths,
+            &mut seen,
+            target.is_kotlin,
+        )?;
     }
 
     if rel_paths.is_empty() {
@@ -194,6 +200,7 @@ fn unpack_srcjar(
     dest_root: &Path,
     out_paths: &mut Vec<String>,
     seen: &mut FxHashSet<String>,
+    kotlin: bool,
 ) -> Result<(), SyncError> {
     let file = fs::File::open(jar_path)?;
     let mut archive = zip::ZipArchive::new(file).map_err(|err| {
@@ -216,7 +223,7 @@ fn unpack_srcjar(
             continue;
         };
         let name = name.into_owned();
-        if !name.ends_with(".java") {
+        if (kotlin && !name.ends_with(".kt")) || (!kotlin && !name.ends_with(".java")) {
             continue;
         }
         let Some(rel_file) = safe_relative_path(&name) else {
@@ -320,6 +327,23 @@ pub(super) struct TargetSources {
     pub(super) materialized_any: bool,
 }
 
+fn source_languages<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut languages = Vec::new();
+    for path in paths {
+        let language = if path.ends_with(".java") {
+            "java"
+        } else if path.ends_with(".kt") {
+            "kotlin"
+        } else {
+            continue;
+        };
+        if !languages.iter().any(|existing| existing == language) {
+            languages.push(language.to_owned());
+        }
+    }
+    languages
+}
+
 pub(super) fn build_target_sources(
     workspace_root: &Path,
     staging_root: &Path,
@@ -334,40 +358,58 @@ pub(super) fn build_target_sources(
     let mut source_roots = Vec::new();
     let mut comp_source_roots = Vec::new();
     for root_path in &hand_roots {
-        source_roots.push(SourceRootConfig {
-            path: root_path.clone(),
-            kind: root_kind.to_owned(),
-            language: Some("java".to_owned()),
-            generated: false,
-            package_prefix: None,
-            excludes: Vec::new(),
-        });
+        for language in source_languages(
+            local_srcs
+                .iter()
+                .map(|src| src.path.as_str())
+                .filter(|path| root_path == "." || Path::new(path).starts_with(root_path)),
+        ) {
+            source_roots.push(SourceRootConfig {
+                path: root_path.clone(),
+                kind: root_kind.to_owned(),
+                language: Some(language),
+                generated: false,
+                package_prefix: None,
+                excludes: Vec::new(),
+            });
+        }
         comp_source_roots.push(root_path.clone());
     }
 
     let has_hand_written = !hand_roots.is_empty();
     let materialized_any = materialized.rel_root.is_some();
     if let Some(gen_root_path) = materialized.rel_root {
-        source_roots.push(SourceRootConfig {
-            path: gen_root_path.clone(),
-            kind: root_kind.to_owned(),
-            language: Some("java".to_owned()),
-            generated: true,
-            package_prefix: None,
-            excludes: Vec::new(),
-        });
+        for language in source_languages(materialized.rel_paths.iter().map(String::as_str)) {
+            source_roots.push(SourceRootConfig {
+                path: gen_root_path.clone(),
+                kind: root_kind.to_owned(),
+                language: Some(language),
+                generated: true,
+                package_prefix: None,
+                excludes: Vec::new(),
+            });
+        }
         comp_source_roots.push(gen_root_path);
-        if has_hand_written {
+        if has_hand_written || target.actions.kotlin.is_some() {
             include_patterns.extend(materialized.rel_paths);
             include_patterns.sort();
             include_patterns.dedup();
         }
     }
 
-    let source_filter = has_hand_written.then_some(SourceFilter {
-        includes: include_patterns,
-        excludes: Vec::new(),
-    });
+    let source_filter = (has_hand_written || (materialized_any && target.actions.kotlin.is_some()))
+        .then_some(SourceFilter {
+            includes: include_patterns,
+            excludes: if target.actions.kotlin.is_some() {
+                vec![if target.is_kotlin {
+                    "**/*.java".to_owned()
+                } else {
+                    "**/*.kt".to_owned()
+                }]
+            } else {
+                Vec::new()
+            },
+        });
 
     Ok(TargetSources {
         source_roots,

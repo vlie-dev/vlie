@@ -497,6 +497,7 @@ fn build_compilation_module(
             depends_on,
             target_platform,
             friend_compilations,
+            friend_module_compilations: Vec::new(),
             kmp_depends_on,
             ..Default::default()
         });

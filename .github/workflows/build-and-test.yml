@@ -190,7 +190,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/bazel-repo-cache
-          key: bazel-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/bazel_sync.rs', 'crates/vlie-workspace/tests/bazel_bootstrap.rs', 'mise.toml') }}
+          key: bazel-sync-tests-v1-${{ hashFiles('crates/vlie-project/tests/bazel_sync.rs', 'crates/vlie-project/tests/bazel_kotlin_sync.rs', 'crates/vlie-workspace/tests/bazel_bootstrap.rs', 'mise.toml') }}
           restore-keys: bazel-sync-tests-v1-
       - &bazel-repository-env
         name: Point Bazel sync tests at the shared repository cache
