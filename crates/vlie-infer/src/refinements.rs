@@ -28,7 +28,8 @@ pub(crate) use self::facts::{
 };
 pub(crate) use self::join::common_facts;
 pub(crate) use self::writes::{
-    CapturedLocals, LocalRead, collect_assigned_targets, compute_captured_mutated_locals,
+    CaptureValueSnapshot, CapturedLocals, LocalRead, collect_assigned_targets,
+    completed_capture_relation, compute_captured_mutated_locals,
 };
 
 /// One scope level's narrowings: a map from target to the narrowings active

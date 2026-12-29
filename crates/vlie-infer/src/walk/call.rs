@@ -3728,10 +3728,16 @@ fn infer_call<'db>(
 
     // K12006: `g()` where the bare callee resolves to a local of nullable function
     // type is an implicit `invoke` on a nullable value.
-    if receiver.is_none()
-        && let ResolvedName::Local(b) = &best
-    {
-        super::flow::check_unsafe_implicit_invoke(ctx, expr_id, *b);
+    if receiver.is_none() {
+        match best {
+            ResolvedName::Local(b) => {
+                super::flow::check_unsafe_implicit_invoke(ctx, expr_id, ctx.func, b);
+            }
+            ResolvedName::Captured { owner, binding } => {
+                super::flow::check_unsafe_implicit_invoke(ctx, expr_id, owner, binding);
+            }
+            _ => {}
+        }
     }
 
     // K06007: invoking a value that is not callable. The callee resolves to a

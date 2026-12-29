@@ -369,12 +369,12 @@ project's analysis time.
   lambdas with an implicit parameter, nested lambdas that each read the
   implicit parameter of the outermost, lambdas with a receiver, one
   receiver lambda around every statement, local functions, smart casts
-  of a captured `var`, anonymous objects that write one, calls no
-  candidate takes, `try`/`catch` and definite assignment, and a class
-  whose initialization reads each property it sets. The test checks that
-  each body parses clean and that `exprs_lowered` grows by more than the
-  added statements, so the body is built as meant. It then checks that
-  every work counter on the doubled body stays within
+  of a captured `var`, anonymous objects and local classes that write
+  one, calls no candidate takes, `try`/`catch` and definite assignment,
+  and a class whose initialization reads each property it sets. The test
+  checks that each body parses clean and that `exprs_lowered` grows by
+  more than the added statements, so the body is built as meant. It then
+  checks that every work counter on the doubled body stays within
   `2 * small + small / 4 + 32`: twice the count on the smaller body,
   plus a quarter for a logarithmic factor, plus a fixed slack. A pass
   that repeats work over the whole body for each statement grows

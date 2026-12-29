@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=b8165d06f6c2b2db INITIALIZER_TYPE_MISMATCH@15:24 INITIALIZER_TYPE_MISMATCH@23:20 INITIALIZER_TYPE_MISMATCH@24:20 INITIALIZER_TYPE_MISMATCH@27:20 INITIALIZER_TYPE_MISMATCH@28:20 INITIALIZER_TYPE_MISMATCH@48:22 INITIALIZER_TYPE_MISMATCH@51:27
 open class Base {
     operator fun inc(): Derived = Derived()
     operator fun dec(): Derived = Derived()
@@ -24,6 +25,22 @@ fun unstable(a: Indexed) {
     var captured = Base()
     val reset = { captured = Base() }
     val z: Derived = ++captured //~ K08001 initializer-type
+    val w: Derived = --captured //~ K08001 initializer-type
+    reset()
+}
+
+fun preservingCapture() {
+    var captured: Base = Base()
+    val reset = { captured = Derived() }
+    val x: Derived = ++captured
+    val y: Derived = --captured
+    reset()
+}
+
+fun beforeCapture() {
+    var captured: Base = Base()
+    val x: Derived = ++captured
+    val reset = { captured = Base() }
     reset()
 }
 fun postfix() {

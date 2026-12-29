@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_hir::{Expr, ExprId, ScopeIdx};
+use vlie_hir::{Expr, ExprId, FunctionLoc, ScopeIdx};
 use vlie_resolve::{Namespace, ResolvedName, UseSite, resolve_matching_value_in_body};
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{CaptureBounds, CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -534,14 +534,19 @@ pub(super) fn infer_path<'db>(
             ty.map(InferTy::Resolved).unwrap_or_else(|| ctx.error_ty())
         }
         ResolvedName::Captured { owner, binding } => {
-            let ty = super::class_facts::captured_local_type(ctx, owner, binding);
-            if let Some(InferTy::Resolved(narrowed)) = &ty
-                && let Some(declared) =
-                    super::class_facts::captured_declared_type(ctx, owner, binding)
-            {
-                note_smart_cast(ctx, expr_id, declared, *narrowed);
+            let Some(declared) = super::class_facts::captured_declared_type(ctx, owner, binding)
+            else {
+                return ctx.error_ty();
+            };
+            if ctx.is_assignment_target(expr_id) {
+                return InferTy::Resolved(declared);
             }
-            ty.unwrap_or_else(|| ctx.error_ty())
+            let target = crate::refinements::NarrowTarget::Captured { owner, binding };
+            let narrowed = ctx
+                .refinements
+                .narrowed_type_target(&target, declared, ctx.db);
+            record_local_smartcast(ctx, expr_id, owner, binding, declared, narrowed);
+            InferTy::Resolved(narrowed)
         }
         ResolvedName::Local(b) => {
             let base = ctx
@@ -2337,21 +2342,38 @@ pub(super) fn local_smartcast<'db>(
         ctx.smart_cast_reads.insert(expr_id);
     }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
+    record_local_smartcast(ctx, expr_id, ctx.func, binding, base, narrowed);
+    narrowed
+}
+
+/// Record the same stability demand for reads of locals in this body and
+/// locals captured from a lexical ancestor by a class member.
+fn record_local_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    owner: FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+    base: Type<'db>,
+    narrowed: Type<'db>,
+) {
     note_smart_cast(ctx, expr_id, base, narrowed);
     if narrowed == base {
-        return base;
+        return;
     }
-    if !super::flow::is_java(ctx) && ctx.captured_mutable_locals.has_captures(binding) {
+    if !super::flow::is_java(ctx) && ctx.has_capture_candidates(owner, binding) {
         let read = crate::refinements::LocalRead {
+            body: ctx.func,
+            expr: expr_id,
             scope: ctx.bwsm.scopes.scope_of(expr_id),
             at: ctx.expr_diagnostic_range(expr_id).start(),
-            narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
+            narrowed: Some(narrowed),
         };
         let recorded_smart_cast = ctx.smart_casts.contains(&expr_id);
         ctx.in_progress.pending_local_smartcasts.insert(
             expr_id,
             crate::context::PendingLocalSmartcast {
                 read_expr: expr_id,
+                owner,
                 binding,
                 read,
                 kind: vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
@@ -2362,7 +2384,6 @@ pub(super) fn local_smartcast<'db>(
             },
         );
     }
-    narrowed
 }
 
 pub(super) fn member_type_from_index<'db>(

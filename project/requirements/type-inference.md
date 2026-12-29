@@ -402,9 +402,14 @@ establish stdlib contracts).
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCompletedTypes.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableMemberReadOrder.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableTypePreservingWrites.kt,
   crates/vlie-infer/tests/refinements.rs,
   crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt,
+  tests/layers/types/kotlin/CapturedVariableCompletedTypes.kt,
   tests/layers/types/kotlin/OperatorSelection.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastGuardedAssignmentInLoop.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastCommonNonNullJoinIsClean.kt,
@@ -413,7 +418,13 @@ establish stdlib contracts).
 When Kotlin code writes a value of a known type to a local variable that
 no closure reassigns, by an assignment, a compound assignment that
 writes back, or an increment, inference MUST smart cast the variable to
-the type of that value until the next write.
+the type of that value until the next write. A closure reassignment that
+preserves the narrowed type MUST also permit that smart cast. A read
+before an escaping closure that can break the narrowing keeps the
+assignment fact. The completed type MUST reach the callers of a body
+supplying an omitted Kotlin type. The result of a prefix increment or
+decrement MUST have the local's stable post-write read type, or its
+declared type when the post-write narrowing is unstable.
 
 ## REQ-2259
 

@@ -116,11 +116,12 @@ lint category, and `Counterpart::Kotlinc` in
   keyed by `ExprId` with `declared: Type` and `suppress_diagnostic`)
   until `InferenceContext::fixup`, where `captured_mutable_locals`
   judges every recorded read against the body's complete
-  `in_place_closures` set, clears `InferenceResult::smart_casts` for
-  every unstable read (`SPC-0560`), and emits `K17005` only when
-  `suppress_diagnostic` is false. It is not applied to an assignment
-  target (looking through `Annotated`), so a write to a captured `var`
-  never reports `K17005`.
+  `in_place_closures` set and grounded stored-value types, clears
+  `InferenceResult::smart_casts` for every unstable read (`SPC-0560`),
+  and emits `K17005` only when `suppress_diagnostic` is false. It is not
+  applied to a plain assignment target (looking through `Annotated`). An
+  update also reads its target and can require a smart cast when the
+  operator depends on the narrowed type.
 - **Consumer-demand settlement** (`flow::settle_unstable_in_any_value`,
   `flow::settle_unstable_in_nullable_value`,
   `flow::settle_unstable_for_expected_type`,
@@ -328,20 +329,20 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   (`crates/vlie-infer/src/refinements/writes.rs`) runs once per Kotlin
   body before the inference walk and returns `CapturedLocals`: each
   captured binding with its capturing writes, each with the closure it
-  runs in and whether it stores the literal `null`. A write is an
-  `Assign`, `CompoundAssign`, or increment/decrement whose target names
-  a mutable local of the body. It captures the local when it can run
-  after the code around it, following kotlinc's
+  runs in and the body and expression that store the value. A write is
+  an `Assign`, `CompoundAssign`, or increment/decrement whose target
+  names a mutable local of the body. It captures the local when it can
+  run after the code around it, following kotlinc's
   `FirLocalVariableAssignmentAnalyzer`:
   - The write is inside an `Expr::Lambda` (a lambda literal or a local
     function) that the local's declaring scope strictly encloses. The
     closure is the outermost such lambda. A lambda passed as a call
     argument is entered where the call's other arguments end, because
     kotlinc resolves a call's lambda arguments after the others.
-  - The write stores `null` and is in a member body of a class the body
-    declares, which `vlie_hir::inner_class_bodies` lists at any depth: a
-    method (`InnerMember::Method`) of an anonymous object, any member
-    body of a local class (method, constructor, `init` block, property
+  - The write is in a member body of a class the body declares, which
+    `vlie_hir::inner_class_bodies` lists at any depth: a method
+    (`InnerMember::Method`) of an anonymous object, any member body of a
+    local class (method, constructor, `init` block, property
     initializer, accessor), a body inside a class that a lambda of an
     intermediate member body creates, or a lambda inside any member
     body. The closure is entered at the outermost lambda of the scanned
@@ -352,18 +353,28 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
     `InnerMember::Property`), or accessor (`InnerMember::Accessor`)
     captures nothing, because kotlinc runs the first two in place and
     records no capture for an accessor body.
-- **Stored values**: kotlinc keeps a smart cast when every capturing
-  write stores a subtype of the narrowed type. The scan types a stored
-  value only when it is the literal `null`, which keeps a nullable
-  narrowing and breaks every other one. A lambda write that stores any
-  other value counts as breaking every narrowing, so `K17005` reports a
-  lambda that stores a value of the narrowed type, such as `x = 1` on an
-  `Int?` narrowed to `Int`, which kotlinc accepts. A member-body write
-  that stores any other value captures nothing, because only that member
-  body's inference types the value: the scan misses a member body that
-  stores a value of another type, which kotlinc reports. Neither side
-  reports a member body that stores the narrowed type, such as the
-  callback idiom `found = b`.
+- **Stored values**: a capturing write breaks a smart cast when its
+  stored type fails Kotlin's subtype check against the narrowed type,
+  following kotlinc's `allAssignmentsPreserveType`. Flexible Java
+  platform types participate in that check. A resolved error type
+  carries its own diagnostic and does not cause a second stability
+  error. A write unresolved at the read, or one with no value type
+  (including `plusAssign`), cannot establish preservation. An operator
+  receiver needs no smart cast if selecting the operator on its declared
+  type yields the same applicable function. A prefix update's implicit
+  post-write read yields the declared local type when its candidate
+  narrowing is unstable. First-stage inference records grounded
+  assignment values, including write-back operator results. Completion
+  loads these values and revalidates member bodies against supplied
+  lexical environments and the ordered capture relation. It repeats
+  validation when the enclosing walk's binding types, facts, local
+  assignment values, or in-place classification changes. A type varying
+  around a repeated validation state is unresolved. The completed result
+  retains the capture value types and in-place classification for member
+  reads; omitted type inference also consumes completed inference. Both
+  codes use the same subtype and closure-position checks. A direct
+  untyped copy requires variable identity stability even when the value
+  type is preserved.
 - **Name resolution in member bodies**: a write target in a member body
   counts only when it is a single-segment `Path` that names no local of
   the member body itself, and `vlie_resolve::captured_local` resolves
@@ -373,27 +384,40 @@ reports `K17007` whenever `member_is_kotlin_property` is true.
   local. An unqualified name that a member of the class declares or
   inherits still resolves to the enclosing local, because Kotlin
   resolves locals of enclosing bodies before members of implicit
-  receivers. The scan reads only lowered bodies and scope trees
-  (`vlie_hir::function_body`), never a member body's inference, which
-  itself reads the scanned body's inference. Salsa therefore reruns the
-  scan when a member body's HIR changes.
+  receivers. The scan reads lowered bodies and scope trees
+  (`vlie_hir::function_body`). The completing pass reads member
+  first-stage inference and supplies the declaring body's lexical
+  environment explicitly for member revalidation. Members share the
+  declaring body's capture relation, with their own resolved writes
+  overriding its stored values during a walk. Validation updates only
+  the indexed writes of each member and supplies only lexical ancestors.
+  Completed members reuse the cached relation of their declaring body.
+  There is no dependency back into the enclosing completing query from
+  that revalidation. Salsa tracks the lowered body and assignment value
+  types so edits recompute the affected stability checks.
 - **Position**: `CapturedLocals::is_unstable` judges each narrowed read.
   A read is unstable when it starts after the closure of a capturing
-  write is entered, the outermost lambda around the write that does not
-  run in place or the class around a member-body write, or when it is
-  inside a closure that the local's declaring scope encloses and that
-  does not run in place, since such a closure can run after any
-  capturing write. A closure runs in place when it is a lambda argument
-  whose every callee candidate declares `callsInPlace` of any kind for
-  its parameter, or inlines it (an `inline` function whose parameter is
-  neither `noinline` nor `crossinline`); `walk/contracts.rs` records
-  these in `in_place_closures`. Any other narrowed read keeps its smart
-  cast, including a read before the first capturing closure and a read
-  in an in-place lambda such as `run { }` or `forEach { }`. A `var`
-  declared and reassigned within the same lambda, or only read by a
-  closure, is not captured. `walk/class_facts.rs` passes no fact for any
-  captured local into a class declared in the body, wherever the closure
-  is.
+  write that breaks its narrowing is entered, the outermost lambda
+  around the write that does not run in place or the class around a
+  member-body write, or when it is inside a closure that the local's
+  declaring scope encloses and that does not run in place, since such a
+  closure can run after any narrowing-breaking capturing write. A
+  closure runs in place when it is a lambda argument whose every callee
+  candidate declares `callsInPlace` of any kind for its parameter, or
+  inlines it (an `inline` function whose parameter is neither `noinline`
+  nor `crossinline`); `walk/contracts.rs` records these in
+  `in_place_closures`. Any other narrowed read keeps its smart cast,
+  including a read before the first capturing closure and a read in an
+  in-place lambda such as `run { }` or `forEach { }`. A `var` declared
+  and reassigned within the same lambda, or only read by a closure, is
+  not captured. Position is resolution order: the body's ordinary call
+  arguments precede its delayed lambdas, and the written order
+  distinguishes two lambda arguments of one call. A class transfers its
+  declaration facts and the enclosing capture relation to its members; a
+  member read tests the same ordered writes, including those unresolved
+  at its read. The read's consumer settles stability through the same
+  demand mechanism as a local read. Facts about properties through a
+  reassignable local still require stable receiver identity.
 - **In-place lambdas**: a write in a lambda that runs in place, through
   a `callsInPlace` contract (from `@kotlin.Metadata` or a source
   `contract { ... }` block, including `InvocationKind.UNKNOWN`) or an
@@ -490,7 +514,7 @@ nothing.
 | `K17005` | `anonymous-object-in-closure-write`          | the `init` block of an anonymous object that a lambda creates                                                                                                                              |
 | `K17005` | `local-class-member-write`                   | a method, `init` block, constructor, property initializer or getter of a local class                                                                                                       |
 | `K17005` | `same-named-member-write`                    | an unqualified write in an object method when the object declares or inherits a member of the same name                                                                                    |
-| `K17005` | `read-in-earlier-closure`                    | a narrowed read in a lambda, a `noinline` lambda argument or a local function written before the lambda or anonymous object that reassigns the local                                       |
+| `K17005` | `read-in-earlier-closure`                    | a narrowed read in a lambda, a `noinline` lambda argument, local function or member written before the capturing write, including postponed arguments                                      |
 | `K17005` | `anonymous-object-in-place-write`            | near miss: a write directly in an anonymous object's `init` block, property initializer, getter or setter                                                                                  |
 | `K17005` | `shadowed-in-member-body`                    | near miss: an object method writes its own local, a local of an enclosing object method, or `this.x`                                                                                       |
 | `K17005` | `read-before-closure`                        | near miss: a narrowed read before the lambda, local function, anonymous object or local class that reassigns the local                                                                     |
@@ -498,15 +522,22 @@ nothing.
 | `K17005` | `read-in-later-argument`                     | near miss: a read in a call argument after a lambda argument that reassigns the local                                                                                                      |
 | `K17005` | `written-in-in-place-closure`                | near miss: a write in an inlined lambda, `run { }` or `forEach { }`, before the read                                                                                                       |
 | `K17005` | `value-stored-in-member-body`                | near miss: a member body that stores a value of the narrowed type, by assignment, `+=` or `++`                                                                                             |
+| `K17005` | `type-preserving-write`                      | near miss: escaping writes in any closure kind all store subtypes of the narrowed type, including Java platform types                                                                      |
+| `K17005` | `unknown-stored-type`                        | unknown: a resolved erroneous assigned value reports its own error without a stability cascade                                                                                             |
+| `K17005` | `type-breaking-write`                        | an escaping write stores a wider value even when it is non-null                                                                                                                            |
+| `K17005` | `operator-without-stored-type`               | an escaping augmented assignment selects an assignment operator and supplies no stored-value type                                                                                          |
+| `K17005` | `operator-requires-smart-cast`               | an update in an escaping closure requires an unstable narrowing because its operator applies only to the narrowed receiver type                                                            |
 | `K17005` | `read-only-capture`                          | near miss: a lambda that only reads the local                                                                                                                                              |
 | `K17005` | `local-of-the-closure`                       | near miss: a `var` declared and reassigned inside the same lambda                                                                                                                          |
 | `K17005` | `nullable-use`                               | near miss: a guarded captured nullable `var` used in string interpolation, `!!` after a null check or type test, `?:`, `?.`, comparisons, `is`, `as`, `when` subject, or nullable contexts |
 | `K17006` | `lambda-write`                               | a lambda that reassigns the callee local, with and without an `&&` guard                                                                                                                   |
 | `K17006` | `local-function-write`                       | a local function that reassigns the callee local                                                                                                                                           |
 | `K17006` | `anonymous-object-method-write`              | a method of an anonymous object that reassigns the callee local                                                                                                                            |
-| `K17006` | `read-in-earlier-closure`                    | an implicit invoke in a lambda or local function written before the closure that reassigns the callee local                                                                                |
+| `K17006` | `read-in-earlier-closure`                    | an implicit invoke in a lambda, local function or member resolved before the capturing write                                                                                               |
 | `K17006` | `read-before-closure`                        | near miss: an implicit invoke before the lambda that reassigns the callee local                                                                                                            |
 | `K17006` | `read-in-in-place-closure`                   | near miss: an implicit invoke in `run { }` before the lambda that reassigns the callee local                                                                                               |
+| `K17006` | `type-preserving-write`                      | near miss: every escaping write stores a non-null function of the narrowed type                                                                                                            |
+| `K17006` | `type-breaking-write`                        | an escaping write stores a nullable function value                                                                                                                                         |
 | `K17006` | `explicit-null-assertion`                    | near miss: an explicit non-null assertion on a captured nullable function followed by invocation                                                                                           |
 
 ## Failure paths

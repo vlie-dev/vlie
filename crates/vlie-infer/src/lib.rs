@@ -253,7 +253,9 @@ impl<'db> ImplicitTypeSource<'db> {
     ) {
         match self {
             Self::Body => {
-                pending.extend_from_slice(inference_cyclic(db, body).implicit_returns_read());
+                pending.extend_from_slice(
+                    completed_lexical_ancestor(db, body).implicit_returns_read(),
+                );
             }
             Self::Property(read) => {
                 pending.extend(read);
@@ -290,7 +292,7 @@ fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitRetu
             acyclic: true,
         };
     };
-    let inference = inference_cyclic(db, func);
+    let inference = completed_lexical_ancestor(db, func);
     let tail = inference.expr_types.get(body_expr);
     // A property's value has a type of its own unless it forwards another. A
     // read of the property inside it is an error until that type is known, so
@@ -553,24 +555,101 @@ pub(crate) fn as_viewed<'db>(
     platform_reading::canonicalize_type_in_view(db, view, ty)
 }
 
+/// The two stages of Kotlin capture inference. The first stage provides
+/// assignment types and lexical environments. Only the completing stage
+/// reads member assignment types and completed lexical ancestors.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum InferenceStage {
+    /// Provide grounded types to the inference dependency graph.
+    Types,
+    /// Walk with the types of capturing writes available.
+    Complete,
+    /// Member assignment revalidation with a supplied lexical environment.
+    Validate,
+}
+
 /// Infer types for every expression in a function body.
 ///
-/// Returns an `InferenceResult` side table mapping each `ExprId` to its
-/// resolved `Type`, along with resolution maps and diagnostics.
-///
-/// A body another body's inference can reach goes to the fixpoint query
-/// `inference_cyclic`, which is never evicted; every other body goes to
-/// `inference_acyclic`, which an LRU bounds (ADR-0862). Both are private to
-/// this crate. Only callers outside the inference graph use this entry
-/// point: every query inside it calls `inference_cyclic` itself, so
-/// `inference_acyclic` can never sit on a Salsa cycle, whichever query a
-/// body is classified into.
+/// Returns the grounded expression and resolution tables and settled
+/// diagnostics. The first-stage queries provide types to the inference
+/// graph, including members reading their enclosing bodies. The completing
+/// query reads those results to settle Kotlin capture stability without
+/// introducing a dependency from the first stage back to a member.
 pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    let types = first_stage_inference(db, func);
+    if needs_capture_completion(db, func, &types) {
+        inference_complete(db, func)
+    } else {
+        types
+    }
+}
+
+fn first_stage_inference<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Arc<InferenceResult<'db>> {
     if body_may_cycle(db, func) {
         inference_cyclic(db, func)
     } else {
         inference_acyclic(db, func)
     }
+}
+
+fn needs_capture_completion<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    types: &InferenceResult<'db>,
+) -> bool {
+    if types.has_capture_candidates() {
+        return true;
+    }
+    if func.inner_path(db).is_none()
+        || db
+            .lookup_file(func.file(db))
+            .is_none_or(|file| file.language(db) == vlie_common::Language::Java)
+    {
+        return false;
+    }
+    let mut inner = func;
+    while let Some(site) = vlie_resolve::capture_site(db, inner) {
+        if first_stage_inference(db, site.owner).has_capture_candidates() {
+            return true;
+        }
+        inner = site.owner;
+    }
+    false
+}
+
+/// Read a completed body from the inference graph. This is used for
+/// lexical ancestors and for bodies supplying omitted Kotlin types, both
+/// of which can be dependencies of a fixpoint.
+pub(crate) fn completed_lexical_ancestor<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Arc<InferenceResult<'db>> {
+    let types = inference_cyclic(db, func);
+    if needs_capture_completion(db, func, &types) {
+        inference_complete(db, func)
+    } else {
+        types
+    }
+}
+
+/// Complete Kotlin capture facts using the first-stage results. Omitted
+/// types can call back into the inference graph, so completion can
+/// participate in a Salsa cycle and its memo is never evicted.
+// SAFETY: `unsafe(non_salsa_values)` is needed for the foreign
+// `la_arena::Idx<T>` types (`ExprId`, `PatId`, `BindingId`) in the result's
+// maps and sets. Each index is a u32 with a phantom marker and holds no
+// borrow. The remaining fields are owned data or Salsa-interned handles.
+#[salsa::tracked(
+    cycle_initial = infer_body_cycle_initial,
+    returns(clone),
+    unsafe(non_salsa_values)
+)]
+fn inference_complete<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    let types = first_stage_inference(db, func);
+    complete_measured(db, func, types)
 }
 
 /// Run type inference for a single function body without reading or storing
@@ -585,7 +664,12 @@ pub fn inference_uncached<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
 ) -> Arc<InferenceResult<'db>> {
-    infer_measured(db, func)
+    let types = infer_measured(db, func, InferencePass::Types);
+    if needs_capture_completion(db, func, &types) {
+        complete_measured(db, func, types)
+    } else {
+        types
+    }
 }
 
 /// Inference-dependent facts supplied to name resolution outside an active
@@ -616,14 +700,16 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
     if !body.anonymous_classes.is_empty() || !body.local_classes.is_empty() {
         return true;
     }
-    if func.inner_path(db).is_some() {
-        return false;
-    }
     let Some(file) = db.lookup_file(func.file(db)) else {
         return false;
     };
     if file.language(db) == vlie_common::Language::Java {
         return false;
+    }
+    // Kotlin member assignment types are dependencies of their enclosing
+    // body's capture completion, which may be on an omitted-type cycle.
+    if func.inner_path(db).is_some() {
+        return true;
     }
     let tree = vlie_def::queries::item_tree(db, file);
     if let Some(property) = func.property_item(db, tree) {
@@ -637,7 +723,8 @@ fn body_may_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
         .is_some_and(|f| f.return_type.is_none() && f.has_expression_body)
 }
 
-/// Inference of a body no other body's inference reaches, bounded by an LRU.
+/// First-stage inference of a body no other body's first-stage inference
+/// reaches, bounded by an LRU.
 // SAFETY: `unsafe(non_salsa_values)` suppresses the generated `SalsaValue`
 // retention check for this query's output. The blocker is the HIR ids that key
 // the maps and sets of `InferenceResult` and its boxed `InferenceExtras`
@@ -652,11 +739,11 @@ pub(crate) fn inference_acyclic<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
 ) -> Arc<InferenceResult<'db>> {
-    infer_measured(db, func)
+    infer_measured(db, func, InferencePass::Types)
 }
 
-/// Inference of a body that may sit on a Salsa cycle, and the entry point for
-/// every query inside the inference graph.
+/// First-stage inference of a body that may sit on a Salsa cycle, and the
+/// entry point for dependencies inside the first-stage inference graph.
 ///
 /// Cycle-safe via `cycle_initial`. A fixpoint query is never LRU-evicted: Salsa
 /// can't tell its evicted memo from one a panicked cycle head left, and throws
@@ -679,16 +766,37 @@ pub(crate) fn inference_cyclic<'db>(
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
 ) -> Arc<InferenceResult<'db>> {
-    infer_measured(db, func)
+    infer_measured(db, func, InferencePass::Types)
 }
 
-fn infer_measured<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+/// The inputs of an inference walk. Validation supplies completed capture
+/// information for lexical ancestors directly, without querying their
+/// completing inference.
+#[derive(Copy, Clone)]
+enum InferencePass<'a, 'db> {
+    Types,
+    Complete(&'a Arc<InferenceResult<'db>>),
+    CaptureCycle {
+        lexical: &'a Arc<InferenceResult<'db>>,
+        states: &'a [refinements::CaptureValueSnapshot<'db>],
+    },
+    Validate {
+        types: &'a Arc<InferenceResult<'db>>,
+        ancestors: &'a rustc_hash::FxHashMap<FunctionLoc<'db>, context::LexicalEnvironment<'db>>,
+    },
+}
+
+fn infer_measured<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    pass: InferencePass<'_, 'db>,
+) -> Arc<InferenceResult<'db>> {
     let _stage = func.stage_span(db, "inference", "infer_measured");
     use vlie_common::counters::AnalysisPhase;
     vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Inference, || {
         vlie_common::phase_spans::phase_span(AnalysisPhase::Inference, || {
             counters::BODIES_INFERRED.incr();
-            inference_inner(db, func)
+            inference_inner(db, func, pass)
         })
     })
 }
@@ -880,7 +988,61 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
     ]
 };
 
-fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+/// Complete a body and validate its member values against the lexical
+/// types and facts that the completed walk actually establishes. A local
+/// copy inferred in the enclosing body can itself have a different type
+/// once a provisional capture fact is invalidated.
+fn complete_measured<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    types: Arc<InferenceResult<'db>>,
+) -> Arc<InferenceResult<'db>> {
+    let bwsm = function_body(db, func);
+    let has_members = types.has_capture_candidates()
+        && (!bwsm.body.anonymous_classes.is_empty() || !bwsm.body.local_classes.is_empty());
+    let mut lexical = types;
+    let mut seen: Vec<Arc<InferenceResult<'db>>> = Vec::new();
+    let result = loop {
+        salsa::Database::unwind_if_revision_cancelled(db);
+        let result = infer_measured(db, func, InferencePass::Complete(&lexical));
+        if !has_members || lexical.same_capture_environment(&result) {
+            break result;
+        }
+        if let Some(at) = seen
+            .iter()
+            .position(|old| old.same_capture_environment(&result))
+        {
+            let states: Vec<_> = seen[at..]
+                .iter()
+                .map(|old| old.capture_value_types().to_vec().into_boxed_slice())
+                .collect();
+            break infer_measured(
+                db,
+                func,
+                InferencePass::CaptureCycle {
+                    lexical: &result,
+                    states: &states,
+                },
+            );
+        }
+        seen.push(lexical);
+        lexical = result;
+    };
+    if let Some(file) = db.lookup_file(func.file(db)) {
+        let codes = match file.language(db) {
+            vlie_common::Language::Java => JAVA_CODES,
+            _ => KOTLIN_CODES,
+        };
+        vlie_common::counters::record_stage(codes, 1);
+    }
+    result
+}
+
+fn inference_inner<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    pass: InferencePass<'_, 'db>,
+) -> Arc<InferenceResult<'db>> {
     // Get SourceFile — functions in missing files produce an empty result.
     let Some(sf) = db.lookup_file(func.file(db)) else {
         return Arc::new(empty_inference_result());
@@ -889,12 +1051,44 @@ fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Inferenc
         vlie_common::Language::Java => JAVA_CODES,
         _ => KOTLIN_CODES,
     };
-    vlie_common::counters::record_stage(codes, 1);
     let bwsm = function_body(db, func);
     let fim = file_import_map(db, sf);
 
     let mut ctx = InferenceContext::new(db, func, bwsm, fim);
+    match pass {
+        InferencePass::Types => {}
+        InferencePass::Complete(types) => {
+            ctx.stage = InferenceStage::Complete;
+            ctx.captured_mutable_locals.load_types(db, func, types);
+            validate_member_writes(db, func, types, &mut ctx.captured_mutable_locals);
+        }
+        InferencePass::CaptureCycle { lexical, states } => {
+            ctx.stage = InferenceStage::Complete;
+            ctx.captured_mutable_locals.load_snapshot(lexical);
+            ctx.captured_mutable_locals
+                .invalidate_cyclic_members(states);
+        }
+        InferencePass::Validate { types, ancestors } => {
+            ctx.stage = InferenceStage::Validate;
+            let mut inner = func;
+            while let Some(site) = vlie_resolve::capture_site(db, inner) {
+                if let Some(environment) = ancestors.get(&site.owner) {
+                    ctx.enclosing_overrides
+                        .insert(site.owner, environment.clone());
+                }
+                inner = site.owner;
+            }
+            ctx.captured_mutable_locals.load_types(db, func, types);
+        }
+    }
     walk::walk_body(&mut ctx);
+    // Only the walk that supplies the published diagnostics counts a check.
+    if ctx.stage == InferenceStage::Types
+        && ctx.captured_mutable_locals.is_empty()
+        && !ctx.enclosing_has_captures
+    {
+        vlie_common::counters::record_stage(codes, 1);
+    }
     // Post-pass: checked-exception flow (J23001 / J23003), which needs the
     // completed call resolutions and expression types the walk produced.
     walk::check_exceptions(&mut ctx);
@@ -932,6 +1126,84 @@ fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Inferenc
     // types, which K10001 reports at when the read reaches a cycle.
     walk::record_implicit_return_calls(&mut ctx);
     Arc::new(ctx.fixup())
+}
+
+/// Revalidate member assignment values with the declaring body's typed
+/// capture relation. Member reads use the same resolution-order test as
+/// reads in lambdas. The lexical environments are supplied explicitly,
+/// so no member walks back into the completing query of this body.
+fn validate_member_writes<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    types: &Arc<InferenceResult<'db>>,
+    captures: &mut refinements::CapturedLocals<'db>,
+) {
+    use context::LexicalEnvironment;
+    use rustc_hash::FxHashMap;
+
+    let members = captures.writing_members(db);
+    if members.is_empty() {
+        return;
+    }
+    let mut ancestors = FxHashMap::default();
+    let mut seen = rustc_hash::FxHashMap::default();
+    let mut states = Vec::new();
+    // A write can change the type of a later write that reads the narrowed
+    // local. Later writes cannot make earlier values stable: their types are
+    // unresolved at those reads. Repeat until the ordered value relation
+    // settles, with a cycle guard for erroneous recursive type dependencies.
+    loop {
+        let state = captures.value_types();
+        if let Some(&at) = seen.get(&state) {
+            captures.invalidate_cyclic_members(&states[at..]);
+            break;
+        }
+        seen.insert(state.clone(), states.len());
+        states.push(state);
+        salsa::Database::unwind_if_revision_cancelled(db);
+        let mut changed = false;
+        // Transfer the relation to the environment. A member shares it
+        // during its walk and releases it before the next member begins.
+        ancestors.insert(
+            func,
+            LexicalEnvironment {
+                result: types.clone(),
+                captures: Arc::new(std::mem::take(captures)),
+            },
+        );
+        for &member in &members {
+            let raw = first_stage_inference(db, member);
+            let result = infer_measured(
+                db,
+                member,
+                InferencePass::Validate {
+                    types: &raw,
+                    ancestors: &ancestors,
+                },
+            );
+            let environment = ancestors.get_mut(&func).expect("declaring environment");
+            let relation = Arc::get_mut(&mut environment.captures)
+                .expect("member walk has released the relation");
+            changed |= relation.update_member_types(member, &result);
+            let bwsm = function_body(db, member);
+            let mut member_captures =
+                refinements::compute_captured_mutated_locals(db, member, &bwsm);
+            member_captures.load_snapshot(&result);
+            ancestors.insert(
+                member,
+                LexicalEnvironment {
+                    result,
+                    captures: Arc::new(member_captures),
+                },
+            );
+        }
+        let environment = ancestors.remove(&func).expect("declaring environment");
+        *captures =
+            Arc::try_unwrap(environment.captures).expect("member walks have released the relation");
+        if !changed {
+            break;
+        }
+    }
 }
 
 /// File-level type-inference diagnostics (`E4xxx`), surfaced for aggregation by

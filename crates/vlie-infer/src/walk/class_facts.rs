@@ -22,12 +22,14 @@ pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
     let facts: Vec<_> = ctx
         .refinements
         .facts()
-        // A local a closure reassigns has no stable type in the class, nor
-        // has a property read through it.
         .filter(|(target, _)| {
-            !target
-                .root_local()
-                .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
+            let Some(local) = target.root_local() else {
+                return true;
+            };
+            // A reassignable receiver cannot preserve a fact about one of
+            // its properties, even if its own type stays the same.
+            matches!(target, NarrowTarget::Local(_))
+                || !super::resolve::closure_reassigns(ctx, local)
         })
         .collect();
     if !facts.is_empty() {
@@ -42,7 +44,16 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
     let mut facts = Vec::new();
     let mut inner = ctx.func;
     while let Some(site) = vlie_resolve::capture_site(ctx.db, inner) {
-        let declaring = crate::inference_cyclic(ctx.db, site.owner);
+        let declaring = ctx.enclosing_inference(site.owner);
+        ctx.enclosing_has_captures |= declaring.has_capture_candidates();
+        if ctx.stage != crate::InferenceStage::Types && declaring.has_capture_candidates() {
+            let captures = if let Some(environment) = ctx.enclosing_overrides.get(&site.owner) {
+                environment.captures.clone()
+            } else {
+                crate::refinements::completed_capture_relation(ctx.db, site.owner)
+            };
+            ctx.enclosing_captures.insert(site.owner, captures);
+        }
         if inner == ctx.func {
             ctx.enclosing_it = declaring.class_implicit_param(site.class);
         }
@@ -75,7 +86,7 @@ pub(super) fn captured_declared_type<'db>(
     owner: FunctionLoc<'db>,
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<Type<'db>> {
-    crate::inference_cyclic(ctx.db, owner)
+    ctx.enclosing_inference(owner)
         .binding_types
         .get(binding)
         .copied()

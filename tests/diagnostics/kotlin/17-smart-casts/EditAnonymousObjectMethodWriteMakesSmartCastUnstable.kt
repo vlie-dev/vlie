@@ -10,6 +10,8 @@ fun f(p: Box?): Int {
             override fun run() {
                 x = null
             }
+            fun read(): Int = x.size
+                           // ^ K17005 anonymous-object-method-write
         }
         reset.run()
         return x.size
@@ -27,8 +29,9 @@ fun f(p: Box?): Int {
     if (x != null) {
         val reset = object : Runnable {
             override fun run() {
-                println(x)
+                x = Box()
             }
+            fun read(): Int = x.size
         }
         reset.run()
         return x.size
@@ -47,6 +50,8 @@ fun f(p: Box?): Int {
             override fun run() {
                 x = null
             }
+            fun read(): Int = x.size
+                           // ^ K17005 anonymous-object-method-write
         }
         reset.run()
         return x.size

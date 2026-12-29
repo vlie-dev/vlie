@@ -53,11 +53,11 @@ for source builders.
   type is nullable (`SPC-0540`).
 - `K10001` and `K10002` rest on the implicit return-type model: an
   expression-bodied Kotlin function with no declared return type derives
-  its return type from its body tail through the tracked fixpoint query
-  `implicit_return`, which the untracked public function
-  `fn_inferred_return_type` wraps, rather than typing all calls to
-  omitted-return-type functions as `TypeKind::Error` (which would lose
-  precise typing for non-recursive implicit-return calls).
+  its return type from its completed inference body tail through the
+  tracked fixpoint query `implicit_return`, which the untracked public
+  function `fn_inferred_return_type` wraps, rather than typing all calls
+  to omitted-return-type functions as `TypeKind::Error` (which would
+  lose precise typing for non-recursive implicit-return calls).
 - **Implicit-return graph**. A body's inference records the direct
   function and property bodies whose omitted types it uses
   (`InferenceContext::record_implicit_return`, stored as

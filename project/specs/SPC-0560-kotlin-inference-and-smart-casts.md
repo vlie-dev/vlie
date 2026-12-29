@@ -474,16 +474,18 @@ return the property's type with receiver arguments substituted.
   (`operator_call::record_function`)**: `<`, `>`, `<=` and `>=` are
   `Boolean` whatever `compareTo` returns, `++` and `--` call `inc` and
   `dec`. A prefix increment or decrement has the type of the target read
-  after the write. For a stable local, `flow::narrow_to_assigned`
-  supplies the type established by the write, including a non-null
-  narrowing. A property or closure-reassigned local retains its read
-  type, and an indexed target yields the type of `get`. A postfix
-  increment or decrement has the type of the operand before the write.
-  An indexed assignment calls `set` with the indices and the value,
-  which goes to the last parameter of `set` whatever defaults or
-  `vararg` come before it. The function is recorded in
-  `operator_resolutions` (`SPC-0540`), at the operator expression and,
-  for `set`, at the indexed target.
+  after the write. `flow::narrow_to_assigned` establishes the candidate
+  type, including a non-null narrowing, and tests the post-write read
+  against the ordered capture relation. A local whose capturing writes
+  preserve the candidate keeps that type, as does a read before a
+  narrowing-breaking capture. An unstable local yields its declared
+  type. A property retains its read type, and an indexed target yields
+  the type of `get`. A postfix increment or decrement has the type of
+  the operand before the write. An indexed assignment calls `set` with
+  the indices and the value, which goes to the last parameter of `set`
+  whatever defaults or `vararg` come before it. The function is recorded
+  in `operator_resolutions` (`SPC-0540`), at the operator expression
+  and, for `set`, at the indexed target.
 - **Compound assignment (`walk/assign_operator.rs`)**: `a += b` calls
   `plusAssign` or writes back `a + b`. The value operator applies when
   its result, with the receiver's type arguments substituted, is
@@ -899,8 +901,11 @@ pub(crate) enum Narrowing<'db> {
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
   or a local class keep a guard's smart cast of a captured value, of a
-  property read through it, and of an implicit receiver. A local that a
-  closure reassigns passes on no fact.
+  property read through it, and of an implicit receiver. A local's type
+  fact is a candidate at a member read. The member tests the declaring
+  body's capture relation in resolution order and settles the same
+  stability demand as a local read. Facts about properties read through
+  a reassignable local require stable receiver identity.
 - `IsType(T)` selects a subtype or forms an intersection. When Kotlin
   `T` excludes null, the original type in the intersection is also
   non-null. `IsNotType(T)` records exclusion while preserving the
@@ -944,22 +949,39 @@ pub(crate) enum Narrowing<'db> {
   non-null value when only that is known. After `x += 1` and `x++` the
   value is the operator's result, and an assignment operator
   (`plusAssign`) writes nothing and keeps the facts. A `null` or unknown
-  value, a property and a variable that a closure reassigns get no such
-  smart cast, and an initializer casts no variable that declares its
-  type. The capture scan (`refinements/writes.rs`) records each write of
-  a mutable local from a closure: the lambdas and local functions around
-  it that the local's scope strictly encloses, or a deferred member body
-  of a class the body declares, which `vlie_hir::inner_class_bodies`
-  lists, where only a stored `null` counts. A direct anonymous-object
-  `init` block or property initializer runs in place when constructed
-  and counts only through its enclosing lambdas; a deferred member body
-  enters at the outermost non-in-place enclosing lambda or else at the
-  class declaration. A write counts from where the outermost of its
-  lambdas that its callee doesn't run in place (`in_place_closures`,
-  `walk/contracts.rs`) is entered, and a write all of whose lambdas run
-  in place, as in `run { x = "a" }` or an inlined lambda, is a write of
-  the code around it. Receiverless calls and calls with a known receiver
-  and contract candidates are preclassified before the walk
+  value and a property get no such smart cast. An assignment establishes
+  the candidate narrowing on a local or captured local; each subsequent
+  read judges capture stability at its own position. An initializer
+  casts no variable that declares its type. The capture scan
+  (`refinements/writes.rs`) records each write of a mutable local from a
+  closure: the lambdas and local functions around it that the local's
+  scope strictly encloses, or a deferred member body of a class the body
+  declares, which `vlie_hir::inner_class_bodies` lists. Each candidate
+  identifies the performing body and write expression. The first
+  inference stage records the assigned value type (the write-back result
+  for updates), and the completing stage loads those grounded types from
+  this body and its member bodies and revalidates member values against
+  the completed lexical environment. A candidate invalidates a needed
+  narrowing when its stored type fails the flexible Kotlin subtype check
+  or is unresolved at the read. A resolved error type supplies no
+  additional stability error. An assignment operator does not write
+  back, so it supplies no type proof for capture stability. An update
+  operator callable on the declared receiver requires no smart cast when
+  the same operator is selected on that receiver. Capture alone does not
+  make an absent operator's selection unknown, so a resolved assignment
+  operator can still be selected when its value operator is absent. A
+  direct untyped local copy requires identity stability and takes the
+  declared type when an escaping reassignment can change the copied
+  local. A direct anonymous-object `init` block or property initializer
+  runs in place when constructed and counts only through its enclosing
+  lambdas; a deferred member body enters at the outermost non-in-place
+  enclosing lambda or else at the class declaration. A write counts from
+  where the outermost of its lambdas that its callee doesn't run in
+  place (`in_place_closures`, `walk/contracts.rs`) is entered, and a
+  write all of whose lambdas run in place, as in `run { x = "a" }` or an
+  inlined lambda, is a write of the code around it. Receiverless calls
+  and calls with a known receiver and contract candidates are
+  preclassified before the walk
   (`contracts::preclassify_in_place_closures`). On visiting a call, its
   lambda arguments complete classification even when no contract
   candidate exists; without an in-place classification they count as

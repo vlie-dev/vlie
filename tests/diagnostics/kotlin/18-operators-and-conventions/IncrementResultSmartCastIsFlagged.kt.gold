@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=b8165d06f6c2b2db INITIALIZER_TYPE_MISMATCH@15:24 INITIALIZER_TYPE_MISMATCH@23:20 INITIALIZER_TYPE_MISMATCH@24:20 INITIALIZER_TYPE_MISMATCH@27:20 INITIALIZER_TYPE_MISMATCH@28:20 INITIALIZER_TYPE_MISMATCH@48:22 INITIALIZER_TYPE_MISMATCH@51:27
 open class Base {
     operator fun inc(): Derived = Derived()
     operator fun dec(): Derived = Derived()
@@ -25,6 +26,22 @@ fun unstable(a: Indexed) {
     var captured = Base()
     val reset = { captured = Base() }
     val z: Derived = ++captured //~ K08001 initializer-type
+    val w: Derived = --captured //~ K08001 initializer-type
+    reset()
+}
+
+fun preservingCapture() {
+    var captured: Base = Base()
+    val reset = { captured = Derived() }
+    val x: Derived = ++captured
+    val y: Derived = --captured
+    reset()
+}
+
+fun beforeCapture() {
+    var captured: Base = Base()
+    val x: Derived = ++captured
+    val reset = { captured = Base() }
     reset()
 }
 fun postfix() {
@@ -37,10 +54,11 @@ fun postfix() {
 }
 
 ## Diagnostics
-  (count: 6)
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  14:26..14:34  "++member"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  22:22..22:32  "++topLevel"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  23:22..23:28  "++a[0]"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  26:22..26:32  "++captured"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  31:24..31:31  "value++"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  34:29..34:36  "other--"
+  (count: 7)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  15:26..15:34  "++member"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  23:22..23:32  "++topLevel"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  24:22..24:28  "++a[0]"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  27:22..27:32  "++captured"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  28:22..28:32  "--captured"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  48:24..48:31  "value++"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Derived', actual 'Base'. Convert the value, or change the declared type.  51:29..51:36  "other--"
