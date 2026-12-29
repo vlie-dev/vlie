@@ -18,7 +18,6 @@ use super::*;
     reason = "a temporary Maven fixture must be writable"
 )]
 fn project(body: &str) -> (tempfile::TempDir, PathBuf) {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path().canonicalize().unwrap();
     std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
@@ -29,8 +28,7 @@ fn project(body: &str) -> (tempfile::TempDir, PathBuf) {
     )
     .unwrap();
     let wrapper = root.join("mvnw");
-    std::fs::write(&wrapper, format!("#!/bin/sh\n{body}\n")).unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vlie_test_support::write_executable(&wrapper, format!("#!/bin/sh\n{body}\n")).unwrap();
     (tmp, root)
 }
 

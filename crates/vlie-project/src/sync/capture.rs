@@ -544,12 +544,11 @@ mod tests {
         let java_home = dir.path().join("jdk");
         std::fs::create_dir_all(java_home.join("bin")).unwrap();
         let java = java_home.join("bin/java");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &java,
             "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done\n",
         )
         .unwrap();
-        make_executable(&java).unwrap();
         // A file a `*` would expand to, were it expanded.
         std::fs::write(dir.path().join("glob-bait"), "").unwrap();
         let argfile = dir.path().join("args");
@@ -605,8 +604,7 @@ mod tests {
         let java_home = tmp.path().join("jdk");
         std::fs::create_dir_all(java_home.join("bin")).unwrap();
         let java = java_home.join("bin/java");
-        std::fs::write(&java, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
-        make_executable(&java).unwrap();
+        vlie_test_support::write_executable(&java, "#!/bin/sh\nprintf '%s\\n' \"$@\"\n").unwrap();
         let dir = tmp.path().join("capture $dir @HOME@ with spaces");
         std::fs::create_dir_all(&dir).unwrap();
         let kit = CaptureKit {

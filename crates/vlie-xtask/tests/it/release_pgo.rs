@@ -7,7 +7,6 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -92,8 +91,7 @@ impl PgoFixture {
 
     fn script(&self, name: &str, body: &str) -> Result<PathBuf> {
         let path = self.dir.join(name);
-        fs::write(&path, format!("#!/bin/sh\n{body}\n"))?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        vlie_test_support::write_executable(&path, format!("#!/bin/sh\n{body}\n"))?;
         Ok(path)
     }
 
@@ -116,8 +114,7 @@ impl PgoFixture {
             sh_quote(refuses),
             sh_quote(&stub),
         );
-        fs::write(&path, body)?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        vlie_test_support::write_executable(&path, body)?;
         Ok(path)
     }
 
@@ -199,8 +196,7 @@ chmod +x "$out""#,
         } else {
             "#!/bin/sh\necho '  INTERP 0x1'\n"
         };
-        fs::write(&readelf, readelf_body)?;
-        fs::set_permissions(&readelf, fs::Permissions::from_mode(0o755))?;
+        vlie_test_support::write_executable(&readelf, readelf_body)?;
         let path = prepend_path(&stubs)?.to_string_lossy().into_owned();
         Ok(vec![
             ("LLVM_BOLT".to_owned(), bolt.to_string_lossy().into_owned()),
@@ -446,8 +442,7 @@ fn bolt_rewrites_an_elf_binary_in_place_from_an_instrumented_run() -> Result<()>
     let binary = fx.dir.join("vlie-elf");
     let mut bytes = ELF_MAGIC.to_vec();
     bytes.extend_from_slice(b"\0original");
-    fs::write(&binary, &bytes)?;
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+    vlie_test_support::write_executable(&binary, &bytes)?;
     let env_owned = fx.bolt_tools(0, false)?;
     let env_refs: Vec<(&str, &str)> = env_owned
         .iter()
@@ -475,8 +470,7 @@ fn bolt_dumps_a_static_binary_profile_on_a_timer_one_file_per_process() -> Resul
     let binary = fx.dir.join("vlie-static");
     let mut bytes = ELF_MAGIC.to_vec();
     bytes.extend_from_slice(b"\0original");
-    fs::write(&binary, &bytes)?;
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+    vlie_test_support::write_executable(&binary, &bytes)?;
     let env_owned = fx.bolt_tools(0, true)?;
     let env_refs: Vec<(&str, &str)> = env_owned
         .iter()
@@ -509,8 +503,7 @@ fn bolt_keeps_the_binary_when_the_optimized_one_cannot_start() -> Result<()> {
     let binary = fx.dir.join("vlie-elf");
     let mut bytes = ELF_MAGIC.to_vec();
     bytes.extend_from_slice(b"\0original");
-    fs::write(&binary, &bytes)?;
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+    vlie_test_support::write_executable(&binary, &bytes)?;
     let env_owned = fx.bolt_tools(3, false)?;
     let env_refs: Vec<(&str, &str)> = env_owned
         .iter()
@@ -528,8 +521,7 @@ fn bolt_keeps_the_binary_when_the_optimized_one_cannot_start() -> Result<()> {
 fn bolt_refuses_a_binary_that_is_not_elf() -> Result<()> {
     let fx = PgoFixture::new()?;
     let binary = fx.dir.join("vlie-macho");
-    fs::write(&binary, b"\xcf\xfa\xed\xfe")?;
-    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755))?;
+    vlie_test_support::write_executable(&binary, b"\xcf\xfa\xed\xfe")?;
     let env_owned = fx.bolt_tools(0, false)?;
     let env_refs: Vec<(&str, &str)> = env_owned
         .iter()
@@ -671,8 +663,7 @@ fn training_exercises_complete_cli_lsp_and_mcp_sequences_in_order() -> Result<()
         sh_quote(&trace),
         sh_quote(&stub),
     );
-    fs::write(&engine, body)?;
-    fs::set_permissions(&engine, fs::Permissions::from_mode(0o755))?;
+    vlie_test_support::write_executable(&engine, body)?;
 
     let result = fx.train(&engine, "jsoup")?;
     assert!(
@@ -854,7 +845,7 @@ fn pgo_sh_fallback_invokes_cargo_run_with_manifest_path_when_vlie_xtask_is_unset
     let stub_bin = fx.dir.join("stub-cargo");
     fs::create_dir_all(&stub_bin)?;
     let cargo_stub = stub_bin.join("cargo");
-    fs::write(
+    vlie_test_support::write_executable(
         &cargo_stub,
         r#"#!/bin/sh
 set -eu
@@ -871,7 +862,6 @@ shift 8
 exec "$XTASK_BINARY" "$@"
 "#,
     )?;
-    fs::set_permissions(&cargo_stub, fs::Permissions::from_mode(0o755))?;
 
     let raw = fx.dir.join("raw-fallback");
     let result = Command::new("bash")

@@ -43,9 +43,8 @@ fn write_srcjar(path: &Path, entries: &[(&str, &str)]) {
 
 #[cfg(unix)]
 fn write_executable(path: &Path, script: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    write_file(path, script);
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    vlie_test_support::write_executable(path, script).unwrap();
 }
 
 fn trusted_options(root: &Path) -> SyncOptions {

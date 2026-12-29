@@ -126,7 +126,7 @@ fn a_client_over_tcp_shares_the_hosts_daemon() {
     let copy = alone
         .path()
         .join(format!("vlie{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(crate::vlie_bin(), &copy).expect("a copy of the client");
+    vlie_test_support::copy_executable(crate::vlie_bin(), &copy).expect("a copy of the client");
     let container = Home::new();
     let mut vlie = container.configured(&copy);
     vlie.env("VLIE_DAEMON_ADDR", &address)

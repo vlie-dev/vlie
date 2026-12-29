@@ -8084,18 +8084,15 @@ async fn a_changed_lombok_config_applies_without_a_restart() {
 fn install_recording_wrapper(root: &std::path::Path) -> std::path::PathBuf {
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-
         let wrapper = root.join("gradlew");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &wrapper,
             "#!/bin/sh\necho \"$*\" >> ran.marker\necho 'test Gradle wrapper ran' >&2\nexit 1\n",
         )
         .unwrap();
-        std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     #[cfg(windows)]
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("gradlew.bat"),
         "@echo %* >> ran.marker\r\necho test Gradle wrapper ran 1>&2\r\nexit /b 1\r\n",
     )
@@ -9392,8 +9389,6 @@ async fn a_pull_of_a_build_file_answers_with_the_stale_model() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_declined_prompt_keeps_the_notice_until_an_accepted_sync() {
-    use std::os::unix::fs::PermissionsExt;
-
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path();
     let build = root.join("build.gradle");
@@ -9405,7 +9400,7 @@ async fn a_declined_prompt_keeps_the_notice_until_an_accepted_sync() {
         "id": ":app", "path": ".",
         "source_roots": [{"path": ".", "kind": "source", "language": "java"}]
     }]});
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("gradlew"),
         format!(
             "#!/bin/sh\n\
@@ -9415,7 +9410,6 @@ async fn a_declined_prompt_keeps_the_notice_until_an_accepted_sync() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755)).unwrap();
     publish_model(root);
     let capabilities =
         json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});

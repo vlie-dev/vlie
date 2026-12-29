@@ -2919,12 +2919,7 @@ mod tests {
     fn find_gradle_returns_absolute_path_for_wrapper() {
         let tmp = tempfile::TempDir::new().unwrap();
         let wrapper = tmp.path().join("gradlew");
-        std::fs::write(&wrapper, "#!/bin/sh\n").unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        vlie_test_support::write_executable(&wrapper, "#!/bin/sh\n").unwrap();
 
         let found = find_gradle(tmp.path(), &SyncOptions::new(tmp.path().to_path_buf())).unwrap();
         assert!(found.is_absolute());
@@ -2942,12 +2937,7 @@ mod tests {
         std::fs::create_dir_all(&nested).unwrap();
         let wrapper = |dir: &Path| {
             let path = dir.join("gradlew");
-            std::fs::write(&path, "#!/bin/sh\n").unwrap();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-            }
+            vlie_test_support::write_executable(&path, "#!/bin/sh\n").unwrap();
             path
         };
         let options =
@@ -2987,7 +2977,7 @@ mod tests {
         .unwrap();
         let model = serde_json::to_string(&empty_project_config()).unwrap();
         let wrapper = root.join("gradlew");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &wrapper,
             format!(
                 "#!/bin/sh\n\
@@ -3002,11 +2992,6 @@ mod tests {
             ),
         )
         .unwrap();
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
         tmp
     }
 
@@ -3304,11 +3289,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_native_codegen_retry_reports_a_generator_warning_once() {
-        use std::os::unix::fs::PermissionsExt;
-
         let tmp = tempfile::tempdir().unwrap();
         let gradle = tmp.path().join("gradle");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &gradle,
             "#!/bin/sh\n\
              echo 'vlie-generator-warning: source generator :bad cannot be created' >&2\n\
@@ -3317,7 +3300,6 @@ mod tests {
              exit 1\n",
         )
         .unwrap();
-        std::fs::set_permissions(&gradle, std::fs::Permissions::from_mode(0o755)).unwrap();
         let warnings = std::sync::Arc::new(parking_lot::Mutex::new(Vec::new()));
         let sink = std::sync::Arc::clone(&warnings);
         let options = SyncOptions::new(tmp.path().to_path_buf()).with_progress(move |line| {
@@ -3388,7 +3370,7 @@ mod tests {
             }
             std::fs::write(root.join("gradle/verification-metadata.xml"), "").unwrap();
             let model = serde_json::to_string(&empty_project_config()).unwrap();
-            std::fs::write(
+            vlie_test_support::write_executable(
                 root.join("gradlew"),
                 format!(
                     r#"#!/bin/sh
@@ -3447,7 +3429,7 @@ esac
         let nested = root.join("tools");
         std::fs::create_dir(&nested).unwrap();
         std::fs::write(nested.join("settings.gradle"), "").unwrap();
-        std::fs::write(
+        vlie_test_support::write_executable(
             root.join("gradlew"),
             r#"#!/bin/sh
 echo "$*" >> args.log
@@ -3540,8 +3522,6 @@ exit 1
     #[cfg(unix)]
     #[test]
     fn a_gradle_with_unsupported_class_major_jumps_to_release_supported_jdk() {
-        use std::os::unix::fs::PermissionsExt;
-
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path();
         let properties = root.join("gradle/wrapper/gradle-wrapper.properties");
@@ -3553,7 +3533,7 @@ exit 1
         .unwrap();
         let model = serde_json::to_string(&empty_project_config()).unwrap();
         let wrapper = root.join("gradlew");
-        std::fs::write(
+        vlie_test_support::write_executable(
             &wrapper,
             format!(
                 "#!/bin/sh\n\
@@ -3569,7 +3549,6 @@ exit 1
             ),
         )
         .unwrap();
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
         let root = root.canonicalize().unwrap();
         let jdks = tempfile::TempDir::new().unwrap();

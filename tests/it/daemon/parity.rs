@@ -24,18 +24,12 @@ pub(super) fn write_build(root: &Path, script: &str, batch: &str) {
     let wrapper = root.join("gradlew");
     let script =
         format!("#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n{script}\n");
-    std::fs::write(&wrapper, script).unwrap();
-    #[cfg(unix)]
-    std::fs::set_permissions(
-        &wrapper,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .unwrap();
+    vlie_test_support::write_executable(&wrapper, script).unwrap();
     let batch = format!(
         "@echo off\r\necho %* | findstr vlieProjectModel >nul || exit /b 0\r\n{}\r\n",
         batch.replace('\n', "\r\n")
     );
-    std::fs::write(root.join("gradlew.bat"), batch).unwrap();
+    vlie_test_support::write_executable(root.join("gradlew.bat"), batch).unwrap();
 }
 
 /// What a build does in one of the runs that are compared.

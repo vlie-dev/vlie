@@ -168,10 +168,8 @@ fn doctor_reports_an_untrusted_stale_maven_workspace_without_writing() {
 
 #[cfg(unix)]
 fn launcher(path: &Path, sentinel: &Path) {
-    use std::os::unix::fs::PermissionsExt;
     let quoted = sentinel.to_str().unwrap().replace('\'', "'\"'\"'");
-    fs::write(path, format!("#!/bin/sh\n: > '{quoted}'\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    vlie_test_support::write_executable(path, format!("#!/bin/sh\n: > '{quoted}'\n")).unwrap();
 }
 
 #[cfg(unix)]

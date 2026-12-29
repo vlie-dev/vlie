@@ -121,7 +121,7 @@ fn first_use_timed_out_command_is_reaped() {
 fn first_use_daemon_stop_waits_for_exit() -> Result<()> {
     let scratch = tempfile::tempdir()?;
     let binary = scratch.path().join("vlie");
-    crate::executable::write_executable(
+    vlie_test_support::write_executable(
         &binary,
         r#"#!/bin/sh
 case "$2" in

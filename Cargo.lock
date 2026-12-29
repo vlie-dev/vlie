@@ -4529,6 +4529,7 @@ dependencies = [
  "vlie-project",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-testsuite",
  "vlie-workspace",
  "vlied",
@@ -4686,6 +4687,7 @@ dependencies = [
  "vlie-parser",
  "vlie-project",
  "vlie-salsa",
+ "vlie-test-support",
  "walkdir",
  "xxhash-rust",
 ]
@@ -4865,6 +4867,7 @@ dependencies = [
  "vlie-service",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-vfs",
  "vlie-workspace",
  "xxhash-rust",
@@ -4901,6 +4904,7 @@ dependencies = [
  "vlie-project",
  "vlie-salsa",
  "vlie-stubs",
+ "vlie-test-support",
  "walkdir",
 ]
 
@@ -4942,6 +4946,7 @@ dependencies = [
  "tracing",
  "vlie-common",
  "vlie-config",
+ "vlie-test-support",
  "walkdir",
  "which",
  "xxhash-rust",
@@ -5128,6 +5133,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-test-support"
+version = "0.0.4-pre-alpha"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
 name = "vlie-testsuite"
 version = "0.0.4-pre-alpha"
 dependencies = [
@@ -5227,6 +5239,7 @@ dependencies = [
  "vlie-starlark",
  "vlie-store",
  "vlie-stubs",
+ "vlie-test-support",
  "vlie-types",
  "vlie-vfs",
  "vlie-wasm",
@@ -5261,6 +5274,7 @@ dependencies = [
  "ungrammar",
  "url",
  "uuid",
+ "vlie-test-support",
  "which",
  "zip",
 ]

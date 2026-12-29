@@ -606,7 +606,10 @@ mod tests {
 
     #[cfg(unix)]
     fn script(path: &Path, body: &str) -> Result<()> {
-        crate::executable::write_executable(path, format!("#!/bin/sh\n{body}\n"))
+        Ok(vlie_test_support::write_executable(
+            path,
+            format!("#!/bin/sh\n{body}\n"),
+        )?)
     }
 
     #[cfg(unix)]

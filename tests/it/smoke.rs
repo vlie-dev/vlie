@@ -2478,8 +2478,6 @@ fn check_watch_honors_min_severity() {
 #[cfg(unix)]
 #[test]
 fn check_watch_reports_a_stale_model_once() {
-    use std::os::unix::fs::PermissionsExt;
-
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let a = root.join("A.java");
@@ -2487,8 +2485,7 @@ fn check_watch_reports_a_stale_model_once() {
     let build = root.join("build.gradle");
     std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
     let wrapper = root.join("gradlew");
-    std::fs::write(&wrapper, "#!/bin/sh\ntouch ran.marker\n").unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    vlie_test_support::write_executable(&wrapper, "#!/bin/sh\ntouch ran.marker\n").unwrap();
     let mut model: vlie_project::ProjectConfig = serde_json::from_str(
         r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".",
             "source_roots":[{"path":".","kind":"source","language":"java"}]}]}"#,
@@ -3984,7 +3981,6 @@ fn sync_without_a_build() {
 #[test]
 fn check_unsynced_builds_hint_or_sync_according_to_trust() {
     use std::fs;
-    use std::os::unix::fs::PermissionsExt;
 
     for (tool, descriptor, wrapper) in [
         ("Maven", "pom.xml", "mvnw"),
@@ -3999,8 +3995,7 @@ fn check_unsynced_builds_hint_or_sync_according_to_trust() {
         fs::copy(dependency, root.join("dependency.jar")).unwrap();
         let script = first_sync_test_wrapper(root, tool, descriptor);
         let wrapper = root.join(wrapper);
-        fs::write(&wrapper, script).unwrap();
-        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(&wrapper, script).unwrap();
 
         let check = |args: &[&str]| {
             crate::vlie_command()

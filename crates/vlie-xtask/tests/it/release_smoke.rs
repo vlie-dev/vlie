@@ -10,8 +10,8 @@ use std::process::{Command, Output};
 
 use anyhow::Result;
 
-use crate::executable::write_executable;
 use crate::support::{prepend_path, release_workflows, repo_root, workflow_jobs};
+use vlie_test_support::write_executable;
 
 fn sh_quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))

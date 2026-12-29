@@ -200,8 +200,6 @@ fn a_test_upgrade_build_has_a_different_store_format() {
 #[cfg(unix)]
 #[test]
 fn a_linked_worktree_resolves_head_when_git_subprocess_fails() {
-    use std::os::unix::fs::PermissionsExt;
-
     let main_repo = scratch_package();
     git(main_repo.path(), &["init", "--quiet"]);
     git(main_repo.path(), &["add", "."]);
@@ -231,10 +229,7 @@ fn a_linked_worktree_resolves_head_when_git_subprocess_fails() {
     // `.git` -> `gitdir` -> `commondir` -> `packed-refs`.
     let shim_dir = tempfile::tempdir().unwrap();
     let git_shim = shim_dir.path().join("git");
-    std::fs::write(&git_shim, "#!/bin/sh\nexit 128\n").unwrap();
-    let mut perms = std::fs::metadata(&git_shim).unwrap().permissions();
-    perms.set_mode(0o755);
-    std::fs::set_permissions(&git_shim, perms).unwrap();
+    vlie_test_support::write_executable(&git_shim, "#!/bin/sh\nexit 128\n").unwrap();
 
     let path_var = std::env::var_os("PATH").unwrap_or_default();
     let mut paths = vec![shim_dir.path().to_path_buf()];

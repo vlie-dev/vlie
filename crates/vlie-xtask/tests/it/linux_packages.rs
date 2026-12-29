@@ -13,8 +13,8 @@ use std::process::{Command, Output};
 
 use anyhow::{Result, ensure};
 
-use crate::executable::write_executable;
 use crate::support::{prepend_path, repo_root, sha256_hex, write_tar_gz};
+use vlie_test_support::write_executable;
 
 /// Runs `tools/package-linux.sh` on a fixture archive, with `readelf` reporting
 /// the given libraries and glibc symbol version, and `nfpm` recording what it
@@ -43,7 +43,7 @@ fn package(root: &Path, arch: &str, needed: &str, glibc: &str, corrupt: bool) ->
         fs::write(archives.join(&archive), "tampered")?;
     }
     write_executable(
-        &bin.join("readelf"),
+        bin.join("readelf"),
         r#"#!/bin/sh
 case "$1" in
   -dW) for library in $NEEDED; do
@@ -54,7 +54,7 @@ esac
 "#,
     )?;
     write_executable(
-        &bin.join("nfpm"),
+        bin.join("nfpm"),
         r#"#!/bin/sh
 cp "$3" "$NFPM_LOG.yaml"
 echo "$5 $7" >> "$NFPM_LOG"
@@ -62,7 +62,7 @@ touch "$7"
 "#,
     )?;
     write_executable(
-        &bin.join("cargo"),
+        bin.join("cargo"),
         r#"#!/bin/sh
 test "$1 $2" = "--locked xtask" && shift 2 && exec "$XTASK_BINARY" "$@"
 "#,
@@ -146,7 +146,7 @@ fn linux_package_verification_covers_current_and_older_distributions() -> Result
     let root = dir.path();
     let log = root.join("docker.log");
     write_executable(
-        &root.join("docker"),
+        root.join("docker"),
         r#"#!/bin/sh
 echo "$*" >> "$DOCKER_LOG"
 "#,
@@ -245,7 +245,7 @@ impl Container {
         for name in ["dnf", "dpkg-query", "rpm", "getconf"] {
             symlink(&manager, bin.path().join(name))?;
         }
-        write_executable(&bin.path().join("vlie"), "#!/bin/sh\necho 'vlie 0.0.2'\n")?;
+        write_executable(bin.path().join("vlie"), "#!/bin/sh\necho 'vlie 0.0.2'\n")?;
         Ok(Self(bin))
     }
 

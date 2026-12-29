@@ -57,12 +57,7 @@ fn conventional_source_roots_empty_when_no_layout_present() {
 fn find_maven_returns_absolute_path_for_wrapper() {
     let tmp = tempfile::TempDir::new().unwrap();
     let wrapper = tmp.path().join("mvnw");
-    std::fs::write(&wrapper, "#!/bin/sh\n").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    vlie_test_support::write_executable(&wrapper, "#!/bin/sh\n").unwrap();
 
     let found = find_maven(tmp.path(), &SyncOptions::new(tmp.path().to_path_buf())).unwrap();
     assert!(found.is_absolute());

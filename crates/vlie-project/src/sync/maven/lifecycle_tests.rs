@@ -43,7 +43,6 @@ pub(super) fn effective_pom(dirs: &[PathBuf]) -> String {
 /// every source and the POM.
 #[cfg(unix)]
 pub(super) fn fake_project(built: bool) -> tempfile::TempDir {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::TempDir::new().unwrap();
     let root = dir.path();
     std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
@@ -55,7 +54,7 @@ pub(super) fn fake_project(built: bool) -> tempfile::TempDir {
     )
     .unwrap();
     let script = root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &script,
         "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\necho \"$@\" >> \"$here/calls.log\"\n\
          case \"$*\" in *dependency:list*) mkdir -p .vlie; \
@@ -66,7 +65,6 @@ pub(super) fn fake_project(built: bool) -> tempfile::TempDir {
          cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
     for file in ["pom.xml", "src/main/java/A.java"] {
         std::fs::File::options()
@@ -218,7 +216,6 @@ fn every_maven_run_is_offline_under_offline() {
 #[cfg(unix)]
 #[test]
 fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = fake_project(false);
     let root = dir.path();
     std::fs::write(
@@ -236,7 +233,7 @@ fn a_module_the_model_run_missed_gets_its_classpaths_from_its_tree() {
         ]),
     )
     .unwrap();
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         r#"#!/bin/sh
 here="$(dirname "$0")"
@@ -265,7 +262,6 @@ exit 0
 "#,
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.to_path_buf());
     let project = sync_maven(root, &options).unwrap();
     let repository = root.canonicalize().unwrap().join("repository");
@@ -310,14 +306,13 @@ exit 0
 #[cfg(unix)]
 #[test]
 fn a_modular_archive_keeps_its_path_where_maven_colors_its_report() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = fake_project(false);
     let repository = dir.path().join("repository/x/p/1");
     std::fs::create_dir_all(&repository).unwrap();
     let jar = repository.join("p-1.jar");
     std::fs::rename(archive(dir.path(), false), &jar).unwrap();
     let script = dir.path().join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &script,
         format!(
             "#!/bin/sh\ncase \"$1\" in help:effective-pom) ;; *) exit 0;; esac\n\
@@ -329,7 +324,6 @@ fn a_modular_archive_keeps_its_path_where_maven_colors_its_report() {
         ),
     )
     .unwrap();
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(dir.path().to_path_buf());
     let project = sync_maven(dir.path(), &options).unwrap();
     let paths: Vec<&str> = project.jar_pool.iter().map(|d| d.path.as_str()).collect();
@@ -566,7 +560,7 @@ fn processor_detection_respects_last_proc_flag() {
 #[cfg(unix)]
 #[test]
 fn maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_alias() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     let dir = fake_project(true);
     let real_root = dir.path().canonicalize().unwrap();
@@ -640,7 +634,7 @@ fn maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_al
     )
     .unwrap();
     let wrapper = real_root.join("mvnw");
-    std::fs::write(
+    vlie_test_support::write_executable(
         &wrapper,
         "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
          case \"$*\" in *dependency:list*) mkdir -p .vlie sub/.vlie; \
@@ -650,7 +644,6 @@ fn maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_al
          cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
     )
     .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let options = SyncOptions::new(alias_root.clone());
     sync_maven(&alias_root, &options).unwrap();
@@ -810,7 +803,7 @@ fn windows_maven_sync_retains_modules_and_relativizes_missing_roots_with_verbati
         ),
     )
     .unwrap();
-    std::fs::write(
+    vlie_test_support::write_executable(
         ordinary_root.join("mvnw.cmd"),
         "@echo off\r\n\
          if not exist .vlie mkdir .vlie\r\n\
@@ -1173,7 +1166,7 @@ fn maven_sync_assigns_groovy_test_stubs_to_test_compilation() {
 #[cfg(unix)]
 #[test]
 fn maven_daemon_selection_and_model_parity() {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     const PROBE: &str = "VLIE_TEST_MAVEN_DAEMON_PATH";
     if std::env::var_os(PROBE).is_none() {
@@ -1222,8 +1215,7 @@ fn maven_daemon_selection_and_model_parity() {
     )
     .unwrap();
     for launcher in [&wrapper, &bin.join("mvn"), &bin.join("mvnd")] {
-        std::fs::write(launcher, DAEMON_PARITY_SCRIPT).unwrap();
-        std::fs::set_permissions(launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+        vlie_test_support::write_executable(launcher, DAEMON_PARITY_SCRIPT).unwrap();
     }
     let options = SyncOptions::new(root.clone()).offline_if(true);
     let run = |options: &SyncOptions, mode: &str, daemon: Option<bool>, expected: &str| {

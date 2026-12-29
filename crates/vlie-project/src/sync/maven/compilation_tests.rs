@@ -380,7 +380,6 @@ fn a_maven_sync_with_capture_off_keeps_the_model_and_a_later_sync_recaptures() {
 #[cfg(unix)]
 #[test]
 fn sync_maven_populates_test_compilation_release_and_args() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(root.join("pom.xml"), "<project></project>").unwrap();
@@ -388,7 +387,7 @@ fn sync_maven_populates_test_compilation_release_and_args() {
     std::fs::create_dir_all(root.join("src/test/java")).unwrap();
     std::fs::create_dir_all(root.join("src/test/kotlin")).unwrap();
     let canon = root.canonicalize().unwrap();
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\nmkdir -p .vlie\n\
@@ -431,7 +430,6 @@ EOF\nexit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.to_path_buf());
     let project = sync_maven(root, &options).unwrap();
     let module = &project.modules[0];
@@ -469,7 +467,6 @@ EOF\nexit 0\n",
 #[cfg(unix)]
 #[test]
 fn sync_maven_extracts_plugin_declared_java_module_names() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(
@@ -497,7 +494,7 @@ fn sync_maven_extracts_plugin_declared_java_module_names() {
     )
     .unwrap();
     let canon = root.canonicalize().unwrap();
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\nmkdir -p .vlie dmlloyd/.vlie moditect-name/.vlie moditect-src/.vlie \
@@ -620,7 +617,6 @@ EOF\nexit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.to_path_buf());
     let project = sync_maven(root, &options).unwrap();
     let declared = |id: &str| {
@@ -696,7 +692,6 @@ fn maven_compiler_proc_property_and_execution_processor_paths_with_classifier() 
 
 #[test]
 fn extra_compile_execution_and_same_reactor_source_processor() {
-    use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     let canon = std::fs::canonicalize(root).unwrap();
@@ -719,7 +714,7 @@ fn extra_compile_execution_and_same_reactor_source_processor() {
 
     let marker = canon.join("ran_test_compile.txt");
     let proc_classes = canon.join("proc/target/classes");
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\n\
@@ -796,7 +791,6 @@ exit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     let options = SyncOptions::new(root.to_path_buf());
     let project = sync_maven(root, &options).unwrap();
@@ -959,7 +953,6 @@ fn maven_compiler_args_verbatim_test_target_and_empty_release_override() {
 #[cfg(unix)]
 #[test]
 fn sync_maven_resolves_a_sibling_source_directory() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(
@@ -972,7 +965,7 @@ fn sync_maven_resolves_a_sibling_source_directory() {
     }
     std::fs::create_dir_all(root.join("app")).unwrap();
     let canon = root.canonicalize().unwrap();
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\nmkdir -p app/.vlie; echo none > app/.vlie/dependencies.txt\n\
@@ -995,7 +988,6 @@ EOF\n;; esac\nexit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     sync_maven(root, &SyncOptions::new(root.to_path_buf())).unwrap();
     let project = crate::sync::load_project_config(root).unwrap().unwrap();
@@ -1037,7 +1029,6 @@ fn sync_with_compiler_executions(
     executions: &str,
     setup: impl FnOnce(&Path),
 ) -> crate::sync::ModuleConfig {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
@@ -1051,7 +1042,7 @@ fn sync_with_compiler_executions(
         std::fs::write(file, source).unwrap();
     }
     setup(&root);
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\nmkdir -p .vlie; echo none > .vlie/dependencies.txt\n\
@@ -1075,7 +1066,6 @@ EOF\n;; esac\nexit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     sync_maven(&root, &SyncOptions::new(root.clone())).unwrap();
     // Loading validates the model as the product reads it.
@@ -1264,7 +1254,6 @@ fn maven_sync_records_class_output_directories_for_default_and_extra_executions(
 #[cfg(unix)]
 #[test]
 fn maven_sync_persists_default_execution_and_explicit_dash_d_overrides() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
@@ -1277,7 +1266,7 @@ fn maven_sync_persists_default_execution_and_explicit_dash_d_overrides() {
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, source).unwrap();
     }
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\nmkdir -p .vlie; echo none > .vlie/dependencies.txt\n\
@@ -1312,7 +1301,6 @@ EOF\n;; esac\nexit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
 
     sync_maven(&root, &SyncOptions::new(root.clone())).unwrap();
     let project = crate::sync::load_project_config(&root).unwrap().unwrap();

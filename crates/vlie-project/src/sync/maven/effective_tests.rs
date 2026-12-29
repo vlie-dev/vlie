@@ -8,7 +8,6 @@ use super::*;
 #[cfg(unix)]
 #[test]
 fn effective_pom_fallback_resolves_siblings_and_external_deps_when_list_fails() {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     std::fs::write(
@@ -23,7 +22,7 @@ fn effective_pom_fallback_resolves_siblings_and_external_deps_when_list_fails() 
     let canon = root.canonicalize().unwrap();
     let good_jar = archive(&canon, false);
     let calls_log = canon.join("calls.log");
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\n\
@@ -114,7 +113,6 @@ exit 0\n",
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let options = SyncOptions::new(root.to_path_buf());
     let project = sync_maven(root, &options).unwrap();
     let app = project.modules.iter().find(|m| m.id == ":app").unwrap();
@@ -186,7 +184,6 @@ fn fallback_project(
     modules: &[FixtureModule],
     resolutions: Option<&[Resolution]>,
 ) -> (tempfile::TempDir, ProjectConfig) {
-    use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
     let listed: String = modules
@@ -269,7 +266,7 @@ fn fallback_project(
             script
         }
     };
-    std::fs::write(
+    vlie_test_support::write_executable(
         root.join("mvnw"),
         format!(
             "#!/bin/sh\ncase \"$*\" in\n*help:effective-pom*)\n\
@@ -280,7 +277,6 @@ fn fallback_project(
         ),
     )
     .unwrap();
-    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let project = sync_maven(root, &SyncOptions::new(root.to_path_buf())).unwrap();
     (dir, project)
 }

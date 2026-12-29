@@ -479,7 +479,8 @@ fn a_session_the_daemon_cannot_stand_in_for_gets_its_own_process() {
     let copy = tempfile::tempdir().unwrap();
     let client = crate::vlie_bin();
     for binary in [client.clone().into(), crate::vlied_beside(&client)] {
-        std::fs::copy(&binary, copy.path().join(binary.file_name().unwrap())).unwrap();
+        let to = copy.path().join(binary.file_name().unwrap());
+        vlie_test_support::copy_executable(&binary, to).unwrap();
     }
     let name = std::path::Path::new(&client).file_name().unwrap();
     serve(home.configured(copy.path().join(name)));
