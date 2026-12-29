@@ -3919,40 +3919,55 @@ fn report_inaccessible_beside_inapplicable<'db>(
     }
 }
 
-/// Report a creation that can access no constructor, `selection` holding
-/// them all, when one applies: `access` reports the lone one's access error,
-/// and a folded one is `J11002`, or `J10001` for a diamond
-/// (`Resolve.resolveDiamond`). Such a creation invokes no constructor, so
-/// nothing more is diagnosed. `false` when none applies, which the call's
-/// diagnosis reports by the arguments.
+/// A class instance creation that can access no constructor of its class.
+pub(super) struct InaccessibleCreation<'db> {
+    pub(super) class: TypeId<'db>,
+    pub(super) class_name: smol_str::SmolStr,
+    /// The visibility a lone applicable constructor's access error names.
+    pub(super) visibility: vlie_def::Visibility,
+    pub(super) diamond: bool,
+}
+
+/// Report `creation`, whose constructors `selection` all holds, when one
+/// applies: the lone one's access error, or a folded one as `J11002`, and as
+/// `J10001` for a diamond (`Resolve.resolveDiamond`). Such a creation
+/// invokes no constructor, so nothing more is diagnosed. `false` when none
+/// applies, which the call's diagnosis reports by the arguments.
 pub(super) fn report_inaccessible_creation<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
-    class_name: &str,
+    creation: &InaccessibleCreation<'db>,
     selection: &CallSelection<'db>,
     args: &[ExprId<'db>],
     arg_tys: &[InferTy<'db>],
-    diamond: bool,
-    access: impl FnOnce(&mut InferenceContext<'db>),
 ) -> bool {
-    match access_verdict(ctx, selection.candidates(), args, arg_tys) {
+    let folded = match access_verdict(ctx, selection.candidates(), args, arg_tys) {
         Some(AccessVerdict::NoneApplies) => return false,
-        Some(AccessVerdict::Lone) => access(ctx),
-        Some(AccessVerdict::Folded(arg_types)) => {
-            let diagnostic = if diamond {
-                vlie_common::Diagnostic::new(
-                    vlie_common::DiagnosticKind::DiamondInferenceFailure,
-                    ctx.expr_diagnostic_range(expr_id),
-                )
-            } else {
-                no_applicable_overload(ctx, expr_id, class_name, args, &arg_types)
-            };
-            ctx.in_progress.diagnostics.push(diagnostic);
-        }
+        Some(AccessVerdict::Lone) => None,
+        Some(AccessVerdict::Folded(arg_types)) => Some(arg_types),
         // With an unknown type, only the access is certain.
-        None if selection.applicable_candidate().is_some() => access(ctx),
+        None if selection.applicable_candidate().is_some() => None,
         None => return false,
-    }
+    };
+    let Some(arg_types) = folded else {
+        super::resolve::report_inaccessible_member(
+            ctx,
+            expr_id,
+            creation.class,
+            creation.visibility,
+            smol_str::format_smolstr!("{}()", creation.class_name),
+        );
+        return true;
+    };
+    let diagnostic = if creation.diamond {
+        vlie_common::Diagnostic::new(
+            vlie_common::DiagnosticKind::DiamondInferenceFailure,
+            ctx.expr_diagnostic_range(expr_id),
+        )
+    } else {
+        no_applicable_overload(ctx, expr_id, &creation.class_name, args, &arg_types)
+    };
+    ctx.in_progress.diagnostics.push(diagnostic);
     true
 }
 

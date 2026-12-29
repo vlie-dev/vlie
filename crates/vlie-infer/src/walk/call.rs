@@ -6183,21 +6183,17 @@ pub(super) fn diagnose_constructor_call<'db>(
     // When the creation can access no constructor, selection is among the
     // hidden ones: javac checks access only of a constructor that applies
     // (`Resolve.selectBest`).
-    let inaccessible = first_visibility.filter(|_| candidates.is_empty());
+    let inaccessible = first_visibility
+        .filter(|_| candidates.is_empty())
+        .map(|visibility| super::overload::InaccessibleCreation {
+            class: base,
+            class_name: class_name.clone(),
+            visibility,
+            diamond,
+        });
     if inaccessible.is_some() {
         candidates = hidden.into_iter().map(|(name, _)| name).collect();
     }
-    let access = |ctx: &mut InferenceContext<'db>| {
-        if let Some(visibility) = inaccessible {
-            super::resolve::report_inaccessible_member(
-                ctx,
-                expr_id,
-                base,
-                visibility,
-                smol_str::format_smolstr!("{class_name}()"),
-            );
-        }
-    };
     if candidates.is_empty() {
         if default_only && !args.is_empty() {
             let range = ctx.expr_diagnostic_range(expr_id);
@@ -6230,16 +6226,14 @@ pub(super) fn diagnose_constructor_call<'db>(
         };
         made.selection
             .record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
-        if inaccessible.is_some()
+        if let Some(creation) = &inaccessible
             && super::overload::report_inaccessible_creation(
                 ctx,
                 expr_id,
-                &class_name,
+                creation,
                 &made.selection,
                 args,
                 arg_tys,
-                true,
-                access,
             )
         {
             ctx.diamond_selections.insert(expr_id, made);
@@ -6272,16 +6266,9 @@ pub(super) fn diagnose_constructor_call<'db>(
             &type_args,
         );
         selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
-        if inaccessible.is_some()
+        if let Some(creation) = &inaccessible
             && super::overload::report_inaccessible_creation(
-                ctx,
-                expr_id,
-                &class_name,
-                &selection,
-                args,
-                arg_tys,
-                false,
-                access,
+                ctx, expr_id, creation, &selection, args, arg_tys,
             )
         {
             return;
