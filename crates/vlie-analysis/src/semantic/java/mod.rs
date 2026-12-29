@@ -25,7 +25,6 @@ mod extensions;
 mod generics;
 mod identity;
 pub(crate) mod inheritance;
-mod initializer;
 mod lambda_params;
 mod modules;
 mod name_clash;
@@ -128,7 +127,6 @@ pub(super) fn checks() -> &'static [Box<dyn SemanticCheck>] {
             Box::new(class_kind::ImplicitClassMainCheck),
             Box::new(class_file_access::ClassFileAccessCheck),
             Box::new(class_file_access::InaccessibleTypeUseCheck),
-            Box::new(initializer::InitializerCompletionCheck),
             Box::new(exceptions::ExceptionOrderCheck),
             Box::new(exceptions::InterruptibleCloseCheck),
             Box::new(construction::IllegalFieldReferenceCheck),

@@ -27,16 +27,21 @@ source position.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchOrLoop_after_failed_parse.java,
   tests/diagnostics/java/19-control-flow-jumps/ReturnOutsideMethod.java,
+  tests/diagnostics/java/20-reachability-and-returns/InitializerCannotCompleteNormally_recovery.java,
+  tests/diagnostics/java/20-reachability-and-returns/InitializerCannotCompleteNormally_reachability.java,
+  tests/diagnostics/java/20-reachability-and-returns/InitializerCannotCompleteNormally_across_initializers.java,
   tests/diagnostics/java/19-control-flow-jumps/ReturnOutsideMethod_002.java]
 
-When an instance or static initializer block provably cannot complete
-normally under JLS 14.22, the semantic analysis MUST report J20002
-InitializerCannotCompleteNormally.
+When an instance or static initializer block in a body that parses
+cleanly cannot complete normally, the flow analysis MUST report J20002
+InitializerCannotCompleteNormally, judging completion as javac does
+under JLS 14.22, and MUST report J20001 UnreachableStatement for the
+initializer javac analyzes after it.
 
 ## REQ-4952
 

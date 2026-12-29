@@ -93,7 +93,7 @@ findings (`SPC-0240`).
 | `syntax_diagnostics`         | `vlie-parser::queries`        | Model by-product (lexer + parser) and CST analysis (`SyntaxCheck`)                                                   |
 | `resolution_diagnostics`     | `vlie-resolve::import_map`    | Model by-product (`FileImportMap::diagnostics`)                                                                      |
 | `type_diagnostics`           | `vlie-infer`                  | Model by-product (`inference`, implicit return types, field initializers, Kotlin member delegates)                   |
-| `file_flow_diagnostics`      | `vlie-cfg::flow_diagnostics`  | Analysis (per-body `flow_diagnostics`, field initializers, Java `field_init`)                                        |
+| `file_flow_diagnostics`      | `vlie-cfg::flow_diagnostics`  | Analysis (per-body `flow_diagnostics`, field initializers, Java `field_init` and `initializers`)                     |
 | `semantic_diagnostics`       | `vlie-analysis::semantic`     | Analysis (single-pass CST walk over `builtin_semantic_checks`)                                                       |
 | `hir_diagnostics`            | `vlie-analysis::hir`          | Analysis (lowering diagnostics from `BodySourceMap::diagnostics` + `builtin_hir_checks` + `builtin_hir_file_checks`) |
 | `module_diagnostics`         | `vlie-analysis::module_graph` | Analysis (Java JPMS module-graph checks)                                                                             |
@@ -184,15 +184,15 @@ rules apply to the stages that remain available.
   declaration-level resolved checks belong to `vlie-analysis::semantic`.
   As a theme-cohesion exception, single-unit CST checks belonging to a
   cohesive semantic theme (such as `J24005` in
-  `semantic/java/construction.rs`, `J25013` and single-unit JPMS checks
-  in `semantic/java/modules.rs`, and `J20002` in
-  `semantic/java/initializer.rs`) may live in `vlie-analysis::semantic`
-  provided `vlie-parser` does not duplicate them (`REQ-1252`). Move a
-  structural check out of `vlie-parser` into a semantic or typed stage
-  if corpus projects or gold fixtures show it needs resolved names or
-  types to avoid false positives, and revisit catalog navigation if
-  users searching by compiler phase cannot locate rules. Each
-  diagnostic's theme specification records its emission stage.
+  `semantic/java/construction.rs`, and `J25013` and single-unit JPMS
+  checks in `semantic/java/modules.rs`) may live in
+  `vlie-analysis::semantic` provided `vlie-parser` does not duplicate
+  them (`REQ-1252`). Move a structural check out of `vlie-parser` into a
+  semantic or typed stage if corpus projects or gold fixtures show it
+  needs resolved names or types to avoid false positives, and revisit
+  catalog navigation if users searching by compiler phase cannot locate
+  rules. Each diagnostic's theme specification records its emission
+  stage.
 - **Cross-check deferral (`REQ-3408`)**: When two checks can fire on one
   root cause, the less precise check defers to the more precise
   diagnostic (for example, `SuperIsNotAnExpression` accepts `super?.`

@@ -30,7 +30,8 @@ states:
 - **Emitting crates**:
 - `vlie-cfg` (`flow_diagnostics.rs`): `J20001`, `J20003`, `J20006`,
   `J20007`, `J20008`.
-- `vlie-analysis` (`semantic/java/initializer.rs`): `J20002`.
+- `vlie-cfg` (`initializers.rs`): `J20002`, and `J20001` for an
+  initializer that follows one that can't complete.
 - `vlie-infer` (`walk/expr.rs`): `J20004`, `J20005`.
 
 ## Scope
@@ -47,21 +48,19 @@ complete normally (`J20008`).
 ## Boundary
 
 - **Stage split**:
-- Flow analysis (`vlie-cfg`, `flow_diagnostics`): `J20001`, `J20003`,
-  `J20006`, `J20007`, and `J20008`. Vlie judges Java statement normal
-  completion in one place (`vlie_resolve::completion`, also used by name
-  resolution for pattern variable scope) for every completion-dependent
-  diagnostic (`J19007`, `J20001`, `J20003`, `J20006`, `J20008`,
-  `J22009`), with no syntactic completion estimator in `vlie-parser`
-  (`J22010` stays in `vlie-parser`'s `SwitchLabelStructure` because it
-  inspects only whether cases contain statements, never whether a block
-  completes normally. `J20006` and `J20007` also read switch-arm and
-  join-block facts from the CFG. `J20001`, `J20003`, `J20006`, and
+- Flow analysis (`vlie-cfg`, `flow_diagnostics` and `initializers`):
+  `J20001`, `J20002`, `J20003`, `J20006`, `J20007`, and `J20008`. Vlie
+  judges Java statement normal completion in one place
+  (`vlie_resolve::completion`, also used by name resolution for pattern
+  variable scope) for every completion-dependent diagnostic (`J19007`,
+  `J20001`, `J20002`, `J20003`, `J20006`, `J20008`, `J22009`), with no
+  syntactic completion estimator in `vlie-parser` (`J22010` stays in
+  `vlie-parser`'s `SwitchLabelStructure` because it inspects only
+  whether cases contain statements, never whether a block completes
+  normally. `J20006` and `J20007` also read switch-arm and join-block
+  facts from the CFG. `J20001`, `J20002`, `J20003`, `J20006`, and
   `J20007` are gated on `clean_parse` (no lowering `Expr::Missing` in
   the body), whereas `J20008` runs without a parse gate.
-- Semantic analysis (`vlie-analysis`, `InitializerCompletionCheck`):
-  `J20002`, structural normal-completion analysis over an initializer
-  block's CST.
 - Type inference (`vlie-infer`, `walk/expr.rs`): `J20004` and `J20005`,
   model by-products emitted while typing `return` statements.
 - **Severities and tags**: `J20001`–`J20007` have `Error` severity
@@ -90,16 +89,16 @@ complete normally (`J20008`).
 
 ## Behaviour
 
-| Code     | Name                                  | Level     | Stage             | javac ref                                                                                   |
-| -------- | ------------------------------------- | --------- | ----------------- | ------------------------------------------------------------------------------------------- |
-| `J20001` | `UnreachableStatement`                | `Error`   | flow analysis     | `compiler.err.unreachable.stmt`                                                             |
-| `J20002` | `InitializerCannotCompleteNormally`   | `Error`   | semantic analysis | `compiler.err.initializer.must.be.able.to.complete.normally`                                |
-| `J20003` | `MissingReturnStatement`              | `Error`   | flow analysis     | `compiler.err.missing.ret.stmt`                                                             |
-| `J20004` | `MissingReturnValue`                  | `Error`   | type inference    | `compiler.err.prob.found.req`                                                               |
-| `J20005` | `UnexpectedReturnValue`               | `Error`   | type inference    | `compiler.err.prob.found.req` (with `compiler.misc.unexpected.ret.val`)                     |
-| `J20006` | `SwitchExpressionCompletesNormally`   | `Error`   | flow analysis     | `compiler.err.rule.completes.normally`, `compiler.err.switch.expression.completes.normally` |
-| `J20007` | `SwitchExpressionNoResultExpressions` | `Error`   | flow analysis     | `compiler.err.switch.expression.no.result.expressions`                                      |
-| `J20008` | `FinallyCannotComplete`               | `Warning` | flow analysis     | `compiler.warn.finally.cannot.complete`                                                     |
+| Code     | Name                                  | Level     | Stage          | javac ref                                                                                   |
+| -------- | ------------------------------------- | --------- | -------------- | ------------------------------------------------------------------------------------------- |
+| `J20001` | `UnreachableStatement`                | `Error`   | flow analysis  | `compiler.err.unreachable.stmt`                                                             |
+| `J20002` | `InitializerCannotCompleteNormally`   | `Error`   | flow analysis  | `compiler.err.initializer.must.be.able.to.complete.normally`                                |
+| `J20003` | `MissingReturnStatement`              | `Error`   | flow analysis  | `compiler.err.missing.ret.stmt`                                                             |
+| `J20004` | `MissingReturnValue`                  | `Error`   | type inference | `compiler.err.prob.found.req`                                                               |
+| `J20005` | `UnexpectedReturnValue`               | `Error`   | type inference | `compiler.err.prob.found.req` (with `compiler.misc.unexpected.ret.val`)                     |
+| `J20006` | `SwitchExpressionCompletesNormally`   | `Error`   | flow analysis  | `compiler.err.rule.completes.normally`, `compiler.err.switch.expression.completes.normally` |
+| `J20007` | `SwitchExpressionNoResultExpressions` | `Error`   | flow analysis  | `compiler.err.switch.expression.no.result.expressions`                                      |
+| `J20008` | `FinallyCannotComplete`               | `Warning` | flow analysis  | `compiler.warn.finally.cannot.complete`                                                     |
 
 ### J20001 UnreachableStatement
 
@@ -146,26 +145,29 @@ dead for a reason outside `J23003`/`J23004` goes unreported by `J20001`.
 
 ### J20002 InitializerCannotCompleteNormally
 
-`InitializerCompletionCheck` runs a deliberately conservative structural
-normal-completion walk (JLS 8.6, 8.7, 14.22) over an initializer block's
-`BLOCK` CST in `vlie-analysis` (`semantic/java/initializer.rs`),
-skipping blocks containing CST `ERROR` nodes to preserve zero false
-positives. A block completes normally when its last statement does (an
-earlier diverging statement makes the rest unreachable under `J20001`,
-after which javac resumes reachability). A statement fails to complete
-normally for `throw`, `return` (reported beside `J19006`), an
-`if`/`else` whose branches both diverge, an infinite `while (true)`,
-`for (;;)`, or `do ... while (true)` containing no `break`, or a nested
-block, `synchronized`, or labeled statement (with no `break`) whose body
-cannot complete (REQ-4951). Because `J20002` maintains this CST walk
-separately from `vlie_resolve::completion`, updates to JLS 14.22
-handling in `vlie_resolve::completion` do not apply to `J20002`, and
-unmodeled constructs—`try`/`finally`, `switch`, constant-expression loop
-conditions such as `while (FOREVER)`, `for (; true; )`, and loops
-containing a `break` targeting an inner loop or `switch`—are
-conservatively treated as completing normally.
+Fires at an instance or static initializer block that can't complete
+normally (JLS 8.6, 8.7, 14.22; REQ-4951), judged by the same walk as
+method bodies (`completion::body_ends_alive`).
 
-- Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
+javac judges this, and a `finally` (`J20008`), by its own liveness,
+which differs from 14.22 completion after an unreachable statement: it
+reports the statement once and analyzes on as if it were reachable. So
+`{ throw e; x++; }` reports `J20001` alone, and
+`{ throw e; x++; throw e; }` reports both codes. A `break` in revived
+code leaves its loop. An empty statement `;` revives nothing.
+
+`vlie-cfg` (`initializers.rs`) walks each class's initializers, those of
+local and anonymous classes included, as javac's
+`Flow.AliveAnalyzer.visitClassDef` does: static field declarations and
+`static` blocks in source order, then instance ones, carrying liveness
+from each to the next. The initializer after a block that leaves it dead
+reports `J20001`, at a block's start or at the first name of a field
+declaration, and is taken as reachable. A block that both follows a dead
+one and can't complete reports only `J20001`, as javac keeps one
+diagnostic at a position. A block with a lowering `Expr::Missing` node
+is taken to complete.
+
+- Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref:
   `compiler.err.initializer.must.be.able.to.complete.normally`
 - Message:
@@ -269,10 +271,11 @@ brace (REQ-4961, JLS 14.20.2). Flow analysis reads
 walk, evaluating constant loop conditions, binding each `break` to its
 target, and walking lambda bodies from their own roots as well as
 unreachable statements, matching javac's `Flow.AliveAnalyzer.visitTry`.
-Runs across methods, constructors, initializer blocks, field
-initializers, enum constant arguments, and lambdas inside them, and runs
-without a `clean_parse` gate so it reports past parse errors as javac
-does.
+A `finally` counts as completing when javac's liveness outlives it (see
+`J20002`), so `finally { return; x++; }` reports only `J20001`. Runs
+across methods, constructors, initializer blocks, field initializers,
+enum constant arguments, and lambdas inside them, and runs without a
+`clean_parse` gate so it reports past parse errors as javac does.
 
 - Level: `Warning` | Lint: `finally` (default off) | Stage: flow
   analysis (`vlie-cfg`)
@@ -308,13 +311,36 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J20001` | `finally-after-throwing-try-and-catch`                   | near miss: a `finally` block whose `try` and `catch` both throw runs on the way out, so it is reachable (JLS 14.20.2, 14.22)                                                                                                                                      |
 | `J20001` | `qualified-constant-case-labels-before-an-empty-default` | near miss: `case Ids.START:` labels a constant, not a type pattern, so an empty trailing `default:` lets the switch complete normally (JLS 14.11.1, 14.22)                                                                                                        |
 | `J20001` | `loop-left-by-erroneous-break`                           | near miss: `break OUT;` inside a switch expression is an error (`J19002`), but it still leaves the loop it names, so the statement after the loop is reachable, as javac 25 judges it under `--should-stop=ifError=FLOW` (REQ-5352)                               |
+| `J20001` | `after-jump`                                             | a statement follows one that can't complete, and javac revives its liveness there                                                                                                                                                                                 |
+| `J20001` | `after-dead-initializer`                                 | a field declaration or block follows an initializer block that can't complete                                                                                                                                                                                     |
+| `J20001` | `empty-statement-after-jump`                             | an empty statement `;` follows a statement that can't complete                                                                                                                                                                                                    |
 | `J20001` | `pattern-shadows-constant-after-exhaustive-switch`       | near miss: a `Boolean` pattern variable introduced after an enhanced switch over a sealed interface shadows a `static final boolean` constant field, so `while (flag) {}` can complete and the statement after it is reachable (JLS 6.3.2, 14.11.2, 14.22, 15.29) |
-| `J20002` | `infinite-loop`                                          | an initializer block is a `while (true)` with no `break`                                                                                                                                                                                                          |
+| `J20002` | `infinite-loop`                                          | an initializer block is a loop that nothing leaves                                                                                                                                                                                                                |
 | `J20002` | `return-in-initializer`                                  | an initializer block whose last statement is a `return`, which javac reports beside `ret.outside.meth`                                                                                                                                                            |
-| `J20002` | `always-throws`                                          | a static initializer ends in a `throw`                                                                                                                                                                                                                            |
+| `J20002` | `always-throws`                                          | an initializer block ends in a `throw` on every path                                                                                                                                                                                                              |
 | `J20002` | `if-else-both-throw`                                     | an initializer's `if`/`else` throws on both branches                                                                                                                                                                                                              |
 | `J20002` | `non-constant-loop-condition`                            | near miss: an initializer loop whose condition isn't constant can end                                                                                                                                                                                             |
 | `J20002` | `if-without-else-throws`                                 | near miss: an initializer `if` with no `else` throws only on one path                                                                                                                                                                                             |
+| `J20002` | `constant-variable-condition`                            | a loop's condition is a constant variable that is `true`                                                                                                                                                                                                          |
+| `J20002` | `binary-constant-condition`                              | a `do` loop's condition is a binary expression that folds to `true`                                                                                                                                                                                               |
+| `J20002` | `wrapping-constant-condition`                            | a condition is `true` only because `int` arithmetic wraps                                                                                                                                                                                                         |
+| `J20002` | `wrapping-constant-condition-false`                      | near miss: a condition is `false` only because `int` arithmetic wraps                                                                                                                                                                                             |
+| `J20002` | `library-constant-condition`                             | a condition reads a constant a class file declares                                                                                                                                                                                                                |
+| `J20002` | `unresolved-constant-condition`                          | near miss: a condition names nothing, so it is no constant                                                                                                                                                                                                        |
+| `J20002` | `false-constant-condition`                               | near miss: a loop's constant condition is `false`                                                                                                                                                                                                                 |
+| `J20002` | `true-for-condition`                                     | a basic `for` whose condition is `true`                                                                                                                                                                                                                           |
+| `J20002` | `try-finally-throws`                                     | a `try` block throws past a `finally` that completes                                                                                                                                                                                                              |
+| `J20002` | `finally-throws`                                         | a `finally` block throws                                                                                                                                                                                                                                          |
+| `J20002` | `switch-throws`                                          | every path through a `switch` statement throws                                                                                                                                                                                                                    |
+| `J20002` | `inner-loop-break`                                       | the only `break` leaves an inner loop                                                                                                                                                                                                                             |
+| `J20002` | `inner-switch-break`                                     | the only `break` leaves an inner `switch`                                                                                                                                                                                                                         |
+| `J20002` | `outer-loop-break`                                       | near miss: a labeled `break` leaves the outer loop                                                                                                                                                                                                                |
+| `J20002` | `constant-condition-with-break`                          | near miss: a `break` leaves a loop with a constant `true` condition                                                                                                                                                                                               |
+| `J20002` | `caught-throw-leaves-loop`                               | near miss: a `catch` of the thrown error leaves the loop                                                                                                                                                                                                          |
+| `J20002` | `finally-break-leaves-loop`                              | near miss: a `break` in a `finally` leaves the loop                                                                                                                                                                                                               |
+| `J20002` | `revived-statement`                                      | near miss: a statement after a `throw` revives javac's liveness                                                                                                                                                                                                   |
+| `J20002` | `revived-break-leaves-loop`                              | near miss: a `break` in revived code leaves its loop                                                                                                                                                                                                              |
+| `J20002` | `initializer-after-failed-parse`                         | near miss: a block that didn't parse reports only its syntax error                                                                                                                                                                                                |
 | `J20003` | `if-without-else`                                        | a value method returns only inside an `if` with no `else`                                                                                                                                                                                                         |
 | `J20003` | `flow-after-attribution-error`                           | a body with a type error reports it and its missing return, as javac does past the type error                                                                                                                                                                     |
 | `J20003` | `no-return`                                              | a value method has no `return` at all                                                                                                                                                                                                                             |
@@ -349,6 +375,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J20008` | `loop-on-constant-true-condition`                        | a `finally` ending in `while (FOREVER)` over a constant, in `while (true)` that a nested loop's `break` doesn't leave, and a lambda body's `finally` that returns                                                                                                 |
 | `J20008` | `loop-left-by-break-or-condition`                        | near miss: a `finally` ending in `while (true)` that a labeled `break` leaves, and in `while (i < n)`                                                                                                                                                             |
 | `J20008` | `initializer-bodies`                                     | a `finally` that returns in a lambda of a field initializer and of an enum constant's argument, and one that throws in an instance initializer block, which javac's `Flow` analyzes as it does a method                                                           |
+| `J20008` | `nested-abrupt-finally`                                  | `finally` blocks nested in one another each can't complete                                                                                                                                                                                                        |
+| `J20008` | `revived-finally`                                        | near miss: a statement after a `return` revives a `finally`'s liveness                                                                                                                                                                                            |
 | `J20008` | `initializer-bodies-complete`                            | near miss: the same bodies with a `finally` that completes                                                                                                                                                                                                        |
 
 ## Failure paths

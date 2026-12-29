@@ -4,6 +4,7 @@
 //! The walk over one statement tree that JLS 14.22 is judged by.
 
 use rustc_hash::FxHashSet;
+use vlie_common::SyntaxKind;
 use vlie_hir::{
     BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, LabelId, MatchArm, Pat, PatId, Stmt,
     StmtId, each_child,
@@ -65,6 +66,13 @@ pub(super) struct Walker<'a, 'db> {
     /// [`StatementRoot::Block`], in no switch expression. A walk from a
     /// single statement can't tell, so it takes a `yield` as leaving one.
     pub(super) yield_completes: bool,
+    /// Whether a statement after one that can't complete normally is taken
+    /// as reachable again, so the walk answers javac's liveness rather than
+    /// 14.22 completion. javac's `Flow.AliveAnalyzer` reports the first
+    /// unreachable statement and analyzes on as if it were reachable, and
+    /// reads that liveness for an initializer block and a `finally`. An
+    /// empty statement revives nothing.
+    pub(super) revive_dead_code: bool,
 }
 
 impl<'a, 'db> Walker<'a, 'db> {
@@ -91,6 +99,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             abrupt_finallies: Vec::new(),
             walk_dead_code: false,
             yield_completes: false,
+            revive_dead_code: false,
         }
     }
 
@@ -105,6 +114,8 @@ impl<'a, 'db> Walker<'a, 'db> {
     }
 
     fn stmt(&mut self, stmt: StmtId<'db>) -> bool {
+        #[cfg(test)]
+        tests::STATEMENTS_WALKED.set(tests::STATEMENTS_WALKED.get() + 1);
         self.reachable.push(stmt);
         self.jumps_out_of_switch_expressions(HirNode::Stmt(stmt));
         match &self.bwsm.body.stmts[stmt] {
@@ -119,6 +130,14 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// the one before it can complete normally, and answers whether the last
     /// can.
     fn sequence(&mut self, stmts: &[StmtId<'db>]) -> bool {
+        if self.revive_dead_code {
+            return stmts.iter().fold(true, |alive, &stmt| {
+                if !alive && self.is_empty_statement(stmt) {
+                    return false;
+                }
+                self.stmt(stmt)
+            });
+        }
         for (i, &stmt) in stmts.iter().enumerate() {
             if !self.stmt(stmt) {
                 if let Some(&next) = stmts.get(i + 1) {
@@ -129,6 +148,15 @@ impl<'a, 'db> Walker<'a, 'db> {
             }
         }
         true
+    }
+
+    fn is_empty_statement(&self, stmt: StmtId<'db>) -> bool {
+        self.bwsm
+            .source_map
+            .stmt_map_back
+            .get(stmt)
+            .and_then(Option::as_ref)
+            .is_some_and(|ptr| ptr.kind == SyntaxKind::EMPTY_STMT)
     }
 
     /// Walks statements no path reaches for the switch groups they fall
@@ -196,6 +224,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 let mut arm_walk = Walker::new(self.db, self.fim, self.func, self.bwsm);
                 arm_walk.is_enhanced = self.is_enhanced;
                 arm_walk.targets = self.targets.clone();
+                arm_walk.revive_dead_code = self.revive_dead_code;
                 arm_walk.expr(arm.body);
                 let enclosing = |t: &ExprId<'db>| self.targets.iter().any(|e| e.expr == *t);
                 let broken: Vec<ExprId<'db>> =
@@ -375,7 +404,7 @@ impl<'a, 'db> Walker<'a, 'db> {
             let contained = &stmts[usize::from(test.is_some())..];
             // The contained statement is reachable unless the condition is
             // the constant `false`.
-            if constant == Some(false) {
+            if constant == Some(false) && !self.revive_dead_code {
                 self.unreachable.extend(contained.first().copied());
                 self.walk_dead(contained);
             } else {
@@ -487,5 +516,14 @@ impl<'a, 'db> Walker<'a, 'db> {
             }),
             Pat::Missing | Pat::Path(_) => (false, false),
         }
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    std::thread_local! {
+        /// The statements walked on this thread, by every walker.
+        pub(crate) static STATEMENTS_WALKED: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
     }
 }

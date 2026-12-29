@@ -4625,6 +4625,7 @@ dependencies = [
  "vlie-gold",
  "vlie-hir",
  "vlie-infer",
+ "vlie-parser",
  "vlie-resolve",
  "vlie-salsa",
  "vlie-types",

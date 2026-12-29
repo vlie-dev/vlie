@@ -387,6 +387,7 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
     }
     if file.language(db) == vlie_common::Language::Java {
         out.extend(crate::field_init::java_field_init_diagnostics(db, file));
+        out.extend(crate::initializers::java_initializer_diagnostics(db, file));
     }
     Arc::from(out)
 }

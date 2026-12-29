@@ -209,3 +209,34 @@ fn a_loop_breaks_to_itself_only_by_its_own_break() {
     assert!(!loop_of("innerBreak").breaks_to_itself);
     assert!(!loop_of("whileCond").breaks_to_itself);
 }
+
+/// The statements walked to judge a method of `depth` nested `finally`
+/// blocks that can't complete, and how many of them javac's liveness
+/// reports.
+fn nested_finally_work(depth: usize) -> (usize, usize) {
+    let open = "try { } finally { ".repeat(depth);
+    let close = " }".repeat(depth);
+    let source = format!("class C {{ void f() {{ {open}return;{close} }} }}");
+    let (mut db, file) = TestDb::single_java(&source);
+    db.seal_workspace();
+    let db = db.db();
+    // The default constructor is the other body.
+    let func = FunctionLoc::of_member(db, file.file_id(db), vlie_def::ItemLoc::top_level(0), 0);
+    let bwsm = function_body(db, func);
+    let fim = file_import_map(db, file);
+    walker::tests::STATEMENTS_WALKED.set(0);
+    let walks = body_walks(db, &fim, func, &bwsm, &FxHashSet::default());
+    (
+        walker::tests::STATEMENTS_WALKED.get(),
+        walks.body.abrupt_finallies.len(),
+    )
+}
+
+#[test]
+fn nested_abrupt_finallies_are_walked_once_per_judgement() {
+    for depth in [4, 8, 16] {
+        // Each level holds one statement and the innermost one more; the
+        // strict walk and javac's each visit them once.
+        assert_eq!(nested_finally_work(depth), (2 * (depth + 1), depth));
+    }
+}

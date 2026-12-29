@@ -596,7 +596,8 @@ with it.
 When a switch case lacks its colon, the parser can still attach
 statements to the case. The first statement starts the body and ends the
 label list. Lowering keeps an empty statement in that body and never
-treats it as a constant expression.
+treats it as a constant expression. It keeps one in a block too, as an
+empty block statement, so flow analysis can report it unreachable.
 
 - **Release-sensitive `yield` lowering**: Java lowering reads the file's
   resolved target version. Below Java 14, a `YIELD_STMT` whose value is

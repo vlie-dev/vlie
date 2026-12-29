@@ -450,7 +450,6 @@ fn lower_block_inserting<'db>(
                 opened_for_locals += 1;
                 lower_local_var_decl(ctx, &child, &mut stmts);
             }
-            SyntaxKind::EMPTY_STMT => {}
             // A local class declaration registers the class in
             // ctx.local_classes, so type inference resolves `new LocalClass()`
             // to the local type, and keeps an empty statement at its place, so

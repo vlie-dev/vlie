@@ -1,0 +1,22 @@
+## Source
+//! xlint: finally
+//! verdict: javac 25.0.5 reject h=53bfd690584943d8 compiler.err.initializer.must.be.able.to.complete.normally@4:5 compiler.warn.finally.cannot.complete@7:5 compiler.warn.finally.cannot.complete@9:5 compiler.warn.finally.cannot.complete@11:5
+class NestedInInitializer {
+    { try { } finally { try { } finally { try { } finally {
+    //~^ J20002 finally-throws
+        throw new Error();
+    }
+    //~^ J20008 nested-abrupt-finally
+    }
+    //~^ J20008 nested-abrupt-finally
+    }
+    //~^ J20008 nested-abrupt-finally
+    }
+}
+
+## Diagnostics
+  (count: 4)
+J20002    InitializerCannotCompleteNormally    This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end.  4:5..13:6     "{ try { } finally { try { } finally { try { } finally {\n    //~^ J20002 finally-throws\n        throw new Error();\n    }\n    //~^ J20008 nested-abrupt-finally\n    }\n    //~^ J20008 nested-abrupt-finally\n    }\n    //~^ J20008 nested-abrupt-finally\n    }"
+J20008    FinallyCannotComplete                This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete.  7:5..7:6      "}"
+J20008    FinallyCannotComplete                This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete.  9:5..9:6      "}"
+J20008    FinallyCannotComplete                This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete.  11:5..11:6    "}"
