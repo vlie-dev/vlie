@@ -221,44 +221,50 @@ enum's constants with no `;` is never reported.
 
 - class: functional
 - status: approved
-- revised: 2026-12-03
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_after_enum_constant_name.java,
-  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java]
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_queue.java]
 
 The syntax analysis MUST NOT report J32005 DanglingDocComment for a
-documentation comment that directly follows an enum constant's name,
-before its `,`, `(`, `;` or the enum body's `}`; one in or after the
-constant's arguments still dangles, because javac 25's
+documentation comment that directly follows an unannotated enum
+constant's name, before its `,`, `(`, `;` or the enum body's `}`; one in
+or after the constant's arguments still dangles, as does one after an
+annotated constant's name, because javac 25's
 `JavacParser.enumeratorDeclaration` saves the queued comments once it
-has read the name, before the comment after the name is queued, and no
-later save reports that comment.
+has read the name and reports none that follows an unannotated one.
 
 ## REQ-5714
 
 - class: functional
 - status: approved
-- revised: 2026-12-03
+- revised: 2026-12-29
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_after_enum_constant_name.java,
-  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java]
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_before_close.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_local_type.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_queue.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_switch_group.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/DanglingDocComment_unattached_body.java]
 
-The syntax analysis MUST report J32005 DanglingDocComment for the
-documentation comments javac saves as dangling in and around bodies:
-`/**/` and a comment opened with more than two stars count as
-documentation comments, a comment before the token after a local
-variable declarator's name and brackets dangles, one before the
-declaration's first token, in its last initializer or in another
-statement doesn't, and one before a body's `{` stands in the
-declaration's header, because javac 25's `JavaTokenizer` gives `/**` the
-`JAVADOC_BLOCK` style whatever follows,
-`JavacParser.variableDeclaratorRest` saves the queued comments once it
-has read a declarator's name, `blockStatements` drops what a statement
-leaves queued, and `localVariableDeclarations` saves the comments before
-the first token under a doc comment no attachment reports.
+The syntax analysis MUST report J32005 DanglingDocComment for exactly
+the documentation comments javac 25's `JavacParser` saves as dangling,
+replaying its queue in token order: `/**/` and a comment opened with
+more than two stars count as documentation comments; the queue is
+dropped after a block's `{`, after each statement and `case` group, at
+the start of a statement that begins with a keyword or `;`, and at the
+`{` of an anonymous class body or initializer block; type, method,
+constructor, enum constant and variable declarators save it once their
+header is read, replacing what was saved under the same comment; a local
+variable declaration with a comment of its own saves the earlier ones
+where nothing reports them; and a switch expression drops nothing at its
+keyword, because `JavaTokenizer` gives `/**` the `JAVADOC_BLOCK` style
+whatever follows and `attach` reports only what is saved under a parsed
+declaration's comment.
