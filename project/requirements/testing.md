@@ -343,6 +343,8 @@ diagnostics, regenerated with `UPDATE_EXPECT=1`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-bench/src/bench/check.rs,
+  crates/vlie-bench/src/bench/compare.rs]
 
 When a cold benchmark result is faster than the warm one or lands within
 the warm spread, `cargo xtask bench check` MUST warn loudly rather than

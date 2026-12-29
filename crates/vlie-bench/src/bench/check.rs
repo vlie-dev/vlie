@@ -27,7 +27,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 
 use super::probe::{self, Selected};
-use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
+use super::record::{Conditions, Figure, ProjectRecord, Record, Stats, Unit};
 
 #[derive(Args)]
 pub(crate) struct CheckArgs {
@@ -61,7 +61,13 @@ pub(crate) fn run(args: &CheckArgs) -> Result<()> {
     let mut projects = Vec::new();
     for project in &selected {
         eprintln!("benchmarking {} ({} runs)...", project.name, args.runs);
-        projects.push(measure(&binary, project, args, phases)?);
+        let mut measured = measure(&binary, project, args, phases, args.cold)?;
+        if args.cold {
+            eprintln!("benchmarking {} warm comparison...", project.name);
+            let warm = measure(&binary, project, args, phases, false)?;
+            validate_cold(&mut measured, &warm)?;
+        }
+        projects.push(measured);
     }
 
     let label = args.label.clone().unwrap_or_else(|| {
@@ -82,6 +88,21 @@ pub(crate) fn run(args: &CheckArgs) -> Result<()> {
     let path = record.save(&root)?;
     println!();
     println!("saved {}", path.display());
+    Ok(())
+}
+
+/// A cold minimum must exceed the entire warm range (REQ-8960).
+fn cold_is_valid(cold: Stats, warm: Stats) -> bool {
+    cold.min > warm.max
+}
+
+fn validate_cold(cold: &mut ProjectRecord, warm: &ProjectRecord) -> Result<()> {
+    let cold_total = cold.figure("total").and_then(Figure::stats).context("missing cold total")?;
+    let warm_total = warm.figure("total").and_then(Figure::stats).context("missing warm total")?;
+    if !cold_is_valid(cold_total, warm_total) {
+        cold.invalid_reason = Some("cold total did not exceed the warm run range".to_string());
+        cold.figures.clear();
+    }
     Ok(())
 }
 
@@ -114,12 +135,13 @@ fn measure(
     project: &Selected,
     args: &CheckArgs,
     phases: bool,
+    cold: bool,
 ) -> Result<ProjectRecord> {
     let mut samples = Vec::new();
     let mut stub_cache = Vec::new();
     for _ in 0..args.runs.max(1) {
-        if args.cold {
-            probe::clear_stub_cache();
+        if cold {
+            probe::clear_stub_cache(&probe::stub_cache_dir()).context("clearing stub cache for cold benchmark")?;
         }
         // Under a peak-RSS reporter when this machine has one — see
         // [`vlie_corpus::rusage`] for why `getrusage(RUSAGE_CHILDREN)` cannot
@@ -200,6 +222,8 @@ fn measure(
     }
     figures.retain(|f| !f.samples.is_empty());
     Ok(ProjectRecord {
+        language: project.language,
+        invalid_reason: None,
         name: project.name.clone(),
         figures,
     })
@@ -300,6 +324,10 @@ fn report(record: &Record, selected: &[Selected]) {
     let min = |p: &ProjectRecord, name: &str| p.figure(name).and_then(Figure::stats).map(|s| s.min);
     let mut noisy = Vec::new();
     for (p, project) in record.projects.iter().zip(selected) {
+        if let Some(reason) = &p.invalid_reason {
+            eprintln!("WARNING: {}: invalid cold measurement: {reason}", p.name);
+            continue;
+        }
         let analysis = p.figure("file_analysis").and_then(Figure::stats);
         let spread = analysis.map_or(0.0, |s| s.spread());
         let lines = min(p, "lines").unwrap_or(0.0);
@@ -387,6 +415,24 @@ fn report_phases(record: &Record) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cold_comparison_rejects_inversion_and_warm_spread() {
+        let warm = Stats { min: 2.0, max: 3.0 };
+        for (minimum, valid) in [(1.0, false), (2.0, false), (2.5, false), (3.0, false), (3.1, true)] {
+            assert_eq!(cold_is_valid(Stats { min: minimum, max: minimum }, warm), valid);
+            let project = |samples| ProjectRecord {
+                language: None,
+                name: "probe".to_string(),
+                invalid_reason: None,
+                figures: vec![Figure::new("total", Unit::Seconds, samples)],
+            };
+            let mut cold = project(vec![minimum]);
+            validate_cold(&mut cold, &project(vec![warm.min, warm.max])).unwrap();
+            assert_eq!(cold.invalid_reason.is_none(), valid);
+            assert_eq!(!cold.figures.is_empty(), valid);
+        }
+    }
 
     #[test]
     fn parse_reads_a_joined_prefetch() {

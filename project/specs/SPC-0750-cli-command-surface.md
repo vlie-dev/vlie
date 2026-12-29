@@ -1759,7 +1759,8 @@ child processes (`--child timings|retained`) to measure cold and warm
 time to `FullyParsed`, peak and closed-file RSS, single-body edit
 re-analysis latency, and per-query retained memory (when built with
 `--features alloc-stats`), reporting any `ClasspathWarning`s from
-`bootstrap_classpath` on stderr (`REQ-8661`).
+`bootstrap_classpath` on stderr (`REQ-8661`). A failed initial or
+post-edit analysis fails the timing child and the benchmark.
 
 The parent clears the isolated XDG cache base containing both benchmark
 stores before running the timing children. The normal user workspace and

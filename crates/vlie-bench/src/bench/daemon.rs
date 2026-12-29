@@ -82,9 +82,9 @@ fn target(project: &probe::Selected) -> Result<(PathBuf, u32)> {
 pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     ensure!(args.runs >= 5, "at least five runs are required");
     let root = probe::workspace_root()?;
-    let projects = probe::select(&root, None)?;
+    let projects = probe::select_java(&root)?;
     ensure!(
-        projects.len() == probe::PROBES.len(),
+        projects.len() == probe::PROBES.iter().filter(|p| p.language == probe::ProbeLanguage::Java).count(),
         "the full five-project probe set is required"
     );
     let (binary, profile) = probe::benchmark_binary(&root)?;
@@ -151,6 +151,8 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
             figures.extend([cold, warm]);
         }
         records.push(ProjectRecord {
+            language: project.language,
+            invalid_reason: None,
             name: project.name.clone(),
             figures,
         });

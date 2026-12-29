@@ -303,7 +303,11 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
         use std::io::Write as _;
         let _ = writeln!(std::io::stderr(), "warning: {warning}");
     }
-    let edit_reanalysis = measure_edit(&mut db, &files);
+    let edit_reanalysis = measure_edit(&mut db, &files, |db, file| {
+        vlie_analysis::diagnostics_for(db, &[file], &vlie_analysis::Schedule::Given, vlie_analysis::Jobs::Serial)
+            .map(|_| ())
+            .map_err(std::io::Error::other)
+    })?;
     let library_symbols = measure_library_symbols(&db);
 
     let physical_files = report
@@ -361,27 +365,25 @@ fn measure_library_symbols(db: &VlieDatabase) -> Option<LibrarySymbolRun> {
 
 /// Analyze the first file with a method body, insert a space inside that
 /// body as an editor would, and time the second analysis.
-fn measure_edit(db: &mut VlieDatabase, files: &[SourceFile]) -> Option<Duration> {
-    let (file, offset) = files
+fn measure_edit(
+    db: &mut VlieDatabase,
+    files: &[SourceFile],
+    mut analyze: impl FnMut(&VlieDatabase, SourceFile) -> std::io::Result<()>,
+) -> std::io::Result<Option<Duration>> {
+    let Some((file, offset)) = files
         .iter()
-        .find_map(|&file| body_offset(db, file).map(|offset| (file, offset)))?;
-    let analyze = |db: &VlieDatabase| {
-        let _ = vlie_analysis::diagnostics_for(
-            db,
-            &[file],
-            &vlie_analysis::Schedule::Given,
-            vlie_analysis::Jobs::Serial,
-        );
+        .find_map(|&file| body_offset(db, file).map(|offset| (file, offset))) else {
+        return Ok(None);
     };
-    analyze(db);
+    analyze(db, file)?;
     let edit = TextEdit {
         range: TextRange::empty(offset),
         new_text: Arc::from(" "),
     };
     vlie_parser::queries::edit_open_document(db, file, &edit);
     let started = Instant::now();
-    analyze(db);
-    Some(started.elapsed())
+    analyze(db, file)?;
+    Ok(Some(started.elapsed()))
 }
 
 /// An offset just inside the opening brace of the file's first method,
@@ -634,6 +636,35 @@ fn min_spread(values: impl Iterator<Item = f64>) -> Option<(f64, f64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edit_measurement_propagates_either_analysis_failure() {
+        for (name, source) in [
+            ("A.java", "class A { void f() { int x = 1; } }"),
+            ("A.kt", "fun f() { val x = 1 }"),
+        ] {
+            for fail_on in [1, 2] {
+                let mut db = VlieDatabase::new();
+                let mut vfs = Vfs::new();
+                let project = tempfile::tempdir().unwrap();
+                std::fs::write(project.path().join(name), source).unwrap();
+                let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project.path());
+                let files = sources(&db, &report.files_indexed);
+                let mut calls = 0;
+                let result = measure_edit(&mut db, &files, |_, _| {
+                    calls += 1;
+                    if calls == fail_on {
+                        Err(std::io::Error::other(vlie_analysis::DriverError::Cancelled))
+                    } else {
+                        Ok(())
+                    }
+                });
+                assert_eq!(result.unwrap_err().to_string(), "analysis was cancelled");
+                assert_eq!(calls, fail_on);
+            }
+        }
+    }
+
 
     fn startup_run(files: usize, milliseconds: u64) -> WorkspaceRun {
         WorkspaceRun {

@@ -102,6 +102,12 @@ impl Figure {
 /// One project's figures.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct ProjectRecord {
+    /// Source languages of a known corpus probe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<super::probe::ProbeLanguage>,
+    /// A failed measurement condition; invalid projects have no figures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invalid_reason: Option<String>,
     pub name: String,
     pub figures: Vec<Figure>,
 }
@@ -251,10 +257,24 @@ mod tests {
                 load: load.map(str::to_owned),
             },
             projects: vec![ProjectRecord {
+                language: None,
+                invalid_reason: None,
                 name: "p (java)".into(),
                 figures: vec![Figure::new("index", Unit::Seconds, vec![1.5, 1.25])],
             }],
         }
+    }
+
+    #[test]
+    fn project_record_retains_language_and_invalid_reason() {
+        let mut measured = record(None);
+        measured.projects[0].language = Some(super::super::probe::ProbeLanguage::Kotlin);
+        measured.projects[0].invalid_reason = Some("cold condition failed".to_string());
+        measured.projects[0].figures.clear();
+        let json = serde_json::to_string(&measured).unwrap();
+        assert!(json.contains(r#""language":"kotlin""#));
+        let decoded: Record = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, measured);
     }
 
     /// REQ-3920: a saved record reads back with the load it was measured

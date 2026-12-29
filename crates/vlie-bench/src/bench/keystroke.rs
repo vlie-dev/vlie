@@ -87,7 +87,7 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             figures.extend(measure(&text, language, mode, args.keystrokes)?);
         }
-        projects.push(ProjectRecord { name, figures });
+        projects.push(ProjectRecord { name, figures, invalid_reason: None, language: None });
     }
     let record = Record {
         kind: "keystroke".to_string(),
@@ -381,6 +381,8 @@ mod tests {
     fn keystroke_gate_checks_minimum_per_file_and_mode() {
         let budget = super::super::lsp::KEYSTROKE_BUDGET;
         let mut projects = ["Keystroke.java", "Keystroke.kt"].map(|name| ProjectRecord {
+            language: None,
+            invalid_reason: None,
             name: name.to_string(),
             figures: [ParseMode::Full, ParseMode::Diet]
                 .map(|mode| {

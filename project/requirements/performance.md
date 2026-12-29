@@ -1442,11 +1442,14 @@ repeated runs, never as their mean., high)
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-bench/src/bench/edit.rs,
+- tests: [crates/vlie-bench/src/bench/check.rs,
+  crates/vlie-bench/src/bench/edit.rs,
   crates/vlie-bench/src/bench/probe.rs]
 
 A cold benchmark measurement MUST clear the stub cache under
-`~/.cache/vlie/stubs` before every run, not once per project.
+`~/.cache/vlie/stubs` before every run, not once per project. A failure
+to clear the cache MUST abort the measurement; a missing directory
+counts as clear.
 
 ## REQ-7062
 

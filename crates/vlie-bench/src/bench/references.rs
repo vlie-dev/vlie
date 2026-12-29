@@ -441,6 +441,8 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
                         failures.push(format!("{title}: {error}"));
                     }
                     projects.push(ProjectRecord {
+                        language: None,
+                        invalid_reason: None,
                         name: title,
                         figures,
                     });

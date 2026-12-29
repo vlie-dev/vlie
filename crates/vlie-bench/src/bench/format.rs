@@ -91,6 +91,8 @@ pub(crate) fn run(args: FormatArgs) -> Result<()> {
     let mut projects = Vec::new();
     for workload in workloads {
         projects.push(ProjectRecord {
+            language: None,
+            invalid_reason: None,
             figures: measure(&workload, args.runs)?,
             name: workload.name,
         });

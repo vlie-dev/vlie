@@ -120,7 +120,7 @@ fn format_value(unit: Unit, value: f64) -> String {
     }
 }
 
-/// Gate records can only be compared under identical measurement conditions.
+/// Invalid measurements cannot be compared; gate records require matching conditions.
 fn validate_records(base: &Record, change: &Record) -> Result<()> {
     if base.kind != change.kind {
         bail!(
@@ -128,6 +128,14 @@ fn validate_records(base: &Record, change: &Record) -> Result<()> {
             base.kind,
             change.kind
         );
+    }
+
+    for record in [base, change] {
+        for project in &record.projects {
+            if let Some(reason) = &project.invalid_reason {
+                bail!("invalid benchmark record {}: {}: {reason}", record.label, project.name);
+            }
+        }
     }
 
     if base.kind == "lsp-gate" {
@@ -283,10 +291,21 @@ mod tests {
                 load: None,
             },
             projects: vec![ProjectRecord {
+                language: None,
+                invalid_reason: None,
                 name: "vavr".to_string(),
                 figures,
             }],
         }
+    }
+
+    #[test]
+    fn invalid_cold_records_cannot_be_compared() {
+        let valid = record("4", vec![]);
+        let mut invalid = valid.clone();
+        invalid.projects[0].invalid_reason = Some("cold condition failed".to_string());
+        assert!(validate_records(&invalid, &valid).is_err());
+        assert!(validate_records(&valid, &invalid).is_err());
     }
 
     #[test]
