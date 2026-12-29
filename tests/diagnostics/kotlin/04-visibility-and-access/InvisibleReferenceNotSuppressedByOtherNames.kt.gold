@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=e36dd4c51d85357d INVISIBLE_REFERENCE@9:36
 // ===== file: Lib.kt =====
 // MODULE: lib
 class Shown { internal fun inside(): Int = 1 }
@@ -10,4 +11,4 @@ fun use(shown: Shown): Int = shown.inside() //~ K04002 not-a-kotlinc-name-of-the
 
 ## Diagnostics
   (count: 1)
-K04002    KInvisibleReference                  Cannot access 'inside': it is internal in 'Shown'. Widen its visibility, or move the access into scope.  8:36..8:42    "inside"
+K04002    KInvisibleReference                  Cannot access 'inside': it is internal in 'Shown'. Widen its visibility, or move the access into scope.  9:36..9:42    "inside"

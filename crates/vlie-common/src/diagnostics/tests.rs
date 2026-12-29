@@ -894,7 +894,7 @@ fn kotlin_annotation_suppression_uses_descriptor_names_and_codes() {
 }
 
 #[test]
-fn kotlin_counterpart_names_suppress_only_at_configurable_levels() {
+fn kotlin_counterpart_names_suppress_configurable_and_invisible_access() {
     for &kind in DiagnosticKind::ALL {
         let Counterpart::Kotlinc(names) = kind.counterpart() else {
             continue;
@@ -936,6 +936,7 @@ fn an_invisible_access_error_is_suppressed_by_its_kotlinc_name_alone() {
     ] {
         let base = kind.default_severity();
         assert!(kind.suppressed_by_kotlinc_or_code(name, base));
+        assert!(kind.suppressed_by_kotlinc_or_code(&name.to_ascii_lowercase(), base));
         for other in [kind.code(), "all", "INVISIBLE_MEMBER"] {
             assert!(!kind.suppressed_by_kotlinc_or_code(other, base), "{other}");
         }

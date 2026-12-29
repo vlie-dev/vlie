@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=d8a066cdcbcff442 INVISIBLE_SETTER@13:13
 class Counter {
     var count: Int = 0
         private set

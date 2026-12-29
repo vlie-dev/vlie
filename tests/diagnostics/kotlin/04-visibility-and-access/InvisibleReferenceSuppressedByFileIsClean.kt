@@ -1,4 +1,5 @@
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=745b4140fb3638a0 ERROR_SUPPRESSION@11:16
 // ===== file: Lib.kt =====
 // MODULE: lib
 package lib.internal

@@ -398,7 +398,7 @@ rules.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
@@ -413,7 +413,10 @@ Annotations and `// noinspection` comments MUST NOT suppress
 non-configurable diagnostics—namely internal diagnostics and
 default-enabled error-level diagnostics that mirror hard compiler
 errors—because silencing a hard error would allow `vlie check` to pass
-code that cannot compile.
+code that cannot compile. The one exception is the kotlinc names by
+which a Kotlin `@Suppress` silences the invisible-access errors
+(REQ-3427), because kotlinc compiles that code. A Vlie code and every
+other mechanism leave those errors visible.
 
 ## REQ-3413
 
@@ -589,10 +592,10 @@ case and suppress each match in that scope whose per-file base level is
 configurable. A kotlinc name of an invisible reference, setter, or type
 (`INVISIBLE_REFERENCE`, `INVISIBLE_SETTER`) MUST also suppress Vlie's
 error for it, which its Vlie code and `"all"` MUST NOT suppress. Vlie
-diagnostic codes MUST match case-sensitively. A
-use-site annotation MUST apply only within the scope of its target,
-including the primary constructor parameter for `@param:Suppress` and
-the explicit setter parameter for `@setparam:Suppress`.
+diagnostic codes MUST match case-sensitively. A use-site annotation MUST
+apply only within the scope of its target, including the primary
+constructor parameter for `@param:Suppress` and the explicit setter
+parameter for `@setparam:Suppress`.
 
 ## REQ-3428
 
