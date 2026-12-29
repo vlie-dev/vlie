@@ -6287,59 +6287,24 @@ pub(super) fn every_class_is_declared<'db>(
         .all(|ty| declared(ty, true))
 }
 
+/// Whether every written supertype edge resolves throughout the class's
+/// hierarchy, including bytecode declarations and modeled Kotlin builtins.
 pub(super) fn supertypes_fully_resolved<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
 ) -> bool {
-    // Every type on the receiver's resolved supertype chain, plus the receiver.
-    let mut chain = vec![receiver_t];
-    chain.extend(
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t)
-            .iter()
-            .copied(),
-    );
-
-    for ty in chain {
-        let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
-            continue;
-        };
-        let DeclOrigin::Source(file_id) = base.origin(ctx.db) else {
-            // A bytecode ancestor's member table comes straight from its
-            // real, already-parsed classfile — complete by construction,
-            // not an unknown gap. (Its own superclass/interface chain is
-            // already walked transitively by `parameterized_supertypes`,
-            // which built `chain` in the first place — including it via
-            // `vlie_resolve::direct_supertypes_in` for both `Source` and
-            // `Bytecode` origins alike — so reaching a bytecode ancestor
-            // here is not itself missing information.) Treating every
-            // bytecode ancestor as an unconditional gap made this return
-            // `false` for nearly all real Java code once a class's implicit
-            // `java.lang.Object` superclass started resolving to a real
-            // bytecode `TypeId` — silently disabling `UnresolvedName`
-            // (J06004) almost everywhere a JDK classpath is configured.
-            continue;
-        };
-        let Some(sf) = ctx.db.lookup_file(file_id) else {
-            return false;
-        };
-        // A Kotlin file's facade names no supertype.
-        if ctx.type_decl(*base).is_kotlin_file_facade(ctx.db) {
-            continue;
+    let resolved = |ty: Type<'db>| match ty.kind(ctx.db) {
+        TypeKind::Applied { base, .. } => {
+            crate::supertypes::supertypes_resolved(ctx.db, ctx.view, *base)
         }
-        let owner_fqn = base.fqn(ctx.db);
-        let fim = vlie_resolve::file_import_map(ctx.db, sf);
-        let tree = ctx.declarations(sf);
-        let Some(cls) = vlie_def::class_item_for_fqn(tree, &owner_fqn) else {
-            return false;
-        };
-        let refs = cls.interfaces.iter().chain(cls.superclass.as_ref());
-        for r in refs {
-            if vlie_resolve::resolve_type_ref_to_id(ctx.db, &fim, r).is_none() {
-                return false;
-            }
-        }
+        _ => true,
+    };
+    if matches!(receiver_t.kind(ctx.db), TypeKind::Applied { .. }) {
+        return resolved(receiver_t);
     }
-    true
+    crate::declared_bounds::applied_bound_parts(ctx.db, receiver_t)
+        .into_iter()
+        .all(resolved)
 }
 
 // ── Index expression ──────────────────────────────────────────────────────

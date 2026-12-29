@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-call-application
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Call Application requirements
@@ -23,7 +23,7 @@ RecursionInInline at the call.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/FactoryFunctionBesideInterfaceArityIsFlagged.kt,
@@ -34,6 +34,7 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/FactoryFunctionTakesLeadingVarargIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LeadingVarargThenNamedIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownReceiverIgnoresPlainFunction.kt,
+  tests/diagnostics/kotlin/11-call-application/UnresolvedSlotCallDoesNotReportArity.kt,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedConstructorBesideFunctionIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/DefaultedAndVarargArityIsFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
@@ -47,6 +48,13 @@ When every candidate of a Kotlin call fails argument mapping with too
 many arguments or a missing required parameter (across fixed, defaulted,
 and vararg parameters), the type inference MUST report K11002
 InvalidArgumentCount.
+
+A written or implicit value receiver with an unresolved type, reachable
+upper bound, or incomplete inheritance hierarchy leaves extension
+selection inconclusive. An incomplete enclosing implicit receiver also
+leaves a bare recovery extension call inconclusive. The type inference
+MUST NOT report K11002 from recovery extension candidates alone in these
+cases.
 
 Where a constructible class shares the callee's name, its constructors
 are candidates too, and the type inference MUST NOT report a call from

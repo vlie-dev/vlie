@@ -525,7 +525,7 @@ pub(super) fn type_receiver_call<'db>(
     if fallback == ArityFallback::Allowed
         && selection.applicable_candidate().is_none()
         && super::call::is_written_receiver_call(ctx, call.expr_id)
-        && super::resolve::supertypes_fully_resolved(ctx, lookup.site)
+        && !super::receiver_bounds::has_incomplete_members(ctx, lookup.site)
         && super::mapped_members::java_receiver(ctx, lookup.site, call.method_name).is_none()
     {
         diagnose_kt_mapping_errors(

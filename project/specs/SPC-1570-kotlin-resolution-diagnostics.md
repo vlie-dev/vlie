@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-5851,
@@ -319,9 +319,13 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`SPC-0550`, REQ-9716).
 - A call on a receiver of unknown type takes only an extension as its
   candidate, and reports nothing about how its arguments fit it. A
-  function or class member that declares no receiver doesn't answer it,
-  so the call reports nothing and its type is unknown. (REQ-5854,
-  REQ-6102)
+  written or implicit value receiver with an unresolved upper bound or
+  incomplete inheritance hierarchy likewise leaves extension candidates
+  inconclusive for argument application diagnostics. A bare recovery
+  extension call considers incomplete enclosing implicit receivers
+  (`SPC-0550`). A function or class member that declares no receiver
+  doesn't answer a call on an unknown receiver, so the call reports
+  nothing and its type is unknown. (REQ-5854, REQ-6102)
 - A bare, receiver-less constructor call such as `Plain()` inside a
   function body resolves as a constructor call when the class is
   declared in the same file, another file, or an enclosing lexical

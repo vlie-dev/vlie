@@ -2,7 +2,7 @@
 id: SPC-1620
 artifact: spec
 status: live
-revised: 2026-12-28
+revised: 2026-12-29
 states:
   [
     REQ-6101,
@@ -50,7 +50,12 @@ emitted.
   extension functions, local or top-level functions) emit `K11002`
   through `K11009` and `K11011` via `diagnose_kt_call_application`,
   reading the argument-mapping and applicability outcomes stored on
-  `KotlinSelection`. Direct-receiver calls (`obj.method(...)` on a
+  `KotlinSelection`. An explicit or implicit value receiver whose type,
+  reachable upper bound, or inheritance hierarchy is incomplete leaves
+  extension selection inconclusive (`SPC-0550`). A bare recovery
+  extension call also considers incomplete enclosing implicit receivers.
+  Recovery extension candidates cannot establish an argument application
+  error in these cases. Direct-receiver calls (`obj.method(...)` on a
   statically known receiver whose supertypes resolve and that do not
   delegate to a Java mapped receiver) and constructor calls
   (`infer_constructor_call`, when no constructor is applicable and none
@@ -141,10 +146,11 @@ moving a trailing lambda inside parentheses, or restructuring
   `KotlinSelection` fails argument mapping with `TooManyArguments` or
   `NoValueForParameter` — covering fixed-arity, defaulted (including
   non-trailing and inherited defaulted parameters), and `vararg`
-  (including non-trailing `vararg` parameters) calls. A named argument
-  counts as the argument it is, and a trailing lambda binds the call's
-  last parameter, after parenthesized arguments as without any. An
-  unclosed list that ends right after its `(` or a `,` counts an
+  (including non-trailing `vararg` parameters) calls. Scope-resolved
+  receiver calls require conclusive extension selection. A named
+  argument counts as the argument it is, and a trailing lambda binds the
+  call's last parameter, after parenthesized arguments as without any.
+  An unclosed list that ends right after its `(` or a `,` counts an
   argument there (`SPC-0440`). (REQ-6102)
 - Message:
   `"'{0}' expects {1}, but {2} supplied. Add or remove arguments to match '{0}'."`
@@ -365,6 +371,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11002` | `unclosed-list-too-few`                            | an unclosed list whose arguments and last open place are too few                                          |
 | `K11002` | `unclosed-list-too-few-in-block`                   | an unclosed list that ends after an argument, at the end of a block                                       |
 | `K11002` | `unclosed-list-too-many`                           | an unclosed list whose last open place is one argument too many                                           |
+| `K11002` | `unknown-receiver`                                 | recovery when an explicit or implicit receiver has an unresolved bound or incomplete class hierarchy      |
 | `K11003` | `byte-literal-out-of-range`                        | an integer literal out of `Byte` range passed to a `Byte` parameter                                       |
 | `K11003` | `callable-ref-arity-mismatch`                      | a callable reference whose parameter count does not match the callee's function parameter                 |
 | `K11003` | `callable-ref-bound-mismatch`                      | a bound callable reference whose parameter type does not fit a generic extension call                     |

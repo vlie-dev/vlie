@@ -3739,17 +3739,27 @@ fn infer_call<'db>(
         .map_or(super::overload::Applicability::Applies, |diagnosis| {
             diagnosis.applicability
         });
-    // A receiver of unknown type still takes an extension as its candidate,
-    // but nothing is said of how the arguments fit it, as in kotlinc.
-    let unknown_receiver = receiver.is_some_and(|r| !ctx.in_progress.is_type_name(r))
-        && matches!(&receiver_ty, Some(InferTy::Resolved(t))
-            if matches!(t.kind(ctx.db), TypeKind::Error));
+    // Missing members in an explicit or implicit receiver's hierarchy can
+    // supply a callable of the name. A bare recovery extension also leaves
+    // the other implicit receiver levels open.
+    let incomplete_receiver = kotlin_caller
+        && (receiver_type.is_some_and(|ty| {
+            receiver.is_none_or(|r| !ctx.in_progress.is_type_name(r))
+                && super::receiver_bounds::has_incomplete_members(ctx, ty)
+        }) || (receiver.is_none()
+            && !takes_call
+            && candidates
+                .iter()
+                .any(|name| is_extension_function(ctx, name))
+            && super::receivers::implicit_receivers(ctx, expr_id)
+                .into_iter()
+                .any(|ty| super::receiver_bounds::has_incomplete_members(ctx, ty))));
     // K11002-K11009: report argument mapping and applicability diagnostics
     // directly from KotlinSelection. When a receiver call refused Java
     // member(s) due to named arguments and no extension accepted the call's
     // argument mapping, report K11006 before extension-only mapping errors.
     if let Some(selection) = &kotlin_selection
-        && !unknown_receiver
+        && !incomplete_receiver
         && !super::kotlin_call::diagnose_refused_java_named_arguments(
             ctx,
             expr_id,
@@ -3771,7 +3781,7 @@ fn infer_call<'db>(
     // the extension overloads yet. Only a bare or package-qualified call
     // needs no receiver.
     if kotlin_caller
-        && !unknown_receiver
+        && !incomplete_receiver
         && (is_implicit_self
             || !package_functions.is_empty()
             || receiver_type.is_some() && is_written_receiver_call(ctx, expr_id))

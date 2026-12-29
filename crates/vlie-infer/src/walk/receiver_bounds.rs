@@ -24,9 +24,10 @@ pub(super) enum ReceiverBounds<'db> {
     Classes(SmallVec<[Type<'db>; 1]>),
     /// The receiver is bottom (`Nothing`), a function type, or an unsolved
     /// inference/literal type that cannot rule out extension receivers by class.
-    Open,
+    /// Retains any class bounds for checking the completeness of member lookup.
+    Open(SmallVec<[Type<'db>; 1]>),
     /// The receiver or one of its reachable bounds is unresolved (`Error`), so
-    /// extension filtering and ambiguity reporting defer for recovery.
+    /// extension filtering and call diagnostics defer for recovery.
     Unresolved,
 }
 
@@ -47,6 +48,7 @@ pub(super) fn receiver_bound_classes<'db>(
     let mut pending = vec![actual];
     let mut seen_types = FxHashSet::default();
     let mut seen_vars: FxHashSet<(TypeId<'db>, u16)> = FxHashSet::default();
+    let mut saw_open = false;
     while let Some(ty) = pending.pop() {
         if !seen_types.insert(ty) {
             continue;
@@ -92,31 +94,35 @@ pub(super) fn receiver_bound_classes<'db>(
                 pending.push(upper);
             }
             TypeKind::Array(_) | TypeKind::Primitive(_) | TypeKind::Unit => {
-                let Some(mapped) =
-                    crate::kotlin_view::java_type_for_kotlin(ctx.db, ctx.view, ty, |t| t)
-                else {
-                    return ReceiverBounds::Open;
-                };
-                if matches!(mapped.kind(ctx.db), TypeKind::Applied { .. }) {
-                    classes.push(mapped);
-                } else {
-                    return ReceiverBounds::Open;
+                match crate::kotlin_view::java_type_for_kotlin(ctx.db, ctx.view, ty, |t| t) {
+                    Some(mapped) if matches!(mapped.kind(ctx.db), TypeKind::Applied { .. }) => {
+                        classes.push(mapped);
+                    }
+                    _ => saw_open = true,
                 }
             }
             TypeKind::Error => return ReceiverBounds::Unresolved,
             TypeKind::Never
             | TypeKind::InferVar { .. }
             | TypeKind::Function { .. }
-            | TypeKind::IntegerLiteral(_) => return ReceiverBounds::Open,
+            | TypeKind::IntegerLiteral(_) => saw_open = true,
         }
     }
-    ReceiverBounds::Classes(classes)
+    if saw_open {
+        ReceiverBounds::Open(classes)
+    } else {
+        ReceiverBounds::Classes(classes)
+    }
 }
 
-/// Whether `actual` itself is `Error` or reaches an unresolved upper bound.
-pub(super) fn has_unresolved_bound<'db>(ctx: &InferenceContext<'db>, actual: Type<'db>) -> bool {
-    matches!(
-        receiver_bound_classes(ctx, actual),
-        ReceiverBounds::Unresolved
-    )
+/// Whether missing receiver or upper-bound declarations leave member lookup
+/// incomplete. A modeled Kotlin builtin supplies its language-defined bound
+/// even without a class file.
+pub(super) fn has_incomplete_members<'db>(ctx: &InferenceContext<'db>, actual: Type<'db>) -> bool {
+    match receiver_bound_classes(ctx, actual) {
+        ReceiverBounds::Unresolved => true,
+        ReceiverBounds::Classes(classes) | ReceiverBounds::Open(classes) => classes
+            .into_iter()
+            .any(|class| !super::resolve::supertypes_fully_resolved(ctx, class)),
+    }
 }

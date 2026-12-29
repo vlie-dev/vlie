@@ -398,16 +398,28 @@ intersection, captured, aliased, flexible, and Java-projected
 array/primitive/unit receivers using visited-type and visited-variable
 cycle guards without a depth cutoff, returning `ReceiverBounds::Open`
 for `Nothing`, function types, inference variables, integer literals, or
-unmapped primitives/arrays, and `ReceiverBounds::Unresolved` when the
-receiver or any reachable bound is `Error`. Declared extension
-applicability (`walk/call.rs::takes_receiver`, also used by
+unmapped primitives/arrays, with any class bounds retained. All pending
+bounds are visited before choosing `Open`; an unresolved bound takes
+precedence regardless of traversal order. `ReceiverBounds::Unresolved`
+means the receiver or a reachable bound is `Error` or names an
+unresolved type parameter owner. Declared extension applicability
+(`walk/call.rs::takes_receiver`, also used by
 `walk/bare_call.rs::fits_receiver`) checks both receiver class
 membership and receiver type arguments against the resolved upper-bound
 classes, leaving `Open` and `Unresolved` receivers unrestricted for
 recovery. Source member extensions, including those in local classes,
 resolve their receiver through the same candidate signature builder as
 other declared extensions, using the member's declaration scope and own
-type parameters. Extension-function values and local extension functions
+type parameters. Member lookup is incomplete when the receiver bounds
+are `Unresolved` or any retained class has an incomplete hierarchy. The
+hierarchy check reads `DirectSupertypes.complete` for the class and its
+ancestors (SPC-0600), including written source and bytecode edges and
+modeled Kotlin builtins. Scope selection on an incomplete written or
+implicit value receiver is inconclusive. A bare recovery extension call
+with an incomplete enclosing implicit receiver also leaves the tower
+inconclusive. Argument application and overload ambiguity diagnostics
+cannot be decided by the recovered extension candidates in these cases.
+Extension-function values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
