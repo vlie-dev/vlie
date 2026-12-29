@@ -146,6 +146,267 @@ impl Blocks {
     }
 }
 
+impl super::scan::Scanner<'_> {
+    /// At the start of a line of a Markdown comment: reads the line's block
+    /// structure, and emits an indented code block node when the line is in
+    /// an indented code block (`DocCommentParser.initMarkdownLine`).
+    pub(super) fn markdown_line(&mut self, nodes: &mut Vec<super::tree::DocNode>) {
+        let had_text = self.text_start != -1;
+        let prev_last = self.last_non_white;
+        if !had_text {
+            self.text_start = self.bp as isize;
+        }
+        self.update_blocks();
+        if self.blocks().leaf == Leaf::IndentedCode {
+            if had_text && prev_last != -1 {
+                self.pending(prev_last, nodes);
+            } else {
+                self.text_start = -1;
+            }
+            let code_start = self.bp;
+            while self.more() && self.ch != '\n' && self.ch != '\r' {
+                self.next();
+            }
+            let code_end = self.bp;
+            if code_start < code_end {
+                nodes.push(super::tree::DocNode::MarkdownCode {
+                    kind: super::tree::MarkdownCodeKind::IndentedBlock,
+                    text: self.slice(code_start, code_end),
+                    range: self.range(code_start, code_end),
+                });
+            }
+            self.text_start = -1;
+            self.last_non_white = -1;
+        }
+    }
+
+    fn blocks(&mut self) -> &mut Blocks {
+        self.markdown
+            .as_mut()
+            .expect("a Markdown comment has its blocks")
+    }
+
+    /// A `` ` `` or a `~` in a Markdown comment: a code span or a fenced code
+    /// block, whose content is emitted as [`super::tree::DocNode::MarkdownCode`],
+    /// or else the character as text.
+    pub(super) fn code(&mut self, nodes: &mut Vec<super::tree::DocNode>) {
+        self.newline = false;
+        let start = self.bp;
+        let fenced = self.blocks().leaf == Leaf::FencedCode;
+        if self.ch == '`' || fenced {
+            let saved_text_start = self.text_start;
+            match self.skip_code() {
+                Some(end) => {
+                    self.text_start = saved_text_start;
+                    self.pending(start as isize - 1, nodes);
+                    nodes.push(super::tree::DocNode::MarkdownCode {
+                        kind: if fenced {
+                            super::tree::MarkdownCodeKind::FencedBlock
+                        } else {
+                            super::tree::MarkdownCodeKind::Span
+                        },
+                        text: self.slice(start, end),
+                        range: self.range(start, end),
+                    });
+                    self.text_start = -1;
+                    self.last_non_white = -1;
+                }
+                // An unclosed fence runs to the end of the comment, and an
+                // unclosed span is text from the character after its first.
+                None if fenced => {
+                    self.text_start = saved_text_start;
+                    self.pending(start as isize - 1, nodes);
+                    let end = self.chars.len();
+                    nodes.push(super::tree::DocNode::MarkdownCode {
+                        kind: super::tree::MarkdownCodeKind::FencedBlock,
+                        text: self.slice(start, end),
+                        range: self.range(start, end),
+                    });
+                    self.text_start = -1;
+                    self.last_non_white = -1;
+                }
+                None => {
+                    self.bp = start;
+                    self.ch = self.at(self.bp);
+                    self.newline = false;
+                    self.text_start = if saved_text_start == -1 {
+                        start as isize
+                    } else {
+                        saved_text_start
+                    };
+                    self.last_non_white = start as isize;
+                    self.next();
+                }
+            }
+        } else {
+            self.plain();
+        }
+    }
+
+    /// Skips literal code from its opening run of the current character,
+    /// returning where it ends, or `None` when its closing run never comes
+    /// (`DocCommentParser.Markdown.skipCode`). A fenced block ends at a line
+    /// that starts with as long a run, or where its container ends; a span
+    /// ends at a run of the same length, unless its block ends first.
+    fn skip_code(&mut self) -> Option<usize> {
+        let term = self.ch;
+        let count = self.count_run(term);
+        let initial_leaf = self.blocks().leaf;
+        let fenced = initial_leaf == Leaf::FencedCode;
+        let initial_block = self.blocks().block_id;
+        while self.more() {
+            if self.ch == '\n' || self.ch == '\r' {
+                self.next();
+                self.update_blocks();
+                if fenced {
+                    let closes = self.blocks().leaf == Leaf::FencedCode
+                        && self.ch == term
+                        && self.count_run(term) >= count;
+                    if closes || self.blocks().block_id != initial_block {
+                        self.blocks().leaf = Leaf::None;
+                        return Some(self.bp);
+                    }
+                } else if self.blocks().block_id != initial_block {
+                    return None;
+                }
+            } else {
+                if self.ch == term
+                    && initial_leaf != Leaf::FencedCode
+                    && self.count_run(term) == count
+                {
+                    return Some(self.bp);
+                }
+                self.next();
+            }
+        }
+        None
+    }
+
+    /// Reads the run of `c` at the cursor and returns its length.
+    fn count_run(&mut self, c: char) -> usize {
+        let mut n = 1;
+        self.next();
+        while self.more() && self.ch == c {
+            n += 1;
+            self.next();
+        }
+        n
+    }
+
+    /// Reads spaces and tabs, a tab to the next stop of 4, from `initial`.
+    fn read_indent(&mut self, initial: usize) -> usize {
+        let mut indent = initial;
+        while self.more() {
+            match self.ch {
+                ' ' => indent += 1,
+                '\t' => indent += 4 - indent % 4,
+                _ => return indent,
+            }
+            self.next();
+        }
+        indent
+    }
+
+    /// The rest of the current line, from the cursor.
+    fn peek_line(&self) -> Vec<char> {
+        let end = self.chars[self.bp.min(self.chars.len())..]
+            .iter()
+            .position(|c| *c == '\n' || *c == '\r')
+            .map_or(self.chars.len(), |p| self.bp + p);
+        self.chars[self.bp.min(end)..end].to_vec()
+    }
+
+    /// Updates the block state at the start of a line: which containers it
+    /// continues, closes or opens, and whether it is code
+    /// (`DocCommentParser.Markdown.update`).
+    fn update_blocks(&mut self) {
+        let previous = self.blocks().leaf;
+        let indent = self.read_indent(0);
+        let line = self.peek_line();
+        let rest = |at: usize| &line[at.min(line.len())..];
+        let mut peek = 0usize;
+        let mut index = 0usize;
+        loop {
+            if index == self.blocks().containers.len() {
+                if previous == Leaf::FencedCode {
+                    return;
+                }
+                if indent >= self.blocks().code_indent() && previous != Leaf::Paragraph {
+                    let blocks = self.blocks();
+                    blocks.leaf = Leaf::IndentedCode;
+                    if previous != Leaf::IndentedCode {
+                        blocks.block_id += 1;
+                    }
+                    return;
+                }
+                match line_kind(rest(peek)) {
+                    LineKind::BulletedListItem | LineKind::OrderedListItem => {
+                        let mut count = indent;
+                        while self.more() && self.ch != ' ' && self.ch != '\t' {
+                            count += 1;
+                            self.next();
+                        }
+                        let item_indent = self.read_indent(count);
+                        let blocks = self.blocks();
+                        blocks.containers.push(Container::ListItem(item_indent));
+                        blocks.block_id += 1;
+                        index += 1;
+                        peek = item_indent.saturating_sub(indent);
+                    }
+                    LineKind::BlockQuote => {
+                        let blocks = self.blocks();
+                        blocks.containers.push(Container::Quote(indent + 1));
+                        blocks.block_id += 1;
+                        index += 1;
+                        peek += 1;
+                    }
+                    LineKind::Other => {
+                        self.blocks().leaf = Leaf::Paragraph;
+                        return;
+                    }
+                    LineKind::AtxHeader
+                    | LineKind::SetextUnderline
+                    | LineKind::ThematicBreak
+                    | LineKind::Blank => {
+                        let blocks = self.blocks();
+                        blocks.leaf = Leaf::None;
+                        blocks.block_id += 1;
+                        return;
+                    }
+                    LineKind::CodeFence => {
+                        let blocks = self.blocks();
+                        blocks.leaf = Leaf::FencedCode;
+                        blocks.block_id += 1;
+                        return;
+                    }
+                }
+            } else {
+                let container = self.blocks().containers[index];
+                let kind = line_kind(rest(peek));
+                let continues = match container {
+                    Container::ListItem(item_indent) => {
+                        indent >= item_indent || kind == LineKind::Blank
+                    }
+                    Container::Quote(_) => kind == LineKind::BlockQuote,
+                };
+                if continues {
+                    index += 1;
+                    if matches!(container, Container::Quote(_)) {
+                        peek += 1;
+                    }
+                } else if kind == LineKind::Other && previous == Leaf::Paragraph {
+                    // A lazy continuation line keeps the paragraph.
+                    return;
+                } else {
+                    let blocks = self.blocks();
+                    blocks.containers.truncate(index);
+                    blocks.block_id += 1;
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

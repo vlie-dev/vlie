@@ -31,7 +31,10 @@ pub(super) type Problem = (DiagnosticKind, isize);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct ParsedParam {
     pub(super) type_text: String,
+    pub(super) type_start: usize,
+    pub(super) type_end: usize,
     pub(super) name: Option<String>,
+    pub(super) name_span: Option<(usize, usize)>,
     pub(super) start: usize,
     pub(super) end: usize,
 }
@@ -356,7 +359,6 @@ fn parse_params(sig: &[char], start: usize, end: usize) -> Result<Vec<ParsedPara
         raw_pieces.into_iter().zip(reads.iter().zip(&pieces))
     {
         let (p_start, p_end) = trimmed_span(sig, start + raw_a, start + raw_b);
-        let raw_text = text(sig, p_start, p_end);
         let name = if let Some(&(SyntaxKind::IDENT, name_at)) = read.rest.first() {
             let rep_slice: String = chars[rep_a..rep_b].iter().collect();
             let name_str: String = rep_slice
@@ -369,17 +371,22 @@ fn parse_params(sig: &[char], start: usize, end: usize) -> Result<Vec<ParsedPara
         } else {
             None
         };
-        let type_text = match &name {
-            Some(n) => raw_text
-                .strip_suffix(n.as_str())
-                .unwrap_or(&raw_text)
-                .trim_end()
-                .to_string(),
-            None => raw_text,
+        let (type_start, type_end, name_span) = match &name {
+            Some(n) => {
+                let name_len = n.chars().count();
+                let name_start = p_end.saturating_sub(name_len).max(p_start);
+                let (ts, te) = trimmed_span(sig, p_start, name_start);
+                (ts, te, Some((name_start, p_end)))
+            }
+            None => (p_start, p_end, None),
         };
+        let type_text = text(sig, type_start, type_end);
         out.push(ParsedParam {
             type_text,
+            type_start,
+            type_end,
             name,
+            name_span,
             start: p_start,
             end: p_end,
         });

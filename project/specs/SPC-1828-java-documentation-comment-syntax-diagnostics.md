@@ -127,26 +127,35 @@ defined in `SPC-1000`.
   `block_tags` (`Vec<BlockTag>`), along with `has_main_description`,
   `inherits_doc`, and `doc_tags` accessors over the tree. Tree nodes
   represent text runs, HTML character entities, HTML start tags (name,
-  attributes with quoting kind and value ranges, self-closing flag),
-  HTML end tags, HTML comments, HTML doctypes and CDATA sections, inline
-  tags (name, braces range, optional reference, optional `{@snippet}`
-  attributes and body, and content), block tags (name, name range,
-  content range, structured payloads for `@param`, references,
+  attributes with quoting kind, raw value, value range, and parsed
+  `value_nodes` children, plus self-closing flag), HTML end tags, HTML
+  comments, HTML doctypes and CDATA sections, inline tags (name,
+  `closed` delimiter flag, braces/recovered range, optional reference,
+  optional `{@snippet}` attributes and inline body with its
+  `body_range`, and content), block tags (name, name range, content
+  range, structured payloads for `@param`, optional references,
   `@serialField`, and `@spec`, and rich-text content), and Markdown code
   spans and code blocks. References such as `List#add(int, Object)` are
   parsed using the Java type grammar into `DocReference` values carrying
   the split module, type, member, fragment, and parameter-type parts
-  with ranges relative to the comment's first token start. Problems are
-  reported only in constructs retained in javac's doc-comment tree; a
-  discarded construct becomes an erroneous node (`DocNode::Erroneous` or
-  `BlockTagKind::Erroneous`) with its range and no children, and
-  problems inside discarded constructs (such as the remainder of a
-  rejected tag or an HTML attribute value) are not reported.
+  (`DocParamType` with independent `type_range`, optional `name_range`,
+  and full `range`), all relative to the comment's first token start.
+  Problems are reported only in constructs retained in javac's
+  doc-comment tree: a discarded construct (such as a rejected block or
+  inline tag) becomes an erroneous node (`DocNode::Erroneous` or
+  `BlockTagKind::Erroneous`) with its range and no children; an
+  unterminated rich inline tag (`{@return`, `{@summary`, `{@link`,
+  `{@linkplain`, `{@index`) is recovered as an `InlineTag` with
+  `closed == false` and a single `DocNode::Erroneous` content child; and
+  problems inside discarded constructs or HTML attribute values are not
+  reported (while HTML attribute `value_nodes` still retain their parsed
+  entities and inline tags).
 - **Standard tag table:** `vlie_parser::doc_comment::STANDARD_TAGS` and
   `lookup_tag` expose a static table of all 27 standard javac 25 block
   and inline tags (`TagSpec`), recording each tag's form (`Block`,
-  `Inline`, or `Both`), whether it takes content, whether it may repeat
-  in one comment, and the `DeclarationKinds` it applies to.
+  `Inline`, or `Both`), content requirement (`TagContent::None`,
+  `TagContent::Optional`, or `TagContent::Required`), whether it may
+  repeat in one comment, and the `DeclarationKinds` it applies to.
 - **Span width:** Each syntax diagnostic (`J28001`–`J28018`) spans a
   single character at the exact position where javac reports it.
 - **Out-of-scope key:** javac 25 never reports `dc.unterminated.string`,

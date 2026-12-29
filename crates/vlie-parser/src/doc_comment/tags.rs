@@ -181,6 +181,17 @@ impl DeclarationKinds {
     }
 }
 
+/// Whether a standard tag accepts or requires content or arguments.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TagContent {
+    /// The tag takes no content (javac rejects any content).
+    None,
+    /// The tag accepts optional content or arguments.
+    Optional,
+    /// The tag expects content or arguments.
+    Required,
+}
+
 /// Static specification of a standard javac 25 documentation comment tag.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct TagSpec {
@@ -190,10 +201,9 @@ pub struct TagSpec {
     pub name: &'static str,
     /// Whether the tag is block-only, inline-only, or both.
     pub form: TagForm,
-    /// Whether the tag takes content (as opposed to tags like `{@docRoot}`,
-    /// `@hidden`, `{@inheritDoc}`, or `{@value}` whose content is absent or
-    /// optional).
-    pub takes_content: bool,
+    /// Whether the tag takes no content, optional content, or required
+    /// content.
+    pub content: TagContent,
     /// Whether the tag may appear more than once in the same comment.
     pub repeats: bool,
     /// Declaration kinds where this tag is permitted.
@@ -209,6 +219,12 @@ impl TagSpec {
     /// Returns whether this tag is only valid as a block tag.
     pub const fn is_block_only(&self) -> bool {
         matches!(self.form, TagForm::Block)
+    }
+
+    /// Returns whether this tag accepts content (either [`TagContent::Optional`]
+    /// or [`TagContent::Required`]).
+    pub const fn takes_content(&self) -> bool {
+        !matches!(self.content, TagContent::None)
     }
 
     /// Returns whether this tag may be used on `kind`.
@@ -228,7 +244,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Author,
         name: "author",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::MODULE_PACKAGE_TYPES,
     },
@@ -236,7 +252,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Code,
         name: "code",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -244,7 +260,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Deprecated,
         name: "deprecated",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: false,
         applies_to: DeclarationKinds::ALL,
     },
@@ -252,7 +268,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::DocRoot,
         name: "docRoot",
         form: TagForm::Inline,
-        takes_content: false,
+        content: TagContent::None,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -260,7 +276,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Exception,
         name: "exception",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::EXECUTABLES,
     },
@@ -268,7 +284,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Hidden,
         name: "hidden",
         form: TagForm::Block,
-        takes_content: false,
+        content: TagContent::Optional,
         repeats: false,
         applies_to: DeclarationKinds::ALL,
     },
@@ -276,7 +292,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Index,
         name: "index",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -284,7 +300,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::InheritDoc,
         name: "inheritDoc",
         form: TagForm::Inline,
-        takes_content: false,
+        content: TagContent::Optional,
         repeats: true,
         applies_to: DeclarationKinds::of(DeclarationKind::Method),
     },
@@ -292,7 +308,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Link,
         name: "link",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -300,7 +316,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::LinkPlain,
         name: "linkplain",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -308,7 +324,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Literal,
         name: "literal",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -316,7 +332,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Param,
         name: "param",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::PARAM_HOLDERS,
     },
@@ -324,7 +340,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Provides,
         name: "provides",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::of(DeclarationKind::Module),
     },
@@ -332,7 +348,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Return,
         name: "return",
         form: TagForm::Both,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: false,
         applies_to: DeclarationKinds::of(DeclarationKind::Method),
     },
@@ -340,7 +356,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::See,
         name: "see",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -348,7 +364,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Serial,
         name: "serial",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: false,
         applies_to: SERIAL_TARGETS,
     },
@@ -356,7 +372,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::SerialData,
         name: "serialData",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: false,
         applies_to: DeclarationKinds::of(DeclarationKind::Method),
     },
@@ -364,7 +380,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::SerialField,
         name: "serialField",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::of(DeclarationKind::Field),
     },
@@ -372,7 +388,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Since,
         name: "since",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -380,7 +396,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Snippet,
         name: "snippet",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -388,7 +404,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Spec,
         name: "spec",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -396,7 +412,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Summary,
         name: "summary",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: false,
         applies_to: DeclarationKinds::ALL,
     },
@@ -404,7 +420,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::SystemProperty,
         name: "systemProperty",
         form: TagForm::Inline,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -412,7 +428,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Throws,
         name: "throws",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::EXECUTABLES,
     },
@@ -420,7 +436,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Uses,
         name: "uses",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: true,
         applies_to: DeclarationKinds::of(DeclarationKind::Module),
     },
@@ -428,7 +444,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Value,
         name: "value",
         form: TagForm::Inline,
-        takes_content: false,
+        content: TagContent::Optional,
         repeats: true,
         applies_to: DeclarationKinds::ALL,
     },
@@ -436,7 +452,7 @@ pub const STANDARD_TAGS: &[TagSpec] = &[
         tag: StandardTag::Version,
         name: "version",
         form: TagForm::Block,
-        takes_content: true,
+        content: TagContent::Required,
         repeats: false,
         applies_to: DeclarationKinds::MODULE_PACKAGE_TYPES,
     },

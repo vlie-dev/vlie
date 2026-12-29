@@ -43,16 +43,18 @@ pub enum BlockTagKind {
         param_range: TextRange,
     },
     /// `@throws`, `@exception`, `@provides`, `@uses`, or `@see` with a
-    /// reference.
-    Reference(Box<DocReference>),
+    /// reference (`None` when `}` immediately follows a block reference tag,
+    /// matching javac's `DocCommentParser`).
+    Reference(Option<Box<DocReference>>),
     /// `@serialField name Type [description]`.
     SerialField {
         /// The documented serial field name.
         field_name: SmolStr,
         /// Range of the field name.
         field_name_range: TextRange,
-        /// The parsed field type reference.
-        field_type: Box<DocReference>,
+        /// The parsed field type reference (`None` when `}` immediately
+        /// follows the field name).
+        field_type: Option<Box<DocReference>>,
     },
     /// `@spec url title`.
     Spec {
@@ -72,10 +74,15 @@ pub enum BlockTagKind {
 pub struct InlineTag {
     /// Tag name without the leading `{@`.
     pub name: SmolStr,
-    /// Range covering the entire tag from `{` through `}`.
+    /// Range covering the tag from `{` through `}` when `closed` is `true`,
+    /// or from `{` to the end of the recovered tag when `closed` is `false`.
     pub range: TextRange,
     /// Range of the tag name.
     pub name_range: TextRange,
+    /// Whether the closing `}` delimiter was present. When `false`, the tag
+    /// reached the end of the comment without closing and `content` holds an
+    /// erroneous node for the unterminated body.
+    pub closed: bool,
     /// Optional parsed reference for `{@link}`, `{@linkplain}`,
     /// `{@inheritDoc}`, or `{@value}`.
     pub reference: Option<Box<DocReference>>,
@@ -90,9 +97,10 @@ pub struct InlineTag {
 pub struct Snippet {
     /// Attributes written before `:` or `}`, such as `lang="java"`.
     pub attributes: Vec<HtmlAttribute>,
-    /// Inline snippet body text after `:`, when present.
+    /// Inline snippet body text after `:`, or `None` for an external snippet.
     pub body: Option<SmolStr>,
-    /// Range of the inline snippet body text, when present.
+    /// Range of the inline snippet body text (an empty range at the body
+    /// offset for an empty inline body), or `None` for an external snippet.
     pub body_range: Option<TextRange>,
 }
 
@@ -131,9 +139,14 @@ pub struct DocReference {
 pub struct DocParamType {
     /// The parameter type as written (e.g. `int`, `Object`, `String...`).
     pub type_text: SmolStr,
+    /// Range of the parameter type within the comment.
+    pub type_range: TextRange,
     /// Optional parameter name following the type.
     pub name: Option<SmolStr>,
-    /// Range of this parameter entry within the comment.
+    /// Range of the parameter name, when present.
+    pub name_range: Option<TextRange>,
+    /// Full range of this parameter entry (type and optional name) within
+    /// the comment.
     pub range: TextRange,
 }
 
@@ -163,11 +176,17 @@ pub struct HtmlAttribute {
     pub name_range: TextRange,
     /// How the attribute value was quoted.
     pub value_kind: AttributeValueKind,
-    /// Unquoted attribute value text, when a value was given.
+    /// Raw attribute value text without surrounding quotes, when a value was
+    /// given.
     pub value: Option<SmolStr>,
     /// Range of the attribute value (inside quotes for quoted values), when
     /// a value was given.
     pub value_range: Option<TextRange>,
+    /// Parsed child nodes inside the attribute value (text runs, entities,
+    /// inline tags, or recovered erroneous nodes for HTML attributes; plain
+    /// text for snippet attributes). Empty when no value was given or the
+    /// value is empty.
+    pub value_nodes: Vec<DocNode>,
 }
 
 /// How an [`HtmlAttribute`] value is delimited.

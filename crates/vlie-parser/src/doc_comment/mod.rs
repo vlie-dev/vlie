@@ -12,13 +12,18 @@
 mod markdown;
 mod reference;
 mod scan;
+mod scan_html;
+mod scan_tags;
 mod tags;
 #[cfg(test)]
 mod tests;
 mod text;
 mod tree;
 
-pub use tags::{DeclarationKind, DeclarationKinds, STANDARD_TAGS, StandardTag, TagForm, TagSpec, lookup_tag};
+pub use tags::{
+    DeclarationKind, DeclarationKinds, STANDARD_TAGS, StandardTag, TagContent, TagForm, TagSpec,
+    lookup_tag,
+};
 pub use tree::{
     AttributeValueKind, BlockTag, BlockTagKind, DocNode, DocParamType, DocReference,
     HtmlAttribute, HtmlStartTag, InlineTag, MarkdownCodeKind, Snippet,
