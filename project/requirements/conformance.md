@@ -589,6 +589,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldDoesNotHideKotlinProperty.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldHidesInheritedJavaField.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldMultiBoundReceiver.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/PrivateJavaFieldOnInnerReceiverDoesNotShadowOuterProperty.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/PrivateMemberOnInnerReceiverSiblings.kt,
   tests/diagnostics/kotlin/06-resolution/BareMemberCallBeatsExtensionAndJavaGetter.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldDoesNotShadowSyntheticProperty.kt,
   tests/diagnostics/kotlin/06-resolution/JavaStaticFieldInstanceAccessSiblings.kt,

@@ -708,11 +708,17 @@ backbone:
   written, or invoked through an instance; it remains reachable through
   a static type qualifier or, by bare name inside a Kotlin subclass of
   the Java class, after synthetic and extension properties. A getter the
-  code can access comes before a hidden one that gives the same name,
-  and a hidden getter stays bound where nothing else has the name, so
-  its read reports `K04002`. A read calls the getter and an assignment
-  calls the setter, and in a bare call the property's value competes
-  with the functions of the name (`SPC-0550`).
+  code can access comes before a hidden one that gives the same name.
+  Across nested implicit receivers, bare-name lookup searches accessible
+  members, accessible Java getters, and extensions at each tower level
+  before falling back to any inaccessible member or hidden getter, so an
+  inaccessible inner-receiver member or getter never shadows an
+  accessible property, getter, or extension on an outer receiver or in
+  lexical scope; the nearest inaccessible candidate stays bound when
+  nothing accessible answers, so its read reports `K04002` for source
+  members. A read calls the getter and an assignment calls the setter,
+  and in a bare call the property's value competes with the functions of
+  the name (`SPC-0550`).
 - JVM projection annotations (`@JvmName`, `@JvmStatic`, `@JvmField`,
   `@JvmOverloads`, `@JvmSynthetic`) are modeled in `vlie-def`.
 

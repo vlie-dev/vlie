@@ -216,7 +216,10 @@ pub(super) fn infer_path<'db>(
                     | ResolvedName::Member {
                         owner,
                         member_index,
-                    } => member_smartcast(ctx, expr_id, name, owner, member_index, base),
+                    } => {
+                        check_member_visible(ctx, owner, member_index, expr_id);
+                        member_smartcast(ctx, expr_id, name, owner, member_index, base)
+                    }
                     _ => base,
                 };
             }
