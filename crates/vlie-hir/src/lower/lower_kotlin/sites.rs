@@ -64,7 +64,7 @@ pub(crate) fn record<'db>(
         let path = match expr {
             Expr::Path(path) => path,
             Expr::Call {
-                receiver: None,
+                receiver,
                 method_name,
                 ..
             } => {
@@ -74,7 +74,7 @@ pub(crate) fn record<'db>(
                     {
                         sites.implicit_it.insert(id, lambda);
                     }
-                    if context_parameters.names(&node, method_name.as_str()) {
+                    if receiver.is_none() && context_parameters.names(&node, method_name.as_str()) {
                         sites.context_parameter_names.insert(id);
                     }
                 }

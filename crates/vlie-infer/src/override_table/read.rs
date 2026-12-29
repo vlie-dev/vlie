@@ -28,6 +28,23 @@ impl<'db> Reader<'db> {
         self.seen_from_kotlin(ty)
     }
 
+    /// The type parameters a member writes, each with its `bounds`.
+    fn type_parameters<'a>(
+        &self,
+        bounds: impl Iterator<Item = &'a [TypeRef]>,
+        method_names: &[(&str, u16)],
+        method_owner: Option<TypeId<'db>>,
+    ) -> Box<[TableTypeParameter<'db>]> {
+        bounds
+            .map(|bounds| TableTypeParameter {
+                bounds: bounds
+                    .iter()
+                    .map(|bound| self.read(bound, method_names, method_owner))
+                    .collect(),
+            })
+            .collect()
+    }
+
     /// The parameter `written`, its erasure taken before Kotlin reads it.
     fn parameter(
         &self,
@@ -252,8 +269,13 @@ fn source_function<'db>(
         extension: f.receiver_type.is_some(),
         parameters,
         ty,
+        delegates: None,
         method_owner,
-        type_parameters: f.type_params.len() as u16,
+        type_parameters: reader.type_parameters(
+            f.type_params.iter().map(|p| &p.bounds[..]),
+            &method_names,
+            method_owner,
+        ),
     })
 }
 
@@ -319,8 +341,13 @@ fn source_property<'db>(
         extension: p.receiver_type.is_some(),
         parameters: Box::default(),
         ty: p.type_ref.as_ref().and_then(read),
+        delegates: None,
         method_owner,
-        type_parameters: p.type_params.len() as u16,
+        type_parameters: reader.type_parameters(
+            p.type_params.iter().map(|p| &p.bounds[..]),
+            &names,
+            method_owner,
+        ),
     })
 }
 
@@ -454,8 +481,13 @@ fn read_class_file<'db>(
             extension,
             parameters,
             ty,
+            delegates: None,
             method_owner,
-            type_parameters: type_params.len() as u16,
+            type_parameters: reader.type_parameters(
+                type_params.iter().map(|(_, bounds)| &bounds[..]),
+                &names,
+                method_owner,
+            ),
         });
     }
     complete

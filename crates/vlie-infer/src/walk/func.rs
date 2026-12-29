@@ -3723,9 +3723,7 @@ pub(super) fn post_lambda<'db>(
             suspend,
         } => {
             if let InferTy::Resolved(actual_ret) = body_ty {
-                super::call::record_lambda_return_postponed_bindings(
-                    ctx, expr_id, ret, actual_ret,
-                );
+                super::call::record_lambda_return_postponed_bindings(ctx, expr_id, ret, actual_ret);
             }
             let ret_ty = match body_ty {
                 InferTy::Resolved(t) if !coerces_to_unit(ctx, expr_id, ret) => t,
@@ -3745,9 +3743,7 @@ pub(super) fn post_lambda<'db>(
         LambdaFrame::Sam { target, ret } => {
             let body_ty = standalone_result(ctx, body_ty);
             if let InferTy::Resolved(actual_ret) = body_ty {
-                super::call::record_lambda_return_postponed_bindings(
-                    ctx, expr_id, ret, actual_ret,
-                );
+                super::call::record_lambda_return_postponed_bindings(ctx, expr_id, ret, actual_ret);
             }
             // Return the SAM interface type (not a function type), but
             // let the body's own concretely-inferred return type refine
@@ -4417,20 +4413,27 @@ fn call_candidates<'db>(
 
     // A member of a function literal's receiver comes before what the call's
     // scope declares.
+    let mut low_priority = None;
     for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
         for class in super::receivers::member_classes(ctx, literal) {
             let members = receiver_member_candidates(ctx, expr_id, class, method_name, args);
-            if members
-                .iter()
-                .any(|candidate| potentially_applicable(ctx, candidate, args))
-            {
-                return CallCandidates::Functions(members);
+            match shape_priority(ctx, &members, args) {
+                Some(Priority::Ordinary) => return CallCandidates::Functions(members),
+                Some(Priority::Low) => {
+                    low_priority.get_or_insert(members);
+                }
+                None => {}
             }
         }
     }
-    if let Some(candidates) =
-        super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys)
-    {
+    let scoped =
+        super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args, known_arg_tys);
+    if let Some(members) = low_priority {
+        let ordinary = scoped
+            .filter(|candidates| shape_priority(ctx, candidates, args) == Some(Priority::Ordinary));
+        return CallCandidates::Functions(ordinary.unwrap_or(members));
+    }
+    if let Some(candidates) = scoped {
         return CallCandidates::Functions(candidates);
     }
     if let Some(class) =
@@ -4468,10 +4471,8 @@ fn receiver_call_candidates<'db>(
         return CallCandidates::Functions(Vec::new());
     }
     let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
-    if members
-        .iter()
-        .any(|candidate| potentially_applicable(ctx, candidate, args))
-    {
+    let priority = shape_priority(ctx, &members, args);
+    if priority == Some(Priority::Ordinary) {
         return CallCandidates::Functions(members);
     }
     if !super::flow::is_java(ctx)
@@ -4481,8 +4482,15 @@ fn receiver_call_candidates<'db>(
     {
         let extensions =
             extension_callback_candidates(ctx, expr_id, recv, method_name, args, known_arg_tys);
-        if !extensions.is_empty() {
+        let answers = match priority {
+            Some(_) => shape_priority(ctx, &extensions, args) == Some(Priority::Ordinary),
+            None => !extensions.is_empty(),
+        };
+        if answers {
             return CallCandidates::Extensions(extensions);
+        }
+        if priority.is_some() {
+            return CallCandidates::Functions(members);
         }
         if let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name) {
             let java_members = receiver_member_candidates(ctx, expr_id, java, method_name, args);
@@ -4495,6 +4503,35 @@ fn receiver_call_candidates<'db>(
         }
     }
     CallCandidates::Functions(members)
+}
+
+/// How a scope level answers a call, by the priority of its declarations.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Priority {
+    /// With an ordinary declaration.
+    Ordinary,
+    /// With declarations of low priority alone, which every other level is
+    /// asked before.
+    Low,
+}
+
+/// The priority of those `candidates` that take the shape of `args`, `None`
+/// when none does.
+fn shape_priority<'db>(
+    ctx: &InferenceContext<'db>,
+    candidates: &[Candidate<'db>],
+    args: &[ExprId<'db>],
+) -> Option<Priority> {
+    let mut low = None;
+    for candidate in candidates {
+        if potentially_applicable(ctx, candidate, args) {
+            if !super::kotlin_call::has_low_priority(ctx, &candidate.name) {
+                return Some(Priority::Ordinary);
+            }
+            low = Some(Priority::Low);
+        }
+    }
+    low
 }
 
 /// Expected-type candidates of a nominal value's implicit invoke call.
@@ -4612,22 +4649,23 @@ fn extension_callback_candidates<'db>(
             .filter(|c| potentially_applicable(ctx, c, args))
     };
     let has_known = known_arg_tys.iter().any(Option::is_some);
-    let names =
-        super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {
-            map(name).is_some_and(|candidate| {
-                !has_known || candidate_fits_known_args(ctx, &candidate, args, known_arg_tys)
-            })
-        });
+    let in_scope = |accepts: &dyn Fn(&ResolvedName<'db>) -> bool| {
+        super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, accepts)
+    };
+    let fits = |name: &ResolvedName<'db>| {
+        map(name).is_some_and(|candidate| {
+            !has_known || candidate_fits_known_args(ctx, &candidate, args, known_arg_tys)
+        })
+    };
+    let names = super::kotlin_call::by_priority(ctx, &fits, &in_scope);
     let candidates: Vec<Candidate<'db>> = names.iter().filter_map(map).collect();
     if !candidates.is_empty() || !has_known {
         return candidates;
     }
-    super::call::extensions_in_scope_matching(ctx, expr_id, method_name, receiver, &|name| {
-        map(name).is_some()
-    })
-    .iter()
-    .filter_map(map)
-    .collect()
+    super::kotlin_call::by_priority(ctx, &|name| map(name).is_some(), &in_scope)
+        .iter()
+        .filter_map(map)
+        .collect()
 }
 
 /// A disagreement between extension overloads can concern only the lambda's

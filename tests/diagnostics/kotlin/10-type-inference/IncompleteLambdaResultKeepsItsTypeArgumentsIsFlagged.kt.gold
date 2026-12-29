@@ -1,5 +1,6 @@
 ## Source
 //! varies: the lambda's result is a generic call that the enclosing call completes.
+//! verdict: kotlinc 2.4.20 reject h=63ad78d4c9de4a0b INITIALIZER_TYPE_MISMATCH@13:19 INITIALIZER_TYPE_MISMATCH@16:20
 class Box<T>(val value: T)
 
 fun <T> box(value: T): Box<T> = Box(value)
@@ -20,5 +21,5 @@ val third: Box<Int> = called(1)
 
 ## Diagnostics
   (count: 2)
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Box<Int>'. Convert the value, or change the declared type.  12:21..12:35  "constructed(1)"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Box<Int>'. Convert the value, or change the declared type.  15:22..15:31  "called(1)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Box<Int>'. Convert the value, or change the declared type.  13:21..13:35  "constructed(1)"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Box<Int>'. Convert the value, or change the declared type.  16:22..16:31  "called(1)"

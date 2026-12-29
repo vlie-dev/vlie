@@ -1,5 +1,6 @@
 //! tests: K11003 bound-names-type-parameter
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=b9dfef8670c82cb6
 class Op<T>
 
 abstract class Expression<T>

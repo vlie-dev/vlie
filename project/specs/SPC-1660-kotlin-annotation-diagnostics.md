@@ -15,7 +15,7 @@ states: [REQ-6301]
 | Theme             | `15` (`annotations`, compiler rule)                              |
 | Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                 |
-| Gold fixtures     | `15`                                                             |
+| Gold fixtures     | `24`                                                             |
 | Emitting crate    | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) |
 
 ## Scope
@@ -56,7 +56,11 @@ opting in.
   that declares it: a class that opts in to a marked superclass gives
   its users that superclass's members without a marker. A member called
   on an object or class name requires the markers of its declaring
-  class. A receiver whose type is a type parameter requires none.
+  class. A receiver whose type is a type parameter requires none, nor
+  does a written receiver whose type its declaration names by a type
+  alias, as the compiler keeps the alias. A local without a type has
+  that of its initializer. An implicit receiver is of its class also
+  where an alias names it.
 - **Covered use sites**: unqualified and explicit-receiver calls,
   constructor calls, bare property and field reads, and qualified
   property or field reads. Safe-call expressions use the resolved call
@@ -124,6 +128,8 @@ opting in.
 | `K15001` | `unresolved-call`                 | unknown   | An unresolved call cannot establish a marker requirement.                            |
 | `K15001` | `recovery`                        | recovery  | A reported call leaves a subsequent opted-in caller clean.                           |
 | `K15001` | -                                 | gate      | The rule does not depend on a language-level gate.                                   |
+| `K15001` | `receiver-class-opt-in`           | near-miss | The receiver's own class opts in to its marked superclass.                           |
+| `K15001` | `alias-receiver`                  | near-miss | The receiver's declared type is an alias of the marked class.                        |
 
 Choosing local opt-in or propagation changes the caller's experimental
 API obligations. No automatic quick fix is offered because that choice

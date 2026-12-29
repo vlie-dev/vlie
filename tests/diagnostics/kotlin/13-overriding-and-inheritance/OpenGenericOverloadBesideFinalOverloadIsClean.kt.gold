@@ -1,5 +1,7 @@
 ## Source
+//! tests: K13004 type-parameter-bounds
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=2e54fe9f759a16a5
 class EntityID<T : Any>(val value: T)
 class Column<T>
 

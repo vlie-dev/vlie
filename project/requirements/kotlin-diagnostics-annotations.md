@@ -28,6 +28,8 @@ revised: 2026-12-29
   tests/diagnostics/kotlin/15-annotations/OptInOnUseSiteIsClean.kt,
   tests/diagnostics/kotlin/15-annotations/FileOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/InheritedMemberOfOptedInSubclassIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/MarkedClassNamedByAliasIsClean.kt,
+  tests/diagnostics/kotlin/15-annotations/MarkedClassOfReceiverIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/PropagatedMarkerSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/TopLevelFunctionCallIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/NestedClasspathMarkerRequiresOptIn.kt,

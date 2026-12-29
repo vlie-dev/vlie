@@ -204,8 +204,7 @@ fn check_inherited(
     cx: &SemanticContext<'_>,
     out: &mut Vec<Diagnostic>,
 ) {
-    // Interface delegation generates implementations of its own.
-    if !table.complete || !item.delegates.is_empty() {
+    if !table.complete {
         return;
     }
     // Only a concrete, instantiable class or object must implement what it
@@ -222,7 +221,12 @@ fn check_inherited(
             .any(|a| a.simple_name_is("Parcelize"));
 
     let mut missing = None;
-    let mut conflict = None;
+    // Two delegates that both have the member hide every other conflict.
+    let mut conflict = table
+        .delegated
+        .iter()
+        .find(|d| d.ambiguous)
+        .map(|d| &d.member);
     for slot in table
         .slots
         .iter()

@@ -1,4 +1,6 @@
+//! tests: K06008 low-priority-operator
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=f559f1e36ab70421 ERROR_SUPPRESSION@4:36
 @file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
 
 import kotlin.internal.LowPriorityInOverloadResolution

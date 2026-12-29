@@ -6,7 +6,6 @@
 use vlie_def::{KotlinValueParam, Modifiers};
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
-use vlie_salsa::DeclOrigin;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
@@ -16,7 +15,7 @@ use crate::walk::overload::{arg_type, callback_shapes_fit};
 use crate::walk::solve::{self, Problem};
 
 use super::mapping::{CandidateMapping, effective_kotlin_parameters, map_candidate_arguments};
-use super::{ConvertedParameters, with_explicit_type_args};
+use super::{ConvertedParameters, has_low_priority, with_explicit_type_args};
 
 /// The declaration and its call-site view in a Kotlin overload set. The
 /// signature retains the chosen result's implicit-return dependency and the
@@ -382,60 +381,6 @@ fn declaration_metadata<'db>(
         Vec::new()
     };
     (dispatch_receiver, context_parameters, modifiers)
-}
-
-/// Whether the declaration `name` is annotated
-/// `kotlin.internal.LowPriorityInOverloadResolution`: one that a call means
-/// only where no other declaration applies, in its scope level or in a
-/// farther one.
-pub(in crate::walk) fn has_low_priority<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> bool {
-    let db = ctx.db;
-    let is_marker = |package: &str, class: &str| {
-        package == "kotlin.internal" && class == "LowPriorityInOverloadResolution"
-    };
-    let Some((owner, index)) = crate::walk::call::called_member(ctx, name) else {
-        return false;
-    };
-    let member;
-    let annotations = match crate::walk::extension::source_function(ctx, name) {
-        Some((_, function)) => &function.annotations,
-        None => {
-            member = ctx.type_decl(owner).member(db, index);
-            let Some(member) = &member else {
-                return false;
-            };
-            &member.annotations
-        }
-    };
-    if annotations.is_empty() {
-        return false;
-    }
-    let DeclOrigin::Source(file) = owner.origin(db) else {
-        // A class file records the annotation's own name.
-        return annotations.iter().any(|annotation| {
-            let package: Vec<_> = annotation
-                .qualifier
-                .iter()
-                .flatten()
-                .map(|segment| segment.as_str())
-                .collect();
-            is_marker(&package.join("."), annotation.name.as_str())
-        });
-    };
-    let Some(file) = db.lookup_file(file) else {
-        return false;
-    };
-    let imports = vlie_resolve::file_import_map(db, file);
-    annotations.iter().any(|annotation| {
-        let written = vlie_def::TypeRef::named(
-            annotation.qualifier.clone().unwrap_or_default(),
-            annotation.name.clone(),
-        );
-        vlie_resolve::resolve_type_ref_to_id(db, &imports, &written).is_some_and(|class| {
-            let fqn = class.fqn_ref(db);
-            matches!(&*fqn.class_path, [name] if is_marker(fqn.package.as_str(), name.as_str()))
-        })
-    })
 }
 
 /// Selection and recovery within a single Kotlin scope level. A caller asks

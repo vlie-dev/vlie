@@ -1255,6 +1255,33 @@ fn kotlin_sites_record_qualifiers_and_implicit_it() {
     assert_eq!(names, ["xs", "map"]);
 }
 
+/// `x.it(..)` calls the implicit parameter on a receiver, as `it(..)` calls it
+/// without one. In a lambda that declares its parameters neither does.
+#[test]
+fn a_call_of_it_on_a_receiver_records_the_implicit_parameter() {
+    for (source, recorded) in [
+        ("fun f(xs: List<Int.() -> Int>) { xs.map { 1.it() } }", true),
+        ("fun f(xs: List<Int.() -> Int>) { xs.map { it() } }", true),
+        (
+            "fun f(xs: List<Int.() -> Int>) { xs.map { x -> 1.it() } }",
+            false,
+        ),
+    ] {
+        let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(source);
+        db.seal_workspace();
+        let func = FunctionLoc::of_member(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0), 0);
+        let bwsm = function_body(db.db(), func);
+        let call = bwsm.body.exprs.iter().find_map(|(id, e)| match e {
+            Expr::Call { method_name, .. } if method_name == "it" => Some(id),
+            _ => None,
+        });
+        let call = call.expect("a call of `it`");
+        let sites = body_sites(db.db(), func);
+        let found = sites.kotlin.implicit_it.contains_key(&call);
+        assert_eq!(found, recorded, "{source}");
+    }
+}
+
 /// Each `it` of a lambda with no parameter list is its implicit parameter,
 /// the second as the first though the lambda is read once, and an `it` of a
 /// lambda that declares parameters isn't.

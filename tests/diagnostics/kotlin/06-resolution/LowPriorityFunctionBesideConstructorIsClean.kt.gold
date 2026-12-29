@@ -1,6 +1,8 @@
 ## Source
+//! tests: K06008 low-priority-constructor
 //! varies: the low-priority function competes with a constructor, and wins where it alone applies.
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=e1bcfd0217605235 ERROR_SUPPRESSION@5:36
 @file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
 
 import kotlin.internal.LowPriorityInOverloadResolution

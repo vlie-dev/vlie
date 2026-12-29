@@ -1,5 +1,6 @@
 //! tests: K06004 member-reference-on-receiver
 //! varies: only a reference to an extension function can be called on a receiver.
+//! verdict: kotlinc 2.4.20 reject h=1b02a3515ed843aa UNRESOLVED_REFERENCE@22:17 UNRESOLVED_REFERENCE@28:17
 fun Int.repeated(text: String): String = text.repeat(this)
 
 class Node {

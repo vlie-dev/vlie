@@ -1,4 +1,5 @@
 //! tests: K13004 type-parameter-bounds
+//! verdict: kotlinc 2.4.20 reject h=9faaeaeb9da5b50c OVERRIDING_FINAL_MEMBER@15:5
 abstract class Sink {
     open fun <S : Number> put(values: List<S>) {}
 

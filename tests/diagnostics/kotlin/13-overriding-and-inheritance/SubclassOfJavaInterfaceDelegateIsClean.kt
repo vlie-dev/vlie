@@ -1,4 +1,6 @@
+//! tests: K13005 delegated-member
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=1d1029c574f48392
 import java.sql.Connection
 import java.sql.SQLTransientException
 

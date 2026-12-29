@@ -1,6 +1,8 @@
 ## Source
+//! tests: K06008 low-priority-farther-scope
 //! varies: the ordinary function is in a farther scope level than the low-priority one.
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=78fcbc544a00686d ERROR_SUPPRESSION@5:36 EXTENSION_SHADOWED_BY_MEMBER@30:9
 @file:Suppress("INVISIBLE_MEMBER", "INVISIBLE_REFERENCE")
 
 import kotlin.internal.LowPriorityInOverloadResolution

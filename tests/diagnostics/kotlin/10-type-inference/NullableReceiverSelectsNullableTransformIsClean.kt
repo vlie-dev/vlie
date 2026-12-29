@@ -1,4 +1,6 @@
+//! tests: K10005 nullable-lambda-result
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=5e0f92e50af52f4a
 class Column<T>
 
 fun integer(name: String): Column<Int> = Column()

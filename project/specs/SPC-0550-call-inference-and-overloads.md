@@ -373,24 +373,26 @@ formal types once to the check phase:
    comparison. Before that, applicable declarations annotated
    `kotlin.internal.LowPriorityInOverloadResolution`, in source or in a
    class file, give way to every other applicable one, in their own
-   scope level or in a farther one: a member to an extension, a near
-   extension or bare name to a farther one. They are chosen only where
-   no other applies. After selection chooses a winner (both non-generic
-   calls and completed `resolve_generic_method` invocations),
-   callable-reference arguments that are provisional, reflective,
-   SAM-targeted, missing a member resolution, or not yet assignable to
-   the winning formal finalize against the winning parameter type so
-   their recorded type, reflection metadata, and member resolution match
-   the chosen overload. A nested invocation in a lambda's result
-   position contributes its own return constraint. While it is
-   incomplete, the lambda's type records no binding for the enclosing
-   call's variables, so `run { Box(1) }` completes as a `Box<Int>`. A
-   SAM-converted argument contributes its original result expressions
-   against the SAM signature, preserving their type evidence through
-   provisional target substitution. Record the nested invocations'
-   solved type arguments and result types from the completed system. A
-   nested call's uninformed variables remain eligible for inference
-   until completion.
+   scope level or in a farther one: a member to an extension, a member
+   of an implicit receiver to one of an outer receiver or to a top-level
+   function, a near extension or bare name to a farther one. The search
+   for the parameters of a callback argument passes them over in the
+   same way. They are chosen only where no other applies. After
+   selection chooses a winner (both non-generic calls and completed
+   `resolve_generic_method` invocations), callable-reference arguments
+   that are provisional, reflective, SAM-targeted, missing a member
+   resolution, or not yet assignable to the winning formal finalize
+   against the winning parameter type so their recorded type, reflection
+   metadata, and member resolution match the chosen overload. A nested
+   invocation in a lambda's result position contributes its own return
+   constraint. While it is incomplete, the lambda's type records no
+   binding for the enclosing call's variables, so `run { Box(1) }`
+   completes as a `Box<Int>`. A SAM-converted argument contributes its
+   original result expressions against the SAM signature, preserving
+   their type evidence through provisional target substitution. Record
+   the nested invocations' solved type arguments and result types from
+   the completed system. A nested call's uninformed variables remain
+   eligible for inference until completion.
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. Extension receiver bound resolution
@@ -582,10 +584,12 @@ source function of another file is no candidate.
   inherited overload (such as `put(long, long)`) beats a looser subclass
   overload (`put(Long, Long)`).
 - `overriders_first` orders supertypes so an overriding subinterface
-  answers before an overridden superinterface (REQ-5716). For a Kotlin
-  class, an interface that the class or a superclass delegates with `by`
-  answers before the superclass whose member it replaces. Property reads
-  use the same order.
+  answers before an overridden superinterface (REQ-5716). A member that
+  a class overrides by delegating an interface with `by` is no candidate
+  for a call, a property read or a member extension on that class: the
+  delegated one of the same signature takes its place (`SPC-1640`). An
+  overload of another signature and a Java `default` method stay
+  candidates.
 - Two passes of decreasing strictness prevent a same-named, inapplicable
   member on a subclass from shadowing an applicable inherited overload
   (REQ-2321).

@@ -1,4 +1,6 @@
+//! tests: K13007 java-type-parameter
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=f300b5f5eb0d2d7c
 // ===== file: Row.java =====
 public interface Row {
     <T> T get(int index, Class<T> type);

@@ -66,6 +66,7 @@ impl MemberSig {
 #[derive(Clone, Debug)]
 struct Declaration<'db> {
     owner: TypeId<'db>,
+    index: u32,
     signature: MemberSig,
     is_abstract: bool,
     is_private: bool,
@@ -205,6 +206,7 @@ fn scope<'db>(
             };
             found.push(Declaration {
                 owner,
+                index: member.member_index,
                 signature,
                 is_abstract,
                 is_private: member.visibility == Visibility::Private,
@@ -215,22 +217,14 @@ fn scope<'db>(
     // (`class C(i: I) : I by i`).
     let mut delegated = Vec::new();
     for &owner in &set.order {
-        for interface in delegated_interfaces(db, view, owner) {
-            for d in &found {
-                if !d.is_private
-                    && !d.owner.is(db, WellKnownType::JavaLangObject)
-                    && set.reaches(interface, d.owner)
-                    && !found
-                        .iter()
-                        .any(|own| own.owner == owner && own.signature.matches(&d.signature))
-                {
-                    delegated.push(Declaration {
-                        owner,
-                        signature: d.signature.clone(),
-                        is_abstract: false,
-                        is_private: false,
-                    });
-                }
+        for d in &found {
+            if crate::override_table::delegates_member(db, view, owner, (d.owner, d.index)) {
+                delegated.push(Declaration {
+                    owner,
+                    signature: d.signature.clone(),
+                    is_abstract: false,
+                    ..*d
+                });
             }
         }
     }

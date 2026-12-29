@@ -32,14 +32,14 @@ impl<'db> Comparer<'db> {
         other: &TableMember<'db>,
         ty: Type<'db>,
     ) -> Type<'db> {
-        if other.type_parameters == 0 || member.method_owner == other.method_owner {
+        if other.type_parameters.is_empty() || member.method_owner == other.method_owner {
             return ty;
         }
         let (Some(member_owner), Some(other_owner)) = (member.method_owner, other.method_owner)
         else {
             return ty;
         };
-        let names = type_variables(self.db, member_owner, usize::from(member.type_parameters));
+        let names = type_variables(self.db, member_owner, member.type_parameters.len());
         let ty = substitute_owner_type_params(self.db, other_owner, ty, &names, None);
         if other.is_java {
             ty.with_nullability_stripped(self.db)
@@ -48,53 +48,71 @@ impl<'db> Comparer<'db> {
         }
     }
 
-    /// Whether the type variables of the two members, which declare as many,
-    /// have one bound each: Kotlin overrides a function only by one whose
-    /// type parameters have the same bounds.
-    fn type_variables_match(
+    /// Whether the type parameters of the two members, which declare as many,
+    /// have the same bounds, in any order.
+    fn type_parameters_match(
         &self,
         checker: &mut SubtypeChecker<'db>,
         member: &TableMember<'db>,
         other: &TableMember<'db>,
     ) -> SignatureMatch {
-        if member.method_owner == other.method_owner || member.is_java || other.is_java {
-            return SignatureMatch::Same;
-        }
-        let bounds = |of: &TableMember<'db>, index| {
-            crate::declared_bounds::declared_bounds_as_written(
-                self.db,
-                self.view,
-                of.method_owner?,
-                index,
-            )
-        };
-        let default = |bound: &Type<'db>| {
+        let java = member.is_java || other.is_java;
+        // A type parameter without a bound has the bound `Any?`, or `Any!` in
+        // Java, which `Any` equals too.
+        let is_default = |bound: &Type<'db>| {
             bound.is_bare(self.db, WellKnownType::KotlinAny)
-                && bound.nullability(self.db) == Nullability::Nullable
+                && (java || bound.nullability(self.db) == Nullability::Nullable)
+        };
+        let written = |parameter: &TableTypeParameter<'db>| {
+            let bounds: Option<Vec<Type<'db>>> = parameter.bounds.iter().copied().collect();
+            bounds.map(|bounds| bounds.into_iter().filter(|b| !is_default(b)).collect())
         };
         let mut result = SignatureMatch::Same;
-        for index in 0..member.type_parameters {
-            let (Some(mut own), Some(mut above)) = (bounds(member, index), bounds(other, index))
+        for (own, above) in member.type_parameters.iter().zip(&other.type_parameters) {
+            let (Some(own), Some(above)): (Option<Vec<_>>, Option<Vec<_>>) =
+                (written(own), written(above))
             else {
                 result = SignatureMatch::Unknown;
                 continue;
             };
-            own.retain(|bound| !default(bound));
-            above.retain(|bound| !default(bound));
-            if own.iter().chain(&above).any(|bound| bound.has_error(self.db)) {
-                result = SignatureMatch::Unknown;
-                continue;
+            let above: Vec<_> = above
+                .into_iter()
+                .map(|b| self.renamed(member, other, b))
+                .collect();
+            match self.bounds_match(checker, &own, &above, java) {
+                SignatureMatch::Different => return SignatureMatch::Different,
+                SignatureMatch::Unknown => result = SignatureMatch::Unknown,
+                SignatureMatch::Same => {}
             }
-            if own.len() != above.len() {
-                return SignatureMatch::Different;
-            }
-            for (own, above) in own.into_iter().zip(above) {
-                let above = self.renamed(member, other, above);
-                match self.parameter_types(checker, own, above, false) {
-                    SignatureMatch::Different => return SignatureMatch::Different,
-                    SignatureMatch::Unknown => result = SignatureMatch::Unknown,
-                    SignatureMatch::Same => {}
+        }
+        result
+    }
+
+    /// Whether each of the bounds `own` is one of `above` and the reverse.
+    fn bounds_match(
+        &self,
+        checker: &mut SubtypeChecker<'db>,
+        own: &[Type<'db>],
+        above: &[Type<'db>],
+        java: bool,
+    ) -> SignatureMatch {
+        if own.len() != above.len() {
+            return SignatureMatch::Different;
+        }
+        let mut result = SignatureMatch::Same;
+        for (bounds, others) in [(own, above), (above, own)] {
+            for &bound in bounds {
+                let matches: Vec<_> = others
+                    .iter()
+                    .map(|&other| self.parameter_types(checker, bound, other, java))
+                    .collect();
+                if matches.contains(&SignatureMatch::Same) {
+                    continue;
                 }
+                if !matches.contains(&SignatureMatch::Unknown) {
+                    return SignatureMatch::Different;
+                }
+                result = SignatureMatch::Unknown;
             }
         }
         result
@@ -112,7 +130,7 @@ impl<'db> Comparer<'db> {
             || member.extension != other.extension
             || member.receivers.len() != other.receivers.len()
             || member.parameters.len() != other.parameters.len()
-            || member.type_parameters != other.type_parameters
+            || member.type_parameters.len() != other.type_parameters.len()
             || member
                 .parameters
                 .iter()
@@ -136,9 +154,11 @@ impl<'db> Comparer<'db> {
             );
         // `Column<S>` is no `Column<EntityID<S>>`: the type variables of the
         // class and of the member stand for one type each.
-        let rigid: FxHashSet<_> = std::iter::once(self.class).chain(member.method_owner).collect();
+        let rigid: FxHashSet<_> = std::iter::once(self.class)
+            .chain(member.method_owner)
+            .collect();
         let mut checker = SubtypeChecker::with_distinct_rigid(self.db, self.view, rigid);
-        let mut result = self.type_variables_match(&mut checker, member, other);
+        let mut result = self.type_parameters_match(&mut checker, member, other);
         if result == SignatureMatch::Different {
             return result;
         }

@@ -2,7 +2,7 @@
 id: SPC-1670
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-29
 states:
   [REQ-6351, REQ-6352, REQ-6353, REQ-6354, REQ-6355, REQ-6356, REQ-6357]
 ---
@@ -16,7 +16,7 @@ states:
 | Theme             | `16` (`delegation`, compiler rule)                                                                                                                                         |
 | Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                              |
 | Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                          |
-| Gold fixtures     | `46`; a code fires in `K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 7, `K16007`: 9, `K16014`: 3, `K16015`: 3, `K16016`: 2, the others: 1 each |
+| Gold fixtures     | `48`; a code fires in `K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 7, `K16007`: 9, `K16014`: 3, `K16015`: 3, `K16016`: 2, the others: 1 each |
 | Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs` via `walk/delegate.rs`)                                  |
 
 ## Scope
@@ -314,6 +314,9 @@ lint category, and `Counterpart::Kotlinc` in
   the class's initialization body (`function_body` at
   `FunctionLoc::class_init`), where the primary constructor's parameters
   and the earlier properties are in scope with their types (`REQ-6357`).
+  A lambda whose result is a generic call, as in
+  `by lazy { columns to source }`, gives the delegate its inferred type
+  arguments.
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/flow.rs`, via
   `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate
@@ -328,7 +331,9 @@ lint category, and `Counterpart::Kotlinc` in
 - **Trigger**: A class-level delegated property's delegate has a
   `getValue` or `setValue` that no call fits
   (`DELEGATE_SPECIAL_FUNCTION_NONE_APPLICABLE`), under the conditions of
-  `K16014` (`REQ-6357`).
+  `K16014` (`REQ-6357`). A generic delegate, and a generic member
+  extension `getValue` or `setValue`, are compared with the type
+  arguments that the delegate expression infers.
 - **Stage and range**: type inference
   (`crates/vlie-infer/src/walk/flow.rs`, via
   `crates/vlie-infer/src/walk/delegate.rs`); anchored on the delegate
@@ -352,6 +357,15 @@ lint category, and `Counterpart::Kotlinc` in
 - **Counterpart**:
   `kotlinc["DELEGATE_SPECIAL_FUNCTION_RETURN_TYPE_MISMATCH"]` in
   `kind.rs`.
+
+### Conditions
+
+Each condition that a fixture names for the class-level operator codes.
+
+| Code     | Condition                  | What the fixture shows                                                                        |
+| -------- | -------------------------- | --------------------------------------------------------------------------------------------- |
+| `K16007` | `incomplete-lambda-result` | near miss: `by lazy` over a lambda whose result is an infix generic call                      |
+| `K16016` | `generic-delegate`         | near miss: a delegate that a generic lambda gives, read and written through member extensions |
 
 ## Failure paths
 

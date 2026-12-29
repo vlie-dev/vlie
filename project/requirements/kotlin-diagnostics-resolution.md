@@ -76,6 +76,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedAtomReceiverMissingMember.kt,
+  tests/diagnostics/kotlin/10-type-inference/StoredExtensionReferenceIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/PostponedAtomObjectArgumentMissingMember.kt]
 
 When a Kotlin callee, bare name, qualifier segment, or member access
@@ -160,8 +161,8 @@ type inference MUST report K06007 FunctionExpected.
 - status: approved
 - revised: 2026-12-29
 - verification: behavioural
-- tests:
-  [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt,
+- tests: [crates/vlie-analysis/tests/member_signatures.rs,
+  tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt,
   tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt,
   tests/it/kotlin_source_sets.rs,
@@ -176,6 +177,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LowPriorityFunctionBesideConstructorIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LowPriorityMemberYieldsToFartherFunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LowPriorityYieldsInEveryScopeIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/NullIndexedAssignmentSelectsNullableOverloadIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt,
@@ -211,7 +213,7 @@ ExpressionExpectedPackageFound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/WrongReceiverExtension.kt,
@@ -219,6 +221,7 @@ ExpressionExpectedPackageFound.
   tests/diagnostics/kotlin/06-resolution/ReceiverMeetsTypeParameterBounds.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
+  tests/diagnostics/kotlin/11-call-application/StarProjectedReceiverBoundedByTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt,
   tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt,

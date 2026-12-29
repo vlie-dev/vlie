@@ -1,5 +1,7 @@
 ## Source
+//! tests: K11003 bound-names-type-parameter
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=199a82f5995102fe
 class Op<T>
 class EntityID<T : Any>(val value: T)
 abstract class Expression<T>

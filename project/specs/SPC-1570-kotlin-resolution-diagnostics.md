@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (340 fixtures in
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (351 fixtures in
   `tests/diagnostics/kotlin/06-resolution/`: 153 firing `K06*` across 14
-  codes, 165 clean negatives and 22 firing only codes of other themes;
+  codes, 173 clean negatives and 25 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -673,6 +673,23 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR
   `AMBIGUOUS_CONTEXT_ARGUMENT`,
   `AMBIGUOUS_CALL_WITH_IMPLICIT_CONTEXT_RECEIVER` (Kotlin 2.4+).
+
+### Conditions
+
+Each condition that a fixture names for a rule on callable references,
+low-priority declarations and type parameter bounds.
+
+| Code     | Condition                        | What the fixture shows                                                                                 |
+| -------- | -------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `K06004` | `member-reference-on-receiver`   | a reference to a member or a property, called on a receiver as an extension                            |
+| `K06004` | `reflection-member`              | near miss: a member of the reflection class of a callable reference                                    |
+| `K06004` | `stored-extension-reference`     | near miss: a stored extension reference with its reflection members and called on a receiver           |
+| `K06008` | `low-priority-constructor`       | near miss: a constructor beside a low-priority function of its name                                    |
+| `K06008` | `low-priority-farther-scope`     | near miss: a low-priority member beside an applicable extension or top-level function                  |
+| `K06008` | `low-priority-implicit-receiver` | near miss: a low-priority member of an implicit receiver beside an outer scope's function              |
+| `K06008` | `low-priority-callback`          | near miss: the same choice for a call whose lambda has no written parameter type                       |
+| `K06008` | `low-priority-operator`          | near miss: an indexed assignment of `null` beside a low-priority `set`                                 |
+| `K06011` | `bound-names-type-parameter`     | near miss: an extension whose receiver's bound names another type parameter, on a star-projected value |
 
 ## Failure paths
 

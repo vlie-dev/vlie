@@ -624,3 +624,166 @@ fn kotlin_policy_handles_subtype_unchecked_and_mixed_java_raw_arity() {
         assert!(!unchecked);
     }
 }
+
+/// A session of `count` variables, as a Kotlin call solves them.
+fn kotlin_session<'db>(
+    db: &'db dyn Db,
+    count: usize,
+) -> (
+    InferenceSession<'db>,
+    Vec<(vlie_types::InferVarId, Type<'db>)>,
+) {
+    let mut session = InferenceSession::new(ClassViewKey::POOL);
+    session.nullable_occurrences = true;
+    let vars = (0..count)
+        .map(|_| {
+            let id = session.new_var(InferVarFlavour::Invocation);
+            (id, session.var_type(db, id))
+        })
+        .collect();
+    (session, vars)
+}
+
+fn bounds_of<'db>(
+    session: &InferenceSession<'db>,
+    id: vlie_types::InferVarId,
+) -> Vec<(BoundKind, Type<'db>)> {
+    let var = session.var(id).expect("var exists");
+    var.bounds.all().map(|b| (b.kind, b.ty)).collect()
+}
+
+/// K2 drops an error type from an intersection with other types, so an
+/// unknown upper bound leaves the known ones to decide, wherever it stands
+/// among them, and decides nothing on its own.
+#[test]
+fn an_unknown_upper_bound_leaves_the_known_ones_to_decide() {
+    use super::super::{InferencePolicy, Resolution, StepSet};
+
+    let mut db = TestDb::new();
+    db.add_kotlin("open class Foo\nclass Bar : Foo()");
+    db.seal_workspace();
+    let db = db.db();
+    let class = |name: &str| {
+        let id = vlie_def::resolve_type_id(db, "", name).expect("declared above");
+        applied(db, id, vec![], Nullability::NotNull)
+    };
+    let (foo, bar) = (class("Foo"), class("Bar"));
+    let unknown = Type::new(db, TypeKind::Error, Nullability::NotNull);
+    let source = BoundSource::Argument(0);
+    let cases: [(&[Type<'_>], Option<Type<'_>>); 6] = [
+        (&[unknown, foo], Some(foo)),
+        (&[foo, unknown], Some(foo)),
+        (&[foo, unknown, bar], Some(bar)),
+        (&[unknown, bar, foo], Some(bar)),
+        (&[unknown], None),
+        (&[foo], Some(foo)),
+    ];
+    for (uppers, expected) in cases {
+        let (mut session, vars) = kotlin_session(db, 1);
+        for &upper in uppers {
+            session.push_bound(vars[0].0, Bound::upper(upper, source));
+        }
+        session.incorporate(db, &KotlinPolicy);
+        let var = session.var(vars[0].0).expect("var exists");
+        let solved = match KotlinPolicy.resolve(db, &session, var, StepSet::All) {
+            Resolution::Solved(ty) => Some(ty),
+            Resolution::NoBound => None,
+            Resolution::Failed => panic!("{uppers:?} contradict nothing"),
+        };
+        assert_eq!(solved, expected, "{uppers:?}");
+    }
+}
+
+/// `T & Any` compares as `T` made non-null: below a type where `T` is below
+/// that type made nullable, equal to a non-null type where `T` is that type
+/// or its nullable form, and never equal to a nullable type.
+#[test]
+fn a_definitely_non_null_variable_reduces_to_bounds_of_its_variable() {
+    let mut db = TestDb::new();
+    db.add_kotlin("class Foo\nclass Bar");
+    db.seal_workspace();
+    let db = db.db();
+    let foo_id = vlie_def::resolve_type_id(db, "", "Foo").expect("declared above");
+    let foo = applied(db, foo_id, vec![], Nullability::NotNull);
+    let nullable_foo = applied(db, foo_id, vec![], Nullability::Nullable);
+    let any = crate::kotlin_view::builtin(db, ClassViewKey::POOL, "Any");
+    let non_null = |variable| {
+        let parts = Box::new([variable, any]);
+        Type::new(db, TypeKind::Intersection(parts), Nullability::NotNull)
+    };
+    let reduce = |rel, rhs| {
+        let (mut session, vars) = kotlin_session(db, 1);
+        let constraint = Constraint {
+            lhs: non_null(vars[0].1),
+            rhs,
+            rel,
+            source: BoundSource::Argument(0),
+        };
+        let holds = session.add_constraint(db, &KotlinPolicy, constraint);
+        session.incorporate(db, &KotlinPolicy);
+        let bounds = bounds_of(&session, vars[0].0);
+        (holds && !session.inconsistent).then_some(bounds)
+    };
+
+    let upper = (BoundKind::Upper, nullable_foo);
+    assert_eq!(reduce(Rel::Subtype, foo), Some(vec![upper]));
+    assert_eq!(reduce(Rel::Subtype, nullable_foo), Some(vec![upper]));
+    let equal = reduce(Rel::Equal, foo).expect("`T & Any` can be `Foo`");
+    assert_eq!(equal.len(), 2, "{equal:?}");
+    assert!(equal.contains(&upper) && equal.contains(&(BoundKind::Lower, foo)));
+    assert_eq!(reduce(Rel::Equal, nullable_foo), None);
+
+    // Two such variables relate as the variables do.
+    let bar_id = vlie_def::resolve_type_id(db, "", "Bar").expect("declared above");
+    let bar = applied(db, bar_id, vec![], Nullability::NotNull);
+    for (lower, consistent) in [(foo, true), (bar, false)] {
+        let (mut session, vars) = kotlin_session(db, 2);
+        let constraint = Constraint {
+            lhs: non_null(vars[0].1),
+            rhs: non_null(vars[1].1),
+            rel: Rel::Subtype,
+            source: BoundSource::Argument(0),
+        };
+        assert!(session.add_constraint(db, &KotlinPolicy, constraint));
+        session.push_bound(vars[0].0, Bound::lower(lower, BoundSource::Argument(1)));
+        session.push_bound(vars[1].0, Bound::equal(foo, BoundSource::Argument(2)));
+        session.incorporate(db, &KotlinPolicy);
+        assert_eq!(!session.inconsistent, consistent, "{lower:?}");
+    }
+}
+
+/// An instantiation reaches the variable that a declared bound of the
+/// instantiated one names, on the side the bound puts it: `S : T?` bounds
+/// `T` from below by `S` besides null. An unknown one says nothing.
+#[test]
+fn an_instantiation_bounds_the_variable_that_a_declared_bound_names() {
+    let mut db = TestDb::new();
+    db.add_kotlin("class Foo");
+    db.seal_workspace();
+    let db = db.db();
+    let foo_id = vlie_def::resolve_type_id(db, "", "Foo").expect("declared above");
+    let foo = applied(db, foo_id, vec![], Nullability::NotNull);
+    let nullable_foo = applied(db, foo_id, vec![], Nullability::Nullable);
+    let unknown = Type::new(db, TypeKind::Error, Nullability::NotNull);
+    let cases = [
+        (foo, vec![(BoundKind::Lower, foo)]),
+        (nullable_foo, vec![(BoundKind::Lower, foo)]),
+        (unknown, vec![]),
+    ];
+    for (instantiation, expected) in cases {
+        let (mut session, vars) = kotlin_session(db, 2);
+        let [(s, _), (t, t_type)] = vars[..] else {
+            unreachable!("two variables");
+        };
+        let bound = crate::context::nullable_type(db, t_type);
+        session.push_bound(s, Bound::upper(bound, BoundSource::DeclaredBound));
+        session.incorporate(db, &KotlinPolicy);
+        session.fix(db, &KotlinPolicy, s, instantiation);
+        assert!(!session.inconsistent, "{instantiation:?}");
+        let ground: Vec<_> = bounds_of(&session, t)
+            .into_iter()
+            .filter(|(_, ty)| session.is_ground(db, *ty))
+            .collect();
+        assert_eq!(ground, expected, "{instantiation:?}");
+    }
+}

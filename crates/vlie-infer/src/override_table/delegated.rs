@@ -7,68 +7,127 @@
 
 use super::*;
 
-/// Add to `read`, the members `ty`'s class declares, one implementation for
-/// each member of an interface it delegates. A member the class declares
+/// The implementations `ty`'s class, which declares `own`, gains for the
+/// members of the interfaces it delegates. A member the class declares
 /// itself, a final one and a Java `default` method get none. A delegated
-/// interface whose members can't all be read leaves `read` incomplete.
+/// interface whose members can't all be read clears `complete`.
 pub(super) fn delegated_members<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     ty: Type<'db>,
-    read: &mut SupertypeMembers<'db>,
-) {
-    let TypeKind::Applied { base: class, .. } = ty.kind(db) else {
-        return;
+    own: &[TableMember<'db>],
+    complete: &mut bool,
+) -> Vec<DelegatedMember<'db>> {
+    let Some(class) = class_of(db, ty) else {
+        return Vec::new();
     };
-    let interfaces = crate::super_members::delegated_interfaces(db, view, *class);
+    let interfaces = crate::super_members::delegated_interfaces(db, view, class);
     if interfaces.is_empty() {
-        return;
+        return Vec::new();
     }
     let supertypes = crate::supertypes::parameterized_supertypes(db, view, ty);
-    let mut comparer = Comparer::new(db, view, *class);
-    let mut generated: Vec<TableMember<'db>> = Vec::new();
+    let declared = vlie_def::type_decl_in(db, view, class).members(db).len();
+    let mut comparer = Comparer::new(db, view, class);
+    let mut generated: Vec<DelegatedMember<'db>> = Vec::new();
     for interface in interfaces {
         let Some(delegate) = supertypes
             .iter()
             .copied()
             .find(|sup| class_of(db, *sup) == Some(interface))
         else {
-            read.complete = false;
+            *complete = false;
             continue;
         };
-        for member in interface_members(db, view, delegate, &mut read.complete) {
-            let has = |members: &[TableMember<'db>], comparer: &mut Comparer<'db>| {
-                members
-                    .iter()
-                    .any(|own| comparer.signatures(own, &member) == SignatureMatch::Same)
-            };
+        for member in interface_members(db, view, delegate, complete) {
             if member.is_final
                 || member.mapped
                 || member.package_private
                 || member.is_java && !member.is_abstract
-                || has(&read.members, &mut comparer)
-                || has(&generated, &mut comparer)
+                || own
+                    .iter()
+                    .any(|own| comparer.signatures(own, &member) == SignatureMatch::Same)
             {
                 continue;
             }
-            generated.push(member);
-        }
-    }
-    let declared = vlie_def::type_decl_in(db, view, *class).members(db).len();
-    read.members
-        .extend(
-            generated
-                .into_iter()
-                .enumerate()
-                .map(|(position, member)| TableMember {
-                    owner: *class,
-                    index: (declared + position) as u32,
+            if let Some(first) = generated
+                .iter_mut()
+                .find(|d| comparer.signatures(&d.member, &member) == SignatureMatch::Same)
+            {
+                first.ambiguous = true;
+                continue;
+            }
+            let index = (declared + generated.len()) as u32;
+            generated.push(DelegatedMember {
+                member: TableMember {
+                    owner: class,
+                    index,
+                    delegates: Some((member.owner, member.index)),
                     is_override: true,
                     is_abstract: false,
                     in_interface: false,
                     ..member
-                }),
-        );
+                },
+                ambiguous: false,
+            });
+        }
+    }
+    generated
+}
+
+/// Whether `class` implements the interface member `declaration`, an owner
+/// and an index, by delegation.
+pub(crate) fn delegates_member<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    declaration: (TypeId<'db>, u32),
+) -> bool {
+    if crate::super_members::delegated_interfaces(db, view, class).is_empty() {
+        return false;
+    }
+    let ty = declared_type(db, view, class);
+    supertype_members(db, SupertypeKey::new(db, view, ty))
+        .members
+        .iter()
+        .any(|member| member.delegates == Some(declaration))
+}
+
+/// Whether `class` overrides the member `declaration`, an owner and an index,
+/// of its superclass by one it gains by delegation.
+pub(crate) fn replaced_by_delegation<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    declaration: (TypeId<'db>, u32),
+) -> bool {
+    if crate::super_members::delegated_interfaces(db, view, class).is_empty() {
+        return false;
+    }
+    let ty = declared_type(db, view, class);
+    let Some(superclass) = crate::supertypes::parameterized_supertypes(db, view, ty)
+        .iter()
+        .copied()
+        .find(|sup| class_of(db, *sup) == Some(declaration.0))
+    else {
+        return false;
+    };
+    let above = supertype_members(db, SupertypeKey::new(db, view, superclass));
+    let Some(replaced) = above
+        .members
+        .iter()
+        .filter(|_| !above.interface)
+        .find(|member| (member.owner, member.index) == declaration)
+    else {
+        return false;
+    };
+    let mut comparer = Comparer::new(db, view, class);
+    supertype_members(db, SupertypeKey::new(db, view, ty))
+        .members
+        .iter()
+        .any(|member| {
+            member.delegates.is_some()
+                && comparer.signatures(member, replaced) == SignatureMatch::Same
+        })
 }
 
 /// The members of the interface `ty`, its own and the inherited ones that no

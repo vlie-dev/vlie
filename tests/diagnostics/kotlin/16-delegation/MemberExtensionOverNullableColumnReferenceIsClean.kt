@@ -1,4 +1,6 @@
+//! tests: K16016 generic-delegate
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=1a0bbc3f9dd80a37
 import kotlin.reflect.KProperty
 
 class EntityID<T : Any>(val value: T)

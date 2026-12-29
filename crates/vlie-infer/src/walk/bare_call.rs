@@ -18,7 +18,7 @@ use crate::context::InferenceContext;
 use super::call::{ReceiverCall, SelectionLookup};
 use super::candidate::{Candidate, Site};
 use super::kotlin_call::KotlinSelection;
-use super::kotlin_call::{ArityFallback, type_receiver_call};
+use super::kotlin_call::{ArityFallback, by_priority, has_low_priority, type_receiver_call};
 
 /// Declarations of one name in one layer.
 pub(super) type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
@@ -85,11 +85,71 @@ pub(super) fn on_literal_receiver<'db>(
 ) -> Option<InferTy<'db>> {
     let takes = |name: &ResolvedName<'db>| is_applicable(ctx, call, name);
     let receivers = literal_receivers(ctx, call.expr_id, call.method_name, &takes);
-    for receiver in receivers {
+    if fallback == ArityFallback::Refused
+        && has_low_priority_callee(ctx, call.expr_id, call.method_name, &receivers)
+    {
+        let ordinary = ArityFallback::OrdinaryOnly;
+        if let Some(result) = first_literal_receiver(ctx, call, &receivers, ordinary) {
+            return Some(result);
+        }
+        let ordinary = |name: &ResolvedName<'db>| {
+            is_applicable(ctx, call, name) && !has_low_priority(ctx, name)
+        };
+        if !in_call_scope(ctx, call, &ordinary).is_empty() {
+            return None;
+        }
+    }
+    first_literal_receiver(ctx, call, &receivers, fallback)
+}
+
+/// Whether a member that one of `receivers` has, or a declaration in scope
+/// around `expr`, is called `name` and has low priority.
+fn has_low_priority_callee<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receivers: &[Type<'db>],
+) -> bool {
+    let member = |class: Type<'db>| {
+        let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
+        std::iter::once(class)
+            .chain(supers.iter().copied())
+            .filter_map(|class| match class.kind(ctx.db) {
+                TypeKind::Applied { base, .. } => Some(*base),
+                _ => None,
+            })
+            .any(|owner| {
+                super::call::declared_methods_named(ctx, owner, name)
+                    .into_iter()
+                    .any(|member_index| {
+                        let name = ResolvedName::Member {
+                            owner,
+                            member_index,
+                        };
+                        has_low_priority(ctx, &name)
+                    })
+            })
+    };
+    receivers
+        .iter()
+        .flat_map(|&receiver| super::receivers::member_classes(ctx, receiver))
+        .any(member)
+        || !receivers.is_empty()
+            && !in_scope(ctx, expr, name, &|name| has_low_priority(ctx, name)).is_empty()
+}
+
+/// [`on_literal_receiver`] among `receivers`, the first that answers.
+fn first_literal_receiver<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receivers: &[Type<'db>],
+    fallback: ArityFallback,
+) -> Option<InferTy<'db>> {
+    for &receiver in receivers {
         if let Some(result) = on_receivers(ctx, call, vec![receiver], fallback) {
             return Some(result);
         }
-        if fallback == ArityFallback::Refused {
+        if fallback != ArityFallback::Allowed {
             let names = super::extension::call_names(ctx, call, receiver, fallback);
             if let Some(result) =
                 super::invoke::extension_property_call(ctx, call, Some(receiver), &names, false)
@@ -127,7 +187,7 @@ pub(super) fn on_receivers<'db>(
             if let Some(result) = super::invoke::member_property_call(ctx, call, class) {
                 return Some(result);
             }
-            if fallback == ArityFallback::Refused
+            if fallback != ArityFallback::Allowed
                 && let TypeKind::Applied { base, .. } = class.kind(ctx.db)
                 && let Some(nested) =
                     crate::supertypes::nested_type_in(ctx.db, ctx.view, *base, call.method_name)
@@ -156,21 +216,14 @@ pub(super) fn callees<'db>(
 ) -> Callees<'db> {
     let nearest = in_call_scope(ctx, call, &|_| true);
     let applies = |name: &ResolvedName<'db>| is_applicable(ctx, call, name);
-    let mut applicable = nearest.iter().any(applies);
-    let ordinary =
-        |name: &ResolvedName<'db>| applies(name) && !super::kotlin_call::has_low_priority(ctx, name);
-    let mut named = if nearest.is_empty() || applicable {
-        // Low-priority functions leave the call to a farther layer.
-        let further = if applicable && !nearest.iter().any(ordinary) {
-            in_call_scope(ctx, call, &ordinary)
-        } else {
-            Default::default()
-        };
-        if further.is_empty() { nearest } else { further }
+    let ordinary = |name: &ResolvedName<'db>| applies(name) && !has_low_priority(ctx, name);
+    let mut applicable = true;
+    let mut named = if nearest.iter().any(ordinary) {
+        nearest
     } else {
-        let further = in_call_scope(ctx, call, &applies);
-        applicable = !further.is_empty();
-        if applicable { further } else { nearest }
+        let found = by_priority(ctx, &applies, &|accepts| in_call_scope(ctx, call, accepts));
+        applicable = !found.is_empty();
+        if applicable { found } else { nearest }
     };
     // A local extension-function value is invoked with an implicit receiver
     // before an extension function of its name. For ordinary local calls,
@@ -187,11 +240,39 @@ pub(super) fn callees<'db>(
     } else if named.iter().any(|name| function(name) && applies(name)) {
         named.retain(|name| !local(name) || function(name));
     }
+    let found = Callees {
+        names: named,
+        extended: None,
+        applicable,
+    };
+    choose_by_priority(ctx, call.expr_id, call.method_name, found, &applies)
+}
+
+/// Of `found`, one layer's declarations, what the call `expr` of `name`
+/// reads, or the extensions of a nearer implicit receiver. A declaration
+/// `applies` takes with low priority is chosen only without an ordinary one.
+fn choose_by_priority<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    found: Callees<'db>,
+    applies: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> Callees<'db> {
+    let ordinary = |name: &ResolvedName<'db>| applies(name) && !has_low_priority(ctx, name);
+    let has_ordinary = found.names.iter().any(ordinary);
+    let applicable = found.applicable;
+    let taken = if has_ordinary { &ordinary } else { applies };
     let chosen = Callees {
         applicable,
-        ..choose_receiver(ctx, call.expr_id, named, &applies)
+        ..choose_receiver(ctx, expr, found.names, taken)
     };
-    nearer_extensions(ctx, call.expr_id, call.method_name, &chosen, &applies).unwrap_or(chosen)
+    nearer_extensions(ctx, expr, name, &chosen, &ordinary)
+        .or_else(|| {
+            (!has_ordinary)
+                .then(|| nearer_extensions(ctx, expr, name, &chosen, applies))
+                .flatten()
+        })
+        .unwrap_or(chosen)
 }
 
 /// The implicit receivers at `expr` that a bare name asks before it reaches
@@ -328,15 +409,20 @@ pub(super) fn candidates_by_shape<'db>(
         let fits =
             |name: &ResolvedName<'db>| shape_applies(ctx, expr, args, known, require_known, name);
         // A call nothing takes is judged against a value of the name.
-        let names = in_scope(ctx, expr, name, &|name| {
+        let accepts = |name: &ResolvedName<'db>| {
             (judged
                 && ((matches!(name, ResolvedName::Local(_))
                     && !super::overload::call_has_explicit_type_args(ctx, expr))
                     || nominal_value_can_invoke(ctx, expr, name)))
                 || fits(name)
-        });
-        let chosen = choose_receiver(ctx, expr, names, &fits);
-        let chosen = nearer_extensions(ctx, expr, name, &chosen, &fits).unwrap_or(chosen);
+        };
+        let names = by_priority(ctx, &accepts, &|accepts| in_scope(ctx, expr, name, accepts));
+        let found = Callees {
+            names,
+            extended: None,
+            applicable: true,
+        };
+        let chosen = choose_by_priority(ctx, expr, name, found, &fits);
         let candidates: Vec<_> = chosen
             .names
             .iter()

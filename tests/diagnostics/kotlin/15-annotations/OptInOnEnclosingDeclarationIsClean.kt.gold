@@ -2,6 +2,7 @@
 //! tests: K15001 enclosing-element-opt-in
 //! varies: the element that opts in is a parameter, a constructor or a value.
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=fbaba14d6f37324c
 @RequiresOptIn(level = RequiresOptIn.Level.ERROR)
 annotation class InternalApi
 

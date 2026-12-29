@@ -1,5 +1,6 @@
 ## Source
 //! tests: K13007 delegated-member
+//! verdict: kotlinc 2.4.20 reject h=8629842032a8233a RETURN_TYPE_MISMATCH_ON_OVERRIDE@27:27
 open class Base {
     open fun label(): Any = ""
 
@@ -30,4 +31,4 @@ class Widening(named: Named) : Delegating(named) {
 
 ## Diagnostics
   (count: 1)
-K13007    KOverrideReturnTypeMismatch          Return type of 'label' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  26:18..26:23  "label"
+K13007    KOverrideReturnTypeMismatch          Return type of 'label' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  27:18..27:23  "label"

@@ -10,6 +10,7 @@ mod applicability;
 mod diagnostics;
 mod mapping;
 mod postponed;
+mod priority;
 mod selection;
 
 pub(super) use postponed::{
@@ -27,7 +28,8 @@ pub(super) use mapping::{
     apply_expected_argument_mapping, candidate_is_java, effective_kotlin_parameters,
     kt_candidate_params, map_arguments,
 };
-pub(super) use selection::{KotlinCandidate, KotlinSelection, has_low_priority, select_reference};
+pub(super) use priority::{by_priority, has_low_priority};
+pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
 
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
@@ -95,7 +97,7 @@ pub(super) fn receiver_members<'db>(
     });
     let classes = std::iter::once((tid, receiver_args.to_vec(), None))
         .chain(
-            super::call::overriders_first(ctx, tid, supers, &|class| {
+            super::call::overriders_first(ctx, supers, &|class| {
                 super::call::declares_method_named(ctx, class, method_name)
             })
             .into_iter()
@@ -120,6 +122,7 @@ pub(super) fn receiver_members<'db>(
                 };
                 if super::call::is_extension_function(ctx, &name)
                     || met.iter().any(|(_, _, m)| m.candidate.name == name)
+                    || super::call::replaced_by_delegation(ctx, tid, supers, (part, member_index))
                 {
                     continue;
                 }
@@ -381,6 +384,9 @@ pub(super) enum ArityFallback {
     Allowed,
     /// Continue the applicable-candidate search without recovery.
     Refused,
+    /// As [`Self::Refused`], and pass over declarations of low priority, for
+    /// which a farther level is asked first.
+    OrdinaryOnly,
 }
 
 /// The type of the Kotlin call `lookup` through its receiver, selected once
@@ -515,7 +521,7 @@ pub(super) fn type_receiver_call<'db>(
         &witnesses,
     );
     let mut narrowed_arg_tys: Option<Vec<InferTy<'db>>> = None;
-    if fallback == ArityFallback::Refused
+    if fallback != ArityFallback::Allowed
         && selection.applicable_candidate().is_none()
         && let Some((retried, tys)) = retry_with_unstable_type_test_args(
             ctx,
@@ -531,7 +537,7 @@ pub(super) fn type_receiver_call<'db>(
     }
     let effective_arg_tys = narrowed_arg_tys.as_deref().unwrap_or(call.arg_tys);
     let chosen = match fallback {
-        ArityFallback::Refused => selection.applicable_candidate(),
+        ArityFallback::Refused | ArityFallback::OrdinaryOnly => selection.applicable_candidate(),
         ArityFallback::Allowed => selection.typed_candidate(effective_arg_tys.len()),
     };
     if fallback == ArityFallback::Allowed
@@ -550,16 +556,18 @@ pub(super) fn type_receiver_call<'db>(
         );
     }
     // A low-priority member leaves the call to an ordinary extension.
-    if fallback == ArityFallback::Refused
-        && let Some(receiver) = lookup.written
+    if fallback != ArityFallback::Allowed
         && chosen.is_some_and(|candidate| has_low_priority(ctx, &candidate.name))
-        && super::extension::has_ordinary_extension(ctx, call, receiver)
+        && (fallback == ArityFallback::OrdinaryOnly
+            || lookup.written.is_some_and(|receiver| {
+                super::extension::has_ordinary_extension(ctx, call, receiver)
+            }))
     {
         return None;
     }
     let Some(candidate) = chosen.cloned() else {
         return match fallback {
-            ArityFallback::Refused => {
+            ArityFallback::Refused | ArityFallback::OrdinaryOnly => {
                 ctx.in_progress
                     .refused_call_candidates
                     .entry(call.expr_id)

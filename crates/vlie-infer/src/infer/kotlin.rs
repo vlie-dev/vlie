@@ -279,10 +279,12 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         if c.rel == Rel::Equal
             && (non_null_variable(db, c.lhs).is_some() || non_null_variable(db, c.rhs).is_some())
         {
-            return [(c.lhs, c.rhs), (c.rhs, c.lhs)].into_iter().all(|(lhs, rhs)| {
-                let rel = Rel::Subtype;
-                self.reduce(db, sess, Constraint { lhs, rhs, rel, ..c }, out)
-            });
+            return [(c.lhs, c.rhs), (c.rhs, c.lhs)]
+                .into_iter()
+                .all(|(lhs, rhs)| {
+                    let rel = Rel::Subtype;
+                    self.reduce(db, sess, Constraint { lhs, rhs, rel, ..c }, out)
+                });
         }
         // `T & Any` is below a type exactly where `T` is below that type made
         // nullable, and the variable of another `U & Any` is that type's.
@@ -446,12 +448,18 @@ fn resolve_from_uppers<'db>(
     sess: &InferenceSession<'db>,
     uppers: &[Type<'db>],
 ) -> Resolution<'db> {
-    // A variable nothing was known of leaves an unknown bound behind, which
-    // contradicts nothing.
-    if uppers.iter().any(|u| matches!(u.kind(db), TypeKind::Error)) {
+    // A variable nothing was known of leaves an unknown bound behind. It
+    // contradicts nothing and says nothing, so the known bounds decide, as K2
+    // drops an error type from an intersection with other types.
+    let known: Vec<_> = uppers
+        .iter()
+        .copied()
+        .filter(|upper| !matches!(upper.kind(db), TypeKind::Error))
+        .collect();
+    if known.is_empty() {
         return Resolution::NoBound;
     }
-    Resolution::Solved(glb::resolve_upper_glb(db, sess.view, uppers))
+    Resolution::Solved(glb::resolve_upper_glb(db, sess.view, &known))
 }
 
 /// Compute the common supertype of the actual lower evidence and, for a

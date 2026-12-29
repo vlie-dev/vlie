@@ -675,8 +675,9 @@ nested in either side unchanged.
     attribution classes (`DeclaredBound`,
     `IncorporatedFromDeclaredBound`, and call-site bounds) for `K10003`,
     `K10004`, and `K10005`—with no Java-only `upper_bounds_imply` or
-    `fresh_type_variable`. An upper bound of unknown type gives a
-    variable no solution and contradicts nothing.
+    `fresh_type_variable`. An upper bound of unknown type contradicts
+    nothing: the known upper bounds decide, and a variable with no other
+    upper bound gets no solution from it.
   - **Fixation readiness**: Schedules open variables in K2's
     lexicographic `FixationReadiness` order
     (`infer/kotlin/readiness.rs`), prioritizing highest-to-lowest:

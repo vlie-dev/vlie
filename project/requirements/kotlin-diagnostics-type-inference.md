@@ -82,7 +82,7 @@ ImplicitNothingType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt,
@@ -118,7 +118,7 @@ completion.
 
 - class: functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/ChainedBoundsContradictionFires.kt,
@@ -136,6 +136,7 @@ completion.
   tests/diagnostics/kotlin/10-type-inference/JavaGenericNullableFallbackIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/JavaGenericRigidAndTargetFallbackIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/SafeCallForwardsBoundedCallbackInPlatformView.kt,
+  tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
   crates/vlie-infer/src/infer/forks.rs,
   crates/vlie-infer/src/infer/kotlin/tests.rs,
   crates/vlie-infer/src/infer/kotlin/readiness.rs,
@@ -155,13 +156,17 @@ inference MUST report K10004 IncompatibleInferenceBounds.
   [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt,
   tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/11-call-application/LambdaResultBoundByGenericClassIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NumericComparableBoundsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt,
   tests/diagnostics/kotlin/10-type-inference/InferenceCauseViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NestedPartialCallViolatesBoundsFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NonNullPartInfersItsTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullableLambdaResultOfJavaCallIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableReceiverSelectsNullableTransformIsClean.kt,
-  crates/vlie-infer/src/infer/forks.rs]
+  crates/vlie-infer/src/infer/forks.rs,
+  crates/vlie-infer/src/infer/kotlin/tests.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
 When a solved Kotlin type argument is not a subtype of its type
 parameter's concrete resolved declared bound, the type inference MUST

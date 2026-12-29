@@ -1,5 +1,6 @@
 ## Source
 //! tests: K15001 other-element-opt-in
+//! verdict: kotlinc 2.4.20 reject h=780c5585fa743fc8 OPT_IN_USAGE_ERROR@12:20 OPT_IN_USAGE_ERROR@18:5 OPT_IN_USAGE_ERROR@33:36
 @RequiresOptIn(level = RequiresOptIn.Level.ERROR)
 annotation class InternalApi
 
@@ -35,6 +36,6 @@ fun throughMarkedClass(): String = make().primary()
 
 ## Diagnostics
   (count: 3)
-K15001    KOptInUsageError                     'quote' is experimental and requires opt-in. Add '@OptIn(InternalApi::class)' to the use site, or propagate '@InternalApi' to the caller.  11:20..11:31  "quote(name)"
-K15001    KOptInUsageError                     'quote' is experimental and requires opt-in. Add '@OptIn(InternalApi::class)' to the use site, or propagate '@InternalApi' to the caller.  17:5..17:16   "quote(name)"
-K15001    KOptInUsageError                     'primary' is experimental and requires opt-in. Add '@OptIn(InternalApi::class)' to the use site, or propagate '@InternalApi' to the caller.  32:36..32:52  "make().primary()"
+K15001    KOptInUsageError                     'quote' is experimental and requires opt-in. Add '@OptIn(InternalApi::class)' to the use site, or propagate '@InternalApi' to the caller.  12:20..12:31  "quote(name)"
+K15001    KOptInUsageError                     'quote' is experimental and requires opt-in. Add '@OptIn(InternalApi::class)' to the use site, or propagate '@InternalApi' to the caller.  18:5..18:16   "quote(name)"
+K15001    KOptInUsageError                     'primary' is experimental and requires opt-in. Add '@OptIn(InternalApi::class)' to the use site, or propagate '@InternalApi' to the caller.  33:36..33:52  "make().primary()"

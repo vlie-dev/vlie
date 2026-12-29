@@ -1,5 +1,7 @@
 ## Source
+//! tests: K15001 enclosing-element-opt-in
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=4ff606e55b0afed7
 @RequiresOptIn(level = RequiresOptIn.Level.ERROR)
 annotation class InternalApi
 

@@ -84,11 +84,14 @@ call check read it, and none of them walks supertypes itself.
   static members are left out. `equals`, `hashCode` and `toString` of
   `Any` are always present, returning `Boolean`, `Int` and `String`.
 - **Delegated members.** A class that delegates an interface with `by`
-  has an implementation of each of the interface's members, own and
-  inherited, besides those it declares itself, final ones and Java
-  `default` methods. These override what its superclass declares, so a
-  subclass overrides and calls the member with the interface's
-  signature.
+  implements each of the interface's members, own and inherited, but not
+  those it declares itself, final ones and Java `default` methods, which
+  it inherits as they are. The delegated members are the class's own in
+  its table and in those of its subclasses. They override what the
+  superclass and the other interfaces declare with the same signature,
+  and an overload of another signature stays. Two delegates with one
+  signature conflict unless the class overrides the member. A member
+  that no delegate has is checked as in any other class.
 - **Visibility.** A Java package-private member of another package than
   the class is inaccessible: the class neither overrides nor calls it,
   and it implements nothing there. An abstract one is still left
@@ -102,7 +105,9 @@ call check read it, and none of them walks supertypes itself.
   either. Types that differ in nullability, a classifier or an
   argument's classifier make two signatures, also when their JVM
   erasures agree. `<S> set(S)` and `<S : Any> set(S)` so are two
-  functions.
+  functions. Upper bounds are read from source or from the class file's
+  metadata, take the type arguments that the class gives the supertype,
+  and match in any order.
 - **Uncertainty.** A comparison is uncertain when a type does not
   resolve, as under a raw Java supertype, or when two types differ in a
   way the model can't decide, such as a projection alone.
@@ -130,11 +135,11 @@ Every descriptor in theme `13` has severity `Error`.
 | `K13016` | `KFinalSupertype`                           | Error    | `kotlinc["FINAL_SUPERTYPE"]`                                                                                                                                                         | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                | 2        |
 | `K13017` | `KManyClassesInSupertypeList`               | Error    | `kotlinc["MANY_CLASSES_IN_SUPERTYPE_LIST"]`                                                                                                                                          | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                | 1        |
 | `K13018` | `KSupertypeAppearsTwice`                    | Error    | `kotlinc["SUPERTYPE_APPEARS_TWICE"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance.rs`)                | 1        |
-| `K13003` | `KNothingToOverride`                        | Error    | `kotlinc["NOTHING_TO_OVERRIDE", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"]`                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 15       |
-| `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
-| `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 13       |
-| `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 7        |
-| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 9        |
+| `K13003` | `KNothingToOverride`                        | Error    | `kotlinc["NOTHING_TO_OVERRIDE", "CANNOT_OVERRIDE_INVISIBLE_MEMBER"]`                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 16       |
+| `K13004` | `KOverridingFinalMember`                    | Error    | `kotlinc["OVERRIDING_FINAL_MEMBER"]`                                                                                                                                                 | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 8        |
+| `K13005` | `KAbstractMemberNotImplemented`             | Error    | `kotlinc["ABSTRACT_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_CLASS_MEMBER_NOT_IMPLEMENTED", "ABSTRACT_MEMBER_NOT_IMPLEMENTED_BY_ENUM_ENTRY", "INVISIBLE_ABSTRACT_MEMBER_FROM_SUPER_ERROR"]` | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 14       |
+| `K13006` | `KInheritedMemberConflict`                  | Error    | `kotlinc["CONFLICTING_INHERITED_MEMBERS", "MANY_IMPL_MEMBER_NOT_IMPLEMENTED", "MANY_INTERFACES_MEMBER_NOT_IMPLEMENTED", "VIRTUAL_MEMBER_HIDDEN"]`                                    | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 9        |
+| `K13007` | `KOverrideReturnTypeMismatch`               | Error    | `kotlinc["RETURN_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                                                        | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 10       |
 | `K13008` | `KOverridePropertyTypeMismatch`             | Error    | `kotlinc["PROPERTY_TYPE_MISMATCH_ON_OVERRIDE", "VAR_TYPE_MISMATCH_ON_OVERRIDE"]`                                                                                                     | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 8        |
 | `K13009` | `KVarOverriddenByVal`                       | Error    | `kotlinc["VAR_OVERRIDDEN_BY_VAL"]`                                                                                                                                                   | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 5        |
 | `K13010` | `KSuspendOverrideMismatch`                  | Error    | `kotlinc["NON_SUSPEND_OVERRIDDEN_BY_SUSPEND", "SUSPEND_OVERRIDDEN_BY_NON_SUSPEND"]`                                                                                                  | `vlie-analysis` (`semantic/kotlin/inheritance/override_rules.rs`) | 6        |
@@ -365,6 +370,7 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13003` | `recovery`                            | one report, with the later members still read                                |
 | `K13003` | `beside-outer-namesake`               | a member of a nested class beside an outer namesake                          |
 | `K13003` | `nested-class`                        | a member of a nested class named through a qualifier                         |
+| `K13003` | `type-parameter-bounds`               | an override that differs in the bounds of a source or Java type parameter    |
 | `K13004` | `final-member`                        | an `override` of a member that is not `open`                                 |
 | `K13004` | `near-miss`                           | overrides of `open` and interface members                                    |
 | `K13004` | `unresolved-supertype`                | an unresolved supertype                                                      |
@@ -384,6 +390,7 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13005` | `interface-last`                      | an abstract member of an interface listed after the class                    |
 | `K13005` | `nested-class-with-a-member-namesake` | a nested supertype that shares a name with a member                          |
 | `K13005` | `delegated-member`                    | near miss: a superclass delegates an interface with inherited members        |
+| `K13005` | `beside-delegate`                     | a member that no delegated interface has                                     |
 | `K13006` | `class-and-interface`                 | a superclass and an interface implementation                                 |
 | `K13006` | `two-interfaces`                      | an abstract and a default member of two interfaces                           |
 | `K13006` | `near-miss`                           | a class that overrides the member of both supertypes                         |
@@ -391,6 +398,10 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13006` | `binary`                              | a source default beside `Runnable.run`                                       |
 | `K13006` | `recovery`                            | one report, with the later members still read                                |
 | `K13006` | `two-implementations`                 | an abstract property beside one implementation                               |
+| `K13006` | `type-parameter-bounds`               | near miss: two overloads of one interface that differ in their bounds        |
+| `K13006` | `beside-delegate`                     | implementations of two interfaces, neither of them delegated                 |
+| `K13006` | `two-delegates`                       | a member that two delegated interfaces have                                  |
+| `K13006` | `java-default`                        | a superclass member beside a Java `default` method of the delegate           |
 | `K13007` | `return-type`                         | a return type that is no subtype                                             |
 | `K13007` | `any-member`                          | the return types of `equals`, `hashCode` and `toString`                      |
 | `K13007` | `near-miss`                           | covariant return types                                                       |
@@ -399,6 +410,7 @@ The conditions of the rules that read the override table (`REQ-9433`).
 | `K13007` | `binary-mapped-arguments`             | Java collection returns with fitting and unfitting type arguments            |
 | `K13007` | `recovery`                            | one report, with the later classes still read                                |
 | `K13007` | `delegated-member`                    | a return type wider than that of a member the superclass delegates           |
+| `K13007` | `java-type-parameter`                 | near miss: a nullable result where the Java method returns its `T`           |
 | `K13008` | `var-narrowed`                        | a `var` whose type is narrowed                                               |
 | `K13008` | `property-type`                       | a property type that is no subtype                                           |
 | `K13008` | `near-miss`                           | a `val` whose type is narrowed                                               |

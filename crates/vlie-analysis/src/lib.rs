@@ -55,6 +55,7 @@
 //! | Package-level Kotlin top-level redeclarations recompute on top-level edits and backdate on body edits. | incremental recomputation | REQ-5802 | `semantic::kotlin::redeclaration::package::tests::package_redeclarations_recompute_on_top_level_edit_and_backdate_on_body_edit` |
 //! | Nested Kotlin class primary constructor parameters shadow outer instance members in property delegate expressions and recompute on parameter edits. | incremental recomputation | REQ-5904 | `hir::kotlin::outer_receivers::tests::nested_constructor_param_in_delegate_recomputes_on_param_edit` |
 //! | A compiler `-opt-in` option accepts exactly the markers it names. | configuration, project-model or command-line parsing | REQ-6301 | `hir::kotlin::optin::tests::a_compiler_opt_in_option_accepts_only_the_markers_it_names` |
+//! | A library class's member signatures, bounds, delegates and low priority are read from its metadata as from its source. | bytecode decoding | REQ-9433 | `tests/member_signatures.rs::a_library_member_is_matched_by_its_metadata_signature` |
 
 pub mod argument_labels;
 pub mod body_classes;

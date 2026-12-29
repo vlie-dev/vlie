@@ -4447,14 +4447,14 @@ pub(super) fn select_field<'db>(
         None
     };
     let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver_t);
-    let supers = if is_java {
+    let ordered = if is_java {
         supers.to_vec()
     } else {
-        super::call::overriders_first(ctx, *base, &supers, &|class| {
+        super::call::overriders_first(ctx, &supers, &|class| {
             declares_value_named(ctx, class, name)
         })
     };
-    for super_ty in supers {
+    for &super_ty in &ordered {
         let TypeKind::Applied { base: owner, .. } = super_ty.kind(ctx.db) else {
             continue;
         };
@@ -4464,6 +4464,9 @@ pub(super) fn select_field<'db>(
         let Some((ty, index)) = lookup_field_in_type(ctx, *owner, name, scope) else {
             continue;
         };
+        if super::call::replaced_by_delegation(ctx, *base, &ordered, (*owner, index)) {
+            continue;
+        }
         let is_property = !is_java && is_kotlin_property(ctx, *owner, index);
         if !is_java && saw_field && !is_property {
             continue;

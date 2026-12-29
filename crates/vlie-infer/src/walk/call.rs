@@ -8158,16 +8158,14 @@ fn solve_diamond<'db>(
     })
 }
 
-/// `supers`, the supertype chain of `class`, with each supertype that
-/// `declares` a member moved after every later one whose member replaces it.
+/// `supers`, a supertype chain, with each supertype that `declares` a member
+/// moved after every later one that extends it and declares one too.
 /// A method another supertype overrides is not inherited (JLS 8.4.8,
 /// 9.4.1): `HttpClient extends Closeable, LifeCycle`, where
 /// `LifeCycle.close()` overrides `Closeable.close()`, has `LifeCycle`'s,
-/// which declares no `IOException`. The members a Kotlin class gains by
-/// delegating an interface likewise override its superclass's.
+/// which declares no `IOException`.
 pub(super) fn overriders_first<'db>(
     ctx: &InferenceContext<'db>,
-    class: TypeId<'db>,
     supers: &[Type<'db>],
     declares: &dyn Fn(TypeId<'db>) -> bool,
 ) -> Vec<Type<'db>> {
@@ -8188,13 +8186,6 @@ pub(super) fn overriders_first<'db>(
             .iter()
             .any(|s| base(*s) == Some(sup))
     };
-    let replaces = |later: Type<'db>, sup: Type<'db>, sup_class: TypeId<'db>| {
-        extends(later, sup_class)
-            || base(later).is_some_and(|interface| {
-                !extends(sup, interface)
-                    && delegated_over(ctx, class, supers, interface, sup_class)
-            })
-    };
     let mut order = supers.to_vec();
     for _ in 0..order.len() {
         let mut moved = false;
@@ -8204,7 +8195,7 @@ pub(super) fn overriders_first<'db>(
             };
             let last_overrider = (i + 1..order.len())
                 .rev()
-                .find(|&j| declaring.contains(&order[j]) && replaces(order[j], order[i], b));
+                .find(|&j| declaring.contains(&order[j]) && extends(order[j], b));
             if let Some(j) = last_overrider {
                 let ty = order.remove(i);
                 order.insert(j, ty);
@@ -8219,39 +8210,26 @@ pub(super) fn overriders_first<'db>(
     order
 }
 
-/// Whether `class` or one of its superclasses in `supers` implements
-/// `interface` by delegation, and so overrides the members its own
-/// superclass `above` declares with those of `interface`.
-fn delegated_over<'db>(
+/// Whether `class` or one of its superclasses in `supers` replaces the member
+/// `declaration`, an owner and an index, of its own superclass by one it
+/// gains by delegating an interface.
+pub(super) fn replaced_by_delegation<'db>(
     ctx: &InferenceContext<'db>,
     class: TypeId<'db>,
     supers: &[Type<'db>],
-    interface: TypeId<'db>,
-    above: TypeId<'db>,
+    declaration: (TypeId<'db>, u32),
 ) -> bool {
-    let is_interface = |t: TypeId<'db>| ctx.type_decl(t).kind(ctx.db).is_interface_like();
-    if !is_interface(interface) || is_interface(above) {
-        return false;
-    }
-    let inherits = |sub: TypeId<'db>, sup: TypeId<'db>| {
-        let sub = super::resolve::identity_class_type(ctx, sub);
-        crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, sub)
+    !super::flow::is_java(ctx)
+        && supers
             .iter()
-            .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == sup))
-    };
-    supers
-        .iter()
-        .filter_map(|t| match t.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => Some(*base),
-            _ => None,
-        })
-        .chain([class])
-        .filter(|&c| !is_interface(c) && inherits(c, above))
-        .any(|c| {
-            crate::super_members::delegated_interfaces(ctx.db, ctx.view, c)
-                .into_iter()
-                .any(|delegate| delegate == interface || inherits(delegate, interface))
-        })
+            .filter_map(|t| match t.kind(ctx.db) {
+                TypeKind::Applied { base, .. } => Some(*base),
+                _ => None,
+            })
+            .chain([class])
+            .any(|c| {
+                crate::override_table::replaced_by_delegation(ctx.db, ctx.view, c, declaration)
+            })
 }
 
 /// Whether the class `tid` declares a method named `name` itself.

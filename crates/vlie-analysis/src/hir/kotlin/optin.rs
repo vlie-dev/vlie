@@ -7,10 +7,10 @@ use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{Annotation, ClassViewKey, DeclKind, Item, MemberItem, TypeRef, queries::item_tree};
-use vlie_hir::{DefKind, Expr, ExprId, HirNode};
+use vlie_hir::{BindingId, DefKind, Expr, ExprId, HirNode, MemberId, Pat, PatId, Stmt};
 use vlie_parser::SyntaxNode;
 use vlie_resolve::{FileImportMap, resolve_type_ref_to_id};
-use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 use vlie_types::TypeKind;
 
 use crate::hir::{HirCheck, HirContext, HirVisitor};
@@ -134,8 +134,10 @@ impl HirVisitor for KotlinOptInUsageVisitor {
 /// The class whose own markers a use of a member of `owner` requires: the
 /// class of the value the member is called on, which can opt in to what the
 /// declaring class requires. `None` for a value of no class type, as of a type
-/// parameter, which requires nothing. A member called on no value, as one of
-/// an object, belongs to `owner` alone.
+/// parameter, and for one whose type is declared as an alias, which requires
+/// nothing. A member called on no value, as one of an object, belongs to
+/// `owner` alone, and an implicit receiver is of its class whatever its
+/// declaration writes.
 fn dispatch_class<'db>(
     cx: &HirContext<'_, 'db>,
     use_id: ExprId<'db>,
@@ -144,8 +146,7 @@ fn dispatch_class<'db>(
     let db = cx.db();
     let view = ClassViewKey::of_file(db, cx.file().file_id(db));
     let has_member = |class: TypeId<'db>| {
-        class == owner
-            || crate::reference_types::all_supertypes(db, view, class).contains(&owner)
+        class == owner || crate::reference_types::all_supertypes(db, view, class).contains(&owner)
     };
     let written = match cx.expr(use_id) {
         Expr::Call { receiver, .. } => *receiver,
@@ -158,6 +159,9 @@ fn dispatch_class<'db>(
             .is_some_and(|named| matches!(named.kind, DefKind::Type(_)))
     });
     if let Some(value) = value {
+        if is_declared_as_alias(cx, value) {
+            return None;
+        }
         let class = match cx.type_of(value)?.kind(db) {
             TypeKind::Applied { base, .. } => *base,
             _ => return None,
@@ -184,6 +188,133 @@ fn dispatch_class<'db>(
         })
         .find(|&class| has_member(class));
     Some(implicit.unwrap_or(owner))
+}
+
+/// Whether the type of `value` is written as a type alias where it comes
+/// from: in the declaration of the member, the parameter or the local that
+/// `value` reads, or for a local without a type, in that of its initializer.
+/// The compiler keeps the alias in a value's type.
+fn is_declared_as_alias<'db>(cx: &HirContext<'_, 'db>, value: ExprId<'db>) -> bool {
+    let db = cx.db();
+    let mut pending = vec![value];
+    let mut seen = FxHashSet::default();
+    while let Some(value) = pending.pop() {
+        if !seen.insert(value) {
+            continue;
+        }
+        let resolved = cx
+            .call_resolution(value)
+            .or_else(|| cx.path_resolution(value))
+            .or_else(|| cx.field_resolution(value));
+        let (file, enclosing, written) = match (cx.expr(value), resolved.map(|def| def.kind)) {
+            (Expr::NotNullAssert(inner), _) => {
+                pending.push(*inner);
+                continue;
+            }
+            (Expr::SafeCall { call, .. }, _) => {
+                pending.push(*call);
+                continue;
+            }
+            (&Expr::LocalRef(binding), _) | (_, Some(DefKind::Local { binding, .. })) => {
+                match local_type(cx, binding) {
+                    LocalType::Written(written) => (
+                        cx.file().file_id(db),
+                        vlie_resolve::enclosing_type_ids(db, cx.func()),
+                        written,
+                    ),
+                    LocalType::Of(initializer) => {
+                        pending.push(initializer);
+                        continue;
+                    }
+                    LocalType::Unknown => continue,
+                }
+            }
+            (
+                _,
+                Some(
+                    DefKind::Function(member) | DefKind::Property(member) | DefKind::Field(member),
+                ),
+            ) => {
+                let DeclOrigin::Source(file) = member.owner.origin(db) else {
+                    continue;
+                };
+                let Some(written) = written_type(db, file, member) else {
+                    continue;
+                };
+                (
+                    file,
+                    vlie_def::class_and_enclosing(db, member.owner),
+                    written,
+                )
+            }
+            _ => continue,
+        };
+        if vlie_def::type_alias_in_scope(db, file, &enclosing, &written).is_some() {
+            return true;
+        }
+    }
+    false
+}
+
+/// The type that the declaration of `member` in the source `file` writes for
+/// it: the result of a function, or the type of a property or a field.
+fn written_type<'db>(db: &'db dyn Db, file: FileId, member: MemberId<'db>) -> Option<TypeRef> {
+    let tree = item_tree(db, db.lookup_file(file)?);
+    let index = member.index as usize;
+    match vlie_def::class_item_for_fqn(&tree, member.owner.fqn_ref(db)) {
+        Some(class) => match class.members.get(index)? {
+            MemberItem::Method(function) => function.return_type.clone(),
+            MemberItem::Property(property) => property.type_ref.clone(),
+            MemberItem::Field(field) => Some(field.type_ref.clone()),
+            _ => None,
+        },
+        None => match tree.items.get(index)? {
+            Item::Function(function) => function.return_type.clone(),
+            Item::Property(property) => property.type_ref.clone(),
+            _ => None,
+        },
+    }
+}
+
+/// Where the type of a local comes from.
+enum LocalType<'db> {
+    /// It is written in the declaration.
+    Written(TypeRef),
+    /// It is the type of the initializer.
+    Of(ExprId<'db>),
+    /// Neither, as for the parameter of a lambda.
+    Unknown,
+}
+
+fn local_type<'db>(cx: &HirContext<'_, 'db>, binding: BindingId<'db>) -> LocalType<'db> {
+    let db = cx.db();
+    let body = cx.body();
+    let binds = |pat: PatId<'db>| match &body.pats[pat] {
+        Pat::Bind { binding: bound, .. } => *bound == binding,
+        _ => false,
+    };
+    if let Some(index) = body.params.iter().position(|&pat| binds(pat)) {
+        let tree = item_tree(db, cx.file());
+        return cx
+            .func()
+            .declaration(db, &tree)
+            .and_then(|function| Some(function.params.get(index)?.type_ref.clone()))
+            .map_or(LocalType::Unknown, LocalType::Written);
+    }
+    let declared = body.stmts.iter().find_map(|(_, stmt)| match stmt {
+        Stmt::Let {
+            pat,
+            type_ref,
+            initializer,
+            ..
+        } if binds(*pat) => Some((type_ref, initializer)),
+        _ => None,
+    });
+    match declared {
+        Some((Some(written), _)) => LocalType::Written(written.clone()),
+        Some((None, Some(initializer))) => LocalType::Of(*initializer),
+        _ => LocalType::Unknown,
+    }
 }
 
 /// The error-level experimental markers on the declaration of `class`.
@@ -492,7 +623,10 @@ fn enclosing_classes(
         let Some(node) = vlie_def::declaration_node(root, class.ast_id, cx.language()) else {
             break;
         };
-        let name = class.name.as_ref().map_or("Companion", |name| name.as_str());
+        let name = class
+            .name
+            .as_ref()
+            .map_or("Companion", |name| name.as_str());
         classes.push((node, SmolStr::new(name)));
         next = nesting
             .next()
@@ -628,7 +762,13 @@ mod tests {
             let reported: Vec<String> = crate::all_diagnostics(db.db(), file)
                 .iter()
                 .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
-                .map(|d| d.message().split('\'').nth(1).unwrap_or_default().to_owned())
+                .map(|d| {
+                    d.message()
+                        .split('\'')
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_owned()
+                })
                 .collect();
             assert_eq!(reported, expected, "options: {args:?}");
         }

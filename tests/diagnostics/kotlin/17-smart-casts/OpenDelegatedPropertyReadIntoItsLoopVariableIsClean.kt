@@ -1,4 +1,6 @@
+//! tests: K17004 loop-variable-write
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=476af4c67b020d3b
 interface Api {
     val outer: Transaction?
 }

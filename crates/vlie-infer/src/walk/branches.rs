@@ -5,7 +5,7 @@
 //! expression is given to: `if`, `when`, `try` and `?:`.
 
 use vlie_hir::{Expr, ExprId};
-use vlie_types::{InferTy, Type, TypeKind};
+use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::SubtypeChecker;
 use crate::context::InferenceContext;
@@ -76,19 +76,28 @@ pub(crate) fn reference_type<'db>(
 
 /// [`reference_type`] of the value the block `body` has, or of `body` when
 /// it is no block, where the value is kept: by a variable, a result or a type
-/// parameter. A reference to an extension function stays a function type,
-/// because no class type says that the value can be called on a receiver.
+/// parameter. A reference to an extension function is both its reflection
+/// class and an extension function type, `KFunction2<Int, String, String> &
+/// Int.(String) -> String`: it has the members of the one and is called on a
+/// receiver as the other.
 pub(super) fn reference_value_type<'db>(
     ctx: &InferenceContext<'db>,
     body: ExprId<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
-    if matches!(ty.kind(ctx.db), TypeKind::Function { receiver, .. } if receiver.is_some()) {
-        return ty;
-    }
     let mut value = body;
     while let Some(tail) = super::block_value(&ctx.bwsm.body, value) {
         value = tail;
     }
-    reference_type(ctx, value, ty)
+    let reflected = reference_type(ctx, value, ty);
+    let is_extension =
+        matches!(ty.kind(ctx.db), TypeKind::Function { receiver, .. } if receiver.is_some());
+    if !is_extension || reflected == ty {
+        return reflected;
+    }
+    Type::new(
+        ctx.db,
+        TypeKind::Intersection(Box::new([reflected, ty])),
+        Nullability::NotNull,
+    )
 }

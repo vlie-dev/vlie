@@ -446,13 +446,16 @@ pub(super) fn member_extensions<'db>(
     name: &str,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
-    let declared = |site: TypeId<'db>, class: Type<'db>| {
+    let declared = |site: TypeId<'db>, supers: &[Type<'db>], class: Type<'db>| {
         let TypeKind::Applied { base: owner, .. } = *class.kind(ctx.db) else {
             return smallvec::SmallVec::new();
         };
         super::call::declared_methods_named(ctx, owner, name)
             .into_iter()
-            .filter(|&index| !super::resolve::kotlin_member_hidden(ctx, site, owner, index))
+            .filter(|&index| {
+                !super::resolve::kotlin_member_hidden(ctx, site, owner, index)
+                    && !super::call::replaced_by_delegation(ctx, site, supers, (owner, index))
+            })
             .map(|member_index| ResolvedName::Member {
                 owner,
                 member_index,
@@ -473,10 +476,10 @@ pub(super) fn member_extensions<'db>(
             };
             let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
             std::iter::once(class)
-                .chain(super::call::overriders_first(ctx, site, &supers, &|class| {
+                .chain(super::call::overriders_first(ctx, &supers, &|class| {
                     super::call::declares_method_named(ctx, class, name)
                 }))
-                .map(|class| declared(site, class))
+                .map(|class| declared(site, &supers, class))
                 .find(|functions| !functions.is_empty())
         })
         .unwrap_or_default()

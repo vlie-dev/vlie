@@ -112,7 +112,8 @@ KDelegateOperatorReturnTypeMismatch.
 - revised: 2026-12-29
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/16-delegation/MemberDelegateMissingGetValueIsFlagged.kt,
+  [tests/diagnostics/kotlin/16-delegation/LazyPairOfInferredListsIsClean.kt,
+  tests/diagnostics/kotlin/16-delegation/MemberDelegateMissingGetValueIsFlagged.kt,
   tests/diagnostics/kotlin/16-delegation/MemberDelegateNoneApplicableGetValueIsFlagged.kt,
   tests/diagnostics/kotlin/16-delegation/MemberDelegateOfANestedClass.kt,
   tests/diagnostics/kotlin/16-delegation/MemberExtensionOverNullableColumnReferenceIsClean.kt]

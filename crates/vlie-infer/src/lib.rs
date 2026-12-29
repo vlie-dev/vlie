@@ -43,6 +43,11 @@
 //! | A diamond gives a thrown class parameter the `throws` bound for a class read from a class file and not for one read from source or the source path. | configuration, project-model or command-line parsing | REQ-5888 | `tests/java_diamonds.rs::a_source_path_class_is_source_only_to_the_compilation_that_reads_it_there` |
 //! | K2's direction calculator classifies contravariant-only, covariant, mixed, and transitive return-type positions deterministically. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::direction::tests::resolve_direction_classifies_contravariant_covariant_mixed_and_transitive_positions` |
 //! | A Kotlin type variable occurring only contravariantly in the return type resolves from its upper bounds first. | pure data structure or algorithm | REQ-8499 | `infer::kotlin::direction::tests::contravariant_only_variable_resolves_from_upper_bounds_first` |
+//! | An unknown upper bound leaves the known ones to decide, wherever it stands among them. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::tests::an_unknown_upper_bound_leaves_the_known_ones_to_decide` |
+//! | A definitely non-null variable reduces to bounds of its variable and never equals a nullable type. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::tests::a_definitely_non_null_variable_reduces_to_bounds_of_its_variable` |
+//! | An instantiation bounds the variable that a declared bound of the instantiated one names. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::tests::an_instantiation_bounds_the_variable_that_a_declared_bound_names` |
+//! | A nullable parameter binds its postponed variable to the argument's type besides null. | pure data structure or algorithm | REQ-2403, REQ-8499 | `walk::tests::extract_postponed_bindings_leaves_null_to_a_nullable_parameter` |
+//! | A lambda with a result that the enclosing call completes binds no variable of its own. | pure data structure or algorithm | REQ-2403, REQ-8499 | `walk::tests::an_incomplete_lambda_result_binds_no_variable` |
 //! | Kotlin upper-bound GLB produces canonical intersections across bound permutations and normalizes meet nullability. | pure data structure or algorithm | REQ-2403, REQ-8499 | `infer::kotlin::glb::tests::upper_glb_is_canonical_across_permutations_and_normalizes_meet_nullability` |
 //! | Kotlin integer literal types approximate inside the solver through `KotlinPolicy::approximate` to a fitting upper bound or their default (`Int` / `UInt`). | pure data structure or algorithm | REQ-8499 | `infer::kotlin::literal::tests::integer_literal_type_approximates_inside_solver_through_policy_approximate` |
 //! | Kotlin integer-literal reduction handles Kotlin and Java `Comparable`, decomposes compound wrappers, and rejects non-supertype non-ground targets. | pure data structure or algorithm | REQ-8499 | `infer::kotlin::literal::tests::integer_literal_reduction_covers_java_comparable_decompositions_and_rejections` |
@@ -104,8 +109,8 @@ pub use member_parameters::{
 };
 pub use override_return::ReturnSubstitution;
 pub use override_table::{
-    Comparer, MemberOverrides, MemberSlot, OverrideTable, SignatureMatch, TableMember,
-    TableParameter, override_table,
+    Comparer, DelegatedMember, MemberOverrides, MemberSlot, OverrideTable, SignatureMatch,
+    TableMember, TableParameter, override_table,
 };
 pub use platform_reading::canonicalize_identities_in_view;
 pub use qualified_anonymous::{

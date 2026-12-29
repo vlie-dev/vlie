@@ -10,7 +10,10 @@ use vlie_types::{
 
 use crate::context::InferenceContext;
 
-use super::call::{extract_postponed_bindings, mint_postponed_var_id, type_arg_inner};
+use super::call::{
+    extract_postponed_bindings, mint_postponed_var_id, record_lambda_return_postponed_bindings,
+    type_arg_inner,
+};
 use super::func::refine_sam_return_type_arg;
 
 #[test]
@@ -3349,6 +3352,80 @@ fn extract_postponed_bindings_direct_match_records_binding() {
         vec![(id, arg_ty)],
         "a bare `Postponed` parameter type must record its argument as a binding"
     );
+}
+
+/// `S <: α?` binds `α` to what `S` is besides null. A variable that isn't
+/// written nullable keeps the argument's null, as does Java's.
+#[test]
+fn extract_postponed_bindings_leaves_null_to_a_nullable_parameter() {
+    let (mut db, sf) = TestDb::single_kotlin("fun f() {}");
+    db.seal_workspace();
+    let ctx = ctx_for(db.db(), sf);
+    let id = InferVarId::new(7);
+    let flavour = InferVarFlavour::BuilderReceiver;
+    let string = concrete_type(db.db(), "String");
+    let nullable_string = Type::new(db.db(), string.kind(db.db()).clone(), Nullability::Nullable);
+    for (parameter, argument, bound) in [
+        (Nullability::Nullable, nullable_string, string),
+        (Nullability::Nullable, string, string),
+        (Nullability::NotNull, nullable_string, nullable_string),
+    ] {
+        let param_ty = Type::new(db.db(), TypeKind::InferVar { id, flavour }, parameter);
+        let mut out = Vec::new();
+        extract_postponed_bindings(&ctx, param_ty, argument, &mut out);
+        assert_eq!(out, vec![(id, bound)], "{parameter:?} {argument:?}");
+    }
+}
+
+/// The result of a lambda binds the variable of its expected result, but
+/// for a lambda one of whose results is a call that the enclosing call
+/// completes: that result joins the enclosing system with its variables.
+#[test]
+fn an_incomplete_lambda_result_binds_no_variable() {
+    let source = "fun g() = 1\nfun f() { g() }";
+    let (mut db, sf) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let mut ctx = ctx_for_member(db.db(), sf, 1, 0);
+    let exprs = &ctx.bwsm.body.exprs;
+    let result = exprs
+        .iter()
+        .find_map(|(id, e)| matches!(e, vlie_hir::Expr::Call { .. }).then_some(id))
+        .expect("the call of `g`");
+    let lambda = ctx.bwsm.body.body_expr.expect("a body");
+    let id = InferVarId::new(7);
+    let flavour = InferVarFlavour::BuilderReceiver;
+    let expected = Type::new(
+        db.db(),
+        TypeKind::InferVar { id, flavour },
+        Nullability::NotNull,
+    );
+    let string = concrete_type(db.db(), "String");
+    ctx.kotlin_joined_lambda_results
+        .insert(lambda, vec![None, Some(result)]);
+
+    let incomplete = super::NestedCall {
+        call: result,
+        owner: TypeId::new(
+            db.db(),
+            DeclOrigin::Error,
+            FqName::from_segments("test", &["g"]),
+        ),
+        declared_bounds: Vec::new(),
+        pairs: Vec::new(),
+        joined: Vec::new(),
+        ret: string,
+        throws: Vec::new(),
+        exact: Vec::new(),
+        lower: Vec::new(),
+        pending: Vec::new(),
+    };
+    ctx.nested_calls.insert(result, incomplete);
+    record_lambda_return_postponed_bindings(&mut ctx, lambda, expected, string);
+    assert!(ctx.postponed_bindings.is_empty());
+
+    ctx.nested_calls.remove(&result);
+    record_lambda_return_postponed_bindings(&mut ctx, lambda, expected, string);
+    assert_eq!(ctx.postponed_bindings.get(&id), Some(&vec![string]));
 }
 
 #[test]

@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                                      |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                                              |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                                    |
-| Gold fixtures     | `119` (`K17001`: 14, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 14 and 11 near misses, `K17006`: 6 and 3 near misses, `K17007`: 4) |
+| Gold fixtures     | `145` (`K17001`: 16, `K17002`: 4 and 1 near miss, `K17003`: 4, `K17004`: 6, `K17005`: 17 and 11 near misses, `K17006`: 8 and 3 near misses, `K17007`: 4) |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                                             |
 
 ## Scope
@@ -502,6 +502,7 @@ nothing.
 | `K17004` | `override-property`                          | an `override val` property in an open class read under `is` for field access and method call                                                                                               |
 | `K17004` | `implicit-invoke`                            | an open nullable function property invoked directly after a null check                                                                                                                     |
 | `K17004` | `final-override`                             | near miss: an `override val` in a final class or a `final override val` in an open class                                                                                                   |
+| `K17004` | `loop-variable-write`                        | near miss: a loop variable read from an open property that its class delegates, declared with the variable's type                                                                          |
 | `K17007` | `non-null-type-test`                         | a non-null classpath Kotlin property (`Pair.first`) demanded under `is`                                                                                                                    |
 | `K17007` | `implicit-invoke`                            | a nullable function-typed classpath Kotlin property (`Pair.first`) invoked directly after a null check                                                                                     |
 | `K17007` | `declared-type-suffices`                     | near miss: a non-null classpath Kotlin property under `is` whose declared type satisfies the return                                                                                        |

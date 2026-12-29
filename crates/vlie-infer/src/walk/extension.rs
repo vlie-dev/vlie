@@ -203,9 +203,7 @@ pub(super) fn has_ordinary_extension<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> bool {
-    call_names(ctx, call, receiver, ArityFallback::Refused)
-        .iter()
-        .any(|name| !super::kotlin_call::has_low_priority(ctx, name))
+    !call_names(ctx, call, receiver, ArityFallback::OrdinaryOnly).is_empty()
 }
 
 /// The source-level value parameters of a Kotlin extension read from a class file.
@@ -274,17 +272,11 @@ pub(super) fn call_names_with_applicability<'db>(
             takes,
         )
     };
-    let low_priority_applies = Cell::new(false);
-    let mut names = in_scope(&|name| {
-        applies(name) && {
-            let low_priority = super::kotlin_call::has_low_priority(ctx, name);
-            low_priority_applies.set(low_priority_applies.get() || low_priority);
-            !low_priority
-        }
-    });
-    if names.is_empty() && low_priority_applies.get() {
-        names = in_scope(&applies);
-    }
+    let mut names = if fallback == ArityFallback::OrdinaryOnly {
+        in_scope(&|name| applies(name) && !super::kotlin_call::has_low_priority(ctx, name))
+    } else {
+        super::kotlin_call::by_priority(ctx, &applies, &in_scope)
+    };
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
         return (
             super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver),

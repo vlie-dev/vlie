@@ -347,6 +347,36 @@ pub(super) fn extension_property_call<'db>(
     Some(result)
 }
 
+/// The type of `call`, `receiver.it(...)` or `receiver.this(...)`, as a call of
+/// the implicit lambda parameter or of `this`, whose value takes `receiver`.
+/// A parameter of unknown type gives an unknown result, as in `it(...)`.
+fn implicit_value_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> Option<InferTy<'db>> {
+    let it = super::implicit_it::implicit_it(ctx, call.expr_id);
+    let value = match it {
+        Some(it) => match super::implicit_it::callee_type(ctx, call.expr_id, it) {
+            Some(value) => value,
+            None => return Some(ctx.error_ty()),
+        },
+        None if call.method_name == "this" => {
+            super::receivers::kotlin_this(ctx, call.expr_id, None)?.1
+        }
+        None => return None,
+    };
+    if !takes_receiver(ctx, &InferTy::Resolved(value), receiver) {
+        return None;
+    }
+    let result = value_call(ctx, call, value)?;
+    if let Some(it) = it {
+        super::implicit_it::note_smart_cast(ctx, call.expr_id, it, value);
+    }
+    report_nullable_function(ctx, call, value);
+    Some(result)
+}
+
 /// The type of `call`, `receiver.f(...)`, as a call of a member property `f`
 /// that an implicit receiver has and whose value takes `receiver`:
 /// `"a".handler(1)` in `with(holder) { ... }` for `handler: String.(Int) -> R`.
@@ -355,6 +385,9 @@ pub(super) fn implicit_member_value_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> Option<InferTy<'db>> {
+    if let Some(result) = implicit_value_call(ctx, call, receiver) {
+        return Some(result);
+    }
     let (property, ty) = super::receivers::implicit_receivers(ctx, call.expr_id)
         .into_iter()
         .filter_map(|holder| {
@@ -529,6 +562,22 @@ pub(super) fn value_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
 ) -> Option<InferTy<'db>> {
+    // A reference to an extension function is called on a receiver as the
+    // function type it is besides its reflection class.
+    let value = match value.kind(ctx.db) {
+        TypeKind::Intersection(parts) => parts
+            .iter()
+            .copied()
+            .find(|part| {
+                matches!(
+                    part.kind(ctx.db),
+                    TypeKind::Function { receiver: Some(_), params, .. }
+                        if params.len() == call.args.len()
+                )
+            })
+            .unwrap_or(value),
+        _ => value,
+    };
     if let TypeKind::Function {
         receiver,
         params,

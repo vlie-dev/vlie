@@ -1,4 +1,5 @@
 //! tests: K15001 other-element-opt-in
+//! verdict: kotlinc 2.4.20 reject h=780c5585fa743fc8 OPT_IN_USAGE_ERROR@12:20 OPT_IN_USAGE_ERROR@18:5 OPT_IN_USAGE_ERROR@33:36
 @RequiresOptIn(level = RequiresOptIn.Level.ERROR)
 annotation class InternalApi
 

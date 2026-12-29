@@ -1,4 +1,5 @@
 //! tests: K13007 delegated-member
+//! verdict: kotlinc 2.4.20 reject h=8629842032a8233a RETURN_TYPE_MISMATCH_ON_OVERRIDE@27:27
 open class Base {
     open fun label(): Any = ""
 

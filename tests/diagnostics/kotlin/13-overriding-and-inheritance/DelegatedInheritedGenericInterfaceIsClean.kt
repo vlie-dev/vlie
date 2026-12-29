@@ -1,6 +1,7 @@
 //! tests: K13005 delegated-member
 //! varies: the delegated interface inherits its abstract members with a type argument.
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=381f7e7b0dd71005
 interface Source<T> {
     fun next(): T
 
