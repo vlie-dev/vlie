@@ -120,7 +120,7 @@ impl HirVisitor for KotlinOptInUsageVisitor {
                 let marker_name = fqn
                     .class_path
                     .last()
-                    .map(|name| SmolStr::new(name.rsplit('$').next().unwrap_or(name.as_str())))
+                    .map(|name| SmolStr::new(name.as_str()))
                     .unwrap_or_default();
                 out.push(Diagnostic::with_args(
                     DiagnosticKind::KOptInUsageError,
@@ -350,15 +350,16 @@ fn resolved_source_level(
     None
 }
 
-/// Whether an `-opt-in` option of the file's module names `marker`, by the
-/// name the source writes.
+/// Whether an `-opt-in` option of the file's module names `marker`, by its
+/// qualified name with a `.` before each class of its path. A `$` is a part of
+/// the name of the class that holds it, as in kotlinc's `ClassId`.
 fn module_accepts(db: &dyn Db, options: Option<&KotlincOptions>, marker: TypeId<'_>) -> bool {
     let Some(options) = options.filter(|options| !options.opt_in.is_empty()) else {
         return false;
     };
     let fqn = marker.fqn(db);
     let segments = (fqn.package.split('.').filter(|package| !package.is_empty()))
-        .chain(fqn.class_path.iter().flat_map(|name| name.split('$')));
+        .chain(fqn.class_path.iter().map(SmolStr::as_str));
     options
         .opt_in
         .iter()
@@ -387,7 +388,7 @@ fn allowed_markers<'db>(
     let mut around: Vec<_> = element.ancestors().collect();
     around.reverse();
     for (index, node) in around.iter().enumerate() {
-        let mut annotations = kotlin_annotations(node);
+        let mut annotations = kotlin_annotations(node).into_vec();
         // The primary constructor calls the superclass's.
         if (around.get(index + 1)).is_some_and(|n| n.kind() == SyntaxKind::KT_SUPER_TYPE_LIST) {
             annotations.extend(
@@ -491,56 +492,118 @@ mod tests {
         assert!(!optin_level_is_error(db, &decl, 0, &annotations[0], 1));
     }
 
-    /// The names K15001 reports in a file whose module passes `opt_in` as
-    /// kotlinc's `-opt-in` option.
-    fn reported_under_module_opt_in(opt_in: &[&str]) -> Vec<String> {
-        use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions, TestDb};
-        let mut db = TestDb::new();
-        let (_, library) = db.add_kotlin("package kotlin\nannotation class RequiresOptIn");
-        let (file, file_id) = db.add_kotlin(
-            "package api\n\
-             @RequiresOptIn annotation class Internal\n\
-             @RequiresOptIn annotation class Preview\n\
-             @Internal fun internalApi() {}\n\
-             @Preview fun previewApi() {}\n\
-             class Api { @RequiresOptIn annotation class Nested }\n\
-             @Api.Nested fun nestedApi() {}\n\
-             fun caller() { internalApi(); previewApi(); nestedApi() }",
-        );
-        let id = CompilationId {
-            module: "m".into(),
-            name: "main".into(),
-        };
-        let args: Vec<String> = opt_in.iter().map(|m| format!("-opt-in={m}")).collect();
-        let compilation = Compilation {
-            kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
-            ..Compilation::default()
-        };
-        let input = FileCompilations::new(
-            db.db(),
-            std::collections::BTreeMap::from([(library, id.clone()), (file_id, id.clone())]),
-            std::collections::BTreeMap::from([(id, compilation)]),
-        );
-        db.db_mut().set_file_compilations(input);
-        db.seal_workspace();
-        crate::all_diagnostics(db.db(), file)
-            .iter()
-            .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
-            .map(|d| d.args[0].to_string())
-            .collect()
+    /// A file that uses an API of each of four markers, in a module with no
+    /// options yet.
+    struct OptInModule {
+        db: vlie_salsa::TestDb,
+        file: SourceFile,
+        files: Vec<vlie_salsa::FileId>,
+    }
+
+    impl OptInModule {
+        fn new() -> Self {
+            let mut db = vlie_salsa::TestDb::new();
+            let (_, library) = db.add_kotlin("package kotlin\nannotation class RequiresOptIn");
+            let (file, file_id) = db.add_kotlin(
+                "package api\n\
+                 @RequiresOptIn annotation class Internal\n\
+                 @RequiresOptIn annotation class Preview\n\
+                 @Internal fun internalApi() {}\n\
+                 @Preview fun previewApi() {}\n\
+                 class Api { @RequiresOptIn annotation class Nested }\n\
+                 @Api.Nested fun nestedApi() {}\n\
+                 @RequiresOptIn annotation class `Api$Dollar`\n\
+                 @`Api$Dollar` fun dollarApi() {}\n\
+                 fun caller() { internalApi(); previewApi(); nestedApi(); dollarApi() }",
+            );
+            db.seal_workspace();
+            let mut module = Self {
+                db,
+                file,
+                files: vec![library, file_id],
+            };
+            module.set_opt_in(&[]);
+            module
+        }
+
+        /// Give the module `opt_in` as kotlinc's `-opt-in` options.
+        fn set_opt_in(&mut self, opt_in: &[&str]) {
+            use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+            let id = CompilationId {
+                module: "m".into(),
+                name: "main".into(),
+            };
+            let args: Vec<String> = opt_in.iter().map(|m| format!("-opt-in={m}")).collect();
+            let compilation = Compilation {
+                kotlinc: Some(std::sync::Arc::new(KotlincOptions::parse(&args))),
+                ..Compilation::default()
+            };
+            let input = FileCompilations::new(
+                self.db.db(),
+                self.files.iter().map(|&file| (file, id.clone())).collect(),
+                std::collections::BTreeMap::from([(id.clone(), compilation)]),
+            );
+            self.db.db_mut().set_file_compilations(input);
+        }
+
+        /// The names K15001 reports, and those of their markers.
+        fn reported(&self) -> Vec<(String, String)> {
+            crate::all_diagnostics(self.db.db(), self.file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KOptInUsageError)
+                .map(|d| (d.args[0].to_string(), d.args[1].to_string()))
+                .collect()
+        }
+    }
+
+    fn uses(names: &[(&str, &str)]) -> Vec<(String, String)> {
+        let owned = |&(name, marker): &(&str, &str)| (name.to_owned(), marker.to_owned());
+        names.iter().map(owned).collect()
     }
 
     /// kotlinc accepts a use of every marker the module's `-opt-in` options
     /// name, and still reports the markers they don't.
     #[test]
     fn module_opt_in_option_accepts_only_the_markers_it_names() {
+        let mut module = OptInModule::new();
+        module.set_opt_in(&["api.Internal", "api.Api.Nested", "api.Api$Dollar"]);
+        assert_eq!(module.reported(), uses(&[("previewApi", "Preview")]));
+    }
+
+    /// A `$` belongs to a class's name: it is no nesting separator.
+    #[test]
+    fn module_opt_in_option_tells_a_dollar_from_a_nested_class() {
+        let mut module = OptInModule::new();
+        module.set_opt_in(&[
+            "api.Internal",
+            "api.Preview",
+            "api.Api$Nested",
+            "api.Api.Dollar",
+        ]);
         assert_eq!(
-            reported_under_module_opt_in(&[]),
-            ["internalApi", "previewApi", "nestedApi"]
+            module.reported(),
+            uses(&[("nestedApi", "Nested"), ("dollarApi", "Api$Dollar")])
         );
-        assert_eq!(
-            reported_under_module_opt_in(&["api.Internal", "api.Api.Nested"]),
-            ["previewApi"]
-        );
+    }
+
+    /// The reports follow an edit of the module's options in one database,
+    /// and an edit leaves the reports of every other marker as they were.
+    #[test]
+    fn module_opt_in_option_edit_updates_the_reports() {
+        let internal = ("internalApi", "Internal");
+        let others = [
+            ("previewApi", "Preview"),
+            ("nestedApi", "Nested"),
+            ("dollarApi", "Api$Dollar"),
+        ];
+        let every: Vec<_> = std::iter::once(internal).chain(others).collect();
+        let mut module = OptInModule::new();
+        assert_eq!(module.reported(), uses(&every));
+        module.set_opt_in(&["api.Internal"]);
+        assert_eq!(module.reported(), uses(&others));
+        module.set_opt_in(&["api.Preview"]);
+        assert_eq!(module.reported(), uses(&[internal, others[1], others[2]]));
+        module.set_opt_in(&[]);
+        assert_eq!(module.reported(), uses(&every));
     }
 }

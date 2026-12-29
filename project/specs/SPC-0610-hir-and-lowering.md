@@ -466,6 +466,18 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
 - `unresolved_jump_labels`: Kotlin labeled jumps (`return@forEach`,
   etc.) targeting an enclosing inline call site for inference to
   resolve.
+- `BodyWithSourceMap::returned_scope` (`call_labels.rs`): which function
+  or lambda around it a `return` leaves, for the control-flow graph and
+  type inference alike. It walks the function literals from the
+  innermost out. A lambda with a written `label@` answers to that label
+  only, and one without a label to the name of the function it is an
+  argument of (`Body::call_argument_labels`), so in
+  `run@{ run { return@run } }` the inner lambda's implicit label hides
+  the outer written one, while `run@{ inner@{ return@run } }` leaves the
+  outer lambda. A `fun` expression or a local function answers to an
+  unlabeled `return` and to its own label, and no `return` crosses it. A
+  `return` that leaves none of them returns from the function the body
+  is of.
 - `trailing_lambda_calls`: Kotlin `Expr::Call` nodes whose final
   argument was written as a trailing lambda outside parentheses.
 - `fun_receivers`: the receiver type that each Kotlin `Expr::Lambda` of

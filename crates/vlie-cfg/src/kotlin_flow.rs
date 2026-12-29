@@ -296,9 +296,10 @@ fn is_destructuring_component<'db>(
 }
 
 /// Whether a Kotlin body's end is reachable from its entry along a path that
-/// meets no non-completing expression or in-place lambda, such as
-/// `with(b) { return build(b) }`. Non-returning calls already have abrupt
-/// CFG edges, including any exceptional continuation to a handler.
+/// meets no non-completing expression. Non-returning calls and in-place
+/// lambdas that never complete, such as `with(b) { return build(b) }`,
+/// already have abrupt CFG edges, including any exceptional continuation to
+/// a handler.
 /// The builder wires the sole normal fall-through as a `Goto(exit)`;
 /// returns and throws use dedicated
 /// terminators.
@@ -319,10 +320,6 @@ fn falls_through<'db>(
                     && !matches!(block.terminator, Terminator::Throw { .. }) =>
             {
                 infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db))
-            }
-            crate::CfgOp::Nested(index) => {
-                let nested = &cfg.nested[*index as usize];
-                nested.called_in_place && !nested.graph.completes_normally()
             }
             _ => false,
         })

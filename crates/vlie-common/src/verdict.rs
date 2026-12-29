@@ -152,6 +152,7 @@ const VERDICT_INPUT_KEYS: [&str; 10] = [
 pub fn is_kotlin_fixture_option(word: &str) -> bool {
     word.starts_with("-XXLanguage:")
         || crate::KotlinFeatures::opt_in(word).is_some()
+        || word.starts_with("-opt-in=")
         || matches!(
             word,
             "-Wextra" | "-Xuse-fir-experimental-checkers" | "-Xreport-all-warnings"

@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=ec85313f72424979 ARGUMENT_TYPE_MISMATCH@22:10
 //! tests: K11003 nullable-lambda-result
 // A nullable lambda result bounds `R` of `(T) -> R?` by its non-null part,
 // and `R` of `(T) -> R` by itself.
@@ -25,4 +26,4 @@ fun nullable(names: List<String>) {
 
 ## Diagnostics
   (count: 1)
-K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  21:5..21:33   "take(names.map { find(it) })"
+K11003    KInapplicableCandidate               None of the candidates for 'take' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  22:5..22:33   "take(names.map { find(it) })"

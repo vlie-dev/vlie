@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=b33f3c72ac17b790 CANNOT_INFER_PARAMETER_TYPE@31:5
 // An argument whose type isn't known fits both overloads of `property`, so
 // the one without a bound for `T` may not be the one the call means. With
 // known arguments, a `T` that nothing names is still reported.

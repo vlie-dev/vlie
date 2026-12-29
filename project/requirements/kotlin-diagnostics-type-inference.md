@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-inference
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Type Inference requirements
@@ -95,6 +95,7 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/UnknownArgumentReportsNoMissingInformation.kt,
+  tests/diagnostics/kotlin/10-type-inference/UnknownFunctionValueReportsNoMissingInformation.kt,
   tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundHasNoInformationFires.kt,
   tests/diagnostics/kotlin/10-type-inference/NullableAnyBoundInformedByArgumentIsClean.kt,

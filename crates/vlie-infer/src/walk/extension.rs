@@ -22,6 +22,7 @@ use super::call::ReceiverCall;
 use super::candidate::{Candidate, Site};
 use super::kotlin_call::{ArityFallback, KotlinSelection};
 use super::overload::Applicability;
+use super::receivers::Reached;
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
 
@@ -137,8 +138,7 @@ pub(super) fn receiver_accepts<'db>(
 /// of no class type, which name lookup finds every extension for.
 pub(super) fn takes_value<'db>(
     ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
     receiver: Type<'db>,
 ) -> bool {
     if matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
@@ -146,8 +146,7 @@ pub(super) fn takes_value<'db>(
     {
         return true;
     }
-    let site = super::receivers::dispatch_site(ctx, expr, name);
-    match Candidate::extension_function(ctx, name, site) {
+    match Candidate::extension_function(ctx, name, name.site(ctx)) {
         Some(function) => super::delegate::receiver_solution(ctx, &function, receiver).is_some(),
         None => receiver_type_args(ctx, name, receiver).is_some(),
     }
@@ -159,12 +158,15 @@ pub(super) fn takes_value<'db>(
 pub(super) fn candidate<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
 ) -> Option<Candidate<'db>> {
-    if matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. }) {
+    if matches!(
+        name.name,
+        ResolvedName::Local(_) | ResolvedName::Captured { .. }
+    ) {
         return super::bare_call::candidate(ctx, expr, name);
     }
-    declared_candidate(ctx, name, super::receivers::dispatch_site(ctx, expr, name))
+    declared_candidate(ctx, name, name.site(ctx))
 }
 
 /// The signature of a declared extension reached through `site`, excluding
@@ -233,7 +235,7 @@ pub(super) fn call_names<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
     fallback: ArityFallback,
-) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+) -> smallvec::SmallVec<[Reached<'db>; 1]> {
     call_names_with_applicability(ctx, call, receiver, fallback).0
 }
 
@@ -244,7 +246,7 @@ pub(super) fn call_names_with_applicability<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
     fallback: ArityFallback,
-) -> (smallvec::SmallVec<[ResolvedName<'db>; 1]>, bool) {
+) -> (smallvec::SmallVec<[Reached<'db>; 1]>, bool) {
     let receiver_matched = Cell::new(false);
     let mut names = super::call::extensions_in_scope_matching(
         ctx,
@@ -253,7 +255,7 @@ pub(super) fn call_names_with_applicability<'db>(
         receiver,
         &|name| {
             receiver_matched.set(true);
-            if let ResolvedName::Local(binding) = *name {
+            if let ResolvedName::Local(binding) = name.name {
                 return super::call::local_extension_result(ctx, binding, call).is_some();
             }
             if let Some(mut candidate) = candidate(ctx, call.expr_id, name) {
@@ -270,7 +272,7 @@ pub(super) fn call_names_with_applicability<'db>(
         );
     }
     let local_function =
-        |name: &ResolvedName<'db>| super::call::is_local_function_declaration(ctx, name);
+        |name: &Reached<'db>| super::call::is_local_function_declaration(ctx, name);
     if names.iter().any(local_function) {
         names.retain(|name| local_function(name));
     }
@@ -288,9 +290,11 @@ pub(super) fn type_extension_call<'db>(
     diagnose: bool,
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
     let names = call_names(ctx, call, receiver, ArityFallback::Refused);
-    if let [name @ ResolvedName::Local(binding)] = &names[..] {
-        let result = super::call::local_extension_result(ctx, *binding, call)?;
-        return Some((name.clone(), InferTy::Resolved(result)));
+    if let [name] = &names[..]
+        && let ResolvedName::Local(binding) = name.name
+    {
+        let result = super::call::local_extension_result(ctx, binding, call)?;
+        return Some((name.name.clone(), InferTy::Resolved(result)));
     }
     let type_args = super::overload::explicit_type_arg_types(
         ctx,
@@ -388,7 +392,7 @@ pub fn extension_overloads<'db>(
     let ctx = InferenceContext::new(db, func, body, vlie_resolve::file_import_map(db, file));
     let of_classes = super::call::extensions_in_scope(&ctx, expr, name, receiver)
         .into_iter()
-        .filter_map(|found| match found {
+        .filter_map(|found| match found.name {
             ResolvedName::Member {
                 owner,
                 member_index,
@@ -602,14 +606,13 @@ fn callable_applicable<'db>(
                 },
             };
             let cand = if let Some(recv_ty) = receiver {
-                let Some(ext) = Candidate::extension_function(ctx, &fn_name, Site::Declared)
-                else {
+                let Some(ext) = Candidate::extension_function(ctx, &fn_name, Site::Declared) else {
                     return false;
                 };
                 if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {
                     return false;
                 }
-                let Some(cand) = candidate(ctx, call, &fn_name) else {
+                let Some(cand) = candidate(ctx, call, &Reached::declared(fn_name)) else {
                     return false;
                 };
                 cand

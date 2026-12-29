@@ -111,7 +111,7 @@ impl<'db> KotlinCandidate<'db> {
                 declared_bounds,
                 pairs: open,
                 return_target: None,
-                lower: Vec::new(),
+                recorded: Vec::new(),
                 exact: Vec::new(),
                 mode: crate::infer::CompletionMode::Kotlin(
                     crate::infer::KotlinCompletionMode::Partial,
@@ -207,7 +207,7 @@ fn check_concrete_arg<'db>(
                 declared_bounds: nested.declared_bounds.clone(),
                 pairs: nested.pairs.clone(),
                 return_target: Some((nested.ret, param)),
-                lower: nested.lower.clone(),
+                recorded: nested.recorded.clone(),
                 exact: nested.exact.clone(),
                 mode: crate::infer::CompletionMode::Kotlin(
                     crate::infer::KotlinCompletionMode::Full,

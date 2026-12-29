@@ -104,15 +104,18 @@ mechanics to `SPC-0570` and `SPC-0580`.
 - The DSL-marker restriction covers every implicit receiver at a use,
   those of function literals included (`REQ-2525`). `check_dsl_scopes`
   (`walk/dsl_scope.rs`) runs after the walk over each bare name and
-  call: it finds the implicit receiver the selected member or extension
-  is reached through and reports `K06004` when a nearer receiver shares
-  one of its markers (`vlie_resolve::dsl_markers_of`). The walk selects
-  the declaration first and the restriction then rejects it, as kotlinc
-  does, so a declaration further out doesn't answer in its place, and
-  the use keeps its type. Constructors, enum entries and static members
-  need no receiver and are never hidden. Markers come from the
-  receiver's class and its supertypes; a marker annotation written on a
-  function type or on a receiver type is not read.
+  call, and over each call of a member extension on a written receiver:
+  it finds the implicit receivers the selected member or extension is
+  reached through, with the dispatch receiver that selection chose for a
+  member extension of a generic class (`Candidate::dispatch`), and
+  reports `K06004` when a nearer receiver shares one of its markers
+  (`vlie_resolve::dsl_markers_of`). The walk selects the declaration
+  first and the restriction then rejects it, as kotlinc does, so a
+  declaration further out doesn't answer in its place, and the use keeps
+  its type. Constructors, enum entries and static members need no
+  receiver and are never hidden. Markers come from the receiver's class
+  and its supertypes; a marker annotation written on a function type or
+  on a receiver type is not read.
 - Smart casts run during the forward expression walk in `vlie-infer`
   with no CFG; `vlie-cfg` does not feed `TypeRefinementMap`
   (`REQ-7900`).
@@ -258,13 +261,25 @@ return the property's type with receiver arguments substituted.
   receiver type that carries a `BuilderReceiver` variable takes a bound
   from the argument or the extension receiver
   (`extract_postponed_bindings`), and an extension called on the builder
-  itself bounds the variable by the invariant type arguments of its
-  declared receiver (`extract_invariant_bindings`). In Kotlin a
-  parameter `T?` bounds `T` by the non-null part of its argument. The
-  bounds go to `ctx.postponed_bindings` (and the arguments to
+  itself makes the variable equal to the invariant type argument of its
+  declared receiver (`extract_invariant_bindings`). Each bound keeps its
+  direction: an argument is a lower bound, an invariant type argument an
+  equality, and a contravariant one an upper bound. What the extension's
+  own type parameters are solved to is a lower bound, unless the call
+  writes them. A lower bound that an integer literal gives
+  (`BuilderBound::from_literal`) contradicts no other integer type, so
+  `put(1)` leaves the builder open to `sendLong()`. A variable that is
+  equal to a type is that type for the rest of the lambda, whose
+  receivers take it (`record_postponed_bindings`), so
+  `drain { sendText(); sendInt() }` calls `sendInt` on a `Sink<String>`
+  and reports `K06011` there. An extension whose declared receiver
+  contradicts the bounds so far doesn't take the builder either
+  (`builder_receiver_fits`). In Kotlin a parameter `T?` bounds `T` by
+  the non-null part of its argument. The bounds go to
+  `ctx.postponed_bindings` (and the arguments to
   `ctx.postponed_consumed_args` for
   `K10008 KBuilderInferenceStubReceiverEscapes`).
-  `resolve_generic_method` feeds those bounds as `Problem.lower` into
+  `resolve_generic_method` feeds those bounds as `Problem.recorded` into
   `KotlinPolicy` (`REQ-8466`).
 - `resolve_call_targets` resolves same-file top-level functions and
   receiver/enclosing-class members (not imported or stdlib classpath
@@ -603,8 +618,15 @@ return the property's type with receiver arguments substituted.
   unknown type. A reference with one declaration and no expected
   callable type has its reflective class, `KPropertyN`,
   `KMutablePropertyN` or `KFunctionN`, as in `val p = x::prop` or
-  `x::prop.isInitialized`. The name of an `object` before `::` is a
-  value, so its reference is bound; only a class name
+  `x::prop.isInitialized`. A type parameter expects none either: call
+  inference relates the reflective class to it
+  (`callable_ref::reflected_type_for_target`), so `id(x::prop)` returns
+  a `KMutableProperty0` and `listOf(::f)` a list of `KFunctionN`. A
+  parameter of a function type takes the function type, and once the
+  call is solved the reference is typed against the parameter of the
+  chosen function (`finalize_callable_ref_args`), so
+  `val f: (Int) -> Int = id(::g)` converts it. The name of an `object`
+  before `::` is a value, so its reference is bound; only a class name
   (`receivers::class_qualifier`) leaves the receiver as the first
   parameter.
 - **Qualified class names (`walk/resolve.rs`)**:

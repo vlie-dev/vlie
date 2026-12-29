@@ -17,13 +17,13 @@ use vlie_parser::ast::kotlin::{
 };
 use vlie_types::Nullability;
 
-use super::annot::kt_annotations;
 use super::modifiers::kt_modifiers;
 use crate::collector::{
     ClassItem, ClassKind, ConstructorItem, EnumConstantItem, FunctionItem, ItemTreeCollector,
     MemberItem, Modifiers, Name, ParamItem, PropertyItem, TypeAliasItem, TypeRef, Visibility,
     child_node, types,
 };
+use crate::decl_syntax::kotlin_annotations;
 use crate::decl_syntax::{KotlinBody, default_value_node, kotlin_body, parameter_nodes};
 use crate::{ClassParameterRole, WildcardBound};
 
@@ -33,7 +33,7 @@ pub(crate) fn collect_class(col: &mut ItemTreeCollector, node: &SyntaxNode) -> O
     let class = KtClassDecl::cast(node.clone())?;
     let ast_id = col.alloc_id();
     let (visibility, mut modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
 
     let kind = if modifiers.contains(Modifiers::ANNOTATION) {
         ClassKind::AnnotationDecl
@@ -119,7 +119,7 @@ pub(crate) fn collect_object(
     let obj = KtObjectDecl::cast(node.clone())?;
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
     let name = kt_name(node);
 
     let (superclass, interfaces) = collect_supertypes(node);
@@ -216,7 +216,7 @@ pub(super) fn collect_primary_constructor(
 ) -> ConstructorItem {
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
     let params = collect_class_param_list(node);
     ConstructorItem {
         ast_id,
@@ -313,7 +313,7 @@ fn collect_primary_constructor_properties(
             has_delegate: false,
             has_initializer: true,
             explicit_field: None,
-            annotations: kt_annotations(p)
+            annotations: kotlin_annotations(p)
                 .into_vec()
                 .into_iter()
                 .filter(|a| ClassParameterRole::Property.has(a.use_site.as_ref().map(Name::as_str)))
@@ -327,7 +327,7 @@ fn collect_primary_constructor_properties(
 
 pub(super) fn kt_class_param(node: &SyntaxNode) -> ParamItem {
     let (_, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node)
+    let annotations = kotlin_annotations(node)
         .into_vec()
         .into_iter()
         .filter(|a| ClassParameterRole::Parameter.has(a.use_site.as_ref().map(Name::as_str)))
@@ -417,7 +417,7 @@ pub(crate) fn collect_function(
     let func = KtFunDecl::cast(node.clone())?;
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
 
     let name = kt_name_or_error(node);
     let type_params = func
@@ -571,7 +571,7 @@ fn vararg_array_ref(element: TypeRef) -> TypeRef {
 
 pub(super) fn kt_param(node: &SyntaxNode) -> ParamItem {
     let (_, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
     let name = kt_name_or_error(node);
     let type_ref = kt_type_after_colon(node).unwrap_or(TypeRef::Error);
     ParamItem {
@@ -605,7 +605,7 @@ pub(crate) fn collect_property(
     let prop = KtPropertyDecl::cast(node.clone())?;
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
 
     let is_var = prop.var_token().is_some();
     let name = kt_name_or_error(node);
@@ -646,7 +646,7 @@ pub(crate) fn collect_property(
                         | SyntaxKind::EQ
                 )
             }),
-            annotations: kt_annotations(&n),
+            annotations: kotlin_annotations(&n),
         })
         .collect();
     // An explicit `private set` / `protected set` / `internal set` modifier lives
@@ -747,7 +747,7 @@ pub(crate) fn collect_secondary_constructor(
 ) -> Option<ConstructorItem> {
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
     let params = collect_kt_param_list(node);
     Some(ConstructorItem {
         ast_id,
@@ -769,7 +769,7 @@ pub(super) fn collect_enum_entry(
     let entry = KtEnumEntry::cast(node.clone())?;
     let ast_id = col.alloc_id();
     let name = kt_name_or_error(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
     let body = entry.class_body();
     let has_body = body.is_some();
     let body_members = body
@@ -794,7 +794,7 @@ pub(super) fn collect_typealias(
     let typealias = KtTypealiasDecl::cast(node.clone())?;
     let ast_id = col.alloc_id();
     let (visibility, modifiers) = kt_modifiers(node);
-    let annotations = kt_annotations(node);
+    let annotations = kotlin_annotations(node);
     let name = kt_name_or_error(node);
     let type_params = typealias
         .type_param_list()

@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 accept h=3bafdeffde103b57
 //! expect: none
 // `KMutableProperty0` is invariant, so the type of the referenced property
 // leaves one applicable `delegate` for each receiver.

@@ -34,11 +34,7 @@ pub fn annotation_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode
         Language::Java => modifier_annotations(decl)
             .map(|a| a.syntax().clone())
             .collect(),
-        Language::Kotlin | Language::KotlinScript => decl
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-            .flat_map(|list| list.children())
-            .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION)
+        Language::Kotlin | Language::KotlinScript => kotlin_annotation_groups(decl)
             .flat_map(|annotation| annotation.children())
             .filter(|c| c.kind() == SyntaxKind::KT_ANNOTATION_ENTRY)
             .collect(),
@@ -48,7 +44,16 @@ pub fn annotation_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode
 
 /// The annotations written on the Kotlin declaration or expression `element`,
 /// in source order.
-pub fn kotlin_annotations(element: &SyntaxNode) -> Vec<Annotation> {
+pub fn kotlin_annotations(element: &SyntaxNode) -> Box<[Annotation]> {
+    kotlin_annotation_groups(element)
+        .flat_map(|group| crate::collector::kotlin_annotation_entries(&group))
+        .collect()
+}
+
+/// The `KT_ANNOTATION` nodes, `@A` or `@[A B]`, written on the Kotlin
+/// declaration or expression `element`, in source order: those of its
+/// modifier list, or of an annotated expression itself.
+fn kotlin_annotation_groups(element: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
     let holder = if element.kind() == SyntaxKind::KT_ANNOTATED_EXPR {
         Some(element.clone())
     } else {
@@ -58,8 +63,6 @@ pub fn kotlin_annotations(element: &SyntaxNode) -> Vec<Annotation> {
         .into_iter()
         .flat_map(|holder| holder.children())
         .filter(|child| child.kind() == SyntaxKind::KT_ANNOTATION)
-        .flat_map(|group| crate::collector::kotlin_annotation_entries(&group))
-        .collect()
 }
 
 /// The annotation nodes a Kotlin class parameter declared by `val` or `var`

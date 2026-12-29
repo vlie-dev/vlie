@@ -42,9 +42,9 @@ pub(super) struct Problem<'db> {
     /// `(declared return type, target)` when the call has a target; it
     /// becomes `return → target` (§18.5.2.1).
     pub return_target: Option<(Type<'db>, Type<'db>)>,
-    /// Further lower bounds on particular variables: what a Kotlin builder
-    /// lambda's body recorded against its receiver (PCLA).
-    pub lower: Vec<(u16, Type<'db>)>,
+    /// Further bounds on particular variables: what a Kotlin builder lambda's
+    /// body recorded against its receiver (PCLA).
+    pub recorded: Vec<(u16, Bound<'db>)>,
     /// Variables fixed by an explicit type argument (§15.12.2.1), which then
     /// only have to satisfy their declared bounds.
     pub exact: Vec<(u16, Type<'db>)>,
@@ -88,8 +88,8 @@ pub(crate) struct NestedCall<'db> {
     /// attributed one of `pending`, each with its instantiation (JLS
     /// 18.5.2.2).
     pub exact: Vec<(u16, Type<'db>)>,
-    /// Lower bounds gathered from attributed Kotlin builder lambdas.
-    pub lower: Vec<(u16, Type<'db>)>,
+    /// Bounds gathered from attributed Kotlin builder lambdas.
+    pub recorded: Vec<(u16, Bound<'db>)>,
     /// The nested call's implicitly typed lambdas and inexact method
     /// references not attributed yet, each with its pair in `pairs`: their
     /// input variables are resolved in the enclosing invocation's context,
@@ -937,15 +937,16 @@ fn solve_with<'db>(
     }
 
     // PCLA: what a builder lambda's body did to its receiver bounds the
-    // variable from below. A recorded type that is itself unresolved says
+    // variable. A recorded type that is itself unresolved says
     // nothing.
-    for &(i, t) in &p.lower {
+    for &(i, bound) in &p.recorded {
+        let t = bound.ty;
         if matches!(t.kind(db), TypeKind::Error) || super::call::type_contains_any_postponed(ctx, t)
         {
             continue;
         }
         if let Some(id) = ids.get(usize::from(i)) {
-            sess.push_bound(*id, Bound::lower(t, BoundSource::Receiver));
+            sess.push_bound(*id, bound);
         }
     }
     for &(i, t) in &p.exact {
@@ -1788,12 +1789,12 @@ fn join_call<'db>(
         }
     }
     let to_vars = |t: Type<'db>| super::call::substitute_type_params(ctx, call.owner, t, &var_tys);
-    for &(index, ty) in &call.lower {
+    for &(index, bound) in &call.recorded {
         if let Some(id) = ids.get(usize::from(index))
-            && !ty.has_error(db)
-            && !super::call::type_contains_any_postponed(ctx, ty)
+            && !bound.ty.has_error(db)
+            && !super::call::type_contains_any_postponed(ctx, bound.ty)
         {
-            sess.push_bound(*id, Bound::lower(ty, source));
+            sess.push_bound(*id, Bound { source, ..bound });
         }
     }
     let mut own_deferred: Vec<InferVarId> = Vec::new();

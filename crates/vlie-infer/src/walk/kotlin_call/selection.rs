@@ -269,7 +269,7 @@ impl<'db> KotlinCandidate<'db> {
                         declared_bounds,
                         pairs: open,
                         return_target: None,
-                        lower: Vec::new(),
+                        recorded: Vec::new(),
                         exact: Vec::new(),
                         mode: crate::infer::CompletionMode::Kotlin(
                             crate::infer::KotlinCompletionMode::Full,

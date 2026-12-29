@@ -13,8 +13,6 @@ pub(super) struct FinallyRoute<'db> {
     jump: BasicBlockId<'db>,
     target: Terminator<'db>,
     target_depth: usize,
-    /// Whether the jump is a `return` out of the lambda's enclosing function.
-    nonlocal: bool,
     /// The jump that leaves the lambda for a graph around it.
     external: Option<ExprId<'db>>,
     suspended: SuspendedFrames<'db>,
@@ -111,13 +109,12 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         let Some(block) = self.current else {
             return;
         };
-        let nonlocal = matches!(jump, Jump::Return { nonlocal: true });
         let external = match jump {
             Jump::External(source) => Some(source),
             _ => None,
         };
         let (target, target_depth) = match jump {
-            Jump::Return { .. } => (Terminator::Return { exit: self.exit }, 0),
+            Jump::Return => (Terminator::Return { exit: self.exit }, 0),
             Jump::External(_) => (Terminator::Goto(self.exit), 0),
             Jump::Throw => {
                 self.throw_to_handler(block);
@@ -136,12 +133,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 jump: block,
                 target,
                 target_depth,
-                nonlocal,
                 external,
                 suspended: SuspendedFrames::default(),
             }));
         } else {
-            self.finish_jump(block, target, nonlocal, external);
+            self.finish_jump(block, target, external);
         }
     }
 
@@ -164,12 +160,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 suspended,
                 jump,
                 target,
-                nonlocal,
                 external,
                 ..
             } = *route;
             suspended.restore(self);
-            self.finish_jump(jump, target, nonlocal, external);
+            self.finish_jump(jump, target, external);
         }
     }
 
@@ -177,14 +172,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         &mut self,
         jump: BasicBlockId<'db>,
         target: Terminator<'db>,
-        nonlocal: bool,
         external: Option<ExprId<'db>>,
     ) {
         if let Some(end) = self.current {
             self.set_terminator(end, target);
-            if nonlocal {
-                self.nonlocal_returns.push(end);
-            }
             if let Some(source) = external {
                 self.nonlocal_exits.push((source, end));
             }
@@ -194,7 +185,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
 
     /// Kotlin continues from a jump through a dead edge carrying the facts
     /// at the original jump. Java has no continuation from a jump.
-    fn after_jump(&mut self, jump: BasicBlockId<'db>) -> Option<BasicBlockId<'db>> {
+    pub(super) fn after_jump(&mut self, jump: BasicBlockId<'db>) -> Option<BasicBlockId<'db>> {
         self.kotlin.as_ref()?;
         let dead = self.new_block();
         self.blocks[jump].dead_successor = Some(dead);

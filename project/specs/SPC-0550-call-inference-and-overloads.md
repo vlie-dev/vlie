@@ -402,17 +402,26 @@ recovery. Source member extensions, including those in local classes,
 resolve their receiver through the same candidate signature builder as
 other declared extensions, using the member's declaration scope and own
 type parameters. The signature of a member extension is read through its
-dispatch receiver (`receivers::dispatch_site`): the innermost implicit
-receiver with the declaring class's members gives that class's type
+dispatch receiver, whose class gives the declaring class's type
 parameters their arguments in the extension receiver
-(`Candidate::extended`), the parameters and the result. On a
-`Scope<String>`, `fun List<T>.pick(): T` extends `List<String>` and
-returns a `String`. For a generic extension
-(`walk/delegate.rs::solve_receiver`), a declared receiver type that
-names none of the extension's type parameters is checked by subtyping,
-as for a non-generic extension, because the solver bounds type variables
-only. So `fun <R> Box<Boolean>.map()` takes no `Box<String>`.
-Extension-function values and local extension functions
+(`Candidate::extended`), the parameters and the result. Lookup finds
+each function together with that receiver (`receivers::Reached`), and
+applicability, selection and the result's type read the pair. One
+declaration is a candidate through each implicit receiver that has it,
+innermost first, so where the inner `Scope<Int>` takes no
+`List<String>`, the outer `Scope<String>` gives `pick`. A bare name asks
+each implicit receiver as the extension receiver in turn
+(`bare_call::nearer_extensions`), for the member extensions of a
+function literal's receiver as for those in lexical scope. The search is
+the same before the callbacks have types, when it gives them their
+expected inputs (`bare_call::candidates_by_shape`), and in the final
+selection (`bare_call::callees`). On a `Scope<String>`,
+`fun List<T>.pick(): T` extends `List<String>` and returns a `String`.
+For a generic extension (`walk/delegate.rs::solve_receiver`), a declared
+receiver type that names none of the extension's type parameters is
+checked by subtyping, as for a non-generic extension, because the solver
+bounds type variables only. So `fun <R> Box<Boolean>.map()` takes no
+`Box<String>`. Extension-function values and local extension functions
 (`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
 as a class-only prefilter against the receiver's erased nullable
 classifier, leaving `Open` and `Unresolved` receivers unrestricted. For

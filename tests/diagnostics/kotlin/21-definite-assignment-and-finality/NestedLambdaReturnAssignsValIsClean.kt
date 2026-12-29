@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 accept h=a1a5c1cb828bf496
 //! expect: none
 // Every return out of the enclosing lambda comes after the assignment, or
 // passes the `finally` that makes it.

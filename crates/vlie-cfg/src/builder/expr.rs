@@ -294,9 +294,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.schedule_jump(jump, *value);
             }
             Expr::Continue { label } => {
-                let jump = self
-                    .external_jump(expr)
-                    .unwrap_or(Jump::Continue(*label));
+                let jump = self.external_jump(expr).unwrap_or(Jump::Continue(*label));
                 self.schedule_jump(jump, None);
             }
         }
@@ -312,19 +310,27 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     /// lambda whose graph this is, one around it, or the function around them.
     fn return_jump(&mut self, expr: ExprId<'db>) -> Jump<'db> {
         let Some(flow) = &self.kotlin else {
-            return Jump::Return { nonlocal: false };
+            return Jump::Return;
         };
         let scopes = flow.literals.iter().map(|(_, scope)| scope);
         let left = flow.source.returned_scope(expr, scopes);
-        match left.and_then(|index| flow.literals.get(index)) {
-            Some(&(literal, _)) if self.enclosing_lambda != Some(literal) => {
-                self.outer_returns.push((expr, literal));
-                Jump::External(expr)
-            }
-            left => Jump::Return {
-                nonlocal: left.is_none() && self.lambda_body,
-            },
+        let left = left.and_then(|index| flow.literals.get(index).map(|&(literal, _)| literal));
+        self.route_return(expr, left)
+    }
+
+    /// Where the Kotlin `return` expression `expr`, which returns from the
+    /// lambda `left` or from the function around every lambda, goes in this
+    /// graph: to its end, or on to the graph around it.
+    pub(super) fn route_return(
+        &mut self,
+        expr: ExprId<'db>,
+        left: Option<ExprId<'db>>,
+    ) -> Jump<'db> {
+        if self.enclosing_lambda == left {
+            return Jump::Return;
         }
+        self.outer_returns.push((expr, left));
+        Jump::External(expr)
     }
 
     /// A `break` or `continue` out of the graph currently being lowered.

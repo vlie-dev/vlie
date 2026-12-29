@@ -2127,7 +2127,7 @@ impl<'db> ReferencedMethod<'db> {
                         .zip(actuals.iter().copied())
                         .collect(),
                     return_target: None,
-                    lower: Vec::new(),
+                    recorded: Vec::new(),
                     exact,
                     mode: crate::infer::CompletionMode::Full,
                     exceptions: Default::default(),
@@ -2369,7 +2369,7 @@ fn constructor_ref_signature<'db>(
                     .collect(),
                 pairs,
                 return_target: None,
-                lower: Vec::new(),
+                recorded: Vec::new(),
                 exact: Vec::new(),
                 mode: crate::infer::CompletionMode::Full,
                 exceptions: Default::default(),
@@ -4489,7 +4489,7 @@ fn extension_callback_candidates<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Candidate<'db>> {
-    let map = |name: &ResolvedName<'db>| {
+    let map = |name: &super::receivers::Reached<'db>| {
         let candidate = Candidate {
             called_on: Some(receiver),
             ..super::extension::candidate(ctx, expr_id, name)?
@@ -5701,13 +5701,14 @@ fn generic_param_types<'db>(
         {
             actual = element;
         }
-        if !super::flow::is_java(ctx)
-            && let Some(kind) = super::kotlin_call::joint_argument(ctx, arg, param)
-        {
-            joined.push(super::solve::Joined {
-                pair: pairs.len(),
-                kind,
-            });
+        if !super::flow::is_java(ctx) {
+            actual = super::callable_ref::reflected_type_for_target(ctx, arg, param, actual);
+            if let Some(kind) = super::kotlin_call::joint_argument(ctx, arg, param) {
+                joined.push(super::solve::Joined {
+                    pair: pairs.len(),
+                    kind,
+                });
+            }
         }
         pairs.push((param, actual));
     }
@@ -5735,13 +5736,13 @@ fn generic_param_types<'db>(
         declared_bounds,
         pairs,
         return_target,
-        lower: (0..own.names.len() as u16)
+        recorded: (0..own.names.len() as u16)
             .flat_map(|i| {
                 ctx.postponed_bindings
                     .get(&InferVarId::new(mint_postponed_var_id(expr_id, i)))
                     .into_iter()
                     .flatten()
-                    .map(move |&ty| (i, ty))
+                    .map(move |known| (i, known.bound))
             })
             .collect(),
         exact: exact.clone(),

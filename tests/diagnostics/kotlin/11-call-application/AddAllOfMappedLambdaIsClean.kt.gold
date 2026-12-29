@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 accept h=abfdfb6e3275400f
 //! expect: none
 // `mapNotNull` with a lambda is an argument of the overloaded `addAll`: its
 // element type comes from the lambda's result.

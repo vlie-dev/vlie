@@ -3191,10 +3191,10 @@ fn extension_function_takes<'db>(
     super::call::extensions_in_scope(ctx, expr, name, receiver)
         .iter()
         .any(|extension| {
-            let site = super::receivers::dispatch_site(ctx, expr, extension);
-            super::candidate::Candidate::extension_function(ctx, extension, site).is_some_and(
-                |function| super::delegate::extension_probe(ctx, &function, receiver).is_some(),
-            )
+            super::candidate::Candidate::extension_function(ctx, extension, extension.site(ctx))
+                .is_some_and(|function| {
+                    super::delegate::extension_probe(ctx, &function, receiver).is_some()
+                })
         })
 }
 

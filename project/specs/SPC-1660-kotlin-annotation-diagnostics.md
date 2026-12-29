@@ -15,7 +15,7 @@ states: [REQ-6301]
 | Theme             | `15` (`annotations`, compiler rule)                              |
 | Implemented codes | `1` (`K15001`; severity: `1` error, `0` warnings)                |
 | Counterparts      | `1` mapped (`Counterpart::Kotlinc`) in `kind.rs`                 |
-| Gold fixtures     | `20`                                                             |
+| Gold fixtures     | `21`                                                             |
 | Emitting crate    | `vlie-analysis` (`crates/vlie-analysis/src/hir/kotlin/optin.rs`) |
 
 ## Scope

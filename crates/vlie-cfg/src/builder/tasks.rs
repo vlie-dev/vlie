@@ -101,16 +101,13 @@ const _: () = assert!(size_of::<Task<'static, 'static>>() <= 64);
 
 #[derive(Clone, Copy)]
 pub(super) enum Jump<'db> {
-    Return {
-        /// A `return` in a Kotlin lambda, which an inline one allows,
-        /// returns from the enclosing function ([`Cfg::nonlocal_returns`]).
-        nonlocal: bool,
-    },
+    /// A `return` from the body the graph is of.
+    Return,
     Throw,
     Break(Option<LabelId>),
     Continue(Option<LabelId>),
     /// An inline lambda jumps to a loop in a graph around it or returns from
-    /// a lambda around it ([`Cfg::nonlocal_exits`]).
+    /// a lambda or the function around it ([`Cfg::nonlocal_exits`]).
     External(ExprId<'db>),
     /// A `break` or `continue` to a label nothing around it has.
     Nowhere,
@@ -384,7 +381,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             graph,
             called_in_place,
         });
-        self.schedule_nonlocal_jumps(lambda, index, block, jumps);
+        self.schedule_nested_exits(lambda, index, block, jumps);
     }
 
     /// Where each `break` and `continue` of `lambda` that leaves its graph
@@ -411,13 +408,13 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     }
 
     /// Where each of `returns`, the `return` expressions of the nested `graph`
-    /// that leave a lambda around it, goes in this one: out of the lambda
-    /// whose graph this is, or further out. A `return` in dead code goes
-    /// nowhere.
+    /// that leave it for one around it, goes in this one: out of the lambda
+    /// or function whose graph this is, or further out. A `return` in dead
+    /// code goes nowhere.
     fn returns_out_of(
         &mut self,
         graph: &Cfg<'db>,
-        returns: Vec<(ExprId<'db>, ExprId<'db>)>,
+        returns: Vec<(ExprId<'db>, Option<ExprId<'db>>)>,
     ) -> Vec<(ExprId<'db>, Jump<'db>)> {
         if returns.is_empty() {
             return Vec::new();
@@ -428,17 +425,12 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 .any(|&(jump, block)| jump == ret && reachable.contains(&block))
         };
         let mut routes: Vec<(ExprId<'db>, Jump<'db>)> = Vec::with_capacity(returns.len());
-        for (ret, lambda) in returns {
+        for (ret, left) in returns {
             // Each copy of a `finally` has the `return` expressions in it.
             if !reached(ret) || routes.iter().any(|&(routed, _)| routed == ret) {
                 continue;
             }
-            let route = if self.enclosing_lambda == Some(lambda) {
-                Jump::Return { nonlocal: false }
-            } else {
-                self.outer_returns.push((ret, lambda));
-                Jump::External(ret)
-            };
+            let route = self.route_return(ret, left);
             routes.push((ret, route));
         }
         routes
@@ -447,23 +439,37 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     /// Split the callback's normal completion from each of `jumps`, the
     /// jumps out of it with where each goes in this graph, through its
     /// `finally` blocks. A jump to a further enclosing graph keeps its
-    /// identity.
-    fn schedule_nonlocal_jumps(
+    /// identity. A lambda that the call must run and that never completes
+    /// normally ends the path, as a call of type `Nothing` does: the code
+    /// after it is dead and starts from the facts before the lambda.
+    fn schedule_nested_exits(
         &mut self,
         lambda: ExprId<'db>,
         index: u32,
         block: BasicBlockId<'db>,
         jumps: Vec<(ExprId<'db>, Jump<'db>)>,
     ) {
-        if jumps.is_empty() {
+        let nested = &self.nested[index as usize];
+        let completes = !nested.called_in_place || nested.graph.completes_normally();
+        if completes && jumps.is_empty() {
             self.emit(block, CfgOp::Nested(index));
             self.current = Some(block);
             return;
         }
-        let normal = self.new_block();
-        self.emit(normal, CfgOp::Nested(index));
+        let ran = self.new_block();
+        self.emit(ran, CfgOp::Nested(index));
+        let next = if completes {
+            Some(ran)
+        } else {
+            self.throw_to_handler(ran);
+            self.after_jump(block)
+        };
+        self.tasks.extend(next.map(Task::SetCurrent));
+        if jumps.is_empty() {
+            self.set_goto(block, ran);
+            return;
+        }
         let mut arms = Vec::new();
-        self.tasks.push(Task::SetCurrent(normal));
         for (source, route) in jumps {
             let target = self.new_block();
             self.emit(target, CfgOp::NestedExit(index, source));
@@ -476,7 +482,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Terminator::Switch {
                 scrutinee: lambda,
                 arms: arms.into_boxed_slice(),
-                default: Some(normal),
+                default: Some(ran),
             },
         );
     }

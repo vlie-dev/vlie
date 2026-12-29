@@ -633,7 +633,7 @@ pub fn kotlin_type_arg_list(node: &SyntaxNode) -> Vec<TypeRef> {
                 .children()
                 .filter(|node| node.kind() == SyntaxKind::KT_ANNOTATION)
                 .flat_map(|node| super::kotlin::annot::kt_annotation_entries(&node))
-                .chain(super::kotlin::annot::kt_annotations(c))
+                .chain(crate::decl_syntax::kotlin_annotations(c))
                 .collect();
             if annotations.is_empty() {
                 projected

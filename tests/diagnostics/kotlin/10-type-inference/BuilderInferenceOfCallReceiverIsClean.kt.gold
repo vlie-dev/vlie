@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 accept h=5ab0a5c3d699735e
 //! expect: none
 // The calls in the builder lambda fix `T`, also when the builder call is
 // itself the receiver of a call and no expected type reaches it.

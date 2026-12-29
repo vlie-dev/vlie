@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                     |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                  |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `63` (`K21001`: 15, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 18)                                   |
+| Gold fixtures     | `64` (`K21001`: 16, `K21002`: 12, both: 9, `K21003`: 7, `K20003` only: 1, other errors only: 1, clean: 18)                                   |
 | Emitting crates   | `vlie-cfg` (`src/kotlin_flow.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope

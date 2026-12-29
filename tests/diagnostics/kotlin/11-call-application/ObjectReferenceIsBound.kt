@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=6e70a44ffdd06905 INAPPLICABLE_CANDIDATE@42:46
 //! tests: K11003 callable-ref-of-class-name
 // The name of an `object` before `::` is its instance, so the reference is
 // bound; the name of a class leaves the receiver as the first parameter.

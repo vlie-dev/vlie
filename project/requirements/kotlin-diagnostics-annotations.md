@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-annotations
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Annotations requirements
@@ -15,6 +15,7 @@ revised: 2026-12-28
 - tests:
   [tests/diagnostics/kotlin/15-annotations/ConstructorCallIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/MemberFunctionCallIsFlagged.kt,
+  tests/diagnostics/kotlin/15-annotations/ModuleOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/PropertyReadIsFlagged.kt,
   tests/diagnostics/kotlin/15-annotations/StatementOptInSuppressesUsage.kt,
   tests/diagnostics/kotlin/15-annotations/ExplicitReceiverRequiresOptIn.kt,
@@ -34,6 +35,6 @@ revised: 2026-12-28
 
 When a resolved Kotlin call or property read reaches a source or
 classpath API marked with an error-level opt-in requirement and no
-enclosing opt-in or propagated marker covers it, HIR analysis MUST
-report K15001 OptInUsageError. An omitted marker level defaults to
-ERROR.
+enclosing opt-in, propagated marker or module compilation option
+(`-opt-in`) that names the marker covers it, HIR analysis MUST report
+K15001 OptInUsageError. An omitted marker level defaults to ERROR.

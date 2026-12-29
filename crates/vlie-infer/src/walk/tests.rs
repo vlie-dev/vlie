@@ -9,6 +9,7 @@ use vlie_types::{
 };
 
 use crate::context::InferenceContext;
+use crate::infer::{Bound, BoundSource};
 
 use super::call::{extract_postponed_bindings, mint_postponed_var_id, type_arg_inner};
 use super::func::refine_sam_return_type_arg;
@@ -3346,7 +3347,7 @@ fn extract_postponed_bindings_direct_match_records_binding() {
     extract_postponed_bindings(&ctx, param_ty, arg_ty, &mut out);
     assert_eq!(
         out,
-        vec![(id, arg_ty)],
+        vec![(id, Bound::lower(arg_ty, BoundSource::Receiver))],
         "a bare `Postponed` parameter type must record its argument as a binding"
     );
 }
@@ -3397,7 +3398,7 @@ fn extract_postponed_bindings_nested_applied_match_records_binding() {
     extract_postponed_bindings(&ctx, param_ty, arg_ty, &mut out);
     assert_eq!(
         out,
-        vec![(id, concrete)],
+        vec![(id, Bound::lower(concrete, BoundSource::Receiver))],
         "matching `Applied` bases must recurse into type-argument positions"
     );
 }
@@ -5800,7 +5801,7 @@ fn reified_type_parameters_are_wired_from_source_and_bytecode_into_solver() {
             declared_bounds: vec![vec![], vec![tp0]],
             pairs: vec![(tp0, dog)],
             return_target: Some((tp1, animal)),
-            lower: Vec::new(),
+            recorded: Vec::new(),
             exact: Vec::new(),
             mode: crate::infer::CompletionMode::Full,
             exceptions: Default::default(),
@@ -5919,7 +5920,7 @@ fn derived_declared_bounds_and_informed_fix_mark_kotlin_variables_informed() {
             declared_bounds: vec![vec![], vec![box_of(tp(o1, 0))]],
             pairs: vec![(tp(o1, 1), box_of(foo))],
             return_target: None,
-            lower: Vec::new(),
+            recorded: Vec::new(),
             exact: Vec::new(),
             mode: crate::infer::CompletionMode::Full,
             exceptions: Default::default(),
@@ -5937,7 +5938,7 @@ fn derived_declared_bounds_and_informed_fix_mark_kotlin_variables_informed() {
             declared_bounds: vec![vec![], vec![tp(o2, 0)]],
             pairs: vec![(tp(o2, 0), foo)],
             return_target: None,
-            lower: Vec::new(),
+            recorded: Vec::new(),
             exact: Vec::new(),
             mode: crate::infer::CompletionMode::Full,
             exceptions: Default::default(),
@@ -5955,7 +5956,7 @@ fn derived_declared_bounds_and_informed_fix_mark_kotlin_variables_informed() {
             declared_bounds: vec![vec![foo], vec![tp(o3, 0)]],
             pairs: Vec::new(),
             return_target: None,
-            lower: Vec::new(),
+            recorded: Vec::new(),
             exact: Vec::new(),
             mode: crate::infer::CompletionMode::Full,
             exceptions: Default::default(),

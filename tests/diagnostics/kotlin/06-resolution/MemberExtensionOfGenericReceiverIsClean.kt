@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 accept h=b23e0f075314832a
 //! expect: none
 // A member extension of the implicit receiver takes an extension receiver
 // that names the enclosing function's own type parameter.

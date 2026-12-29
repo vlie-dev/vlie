@@ -83,14 +83,10 @@ pub struct Cfg<'db> {
     /// lambda is definitely unassigned before its body (JLS 16.1.10), so its
     /// graph starts with every local possibly assigned.
     pub lambda_body: bool,
-    /// The blocks of a Kotlin lambda body's graph that end in an unlabeled
-    /// `return`, which returns from the enclosing function: no completion of
-    /// the lambda itself.
-    pub nonlocal_returns: Box<[BasicBlockId<'db>]>,
     /// The blocks of a Kotlin lambda body's graph that end in a jump to a
     /// graph around it, each with the jump: a `break` or `continue` of an
-    /// enclosing loop, or a `return@label` out of an enclosing lambda. No
-    /// completion of the lambda itself.
+    /// enclosing loop, or a `return` out of an enclosing lambda or of the
+    /// function around them. No completion of the lambda itself.
     pub nonlocal_exits: Box<[(ExprId<'db>, BasicBlockId<'db>)]>,
 }
 
@@ -277,15 +273,8 @@ impl<'db> Cfg<'db> {
     /// The blocks among `reachable` that the body completes normally from:
     /// one that falls off its end, or ends in a `return` that leaves the body
     /// itself. A jump out of a lambda, to a graph around it, completes none.
-    pub fn normal_exits(
-        &self,
-        reachable: &FxHashSet<BasicBlockId<'db>>,
-    ) -> Vec<BasicBlockId<'db>> {
-        let nonlocal: FxHashSet<_> = self
-            .nonlocal_returns
-            .iter()
-            .chain(self.nonlocal_exits.iter().map(|(_, block)| block))
-            .collect();
+    pub fn normal_exits(&self, reachable: &FxHashSet<BasicBlockId<'db>>) -> Vec<BasicBlockId<'db>> {
+        let nonlocal: FxHashSet<_> = self.nonlocal_exits.iter().map(|(_, block)| block).collect();
         self.predecessors(self.exit)
             .iter()
             .copied()

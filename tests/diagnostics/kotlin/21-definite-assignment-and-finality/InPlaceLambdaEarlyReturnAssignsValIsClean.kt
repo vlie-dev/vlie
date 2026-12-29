@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 accept h=a746a1ad34a91d0e
 //! expect: none
 // A return out of a `callsInPlace` lambda leaves the call too, so the code
 // after the call is reached only once the lambda has assigned the local.

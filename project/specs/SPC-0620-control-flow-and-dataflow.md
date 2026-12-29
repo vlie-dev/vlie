@@ -532,14 +532,17 @@ Key CFG lowering invariants and trade-offs:
   `InferenceResult::is_called_in_place`: a `callsInPlace` contract of
   `EXACTLY_ONCE` or `AT_LEAST_ONCE`) is the exception: the enclosing
   graph takes what the lambda definitely assigns where it completes
-  normally. An unlabeled `return` in a Kotlin lambda returns from the
-  enclosing function, so the lambda's graph records it in
-  `Cfg::nonlocal_returns`. A `break` or `continue` of an enclosing loop
-  and a `return@label` out of an enclosing lambda are in
-  `Cfg::nonlocal_exits`, and the graph the jump goes to takes the state
-  at the jump through `CfgOp::NestedExit`. `Cfg::normal_exits` leaves
-  both out, and is what every analysis reads as the body's normal
-  completion (`Cfg::completes_normally`).
+  normally. A jump out of the lambda, which is a `break` or `continue`
+  of an enclosing loop, a `return@label` out of an enclosing lambda or a
+  `return` from the function around them, is in `Cfg::nonlocal_exits` of
+  its graph. Each graph around it passes the jump on until the one it
+  leaves, which takes the state at the jump through `CfgOp::NestedExit`.
+  When such a lambda has no normal completion, its call has none either:
+  the path ends there as at a call of type `Nothing`, and the code after
+  it is dead and starts from the facts before the call. So
+  `once { once { return 1 } }` ends a function that has to return.
+  `Cfg::normal_exits` leaves the jumps out, and is what every analysis
+  reads as the body's normal completion (`Cfg::completes_normally`).
   `BodyWithSourceMap::returned_scope` in `vlie-hir` resolves which
   function or lambda a `return` leaves, for the graph builder and for
   type inference alike.

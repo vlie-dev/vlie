@@ -94,12 +94,7 @@ pub(crate) fn kotlin_cfg<'db>(
     inputs: &KotlinInputs<'db>,
 ) -> Cfg<'db> {
     let constants = Default::default();
-    // Only a jump that names no `label@` reads a call's label.
-    let call_labels = if source.source_map.unresolved_jump_labels.is_empty() {
-        FxHashMap::default()
-    } else {
-        source.body.call_argument_labels().collect()
-    };
+    let call_labels = source.body.call_argument_labels().collect();
     let mut builder = CfgBuilder::new(
         &source.body,
         &source.scopes,
@@ -250,13 +245,12 @@ struct CfgBuilder<'a, 'db> {
     nested: Vec<NestedGraph<'db>>,
     /// See [`Cfg::lambda_body`].
     lambda_body: bool,
-    /// See [`Cfg::nonlocal_returns`].
-    nonlocal_returns: Vec<BasicBlockId<'db>>,
     /// See [`Cfg::nonlocal_exits`].
     nonlocal_exits: Vec<(ExprId<'db>, BasicBlockId<'db>)>,
-    /// Each `return` of a Kotlin lambda, or of one in it, that leaves a
-    /// lambda around the graph, with that lambda.
-    outer_returns: Vec<(ExprId<'db>, ExprId<'db>)>,
+    /// Each `return` of a Kotlin lambda, or of one in it, that leaves the
+    /// graph for one around it, with the lambda it returns from, or `None`
+    /// when it returns from the function around them all.
+    outer_returns: Vec<(ExprId<'db>, Option<ExprId<'db>>)>,
     /// The lambda whose body the graph lowers, if it is one's.
     enclosing_lambda: Option<ExprId<'db>>,
     kotlin: Option<KotlinFlow<'a, 'db>>,
@@ -278,7 +272,8 @@ struct KotlinFlow<'a, 'db> {
     nothing_calls: &'a FxHashSet<ExprId<'db>>,
     source: &'a BodyWithSourceMap<'db>,
     /// The function each unlabeled lambda is an argument of
-    /// ([`Body::call_argument_labels`]), when a jump of the body can name it.
+    /// ([`Body::call_argument_labels`]). Its name shadows an equal `label@`
+    /// further out, so a `return` to a written label reads it too.
     call_labels: &'a FxHashMap<ExprId<'db>, &'a SmolStr>,
     /// The function literals around the code being lowered, outermost first.
     /// The last one is the one whose graph this is.
@@ -353,7 +348,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             params: &body.params,
             nested: Vec::new(),
             lambda_body: false,
-            nonlocal_returns: Vec::new(),
             nonlocal_exits: Vec::new(),
             outer_returns: Vec::new(),
             enclosing_lambda: None,
@@ -430,7 +424,6 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             switch_no_result: self.switch_no_result.into_boxed_slice(),
             nested: self.nested.into_boxed_slice(),
             lambda_body: self.lambda_body,
-            nonlocal_returns: self.nonlocal_returns.into_boxed_slice(),
             nonlocal_exits: self.nonlocal_exits.into_boxed_slice(),
         };
         (cfg, self.declared_with_value)

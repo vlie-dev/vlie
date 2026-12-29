@@ -15,6 +15,7 @@ use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, FileId, TypeId};
 use vlie_types::{InferTy, InferVarId, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
+use crate::infer::{Bound, BoundKind};
 pub(crate) use crate::platform_reading::canonicalize_type_in_view;
 use crate::refinements::TypeRefinementMap;
 use crate::subtype_checker::SubtypeChecker;
@@ -447,6 +448,15 @@ pub(crate) enum SmartcastDemand<'db> {
     Local(PendingLocalSmartcast<'db>),
 }
 
+/// What a call in a builder lambda says about the builder's type variable.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct BuilderBound<'db> {
+    pub(crate) bound: Bound<'db>,
+    /// Whether an integer literal can give the bound, whose type is then any
+    /// integer type that the literal is still free to take.
+    pub(crate) from_literal: bool,
+}
+
 /// In-progress mutable accumulator for the inference walk.
 pub(crate) struct InProgressResult<'db> {
     /// Inferred `InferTy` per expression, filled during the walk.
@@ -457,6 +467,9 @@ pub(crate) struct InProgressResult<'db> {
     pub call_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Calls without a uniquely selected overload, for navigation.
     pub call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
+    /// The implicit receiver that dispatches the member extension of a
+    /// generic class that the call selects, for the DSL-marker restriction.
+    pub dispatch_receivers: FxHashMap<ExprId<'db>, Type<'db>>,
     /// Receiver candidates rejected before a later Kotlin scope is considered.
     pub refused_call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
     /// Path expression → resolved definition.
@@ -527,6 +540,7 @@ impl<'db> InProgressResult<'db> {
             contextual_integer_types: FxHashMap::default(),
             call_resolutions: ArenaMap::default(),
             call_candidates: FxHashMap::default(),
+            dispatch_receivers: FxHashMap::default(),
             refused_call_candidates: FxHashMap::default(),
             path_resolutions: ArenaMap::default(),
             field_resolutions: ArenaMap::default(),
@@ -775,19 +789,12 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) stage: crate::InferenceStage,
     /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
     /// variable: every concrete type an argument-vs-expected-type check
-    /// observed against it, keyed by the variable's identity. Legitimate
-    /// out-of-band bookkeeping alongside `Type<'db>` (the same rationale the
-    /// retired `PostponedBuilderCall` used) — `Type<'db>` is Salsa-interned
-    /// and immutable, so a postponed variable cannot be solved in place once
-    /// minted.
-    ///
-    /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
-    /// variable: every concrete type an argument-vs-expected-type check
-    /// observed against it, keyed by the variable's identity.
+    /// observed against it and how it bounds the variable, keyed by the
+    /// variable's identity.
     /// `Type<'db>` is Salsa-interned and immutable, so a postponed variable
     /// cannot be solved in place once minted — this out-of-band map is where
-    /// the solve step (`resolve_generic_method`) reads its LUB input from.
-    pub(crate) postponed_bindings: FxHashMap<InferVarId, Vec<Type<'db>>>,
+    /// the solve step (`resolve_generic_method`) reads its bounds from.
+    pub(crate) postponed_bindings: FxHashMap<InferVarId, Vec<BuilderBound<'db>>>,
     /// Maps a lambda's own scope (`ScopeKind::Lambda`) to the receiver type of the
     /// extension-function-type (`T.() -> R`) parameter it was passed as —
     /// e.g. the `MutableList<E>` receiver of a `buildList { add(x) }`
@@ -1835,17 +1842,26 @@ impl<'db> InferenceContext<'db> {
         // the call whose return type embedded it was already recorded —
         // Phase 1 finishes the whole function body, including that
         // recording, before Phase 2 (which runs inside `walk_body`, before
-        // `fixup` is ever called) revisits any deferred lambda. LUB-fold
-        // every id's recorded bindings once, up front.
+        // `fixup` is ever called) revisits any deferred lambda. A
+        // recorded equality decides an id, and the common supertype of its
+        // lower bounds does otherwise.
         let solved_postponed: FxHashMap<InferVarId, Type<'db>> = self
             .postponed_bindings
             .iter()
-            .filter_map(|(&id, candidates)| {
-                let (first, rest) = candidates.split_first()?;
+            .filter_map(|(&id, bounds)| {
+                let of = |kind| {
+                    let of_kind = bounds.iter().filter(move |known| known.bound.kind == kind);
+                    of_kind.map(|known| known.bound.ty)
+                };
+                if let Some(ty) = of(BoundKind::Equal).next() {
+                    return Some((id, ty));
+                }
+                let mut lower = of(BoundKind::Lower);
+                let Some(first) = lower.next() else {
+                    return of(BoundKind::Upper).next().map(|ty| (id, ty));
+                };
                 let mut checker = SubtypeChecker::new(db, self.view);
-                let solved = rest
-                    .iter()
-                    .fold(*first, |acc, c| checker.common_supertype(acc, *c));
+                let solved = lower.fold(first, |acc, ty| checker.common_supertype(acc, ty));
                 Some((id, solved))
             })
             .collect();

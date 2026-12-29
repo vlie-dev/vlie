@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-definite-assignment
-revised: 2026-12-27
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Definite Assignment requirements
@@ -19,6 +19,7 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadOnOnePath.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/NothingBranchAssignsOnAllPathsIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExhaustiveWhenAssignsLocalsIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExplicitLambdaLabelHidesImplicitOne.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExhaustiveJavaWhenAssignsLocalsIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ConcreteJavaSealedWhenLeavesLocalUnassigned.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ExhaustiveBinaryWhenBelowJava17IsClean.kt,
@@ -40,6 +41,7 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeInEachKindOfBody.kt,
   crates/vlie-cfg/tests/cfg.rs,
   tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NestedInPlaceLambdaNeverCompletes.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaEarlyReturnAssignsValIsClean.kt,

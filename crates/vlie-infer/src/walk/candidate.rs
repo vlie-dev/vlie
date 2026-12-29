@@ -210,6 +210,9 @@ pub(crate) struct Candidate<'db> {
     /// that doesn't fit makes it applicable in no phase (JLS 15.12.2.1); see
     /// [`super::overload::with_explicit_type_args`].
     pub(super) type_arg_fit: TypeArgFit,
+    /// The implicit receiver that dispatches a member extension of a generic
+    /// class, whose type arguments the candidate's types name.
+    pub(super) dispatch: Option<Type<'db>>,
     /// The type of the value the call passes as the receiver, when the call
     /// writes it nowhere, as an operator doesn't; an extension's receiver
     /// type is bounded by it.
@@ -276,7 +279,7 @@ impl<'db> Candidate<'db> {
     /// The extension function `name`, with its receiver as the first
     /// parameter, reached through `site`: a member extension of a generic
     /// class takes that class's arguments from the dispatch receiver
-    /// ([`super::receivers::dispatch_site`]). `None` for anything else.
+    /// ([`super::receivers::Reached::site`]). `None` for anything else.
     pub(crate) fn extension_function(
         ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
@@ -347,6 +350,20 @@ impl<'db> Candidate<'db> {
         let declared = Declared::extension_property(ctx, owner, member_index)?;
         let site = dispatch.map_or(Site::Declared, |whole| Site::dispatched(ctx, whole, owner));
         Some(Self::from_declared(ctx, name, site, declared))
+    }
+
+    /// The operator function `name`, an extension found in scope, with its
+    /// receiver as the first parameter ([`Self::operator_function`]).
+    pub(super) fn operator_extension(
+        ctx: &InferenceContext<'db>,
+        name: &super::receivers::Reached<'db>,
+    ) -> Option<Self> {
+        if !name.is_dispatched() {
+            return Self::operator_function(ctx, name, None);
+        }
+        super::operator_selection::is_operator(ctx, name)
+            .then(|| Self::extension_function(ctx, name, name.site(ctx)))
+            .flatten()
     }
 
     /// A Kotlin operator function is a member of the type it applies to or
@@ -437,6 +454,9 @@ impl<'db> Candidate<'db> {
             Site::Receiver(r) => (false, Some(r)),
             Site::Declared => (false, None),
         };
+        let dispatch = receiver
+            .filter(|_| declared.extended.is_some())
+            .map(|receiver| receiver.whole);
         let raw = super::overload::is_erased_by_raw_type(
             ctx,
             name,
@@ -470,6 +490,7 @@ impl<'db> Candidate<'db> {
                 cls_subst: None,
                 type_arg_fit: TypeArgFit::Fits,
                 called_on: None,
+                dispatch,
                 extended: declared.extended.map(|t| super::overload::erasure(ctx, t)),
             };
         }
@@ -574,6 +595,7 @@ impl<'db> Candidate<'db> {
             cls_subst,
             type_arg_fit: TypeArgFit::Fits,
             called_on: None,
+            dispatch,
             extended,
         }
     }
@@ -619,6 +641,7 @@ impl<'db> Candidate<'db> {
             cls_subst: None,
             type_arg_fit: TypeArgFit::Fits,
             called_on: None,
+            dispatch: None,
             extended: None,
         })
     }

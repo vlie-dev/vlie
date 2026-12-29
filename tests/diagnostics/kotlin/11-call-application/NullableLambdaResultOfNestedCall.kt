@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=ec85313f72424979 ARGUMENT_TYPE_MISMATCH@22:10
 //! tests: K11003 nullable-lambda-result
 // A nullable lambda result bounds `R` of `(T) -> R?` by its non-null part,
 // and `R` of `(T) -> R` by itself.

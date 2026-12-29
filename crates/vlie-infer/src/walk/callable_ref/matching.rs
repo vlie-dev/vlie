@@ -227,7 +227,7 @@ fn match_aligned<'db>(
                 declared_bounds: own.bounds.clone(),
                 pairs,
                 return_target,
-                lower: Vec::new(),
+                recorded: Vec::new(),
                 exact: Vec::new(),
                 mode: crate::infer::CompletionMode::Kotlin(
                     crate::infer::KotlinCompletionMode::Full,

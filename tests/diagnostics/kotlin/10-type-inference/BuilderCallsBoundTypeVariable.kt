@@ -1,3 +1,4 @@
+//! verdict: kotlinc 2.4.20 reject h=196df8ef98a6b673 CANNOT_INFER_PARAMETER_TYPE@40:5
 //! tests: K10003 builder-call-names-no-variable
 // Every call in a builder lambda is a constraint on the builder's type
 // variable: a generic member's argument, a member extension's receiver and

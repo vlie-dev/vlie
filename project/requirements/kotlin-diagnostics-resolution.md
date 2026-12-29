@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-resolution
-revised: 2026-12-19
+revised: 2026-12-29
 ---
 
 # Kotlin Diagnostics Resolution requirements
@@ -218,11 +218,13 @@ ExpressionExpectedPackageFound.
   tests/diagnostics/kotlin/06-resolution/StandaloneReferenceIsReflective.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt,
   tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafePropertyAccess.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt,
   tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt,
   tests/diagnostics/kotlin/06-resolution/MemberExtensionOfGenericReceiverIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/MemberExtensionTakesDispatchArgument.kt,
   tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt,
+  tests/diagnostics/kotlin/06-resolution/BareMemberExtensionTakesImplicitReceiver.kt,
   tests/it/multiplatform.rs]
 
 When a Kotlin member access finds no class member but same-file

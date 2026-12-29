@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-28
+revised: 2026-12-29
 ---
 
 # Semantic Analysis requirements
@@ -1174,7 +1174,8 @@ report `Dog` as a subtype of `Animal`.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/10-type-inference/BuilderCallsBoundTypeVariable.kt,
-  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceOfCallReceiverIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderReceiverFixesTypeVariable.kt]
 
 Kotlin builder inference MUST infer the type parameters of a builder
 such as `buildList { add("x") }` or `buildMap { put(k, v) }` from the

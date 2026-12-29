@@ -201,8 +201,9 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
         && actual_base != enhanced_base
         && is_read_only_collection_of_mutable(db, *enhanced_base, *actual_base)
     {
-        let site = crate::walk::dispatch_site(ctx, access_expr, target.resolved);
-        if let Some(ext) = Candidate::extension_function(ctx, target.resolved, site) {
+        let target_ext =
+            crate::walk::Reached::on_value(ctx, access_expr, target.resolved, enhanced);
+        if let Some(ext) = Candidate::extension_function(ctx, &target_ext, target_ext.site(ctx)) {
             if let Some(&ext_recv) = ext.params.first()
                 && let TypeKind::Applied { base: ext_base, .. } = ext_recv.kind(db)
                 && is_mutable_kotlin_collection(db, *ext_base)
@@ -215,17 +216,18 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
                 )
                 .iter()
                 .any(|ext_name| {
-                    let site = crate::walk::dispatch_site(ctx, access_expr, ext_name);
-                    Candidate::extension_function(ctx, ext_name, site).is_some_and(|cand| {
-                        cand.takes_arity(target.arity + 1)
-                            && cand.params.first().is_some_and(|&r| {
-                                !matches!(
-                                    r.kind(db),
-                                    TypeKind::Applied { base, .. }
-                                        if is_mutable_kotlin_collection(db, *base)
-                                )
-                            })
-                    })
+                    Candidate::extension_function(ctx, ext_name, ext_name.site(ctx)).is_some_and(
+                        |cand| {
+                            cand.takes_arity(target.arity + 1)
+                                && cand.params.first().is_some_and(|&r| {
+                                    !matches!(
+                                        r.kind(db),
+                                        TypeKind::Applied { base, .. }
+                                            if is_mutable_kotlin_collection(db, *base)
+                                    )
+                                })
+                        },
+                    )
                 });
                 if !has_read_only_overload
                     && ctx.check_enabled(DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations)
@@ -249,8 +251,8 @@ pub(crate) fn check_enhanced_dispatch_receiver<'db>(
             enhanced,
             *enhanced_base,
             target,
-        )
-            && ctx.check_enabled(DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations)
+        ) && ctx
+            .check_enabled(DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations)
         {
             vlie_common::counters::record_check(
                 DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations,
@@ -429,12 +431,12 @@ pub(crate) fn check_kotlin_lambda_returns<'db>(ctx: &mut InferenceContext<'db>) 
 fn selected_target_accepts_nullable_receiver<'db>(
     ctx: &InferenceContext<'db>,
     access_expr: ExprId<'db>,
-    _enhanced_nullable: Type<'db>,
+    enhanced: Type<'db>,
     target: &SelectedReceiverTarget<'_, 'db>,
 ) -> bool {
     let db = ctx.db;
-    let site = crate::walk::dispatch_site(ctx, access_expr, target.resolved);
-    let Some(ext) = Candidate::extension_function(ctx, target.resolved, site) else {
+    let target = crate::walk::Reached::on_value(ctx, access_expr, target.resolved, enhanced);
+    let Some(ext) = Candidate::extension_function(ctx, &target, target.site(ctx)) else {
         return false;
     };
     ext.params
@@ -469,8 +471,8 @@ fn selected_target_available_on_read_only<'db>(
     // If the call resolved to a Kotlin extension (e.g. `List<T>.asReversed()`
     // vs `MutableCollection<T>.plusAssign(T)`), test whether the selected
     // extension's own receiver accepts the read-only collection.
-    let site = crate::walk::dispatch_site(ctx, access_expr, target.resolved);
-    if let Some(ext) = Candidate::extension_function(ctx, target.resolved, site) {
+    let extension = crate::walk::Reached::on_value(ctx, access_expr, target.resolved, enhanced);
+    if let Some(ext) = Candidate::extension_function(ctx, &extension, extension.site(ctx)) {
         let Some(&ext_recv) = ext.params.first() else {
             return true;
         };

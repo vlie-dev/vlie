@@ -123,7 +123,11 @@ pub(super) fn bare_java_property_call<'db>(
 ) -> Option<InferTy<'db>> {
     let taken = callees.applicable && !callees.names.is_empty();
     let receivers = if taken {
-        super::bare_call::receivers_before(ctx, call.expr_id, &callees.names)
+        super::bare_call::receivers_before(
+            ctx,
+            call.expr_id,
+            &super::bare_call::declarations(&callees.names),
+        )
     } else {
         super::receivers::implicit_receivers(ctx, call.expr_id)
     };

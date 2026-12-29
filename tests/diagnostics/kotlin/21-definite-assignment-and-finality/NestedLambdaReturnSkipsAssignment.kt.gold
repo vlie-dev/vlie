@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=a7221aeb4acbcfdf UNINITIALIZED_VARIABLE@13:12 UNINITIALIZED_VARIABLE@24:12
 // A return out of an enclosing `callsInPlace` lambda completes that lambda,
 // so the code after its call can run before the local is assigned.
 fun explicitLabel(skip: Boolean): Int {
@@ -27,5 +28,5 @@ fun functionName(skip: Boolean): Int {
 
 ## Diagnostics
   (count: 2)
-K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  12:12..12:17  "value"
-K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  23:12..23:17  "value"
+K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  13:12..13:17  "value"
+K21001    KUninitializedVariable               Variable 'value' is read before it is assigned. Assign it on every path before this use.  24:12..24:17  "value"

@@ -19,9 +19,15 @@ use super::call::{ReceiverCall, SelectionLookup};
 use super::candidate::{Candidate, Site};
 use super::kotlin_call::KotlinSelection;
 use super::kotlin_call::{ArityFallback, type_receiver_call};
+use super::receivers::Reached;
 
 /// Declarations of one name in one layer.
-pub(super) type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
+pub(super) type Names<'db> = SmallVec<[Reached<'db>; 1]>;
+
+/// The declarations among `names`, however the call reaches them.
+pub(super) fn declarations<'db>(names: &[Reached<'db>]) -> SmallVec<[ResolvedName<'db>; 1]> {
+    names.iter().map(|name| name.name.clone()).collect()
+}
 
 /// The declarations a call without a receiver chooses among, all of one
 /// layer.
@@ -41,12 +47,10 @@ fn literal_receivers<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
-    takes: &dyn Fn(&ResolvedName<'db>) -> bool,
+    takes: &dyn Fn(&Reached<'db>) -> bool,
 ) -> Vec<Type<'db>> {
     let receivers = super::receivers::member_call_receivers(ctx, expr);
-    let called = |name: &ResolvedName<'db>| {
-        matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. }) && takes(name)
-    };
+    let called = |name: &Reached<'db>| is_local(name) && takes(name);
     if receivers.is_empty() || in_scope(ctx, expr, name, &called).is_empty() {
         receivers
     } else {
@@ -66,6 +70,11 @@ pub(super) fn literal_receivers_by_shape<'db>(
     })
 }
 
+/// Whether a body declares `name`, this one or one around its class.
+fn is_local(name: &ResolvedName<'_>) -> bool {
+    matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })
+}
+
 fn scope_of<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> ScopeIdx<'db> {
     let scopes = &ctx.bwsm.scopes;
     scopes
@@ -83,7 +92,7 @@ pub(super) fn on_literal_receiver<'db>(
     call: &ReceiverCall<'_, 'db>,
     fallback: ArityFallback,
 ) -> Option<InferTy<'db>> {
-    let takes = |name: &ResolvedName<'db>| is_applicable(ctx, call, name);
+    let takes = |name: &Reached<'db>| is_applicable(ctx, call, name);
     let receivers = literal_receivers(ctx, call.expr_id, call.method_name, &takes);
     for receiver in receivers {
         if let Some(result) = on_receivers(ctx, call, vec![receiver], fallback) {
@@ -91,8 +100,9 @@ pub(super) fn on_literal_receiver<'db>(
         }
         if fallback == ArityFallback::Refused {
             let names = super::extension::call_names(ctx, call, receiver, fallback);
+            let competing = declarations(&names);
             if let Some(result) =
-                super::invoke::extension_property_call(ctx, call, Some(receiver), &names, false)
+                super::invoke::extension_property_call(ctx, call, Some(receiver), &competing, false)
             {
                 return Some(result);
             }
@@ -106,24 +116,6 @@ pub(super) fn on_literal_receiver<'db>(
         }
     }
     None
-}
-
-/// The type of `call` as a call of a member extension of a function literal's
-/// receiver on another implicit receiver: in
-/// `fun List<String>.f(s: Scope) = with(s) { pick() }`, `pick` is a member of
-/// `Scope` that extends the list. Lookup by name alone doesn't see a
-/// literal's receiver, so it finds no such declaration.
-pub(super) fn on_implicit_receiver<'db>(
-    ctx: &mut InferenceContext<'db>,
-    call: &ReceiverCall<'_, 'db>,
-) -> Option<InferTy<'db>> {
-    super::receivers::implicit_receivers(ctx, call.expr_id)
-        .into_iter()
-        .find_map(|receiver| {
-            let (name, result) = super::extension::type_extension_call(ctx, call, receiver, true)?;
-            super::call::record_call_resolution(ctx, call.expr_id, &name);
-            Some(result)
-        })
 }
 
 /// The type of `call` as a call of a member of the first of `receivers` that
@@ -173,7 +165,7 @@ pub(super) fn callees<'db>(
     call: &ReceiverCall<'_, 'db>,
 ) -> Callees<'db> {
     let nearest = in_call_scope(ctx, call, &|_| true);
-    let applies = |name: &ResolvedName<'db>| is_applicable(ctx, call, name);
+    let applies = |name: &Reached<'db>| is_applicable(ctx, call, name);
     let mut applicable = nearest.iter().any(applies);
     let mut named = if nearest.is_empty() || applicable {
         nearest
@@ -185,17 +177,14 @@ pub(super) fn callees<'db>(
     // A local extension-function value is invoked with an implicit receiver
     // before an extension function of its name. For ordinary local calls,
     // applicable functions precede the value's implicit invoke.
-    let local = |name: &ResolvedName<'db>| {
-        matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })
-    };
-    let function = |name: &ResolvedName<'db>| super::call::is_local_function_declaration(ctx, name);
+    let function = |name: &Reached<'db>| super::call::is_local_function_declaration(ctx, name);
     if let Some(value) = named.iter().find(|name| {
-        local(name) && !function(name) && applies(name)
+        is_local(name) && !function(name) && applies(name)
             && matches!(super::call::value_callee_type(ctx, call.expr_id, name), Some(InferTy::Resolved(ty)) if matches!(ty.kind(ctx.db), TypeKind::Function { receiver: Some(_), .. }))
     }).cloned() {
         named.retain(|name| *name == value);
     } else if named.iter().any(|name| function(name) && applies(name)) {
-        named.retain(|name| !local(name) || function(name));
+        named.retain(|name| !is_local(name) || function(name));
     }
     let chosen = Callees {
         applicable,
@@ -220,31 +209,47 @@ pub(super) fn receivers_before<'db>(
 }
 
 /// The extensions of `name` that one of the implicit receivers asked before
-/// `chosen` takes and `applies` accepts, those of the innermost such
-/// receiver.
+/// `chosen`, or any of them when the call can't invoke `chosen`, takes and
+/// `applies` accepts, those of the innermost such receiver. A function
+/// literal's receiver gives its member extensions, which `chosen`, a lookup
+/// by name alone, never has: in
+/// `fun List<String>.f(s: Scope) = with(s) { pick() }`, `pick` is a member of
+/// `Scope` that extends the list.
 fn nearer_extensions<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     chosen: &Callees<'db>,
-    applies: &dyn Fn(&ResolvedName<'db>) -> bool,
+    applies: &dyn Fn(&Reached<'db>) -> bool,
 ) -> Option<Callees<'db>> {
     let receivers = match chosen.extended {
+        _ if !chosen.applicable => super::receivers::implicit_receivers(ctx, expr),
         Some(extended) => super::receivers::implicit_receivers(ctx, expr)
             .into_iter()
             .take_while(|receiver| *receiver != extended)
             .collect(),
-        None if chosen.names.is_empty() => Vec::new(),
-        None => receivers_before(ctx, expr, &chosen.names),
+        None => receivers_before(ctx, expr, &declarations(&chosen.names)),
     };
-    let is_extension = |name: &ResolvedName<'db>| super::call::is_extension_function(ctx, name);
-    if receivers.is_empty() || in_scope(ctx, expr, name, &is_extension).is_empty() {
+    if receivers.is_empty() {
+        return None;
+    }
+    let is_extension = |name: &Reached<'db>| super::call::is_extension_function(ctx, name);
+    let in_file = !in_scope(ctx, expr, name, &is_extension).is_empty();
+    let given = !super::receivers::member_extensions(ctx, expr, name, &|_| true).is_empty();
+    if !in_file && !given {
         return None;
     }
     receivers.into_iter().find_map(|receiver| {
-        let names = in_scope(ctx, expr, name, &|name| {
-            is_extension(name) && fits_receiver(ctx, expr, name, receiver) && applies(name)
-        });
+        let takes = |name: &Reached<'db>| {
+            is_extension(name) && fits_receiver(ctx, name, receiver) && applies(name)
+        };
+        let mut names = Names::new();
+        if given {
+            names = super::receivers::member_extensions(ctx, expr, name, &takes);
+        }
+        if names.is_empty() && in_file {
+            names = in_scope(ctx, expr, name, &takes);
+        }
         (!names.is_empty()).then_some(Callees {
             names,
             extended: Some(receiver),
@@ -282,7 +287,7 @@ fn mapped_candidates_by_shape<'db>(
     expr: ExprId<'db>,
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
 ) -> Vec<Candidate<'db>> {
     let candidates = candidates_for_bare(ctx, expr, name);
     if candidates.is_empty()
@@ -303,7 +308,7 @@ fn shape_applies<'db>(
     args: &[ExprId<'db>],
     known_arg_tys: &[Option<Type<'db>>],
     require_known: bool,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
 ) -> bool {
     if nominal_value_can_invoke(ctx, expr, name) {
         return value_takes(ctx, expr, name, |value| {
@@ -335,22 +340,26 @@ pub(super) fn candidates_by_shape<'db>(
 ) -> Option<Vec<Candidate<'db>>> {
     let select = |require_known: bool, judged: bool| -> Option<Vec<Candidate<'db>>> {
         let known = if require_known { known_arg_tys } else { &[] };
-        let fits =
-            |name: &ResolvedName<'db>| shape_applies(ctx, expr, args, known, require_known, name);
+        let fits = |name: &Reached<'db>| shape_applies(ctx, expr, args, known, require_known, name);
         // A call nothing takes is judged against a value of the name.
         let names = in_scope(ctx, expr, name, &|name| {
             (judged
-                && ((matches!(name, ResolvedName::Local(_))
+                && ((matches!(name.name, ResolvedName::Local(_))
                     && !super::overload::call_has_explicit_type_args(ctx, expr))
                     || nominal_value_can_invoke(ctx, expr, name)))
                 || fits(name)
         });
-        let chosen = choose_receiver(ctx, expr, names, &fits);
+        let mut chosen = choose_receiver(ctx, expr, names, &fits);
+        chosen.applicable = chosen.names.iter().any(fits);
         let chosen = nearer_extensions(ctx, expr, name, &chosen, &fits).unwrap_or(chosen);
         let candidates: Vec<_> = chosen
             .names
             .iter()
             .flat_map(|name| mapped_candidates_by_shape(ctx, expr, args, known, name))
+            .map(|candidate| Candidate {
+                called_on: candidate.called_on.or(chosen.extended),
+                ..candidate
+            })
             .collect();
         (!candidates.is_empty()
             || chosen
@@ -374,31 +383,39 @@ pub(super) fn implicit_receiver_of<'db>(
     expr: ExprId<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<Type<'db>> {
-    super::call::is_extension_function(ctx, name)
-        .then(|| {
-            super::receivers::implicit_receivers(ctx, expr)
-                .into_iter()
-                .find(|receiver| fits_receiver(ctx, expr, name, *receiver))
-        })
-        .flatten()
+    if !super::call::is_extension_function(ctx, name) {
+        return None;
+    }
+    let supplied = |name: &Reached<'db>| fitting_receiver(ctx, expr, name).is_some();
+    let name = Reached::find(ctx, expr, name, &supplied)?;
+    fitting_receiver(ctx, expr, &name)
 }
 
 fn is_receiver_supplied<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
 ) -> bool {
-    !super::call::is_extension_function(ctx, name)
-        || implicit_receiver_of(ctx, expr, name).is_some()
+    !super::call::is_extension_function(ctx, name) || fitting_receiver(ctx, expr, name).is_some()
+}
+
+/// The innermost implicit receiver at `expr` that the extension `name` takes.
+fn fitting_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &Reached<'db>,
+) -> Option<Type<'db>> {
+    super::receivers::implicit_receivers(ctx, expr)
+        .into_iter()
+        .find(|receiver| fits_receiver(ctx, name, *receiver))
 }
 
 fn fits_receiver<'db>(
     ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
     receiver: Type<'db>,
 ) -> bool {
-    super::call::takes_receiver(ctx, expr, name, Some(receiver))
+    super::call::takes_receiver(ctx, name, Some(receiver))
 }
 
 /// Keeps of one layer's declarations what the call reads: a function without
@@ -408,7 +425,7 @@ fn choose_receiver<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     names: Names<'db>,
-    applies: &dyn Fn(&ResolvedName<'db>) -> bool,
+    applies: &dyn Fn(&Reached<'db>) -> bool,
 ) -> Callees<'db> {
     let (extensions, plain): (Names<'db>, Names<'db>) = names
         .into_iter()
@@ -418,11 +435,11 @@ fn choose_receiver<'db>(
     } else {
         super::receivers::implicit_receivers(ctx, expr)
     };
-    let taking = |needs: &dyn Fn(&ResolvedName<'db>) -> bool| {
+    let taking = |needs: &dyn Fn(&Reached<'db>) -> bool| {
         receivers.iter().find_map(|&receiver| {
             let names: Names<'db> = extensions
                 .iter()
-                .filter(|name| fits_receiver(ctx, expr, name, receiver))
+                .filter(|name| fits_receiver(ctx, name, receiver))
                 .cloned()
                 .collect();
             names.iter().any(needs).then_some(Callees {
@@ -453,9 +470,9 @@ fn in_scope<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
-    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+    accepts: &dyn Fn(&Reached<'db>) -> bool,
 ) -> Names<'db> {
-    vlie_resolve::resolve_kotlin_call_in_body(
+    let found = vlie_resolve::resolve_kotlin_call_in_body(
         ctx.db,
         &vlie_resolve::UseSite {
             imports: ctx.fim(),
@@ -467,8 +484,9 @@ fn in_scope<'db>(
         ctx.expr_position(expr),
         vlie_resolve::Namespace::Value,
         &ctx.resolution_facts(),
-        accepts,
-    )
+        &|name| Reached::find(ctx, expr, name, accepts).is_some(),
+    );
+    Reached::all(ctx, expr, found, accepts)
 }
 
 /// Look up functions and constructors together, using applicability before
@@ -476,9 +494,9 @@ fn in_scope<'db>(
 fn in_call_scope<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
-    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+    accepts: &dyn Fn(&Reached<'db>) -> bool,
 ) -> Names<'db> {
-    vlie_resolve::resolve_kotlin_call_in_body(
+    let found = vlie_resolve::resolve_kotlin_call_in_body(
         ctx.db,
         &vlie_resolve::UseSite {
             imports: ctx.fim(),
@@ -490,8 +508,9 @@ fn in_call_scope<'db>(
         ctx.expr_position(call.expr_id),
         vlie_resolve::Namespace::Both,
         &ctx.resolution_facts(),
-        accepts,
-    )
+        &|name| Reached::find(ctx, call.expr_id, name, accepts).is_some(),
+    );
+    Reached::all(ctx, call.expr_id, found, accepts)
 }
 
 /// Collect the remaining visible overloads after Kotlin call selection fails.
@@ -506,12 +525,12 @@ pub(super) fn extend_navigation_candidates<'db>(
     loop {
         ctx.db.unwind_if_revision_cancelled();
         let layer = in_scope(ctx, expr, name, &|candidate| {
-            !candidates.contains(candidate)
+            !candidates.contains(&candidate.name)
                 && Candidate::of(ctx, candidate, Site::ImplicitSelf).is_some()
                 && match receiver_type {
                     Some(receiver) => {
                         super::call::is_extension_function(ctx, candidate)
-                            && fits_receiver(ctx, expr, candidate, receiver)
+                            && fits_receiver(ctx, candidate, receiver)
                     }
                     None => is_receiver_supplied(ctx, expr, candidate),
                 }
@@ -519,7 +538,7 @@ pub(super) fn extend_navigation_candidates<'db>(
         if layer.is_empty() {
             break;
         }
-        candidates.extend(layer);
+        candidates.extend(declarations(&layer));
     }
 }
 
@@ -527,9 +546,14 @@ pub(super) fn extend_navigation_candidates<'db>(
 pub(super) fn candidate<'db>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
 ) -> Option<Candidate<'db>> {
-    if let Some(function) = Candidate::of(ctx, name, Site::ImplicitSelf) {
+    let site = if name.is_dispatched() {
+        name.site(ctx)
+    } else {
+        Site::ImplicitSelf
+    };
+    if let Some(function) = Candidate::of(ctx, name, site) {
         return Some(function);
     }
     match super::call::value_callee_type(ctx, call, name)? {
@@ -557,7 +581,7 @@ pub(super) fn candidate<'db>(
 pub(super) fn candidates_for_bare<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
 ) -> Vec<Candidate<'db>> {
     let Some(InferTy::Resolved(ty)) = super::call::value_callee_type(ctx, expr, name) else {
         return candidate(ctx, expr, name).into_iter().collect();
@@ -606,9 +630,9 @@ fn map_candidate_for_shape<'db>(
 fn is_applicable<'db>(
     ctx: &InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
-    name: &ResolvedName<'db>,
+    name: &Reached<'db>,
 ) -> bool {
-    if let ResolvedName::Type(class) = *name {
+    if let ResolvedName::Type(class) = name.name {
         let outer = super::call::kotlin_constructor_outer(ctx, call.expr_id, class);
         return super::call::kotlin_constructors(ctx, class, outer)
             .into_iter()
@@ -617,7 +641,7 @@ fn is_applicable<'db>(
     }
     // A declared local function's own parameter names and defaults belong to
     // its source, whereas a function value can also take a written receiver.
-    if let ResolvedName::Local(binding) = name
+    if let ResolvedName::Local(binding) = &name.name
         && super::call::is_local_function_declaration(ctx, name)
         && let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(binding)
         && let TypeKind::Function {

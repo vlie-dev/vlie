@@ -1,4 +1,5 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=b33f3c72ac17b790 CANNOT_INFER_PARAMETER_TYPE@31:5
 // An argument whose type isn't known fits both overloads of `property`, so
 // the one without a bound for `T` may not be the one the call means. With
 // known arguments, a `T` that nothing names is still reported.
@@ -35,4 +36,4 @@ fun Owner.fillWith(context: Context) {
 
 ## Diagnostics
   (count: 1)
-K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  30:5..30:37   "property("second", Flag.OPEN) {}"
+K10003    KNoInformationForTypeParameter       Cannot infer a type for type parameter 'T'. Specify it explicitly with a type argument.  31:5..31:37   "property("second", Flag.OPEN) {}"
