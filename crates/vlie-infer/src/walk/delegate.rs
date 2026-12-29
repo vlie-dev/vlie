@@ -426,16 +426,26 @@ pub(super) fn solve_receiver<'db>(
     {
         return None;
     }
-    let Some(OwnTypeParams { owner, bounds, .. }) = own else {
-        return SubtypeChecker::with_rigid(
+    let conforms = || {
+        SubtypeChecker::with_rigid(
             ctx.db,
             ctx.view,
             super::resolve::rigid_type_param_owners(ctx).clone(),
         )
         .with_flexible_platform()
         .is_subtype(receiver, formal)
-        .then(Vec::new);
     };
+    let Some(OwnTypeParams { owner, bounds, .. }) = own else {
+        return conforms().then(Vec::new);
+    };
+    // Kotlin specification, "Overload resolution -> Call with an explicit
+    // receiver": an extension applies only where the receiver's type is a
+    // subtype of its receiver type. The solver bounds type variables only,
+    // so a receiver type that names none of them, as `Box<Boolean>` in
+    // `fun <R> Box<Boolean>.map()`, is checked here.
+    if !formal.mentions_type_param_of(ctx.db, *owner) && !conforms() {
+        return None;
+    }
     let solution = super::solve::solve(
         ctx,
         &super::solve::Problem {

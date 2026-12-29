@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_types::InferVarFlavour;
+use vlie_types::{InferVarFlavour, Nullability};
 
 use super::*;
 use crate::infer::BoundKind::{Equal, Lower, Upper};

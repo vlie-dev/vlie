@@ -148,21 +148,31 @@ fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
         }
     }
 
-    let neutral = include_str!("../constraints/mod.rs");
-    for forbidden in [
-        "super::java",
-        "infer::java",
-        "java::",
-        "JavaPolicy",
-        "super::kotlin",
-        "infer::kotlin",
-        "kotlin::",
-        "KotlinPolicy",
+    for (name, neutral) in [
+        (
+            "infer/constraints/mod.rs",
+            include_str!("../constraints/mod.rs"),
+        ),
+        (
+            "infer/constraints/resolve.rs",
+            include_str!("../constraints/resolve.rs"),
+        ),
     ] {
-        assert!(
-            !neutral.contains(forbidden),
-            "infer/constraints/mod.rs must stay language-neutral and not reference `{forbidden}`"
-        );
+        for forbidden in [
+            "super::java",
+            "infer::java",
+            "java::",
+            "JavaPolicy",
+            "super::kotlin",
+            "infer::kotlin",
+            "kotlin::",
+            "KotlinPolicy",
+        ] {
+            assert!(
+                !neutral.contains(forbidden),
+                "{name} must stay language-neutral and not reference `{forbidden}`"
+            );
+        }
     }
 }
 

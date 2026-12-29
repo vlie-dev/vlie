@@ -193,6 +193,27 @@ impl KotlinPolicy {
             return reduce_fork_candidates(self, db, sess, c, parts, out);
         }
 
+        // A Kotlin function type is the nominal class `kotlin.FunctionN` (or
+        // `kotlin.coroutines.SuspendFunctionN`), so relating a function type
+        // against a nominal class, interface, or declared type parameter lowers
+        // the function side to its function class before bound reduction or
+        // nominal structural reduction (`SPC-0510`, `SPC-0570`).
+        match (c.lhs.kind(db), c.rhs.kind(db)) {
+            (TypeKind::Applied { .. } | TypeKind::TypeParam { .. }, TypeKind::Function { .. }) => {
+                return match crate::subtype_checker::function_class(db, sess.view, c.rhs) {
+                    Some(rhs) => self.reduce_core(db, sess, Constraint { rhs, ..c }, out),
+                    None => false,
+                };
+            }
+            (TypeKind::Function { .. }, TypeKind::Applied { .. }) => {
+                return match crate::subtype_checker::function_class(db, sess.view, c.lhs) {
+                    Some(lhs) => self.reduce_core(db, sess, Constraint { lhs, ..c }, out),
+                    None => false,
+                };
+            }
+            _ => {}
+        }
+
         // K2 fork point on a declared type parameter LHS with sibling or
         // multiple upper bounds (`S <: rhs`): collect transitive class bounds
         // iteratively with a cycle guard and fork when two or more satisfy

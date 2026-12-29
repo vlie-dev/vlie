@@ -48,10 +48,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                                                           |
-| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                                                                                                                                                                                                                                                           |
+| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/constraints/resolve.rs`, `infer/forks.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/kotlin/readiness.rs`, `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`, `infer/kotlin/literal.rs`, `infer/kotlin/completion.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs`, `walk/kotlin_call/postponed.rs` |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
@@ -74,16 +74,16 @@ relation.
 ## Boundary
 
 The core engine lives in `crates/vlie-infer/src/infer/` (`mod.rs`,
-`bounds.rs`, `constraints/mod.rs`, `forks.rs`, `java.rs`, `kotlin.rs`,
-`kotlin/readiness.rs`, `kotlin/direction.rs`, `kotlin/glb.rs`,
-`kotlin/literal.rs`, `kotlin/completion.rs`, `substitution.rs`) and is
-entered from body inference exclusively through
-`crates/vlie-infer/src/walk/solve.rs` (with Java's multi-round check
-phase orchestrated by `walk/java_call.rs`). Vlie uses a custom bound-set
-engine rather than an external unification solver (such as Chalk)
-because JLS §18 requires bound sets with capture conversion and three
-applicability phases rather than trait or goal unification, and a custom
-engine avoids pulling a large solver dependency into the hottest
+`bounds.rs`, `constraints/mod.rs`, `constraints/resolve.rs`, `forks.rs`,
+`java.rs`, `kotlin.rs`, `kotlin/readiness.rs`, `kotlin/direction.rs`,
+`kotlin/glb.rs`, `kotlin/literal.rs`, `kotlin/completion.rs`,
+`substitution.rs`) and is entered from body inference exclusively
+through `crates/vlie-infer/src/walk/solve.rs` (with Java's multi-round
+check phase orchestrated by `walk/java_call.rs`). Vlie uses a custom
+bound-set engine rather than an external unification solver (such as
+Chalk) because JLS §18 requires bound sets with capture conversion and
+three applicability phases rather than trait or goal unification, and a
+custom engine avoids pulling a large solver dependency into the hottest
 analysis path.
 
 ### Consumers
@@ -421,32 +421,51 @@ five defaulted hooks (overridden only by `JavaPolicy`):
 | `fresh_type_variable`                      | Default (`None`)   | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                                                                      |
 
 Both policies reduce two function types with the same number of inputs
-part by part (`constraints::reduce_structural`). A Kotlin extension
-function type's receiver is its first input, so `A.(B) -> C` and
-`(A, B) -> C` bound each other's variables. Each relation preserves its
-own strength on both inputs and results: under `Rel::Compatible` (JLS
-§18.2.1/§18.2.2 lambda and method-reference compatibility), inputs
-relate contravariantly and results covariantly by `Rel::Compatible`
-(permitting boxing and raw unchecked conversion); under strict
-`Rel::Subtype`, inputs and results relate strictly by `Rel::Subtype`;
-under `Rel::SubtypeUnchecked` they relate by `Rel::SubtypeUnchecked`;
-and under `Rel::Equal` every part is equal. A `Unit` or `void` result on
-the supertype side asks nothing of the other result outside
-`Rel::Equal`. A `suspend` function type and a plain one contradict each
-other. Kotlin converts a plain function value passed as an argument to a
-`suspend` parameter before it is constrained (`suspend_converted` in
-`walk/solve.rs`), which leaves function types nested in either side
-unchanged.
+part by part (`constraints::reduce_structural`), while function types of
+different arity or mismatched `suspend` modifiers contradict each other.
+A Kotlin extension function type's receiver is its first input, so
+`A.(B) -> C` and `(A, B) -> C` bound each other's variables. Each
+relation preserves its own strength on both inputs and results: under
+`Rel::Compatible` (JLS §18.2.1/§18.2.2 lambda and method-reference
+compatibility), inputs relate contravariantly and results covariantly by
+`Rel::Compatible` (permitting boxing and raw unchecked conversion);
+under strict `Rel::Subtype`, inputs and results relate strictly by
+`Rel::Subtype`; under `Rel::SubtypeUnchecked` they relate by
+`Rel::SubtypeUnchecked`; and under `Rel::Equal` every part is equal. A
+`Unit` or `void` result on the supertype side asks nothing of the other
+result outside `Rel::Equal`. Array types and rigid type parameters never
+equal a function type, no function type is a subtype of a rigid type
+parameter or array, and a declared type parameter on the left of a
+subtype constraint against a function type reduces through its upper
+bounds. In `KotlinPolicy::reduce_core`, a non-ground constraint relating
+a `TypeKind::Function` to a nominal class or interface
+(`TypeKind::Applied`), or a declared type parameter
+(`TypeKind::TypeParam`) on the left against a `TypeKind::Function` on
+the right, lowers the function side to its nominal function class
+(`kotlin.FunctionN` or `kotlin.coroutines.SuspendFunctionN` via
+`subtype_checker::function_class`) before bound reduction or nominal
+structural reduction, and `declared_bounds::declared_bound_types` reads
+Kotlin function-type bounds as their function class with arguments, so
+classes implementing `FunctionN` and type parameters bounded by classes
+or function types (directly, chained, or multi-bounded) project their
+function supertype arguments while unrelated classes and Java SAM
+interfaces contradict. Kotlin converts a plain function value, or a
+class or bounded type parameter implementing a plain `kotlin.FunctionN`,
+passed as an argument to a `suspend` parameter before it is constrained
+(`suspend_converted` in `walk/solve.rs`), which leaves function types
+nested in either side unchanged.
 
-- **Neutral constraint module (`infer/constraints/mod.rs`)**: Owns the
-  language-neutral bound algebra shared by both policies, with no
-  imports from `infer/java.rs` or `infer/kotlin.rs`: variable-bound
-  recording (`reduce_var_bound`), structural constraint decomposition
-  (`reduce_structural`, parameterized by
+- **Neutral constraint modules (`infer/constraints/mod.rs`,
+  `infer/constraints/resolve.rs`)**: Own the language-neutral bound
+  algebra shared by both policies, with no imports from `infer/java.rs`
+  or `infer/kotlin.rs`: variable-bound recording (`reduce_var_bound`),
+  structural constraint decomposition (`reduce_structural`,
+  parameterized by
   `ReductionOptions { declaration_site_variance, strict_wildcard_containment, skip_nested_functional_return }`),
   type-argument containment (`reduce_type_argument`), declared
-  type-variable reduction (`reduce_type_variable`), proper-bound
-  selection (`preferring_proper`), lower-bound least upper bound
+  type-variable reduction (`reduce_type_variable`), and (in
+  `constraints/resolve.rs`) proper-bound selection
+  (`preferring_proper`), lower-bound least upper bound
   (`resolve_lower_lub` with rigid type-variable owners via
   `collect_type_variable_owners`), capture instantiation
   (`captured_type`), and raw/unreadable-bound helpers (`raw`,
@@ -606,13 +625,15 @@ unchanged.
   `infer/forks.rs`)**:
   - **Standalone boundary**: Imports nothing from `infer/java.rs`,
     relying only on `infer/mod.rs`, `infer/bounds.rs`, `infer/forks.rs`,
-    and `infer/constraints/mod.rs`. A static test
+    `infer/constraints/mod.rs`, and `infer/constraints/resolve.rs`. A
+    static test
     (`no_java_only_rule_is_reachable_from_the_kotlin_policy`) enforces
     that `infer/kotlin.rs`, `infer/kotlin/readiness.rs`,
     `infer/kotlin/direction.rs`, `infer/kotlin/glb.rs`,
     `infer/kotlin/literal.rs`, and `infer/kotlin/completion.rs` import
-    nothing from `infer/java.rs` and that `infer/constraints/mod.rs`
-    imports neither language policy (`REQ-9766`).
+    nothing from `infer/java.rs` and that `infer/constraints/mod.rs` and
+    `infer/constraints/resolve.rs` import neither language policy
+    (`REQ-9766`).
   - **Initial bounds and reduction**: `initial_bounds` filters Kotlin's
     implicit default upper bound `kotlin.Any?` (along with platform
     `kotlin.Any!` and `java.lang.Object`) while retaining explicit

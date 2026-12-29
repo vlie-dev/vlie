@@ -16,7 +16,7 @@ states:
 | Theme             | `16` (`delegation`, compiler rule)                                                                                                                                         |
 | Implemented codes | `17` (`K16001`–`K16017`; severity: `17` errors, `0` warnings)                                                                                                              |
 | Counterparts      | `17` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                                          |
-| Gold fixtures     | `44`; a code fires in `K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 6, `K16007`: 9, `K16014`: 3, `K16015`: 3, `K16016`: 2, the others: 1 each |
+| Gold fixtures     | `46`; a code fires in `K16001`: 3, `K16002`: 3, `K16003`: 1, `K16004`: 2, `K16005`: 1, `K16006`: 7, `K16007`: 9, `K16014`: 3, `K16015`: 3, `K16016`: 2, the others: 1 each |
 | Emitting crates   | `vlie-analysis` (`semantic/kotlin/inheritance.rs`, `semantic/kotlin/delegation.rs`), `vlie-infer` (`walk/flow.rs` via `walk/delegate.rs`)                                  |
 
 ## Scope

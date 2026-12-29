@@ -14,7 +14,6 @@ use crate::walk::candidate::Candidate;
 use crate::walk::overload::{arg_type, callback_shapes_fit};
 use crate::walk::solve::{self, Problem};
 
-use super::applicability::is_no_function_for;
 use super::mapping::{CandidateMapping, effective_kotlin_parameters, map_candidate_arguments};
 use super::{ConvertedParameters, with_explicit_type_args};
 
@@ -34,6 +33,7 @@ pub(in crate::walk) struct KotlinCandidate<'db> {
     pub(super) effective_params: Option<Vec<Type<'db>>>,
     converted_params: Option<ConvertedParameters<'db>>,
     pub(super) adapted_callable_refs: bool,
+    pub(super) violates_declared_bound: bool,
     pub(super) postponed: super::PostponedAtoms,
 }
 
@@ -101,6 +101,7 @@ impl<'db> KotlinCandidate<'db> {
             effective_params,
             converted_params: None,
             adapted_callable_refs: false,
+            violates_declared_bound: false,
             postponed: super::PostponedAtoms::of(ctx, args),
         }
     }
@@ -248,9 +249,6 @@ impl<'db> KotlinCandidate<'db> {
             .into_iter()
             .chain(a.iter().copied().zip(b.iter().copied()))
         {
-            if is_no_function_for(ctx, a, b) {
-                return false;
-            }
             if generics
                 .as_ref()
                 .is_some_and(|(owner, _)| b.mentions_type_param_of(db, *owner))
@@ -622,23 +620,44 @@ impl<'db> KotlinSelection<'db> {
     /// The candidate for typing, including recovery when none applies.
     /// Prefers candidates whose type-parameter count matches any explicit type
     /// arguments before falling back to wrong-count candidates.
+    ///
+    /// Within those recovery candidates, prefers a mapped candidate whose
+    /// argument types all matched and that failed solely on a declared
+    /// type-parameter bound (accessible first) over an arbitrary mapped
+    /// candidate whose own argument constraints failed.
     pub(in crate::walk) fn typed_candidate(&self, count: usize) -> Option<&Candidate<'db>> {
         if let Some(applicable) = self.applicable_candidate() {
             return Some(applicable);
         }
         let entries = self.recovery_entries();
+        let mapped = |c: &&KotlinCandidate<'db>| {
+            matches!(
+                c.mapping,
+                CandidateMapping::Mapped | CandidateMapping::Unmapped
+            )
+        };
         entries
             .iter()
-            .find(|c| {
-                matches!(
-                    c.mapping,
-                    CandidateMapping::Mapped | CandidateMapping::Unmapped
-                )
+            .copied()
+            .filter(mapped)
+            .find(|c| c.violates_declared_bound && c.signature.accessible)
+            .or_else(|| {
+                entries
+                    .iter()
+                    .copied()
+                    .filter(mapped)
+                    .find(|c| c.violates_declared_bound)
             })
-            .or_else(|| entries.iter().find(|c| c.signature.takes_arity(count)))
+            .or_else(|| entries.iter().copied().find(mapped))
+            .or_else(|| {
+                entries
+                    .iter()
+                    .copied()
+                    .find(|c| c.signature.takes_arity(count))
+            })
             .or_else(|| {
                 (self.filtered_by_type_args || entries.len() < self.candidates.len())
-                    .then(|| entries.first())
+                    .then(|| entries.first().copied())
                     .flatten()
             })
             .map(|c| &c.signature)
