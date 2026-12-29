@@ -539,9 +539,11 @@ pub struct MemberStub {
     /// empty when no parameter carries a Java nullability/mutability annotation.
     pub param_nullability_annotations: Vec<Option<JavaNullabilityAnnotation>>,
     /// The member's erased JVM descriptor, `(ILjava/lang/String;)V`, as
-    /// the class file writes it; empty for a member no class file declares,
-    /// such as a `.kotlin_builtins` one.
+    /// the structural class-file member writes it; empty for a member
+    /// represented only by Kotlin metadata.
     pub jvm_descriptor: SmolStr,
+    /// A declaration present in Kotlin metadata but absent from the JVM source member view.
+    pub kotlin_only: bool,
     /// What Kotlin metadata says about the member.
     pub kotlin_info: Option<crate::kotlin_model::KotlinMemberInfo>,
     /// Whether the member is deprecated, and for removal.

@@ -228,13 +228,18 @@ member of `C` named `member` into scope.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/03-declarations/Lambda.kt,
+- tests: [crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/HiddenCallableBinaryImports.kt,
+  tests/pipeline/kotlin/03-declarations/Lambda.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfExtensionOfAnotherFile.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfIterableExtremaIsClean.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/StarImportOfExtensionOfAnotherFile.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/ImportOfPlatformOnlyFunctionFromCommonFires.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileInThePackage.kt,
   tests/diagnostics/kotlin/06-resolution/ExtensionOverPrivateFunctionOfAnotherFile.kt,
   tests/diagnostics/kotlin/06-resolution/PackageExtensionThatDoesNotFitLeavesDefaultImport.kt,
+  tests/diagnostics/kotlin/12-nullability/HiddenCallableSourceExtrema.kt,
   tests/diagnostics/kotlin/06-resolution/CommonExtensionUsedFromRefiningSourceSet.kt,
   tests/diagnostics/kotlin/06-resolution/CommonCallToPlatformOnlyFunctionFires.kt,
   tests/it/kotlin_source_sets.rs,
@@ -248,7 +253,11 @@ or property available to call resolution under its name, extensions
 among them, whichever file of the package declares it. A source
 declaration is visible only where the file's compilation sees the
 declaring file. Selection MUST consider the extension receiver and value
-arguments.
+arguments. A callable declaration MUST be available at the file's Kotlin
+API version to participate in lookup. Named-import existence MUST be
+independent of API availability. A declaration hidden by a Kotlin
+deprecation or an API-version requirement MUST be excluded before
+overload selection.
 
 ## REQ-2516
 

@@ -2315,16 +2315,25 @@ fn package_qualified_functions<'db>(
         });
     // A package cannot supply an extension receiver. Use the Kotlin
     // declaration of each facade member to exclude properties and extensions.
-    let binary = vlie_def::classpath_package_members(ctx.db, ctx.view, &package, method_name)
-        .filter_map(|(owner, member_index)| {
-            let declaration = ctx.type_decl(owner);
-            let function = declaration.kotlin_member(member_index)?.function()?;
-            function.receiver.is_none().then_some(ResolvedName::Member {
-                owner,
-                member_index,
-            })
-        });
-    let functions: smallvec::SmallVec<_> = source.chain(binary).collect();
+    let binary = vlie_def::classpath_package_members(
+        ctx.db,
+        ctx.view,
+        &package,
+        method_name,
+        vlie_salsa::kotlin_api_version_of(ctx.db, ctx.file),
+    )
+    .filter_map(|(owner, member_index)| {
+        let declaration = ctx.type_decl(owner);
+        let function = declaration.kotlin_member(member_index)?.function()?;
+        function.receiver.is_none().then_some(ResolvedName::Member {
+            owner,
+            member_index,
+        })
+    });
+    let functions: smallvec::SmallVec<_> = source
+        .chain(binary)
+        .filter(|name| vlie_resolve::resolve::kotlin_candidate_available(ctx.db, ctx.file, name))
+        .collect();
     if !functions.is_empty() && super::resolve::names_a_value_or_type(ctx, expr_id, head) {
         return smallvec::SmallVec::new();
     }
@@ -6481,6 +6490,9 @@ fn creation_constructors<'db>(
             owner: base,
             member_index,
         };
+        if !vlie_resolve::resolve::kotlin_candidate_available(ctx.db, ctx.file, &constructor) {
+            return;
+        }
         if outside_package && visibility == vlie_def::Visibility::Protected
             || super::resolve::constructor_access_denied(ctx, base, visibility)
         {

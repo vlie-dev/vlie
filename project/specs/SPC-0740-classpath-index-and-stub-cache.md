@@ -341,18 +341,19 @@ name), identity is the binary name and contents vary by `ClassViewKey`:
 - **Copy memoization and service selection:**
   `type_decl_in(db, view, tid)` resolves the declaration for the copy
   selected by `ClassViewKey` and memoizes per `(jar_index, class_path)`
-  copy so compilations seeing the same copy share one declaration.
-  File-scoped service/LSP requests (hover, go-to-definition, completion,
-  navigation) read declarations and open `vlie-lib:` archive sources
-  through the requesting file's view
-  (`class_copy_from`/`type_decl_from`). `ClassViewKey::of_archive`
-  validates and prefers a named archive, keeping the other pool entries
-  available for classes absent from that archive. Library documents and
-  resolved `SymbolId` payloads use that view to recover the exact copy
-  and its member indices. Workspace symbol and type hierarchy pool walks
-  use `ClassViewKey::POOL`. Library reference search compares shared JVM
-  or unique erased member identities across copies (`SPC-0220`,
-  `SPC-0290`).
+  copy so compilations seeing the same copy share one declaration. The
+  JVM member view shares that stub and memoizes the filtered member
+  declaration when Kotlin-only members exist. File-scoped service/LSP
+  requests (hover, go-to-definition, completion, navigation) read
+  declarations and open `vlie-lib:` archive sources through the
+  requesting file's view (`class_copy_from`/`type_decl_from`).
+  `ClassViewKey::of_archive` validates and prefers a named archive,
+  keeping the other pool entries available for classes absent from that
+  archive. Library documents and resolved `SymbolId` payloads use that
+  view to recover the exact copy and its member indices. Workspace
+  symbol and type hierarchy pool walks use `ClassViewKey::POOL`. Library
+  reference search compares shared JVM or unique erased member
+  identities across copies (`SPC-0220`, `SPC-0290`).
 - **Hierarchy equality**. The tracked `hierarchy_copies_differ` query
   compares bytecode kind, static and inner class status, readability,
   nullability defaults, type parameters and complete superclass and
@@ -516,7 +517,7 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
 
 | Table              | Key                                                                                                                                                 | Value encoding                                                          | Current version                                                                                |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 71` (`disk_cache.rs`)                                                  |
+| `Table::Stubs`     | 16-byte archive hash + entry `class_path` bytes                                                                                                     | rkyv-encoded `ClassStub`                                                | `CACHE_FORMAT_VERSION = 72` (`disk_cache.rs`)                                                  |
 | `Table::DeclIndex` | 16-byte archive hash, optional 2-byte release, `INDEX_SCHEMA_VERSION` and `CACHE_FORMAT_VERSION`                                                    | rkyv-encoded `JarClassIndex`                                            | `DECL_INDEX_FORMAT_VERSION = 58` (`disk_cache.rs`); `INDEX_SCHEMA_VERSION = 28` (`queries.rs`) |
 | `Table::DeclIndex` | 16-byte archive hash, a symbol marker, `LIBRARY_SYMBOL_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set      | rkyv-encoded `LibrarySymbolIndex`                                       | `LIBRARY_SYMBOL_SCHEMA_VERSION = 3` (`symbol_cache.rs`)                                        |
 | `Table::DeclIndex` | 16-byte archive hash, a reference marker, `CLASS_REFERENCES_SCHEMA_VERSION`, `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, release and source set | rkyv-encoded `ClassReferences`                                          | `CLASS_REFERENCES_SCHEMA_VERSION = 1` (`symbol_cache.rs`)                                      |

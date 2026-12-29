@@ -354,8 +354,10 @@ registered in `crates/vlie-common/src/diagnostics/kind.rs`:
   (`KotlincOptions::api_version`, which bootstrap fills from the
   module's `kotlin_api_version` when the arguments omit it), else its
   Kotlin language version, which is kotlinc's own default.
-  `vlie_analysis::kotlin_stdlib::api_version(db, file)` returns it, and
-  a check passes it to `StdlibFn::offered_at` (`SPC-0250`).
+  `vlie_salsa::kotlin_api_version_of(db, file)` returns it for Kotlin
+  callable lookup (`SPC-0720`), the standard-library checks that use
+  `StdlibFn::offered_at` (`SPC-0250`), and the JDK method availability
+  table's Kotlin gate.
 - **Opt-in Kotlin version gates**: The theme-27 gates read the
   compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a
   project passing `-Xwhen-guards`, `-Xnested-type-aliases`,

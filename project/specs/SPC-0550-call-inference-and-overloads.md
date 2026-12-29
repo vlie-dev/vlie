@@ -1000,20 +1000,22 @@ compiled declarations.
   Nominal callable values retain their scope eligibility when an invoke
   operator may apply. Callback attribution uses their invoke candidates
   before considering outer declarations. The scope resolver includes
-  source declarations and classpath facades in the corresponding package
-  levels. The argument-applicability predicate allows a level with no
-  applicable candidate to fall through. The value of a Java getter's
-  property on an implicit receiver competes with the level `callees`
-  selects, functions and constructors alike
-  (`invoke::bare_java_property_call`). Constructors of a classifier
-  participate in the call lookup alongside callable declarations of its
-  name, including package-qualified calls, local classifiers, and nested
-  classifiers declared or inherited by an enclosing class. A classifier
-  with an applicable object or companion `invoke` makes its scope
-  applicable; functions and constructors at that level have priority.
-  Kotlin annotation classes are constructible, including the implicit
-  zero-argument constructor of an annotation without an explicit primary
-  constructor.
+  source and binary callable declarations in the corresponding package
+  levels only when available at the caller's Kotlin API version
+  (`SPC-0720`). Receiver member and extension candidates use the same
+  availability rule before overload selection. The
+  argument-applicability predicate allows a level with no applicable
+  candidate to fall through. The value of a Java getter's property on an
+  implicit receiver competes with the level `callees` selects, functions
+  and constructors alike (`invoke::bare_java_property_call`).
+  Constructors of a classifier participate in the call lookup alongside
+  callable declarations of its name, including package-qualified calls,
+  local classifiers, and nested classifiers declared or inherited by an
+  enclosing class. A classifier with an applicable object or companion
+  `invoke` makes its scope applicable; functions and constructors at
+  that level have priority. Kotlin annotation classes are constructible,
+  including the implicit zero-argument constructor of an annotation
+  without an explicit primary constructor.
 - An explicit receiver's own and inherited members form one level
   (`receiver_members`), excluding member extensions (which require an
   extension receiver of their own) and dropping an overridden supertype

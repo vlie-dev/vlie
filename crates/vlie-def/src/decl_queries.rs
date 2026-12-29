@@ -1178,14 +1178,14 @@ fn compilation_class_view<'db>(
     }
 }
 
-/// Which view of a Kotlin source file a read takes (ADR-0679).
+/// Which declaration view a source reader takes (ADR-0679).
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
 pub enum SourceView {
     /// Each source file as its own language declares it, as Kotlin reads
     /// Kotlin.
     Declared,
-    /// A Kotlin file as the Kotlin compiler's class files show it, as Java
-    /// reads it (ADR-0417).
+    /// Kotlin source through its JVM projection (ADR-0417), and library
+    /// bytecode without Kotlin-only members, as Java reads it.
     Jvm,
 }
 
@@ -1339,7 +1339,7 @@ impl<'db> ClassViewKey<'db> {
             .unwrap_or_default()
     }
 
-    /// The view of Kotlin source this key reads.
+    /// The source reader's declaration view.
     pub fn source_view(self) -> SourceView {
         self.source
     }
@@ -1814,7 +1814,16 @@ pub fn type_decl_from<'db>(db: &'db dyn Db, from: FileId, tid: TypeId<'db>) -> A
         && (!matches!(tid.origin(db), DeclOrigin::Bytecode)
             || vlie_salsa::target_platform_of(db, from).uses_jvm())
     {
-        return type_decl(db, tid);
+        let decl = type_decl(db, tid);
+        return if matches!(tid.origin(db), DeclOrigin::Bytecode)
+            && db
+                .lookup_file(from)
+                .is_some_and(|file| file.language(db) == vlie_salsa::Language::Java)
+        {
+            decl.with_jvm_view()
+        } else {
+            decl
+        };
     }
     type_decl_in(db, ClassViewKey::of_file(db, from), tid)
 }
@@ -1836,6 +1845,11 @@ pub fn type_decl_in<'db>(
             Some(copy) if copy != copies[0] => class_copy_decl_of(db, tid, &copy),
             _ => type_decl(db, tid),
         }
+    };
+    let base = if key.source == SourceView::Jvm {
+        base.with_jvm_view()
+    } else {
+        base
     };
     match key.compilation_view(db) {
         Some(_)
@@ -2011,11 +2025,34 @@ pub fn classpath_package_member<'db>(
     package: &str,
     name: &str,
 ) -> Option<(TypeId<'db>, u32)> {
-    classpath_package_members(db, ClassViewKey::POOL, package, name).next()
+    classpath_package_members(
+        db,
+        ClassViewKey::POOL,
+        package,
+        name,
+        vlie_common::KotlinVersion::LATEST,
+    )
+    .next()
 }
 
-/// All facade overloads, in classpath order, for receiver-sensitive Kotlin lookup.
+/// All facade overloads available at `api`, in classpath order, for Kotlin lookup.
 pub fn classpath_package_members<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    package: &str,
+    name: &str,
+    api: vlie_common::KotlinVersion,
+) -> impl Iterator<Item = (TypeId<'db>, u32)> + use<'db> {
+    classpath_package_members_unfiltered(db, view, package, name).filter(move |(owner, index)| {
+        type_decl_in(db, view, *owner)
+            .member(db, *index)
+            .is_none_or(|member| crate::kotlin_member_available(db, *owner, &member, api))
+    })
+}
+
+/// All public facade overloads, irrespective of Kotlin API availability.
+/// Import existence is independent of the importing file's API version.
+pub fn classpath_package_members_unfiltered<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     package: &str,
@@ -3612,6 +3649,57 @@ mod tests {
             .expect("the index must name a member");
         assert_eq!(member.name.as_str(), "apply");
         assert!(classpath_package_member(db.db(), "kotlin", "noSuchTopLevelName").is_none());
+    }
+
+    #[test]
+    fn classpath_package_members_obey_binary_kotlin_api_availability() {
+        use vlie_common::KotlinVersion;
+        use vlie_stubs::kotlin_model::KotlinClassifier;
+
+        let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+        let (mut db, java_file) = TestDb::single_java("class Reader {} ");
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from([vlie_salsa::JarEntry::new(path, [0; 16])]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+        let db = db.db();
+        let declarations = |name, api| {
+            classpath_package_members(db, ClassViewKey::POOL, "kotlin.collections", name, api)
+                .filter_map(|(owner, index)| {
+                    let declaration = type_decl(db, owner);
+                    let function = declaration.kotlin_member(index)?.function()?;
+                    matches!(&function.receiver.as_ref()?.classifier,
+                        KotlinClassifier::Class(class) if class == "kotlin.collections.Iterable")
+                    .then_some(function.return_type.nullable)
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // The compatibility declaration is still visible at its error-level
+        // deprecation, disappears at hiddenSince, and the replacement enters
+        // the tower at its own SinceKotlin API version.
+        assert_eq!(declarations("minBy", KotlinVersion::V1_5), [true]);
+        assert!(declarations("minBy", KotlinVersion::new(1, 6)).is_empty());
+        assert_eq!(declarations("minBy", KotlinVersion::V1_7), [false]);
+        assert_eq!(declarations("minByOrNull", KotlinVersion::V1_5), [true]);
+        assert_eq!(declarations("minByOrNull", KotlinVersion::LATEST), [true]);
+
+        let (owner, index) = classpath_package_members(db, ClassViewKey::POOL, "kotlin.collections", "minBy", KotlinVersion::V1_5)
+            .find(|(owner, index)| {
+                let decl = type_decl(db, *owner);
+                decl.kotlin_member(*index).and_then(|member| member.function()).and_then(|function| function.receiver.as_ref()).is_some_and(|receiver| matches!(&receiver.classifier, KotlinClassifier::Class(class) if class == "kotlin.collections.Iterable"))
+            }).expect("compatibility declaration");
+        let from = java_file.file_id(db);
+        assert!(type_decl_from(db, from, owner).member(db, index).is_none());
+        assert!(
+            type_decl_in(db, ClassViewKey::of_file(db, from), owner)
+                .member(db, index)
+                .is_none()
+        );
     }
 
     #[test]
