@@ -125,15 +125,26 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
 
 #### Modifier checks (`analysis/kotlin/modifier.rs`)
 
-- **`K02009` `DuplicateModifier`** (`REQ-5659`): `ModifierListCheck` on
-  `KT_MODIFIER_LIST` maps each soft-keyword `IDENT` to `KtModifier` in a
-  seen bitset and emits at the second occurrence. Message:
-  `"This modifier appears more than once on this declaration. Remove the duplicate."`;
-  `kotlinc` `REPEATED_MODIFIER`.
-- **`K02010` `ConflictingModifiers`** (`REQ-5660`):
-  `conflicting_modifiers` flags any pair of
-  `public`/`private`/`protected`/`internal`, `abstract` + `final`, or
-  `open` + `final`, reporting the first conflict once per modifier list.
+- **`K02009` `DuplicateModifier`** (`REQ-5659`) and **`K02010`
+  `ConflictingModifiers`** (`REQ-5660`): `ModifierListCheck` reads the
+  soft-keyword `IDENT` and `in` keyword tokens of a `KT_MODIFIER_LIST`,
+  on declarations, parameters, type parameters and type projections, and
+  compares each modifier with every earlier one, as `kotlinc` does:
+  - A repeated modifier is `K02009` at the repetition: `"This modifier
+    appears more than once on this declaration. Remove the duplicate."`;
+    `kotlinc` `REPEATED_MODIFIER`.
+  - An incompatible pair is `K02010` at both modifiers;
+    `kotlinc` `INCOMPATIBLE_MODIFIERS`. The pairs are `in` + `out`; two
+    of `public`, `protected`, `private`, `internal`; two of `abstract`,
+    `open`, `final`, `sealed`, except `abstract` with `open` or `sealed`;
+    `data` with `open`, `inner`, `abstract`, `sealed`, `inline`, `value`
+    or `expect`; `inline` + `value`; `const` with `abstract`, `open` or
+    `override`; `private` + `override`; `crossinline` + `noinline`;
+    `sealed` + `inner`; `expect` + `actual`.
+  - `private` with `open` or `abstract` is `K02010` except on a class,
+    interface or object.
+  - A modifier gets at most one of `K02009`, `K02010` and `K02011`: the
+    first that applies, comparisons before applicability.
   Message:
   `"These modifiers are incompatible on the same declaration. Remove one of them."`;
   `kotlinc` `INCOMPATIBLE_MODIFIERS`.
@@ -271,7 +282,7 @@ for members and `NON_MEMBER_FUNCTION_NO_BODY` for top-level functions.
   missing-body site in an `ERROR` node so the declaration still lowers.
 - **Syntax-analysis codes**: every check emits and continues without
   mutating the CST; `K02009` keeps the first modifier occurrence as
-  canonical; `K02010` reports at most one conflict per modifier list;
+  canonical; `K02010` marks each incompatible modifier once;
   `K02023` keeps the first `vararg` parameter as canonical.
 - **Downstream lowering**: `K02025` lowers each destructuring
   component's `Stmt::Let` with `initializer: None`; `K02026` lowers the

@@ -115,12 +115,14 @@ the repeated occurrence.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-29
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When one Kotlin modifier list holds two visibility modifiers, or
-abstract with final, or open with final, the syntax analysis MUST report
-K02010 ConflictingModifiers.
+When one Kotlin modifier list holds two modifiers that kotlinc rejects
+together, the syntax analysis MUST report K02010 ConflictingModifiers at
+each of them.
 
 ## REQ-5661
 

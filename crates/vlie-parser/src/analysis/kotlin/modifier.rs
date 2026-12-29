@@ -10,61 +10,6 @@ use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 use crate::analysis::{ParentMap, SyntaxCheck};
 use crate::parser::SyntaxNode;
 
-/// Collect all soft-keyword modifier texts and their ranges from a `KT_MODIFIER_LIST`.
-/// Annotations (`@…`) are skipped — they're not keyword modifiers.
-#[cfg(test)]
-fn modifier_idents(node: &SyntaxNode) -> Vec<(String, rowan::TextRange)> {
-    node.children_with_tokens()
-        .filter_map(|e| {
-            let tok = e.into_token()?;
-            if tok.kind() == SyntaxKind::IDENT {
-                Some((tok.text().to_string(), tok.text_range()))
-            } else {
-                None
-            }
-        })
-        .collect()
-}
-
-/// The set of known soft-keyword modifiers for Kotlin.
-#[cfg(test)]
-fn is_kt_modifier(text: &str) -> bool {
-    matches!(
-        text,
-        "abstract"
-            | "final"
-            | "open"
-            | "annotation"
-            | "sealed"
-            | "data"
-            | "override"
-            | "lateinit"
-            | "inner"
-            | "enum"
-            | "companion"
-            | "inline"
-            | "value"
-            | "noinline"
-            | "crossinline"
-            | "reified"
-            | "vararg"
-            | "suspend"
-            | "tailrec"
-            | "operator"
-            | "infix"
-            | "external"
-            | "const"
-            | "expect"
-            | "actual"
-            | "public"
-            | "private"
-            | "protected"
-            | "internal"
-            | "out"
-            | "in"
-    )
-}
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum KtModifier {
     Abstract,
@@ -144,54 +89,59 @@ impl KtModifier {
     }
 }
 
-/// Mutually exclusive modifier pairs for Kotlin.
-#[cfg(test)]
-fn conflicting(a: &str, b: &str) -> bool {
-    matches!(
-        (a, b),
-        ("public", "private")
-            | ("public", "protected")
-            | ("public", "internal")
-            | ("private", "protected")
-            | ("private", "internal")
-            | ("protected", "internal")
-            | ("abstract", "final")
-            | ("open", "final")
-    ) || matches!(
-        (b, a),
-        ("public", "private")
-            | ("public", "protected")
-            | ("public", "internal")
-            | ("private", "protected")
-            | ("private", "internal")
-            | ("protected", "internal")
-            | ("abstract", "final")
-            | ("open", "final")
-    )
+/// How two modifiers of one list combine, as in `kotlinc`'s table.
+///
+/// The pairs `kotlinc` only warns about are compatible here.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Compatibility {
+    Compatible,
+    Repeated,
+    Incompatible,
+    /// Incompatible on everything but a class, interface or object.
+    CompatibleForClassesOnly,
 }
 
-fn conflicting_modifiers(a: KtModifier, b: KtModifier) -> bool {
-    matches!(
-        (a, b),
-        (KtModifier::Public, KtModifier::Private)
-            | (KtModifier::Public, KtModifier::Protected)
-            | (KtModifier::Public, KtModifier::Internal)
-            | (KtModifier::Private, KtModifier::Protected)
-            | (KtModifier::Private, KtModifier::Internal)
-            | (KtModifier::Protected, KtModifier::Internal)
-            | (KtModifier::Abstract, KtModifier::Final)
-            | (KtModifier::Open, KtModifier::Final)
-    ) || matches!(
-        (b, a),
-        (KtModifier::Public, KtModifier::Private)
-            | (KtModifier::Public, KtModifier::Protected)
-            | (KtModifier::Public, KtModifier::Internal)
-            | (KtModifier::Private, KtModifier::Protected)
-            | (KtModifier::Private, KtModifier::Internal)
-            | (KtModifier::Protected, KtModifier::Internal)
-            | (KtModifier::Abstract, KtModifier::Final)
-            | (KtModifier::Open, KtModifier::Final)
-    )
+fn compatibility(first: KtModifier, second: KtModifier) -> Compatibility {
+    use KtModifier as M;
+
+    if first == second {
+        return Compatibility::Repeated;
+    }
+    let both_in = |group: &[M]| group.contains(&first) && group.contains(&second);
+    if matches!(
+        (first, second),
+        (M::Private, M::Open | M::Abstract) | (M::Open | M::Abstract, M::Private)
+    ) {
+        Compatibility::CompatibleForClassesOnly
+    } else if both_in(&[M::In, M::Out])
+        || both_in(&[M::Private, M::Protected, M::Public, M::Internal])
+        // `open` is only redundant to `abstract`, and `abstract` to `sealed`.
+        || (both_in(&[M::Abstract, M::Open, M::Final, M::Sealed])
+            && !both_in(&[M::Abstract, M::Open])
+            && !both_in(&[M::Abstract, M::Sealed]))
+        || (both_in(&[
+            M::Data,
+            M::Open,
+            M::Inner,
+            M::Abstract,
+            M::Sealed,
+            M::Inline,
+            M::Value,
+            M::Expect,
+        ]) && (first == M::Data || second == M::Data))
+        // `inline value` needs a language feature that is off by default.
+        || both_in(&[M::Inline, M::Value])
+        || (both_in(&[M::Const, M::Abstract, M::Open, M::Override])
+            && (first == M::Const || second == M::Const))
+        || both_in(&[M::Private, M::Override])
+        || both_in(&[M::Crossinline, M::Noinline])
+        || both_in(&[M::Sealed, M::Inner])
+        || both_in(&[M::Expect, M::Actual])
+    {
+        Compatibility::Incompatible
+    } else {
+        Compatibility::Compatible
+    }
 }
 
 fn modifier_not_applicable_to_kind(modifier: KtModifier, parent: SyntaxKind) -> bool {
@@ -217,6 +167,22 @@ fn visibility_on_plain_class_param(modifier: KtModifier, parent: &SyntaxNode) ->
         && !parent
             .children_with_tokens()
             .any(|e| matches!(e.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
+}
+
+/// One modifier of a list, and whether it already has its error.
+struct ListedModifier {
+    kind: KtModifier,
+    range: rowan::TextRange,
+    reported: bool,
+}
+
+impl ListedModifier {
+    fn report(&mut self, code: DiagnosticKind, out: &mut Vec<Diagnostic>) {
+        if !self.reported {
+            self.reported = true;
+            out.push(Diagnostic::new(code, self.range));
+        }
+    }
 }
 
 pub(super) struct ModifierListCheck;
@@ -250,204 +216,50 @@ impl SyntaxCheck for ModifierListCheck {
             return;
         }
         let parent = node.parent();
-        let mut seen = 0u64;
-        let mut first_modifiers = Vec::new();
-        let mut conflict = None;
-
-        for child in node.children_with_tokens() {
-            let Some(token) = child.into_token() else {
-                continue;
-            };
-            if token.kind() != SyntaxKind::IDENT {
-                continue;
+        let owner_is_class = parent.as_ref().is_some_and(|parent| {
+            matches!(
+                parent.kind(),
+                SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL
+            )
+        });
+        let modifiers = node.children_with_tokens().filter_map(|child| {
+            let token = child.into_token()?;
+            if !matches!(token.kind(), SyntaxKind::IDENT | SyntaxKind::KT_IN_KW) {
+                return None;
             }
-            let Some(modifier) = KtModifier::parse(token.text()) else {
-                continue;
+            Some((KtModifier::parse(token.text())?, token.text_range()))
+        });
+
+        // As in `kotlinc`, a modifier gets at most one error: each is compared
+        // with those before it, then checked against its declaration.
+        let mut earlier: Vec<ListedModifier> = Vec::new();
+        for (kind, range) in modifiers {
+            let mut current = ListedModifier {
+                kind,
+                range,
+                reported: false,
             };
-            let range = token.text_range();
-            let bit = modifier.bit();
-            if seen & bit != 0 {
-                out.push(Diagnostic::new(DiagnosticKind::KDuplicateModifier, range));
-            } else {
-                for &(existing, _) in &first_modifiers {
-                    if conflict.is_none() && conflicting_modifiers(existing, modifier) {
-                        conflict = Some(range);
+            for first in &mut earlier {
+                match compatibility(first.kind, kind) {
+                    Compatibility::Compatible => {}
+                    Compatibility::CompatibleForClassesOnly if owner_is_class => {}
+                    Compatibility::Repeated => {
+                        current.report(DiagnosticKind::KDuplicateModifier, out);
+                    }
+                    Compatibility::Incompatible | Compatibility::CompatibleForClassesOnly => {
+                        first.report(DiagnosticKind::KConflictingModifiers, out);
+                        current.report(DiagnosticKind::KConflictingModifiers, out);
                     }
                 }
-                seen |= bit;
-                first_modifiers.push((modifier, range));
             }
             if parent.as_ref().is_some_and(|parent| {
-                modifier_not_applicable_to_kind(modifier, parent.kind())
-                    || visibility_on_plain_class_param(modifier, parent)
+                modifier_not_applicable_to_kind(kind, parent.kind())
+                    || visibility_on_plain_class_param(kind, parent)
             }) {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::KModifierNotApplicable,
-                    range,
-                ));
+                current.report(DiagnosticKind::KModifierNotApplicable, out);
             }
+            earlier.push(current);
         }
-
-        if let Some(range) = conflict {
-            out.push(Diagnostic::new(
-                DiagnosticKind::KConflictingModifiers,
-                range,
-            ));
-        }
-    }
-}
-
-#[cfg(test)]
-pub(super) struct DuplicateModifier;
-
-#[cfg(test)]
-impl SyntaxCheck for DuplicateModifier {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KDuplicateModifier]
-    }
-
-    fn name(&self) -> &'static str {
-        "KDuplicateModifier"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_MODIFIER_LIST {
-            return;
-        }
-        let mut seen: Vec<String> = Vec::new();
-        for (text, range) in modifier_idents(node) {
-            if !is_kt_modifier(&text) {
-                continue;
-            }
-            if seen.contains(&text) {
-                out.push(Diagnostic::new(DiagnosticKind::KDuplicateModifier, range));
-            } else {
-                seen.push(text);
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-pub(super) struct ConflictingModifiers;
-
-#[cfg(test)]
-impl SyntaxCheck for ConflictingModifiers {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KConflictingModifiers]
-    }
-
-    fn name(&self) -> &'static str {
-        "KConflictingModifiers"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_MODIFIER_LIST {
-            return;
-        }
-        let mods = modifier_idents(node);
-        let filtered: Vec<_> = mods.iter().filter(|(t, _)| is_kt_modifier(t)).collect();
-
-        for (i, (a, _)) in filtered.iter().enumerate() {
-            for (b, range) in &filtered[i + 1..] {
-                if conflicting(a, b) {
-                    out.push(Diagnostic::new(
-                        DiagnosticKind::KConflictingModifiers,
-                        *range,
-                    ));
-                    return;
-                }
-            }
-        }
-    }
-}
-
-/// Modifiers that are not applicable to certain declaration kinds.
-///
-/// Currently checks: `const` on non-property declarations, `lateinit` on non-property,
-/// `abstract`/`open` on local declarations, `vararg` outside parameter lists.
-#[cfg(test)]
-pub(super) struct ModifierNotApplicable;
-
-#[cfg(test)]
-impl SyntaxCheck for ModifierNotApplicable {
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::KModifierNotApplicable]
-    }
-
-    fn name(&self) -> &'static str {
-        "KModifierNotApplicable"
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        super::LANGUAGES
-    }
-
-    fn visit(
-        &self,
-        node: &SyntaxNode,
-        _parent_map: &ParentMap,
-        _file: FileId,
-        _language: Language,
-        out: &mut Vec<Diagnostic>,
-    ) {
-        if node.kind() != SyntaxKind::KT_MODIFIER_LIST {
-            return;
-        }
-        let Some(parent_kind) = node.parent().map(|p| p.kind()) else {
-            return;
-        };
-
-        for (text, range) in modifier_idents(node) {
-            if !is_kt_modifier(&text) {
-                continue;
-            }
-            if modifier_not_applicable_to(&text, parent_kind) {
-                out.push(Diagnostic::new(
-                    DiagnosticKind::KModifierNotApplicable,
-                    range,
-                ));
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-fn modifier_not_applicable_to(modifier: &str, parent: SyntaxKind) -> bool {
-    match modifier {
-        // `const` only valid on top-level/companion-object property declarations
-        "const" => !matches!(parent, SyntaxKind::KT_PROPERTY_DECL),
-        // `lateinit` only valid on var property declarations (checked separately)
-        "lateinit" => !matches!(parent, SyntaxKind::KT_PROPERTY_DECL),
-        // `vararg` only valid on function/class parameters
-        "vararg" => !matches!(parent, SyntaxKind::KT_PARAM | SyntaxKind::KT_CLASS_PARAM),
-        // `reified` only valid on type parameters
-        "reified" => !matches!(parent, SyntaxKind::KT_TYPE_PARAM),
-        // `tailrec`/`operator`/`infix`/`suspend`/`inline`/`external`/`noinline`/`crossinline` only on functions
-        "tailrec" | "operator" | "infix" => !matches!(parent, SyntaxKind::KT_FUN_DECL),
-        _ => false,
     }
 }
 
@@ -457,7 +269,7 @@ mod tests {
 
     use super::*;
 
-    fn check_kotlin(source: &str, check: impl SyntaxCheck + 'static) -> Vec<Diagnostic> {
+    fn check_kotlin(source: &str) -> Vec<Diagnostic> {
         use crate::parser::AstNode;
         let parse = crate::parser::parse_kotlin(source, crate::parser::ParseMode::Full);
         let file = parse.tree();
@@ -468,35 +280,39 @@ mod tests {
             &parent_map,
             vlie_common::FileId::new(0),
             Language::Kotlin,
-            &[Box::new(check)],
+            &[Box::new(ModifierListCheck)],
             vlie_common::TargetVersions::default(),
         )
     }
 
     #[test]
     fn duplicate_open_detected() {
-        let diags = check_kotlin("open open class Foo", DuplicateModifier);
+        let diags = check_kotlin("open open class Foo");
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].kind, DiagnosticKind::KDuplicateModifier);
     }
 
     #[test]
     fn no_duplicate_modifiers_ok() {
-        let diags = check_kotlin("open class Foo", DuplicateModifier);
+        let diags = check_kotlin("open class Foo");
         assert!(diags.is_empty());
     }
 
     #[test]
     fn abstract_final_conflict() {
-        let diags = check_kotlin("abstract final class Foo", ConflictingModifiers);
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KConflictingModifiers);
+        let diags = check_kotlin("abstract final class Foo");
+        assert_eq!(diags.len(), 2);
+        assert!(
+            diags
+                .iter()
+                .all(|d| d.kind == DiagnosticKind::KConflictingModifiers)
+        );
     }
 
     #[test]
     fn abstract_open_not_conflicting() {
         // `abstract open` is redundant but valid Kotlin — compiler emits REDUNDANT_MODIFIER, not error
-        let diags = check_kotlin("open abstract class Foo {}", ConflictingModifiers);
+        let diags = check_kotlin("open abstract class Foo {}");
         assert!(diags.is_empty());
     }
 
@@ -505,7 +321,6 @@ mod tests {
         // `abstract override` is valid and required when re-abstracting a concrete inherited method
         let diags = check_kotlin(
             "abstract class A { abstract override fun f(): String }",
-            ConflictingModifiers,
         );
         assert!(diags.is_empty());
     }
@@ -514,21 +329,24 @@ mod tests {
     fn public_private_conflict() {
         let diags = check_kotlin(
             "class Foo { public private val x: Int = 1 }",
-            ConflictingModifiers,
         );
-        assert_eq!(diags.len(), 1);
-        assert_eq!(diags[0].kind, DiagnosticKind::KConflictingModifiers);
+        assert_eq!(diags.len(), 2);
+        assert!(
+            diags
+                .iter()
+                .all(|d| d.kind == DiagnosticKind::KConflictingModifiers)
+        );
     }
 
     #[test]
     fn no_conflict_ok() {
-        let diags = check_kotlin("open class Foo", ConflictingModifiers);
+        let diags = check_kotlin("open class Foo");
         assert!(diags.is_empty());
     }
 
     #[test]
     fn const_on_function_not_applicable() {
-        let diags = check_kotlin("const fun f() {}", ModifierNotApplicable);
+        let diags = check_kotlin("const fun f() {}");
         assert_eq!(diags.len(), 1);
         assert_eq!(diags[0].kind, DiagnosticKind::KModifierNotApplicable);
     }

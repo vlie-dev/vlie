@@ -17,4 +17,4 @@ fun local() {
   (count: 3)
 K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  3:23..3:25    "in"
 K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  7:24..7:26    "in"
-K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  11:18..11:20    "in"
+K02009    KDuplicateModifier                   This modifier appears more than once on this declaration. Remove the duplicate.  11:18..11:20  "in"
