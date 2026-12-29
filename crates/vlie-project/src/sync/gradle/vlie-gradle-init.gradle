@@ -1231,9 +1231,86 @@ allprojects {
         }
     }
 }
+// The platform SDK is an input to both Java and Kotlin Android compilations.
+// A different installed API cannot stand in for the configured compile SDK.
+def vlieAndroidPlatform = { proj, androidExt ->
+    def variants = []
+    try {
+        if (androidExt.hasProperty('libraryVariants')) {
+            variants = androidExt.libraryVariants as List
+        } else if (androidExt.hasProperty('applicationVariants')) {
+            variants = androidExt.applicationVariants as List
+        }
+    } catch (Exception ignored) {
+        variants = []
+    }
+    def chosenVariant = variants.find { it.name == 'debug' } ?:
+        (variants.isEmpty() ? null : variants[0])
+    def selectedVariantName = chosenVariant?.name ?: 'debug'
+    def sdk = null
+    for (key in ['compileSdk', 'compileSdkVersion']) {
+        try {
+            def value = androidExt."$key"
+            if (value != null) {
+                sdk = value.toString()
+                break
+            }
+        } catch (Exception ignored) {
+        }
+    }
+    def platform = sdk == null ? null : (sdk.startsWith('android-') ? sdk : "android-${sdk}")
+    def files = [] as LinkedHashSet
+    def missing = false
+    def hasPlatform = { files.any { it.name == 'android.jar' } }
+    def needsPlatform = { platform != null && !hasPlatform() }
+    def readBoot = { read ->
+        try {
+            read()?.each { f ->
+                if (f.isFile() && f.name.endsWith('.jar')) {
+                    files << f
+                } else {
+                    missing = true
+                }
+            }
+        } catch (Exception ignored) {
+            missing = true
+        }
+    }
+    readBoot { proj.tasks.findByName("compile${selectedVariantName.capitalize()}JavaWithJavac")?.options?.bootstrapClasspath?.files }
+    if (files.isEmpty() || missing || needsPlatform()) {
+        missing = false
+        readBoot { androidExt.bootClasspath }
+    }
+    if (files.isEmpty() || missing || needsPlatform()) {
+        def sdkHome = null
+        try {
+            sdkHome = androidExt.sdkDirectory
+        } catch (Exception ignored) {
+        }
+        if (sdkHome == null) {
+            try {
+                def props = new Properties()
+                new File(proj.rootProject.projectDir, 'local.properties').withInputStream { props.load(it) }
+                sdkHome = props.getProperty('sdk.dir')
+            } catch (Exception ignored) {
+            }
+        }
+        sdkHome = sdkHome ?: System.getenv('ANDROID_HOME') ?: System.getenv('ANDROID_SDK_ROOT')
+        if (sdkHome && platform) {
+            def jar = new File(proj.rootProject.file(sdkHome), "platforms/${platform}/android.jar")
+            if (jar.isFile()) {
+                files << jar
+                missing = false
+            }
+        }
+    }
+    def unavailable = missing || needsPlatform()
+    [variant: chosenVariant, variantName: selectedVariantName, files: files,
+        unavailable: unavailable ? "Android SDK ${platform ?: 'boot classpath'} unavailable".toString() : null]
+}
+
 // Extract just the variant that supplies the Android compilation.
-def vlieAndroidModel = { proj, module, ownerOf, internJar ->
-    def selectedVariantName = 'debug'
+def vlieAndroidModel = { proj, module, ownerOf, internJar, androidPlatform ->
     try {
         def androidExt = proj.extensions.findByName('android')
         def generated = { dir -> dir.toPath().startsWith(proj.buildDir.toPath()) }
@@ -1261,19 +1338,8 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
         } catch (Exception ignored) {
         }
 
-        def variants = []
-        try {
-            if (androidExt.hasProperty('libraryVariants')) {
-                variants = androidExt.libraryVariants as List
-            } else if (androidExt.hasProperty('applicationVariants')) {
-                variants = androidExt.applicationVariants as List
-            }
-        } catch (Exception ignored) {
-            variants = []
-        }
-        def chosenVariant = variants.find { it.name == 'debug' } ?:
-            (variants.isEmpty() ? null : variants[0])
-        selectedVariantName = chosenVariant?.name ?: selectedVariantName
+        def chosenVariant = androidPlatform.variant
+        def selectedVariantName = androidPlatform.variantName
         def selLower = selectedVariantName.toLowerCase()
 
         // Filter skipped-proto fallbacks strictly to the selected Android variant
@@ -1358,84 +1424,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 }
         }
 
-        def bootJars = []
-        try {
-            def debugCompile = proj.tasks.findByName('compileDebugJavaWithJavac')
-            debugCompile?.options?.bootstrapClasspath?.files?.each { f ->
-                if (f.exists() && f.name.endsWith('.jar')) {
-                    bootJars << f
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        if (bootJars.isEmpty()) {
-            try {
-                androidExt.bootClasspath?.each { f ->
-                    if (f.exists() && f.name.endsWith('.jar')) {
-                        bootJars << f
-                    }
-                }
-            } catch (Exception ignored) {
-            }
-        }
-        if (bootJars.isEmpty()) {
-            def sdkHome = System.getenv('ANDROID_HOME') ?:
-                System.getenv('ANDROID_SDK_ROOT')
-            if (sdkHome) {
-                def platformsDir = new File(sdkHome, 'platforms')
-                if (platformsDir.isDirectory()) {
-                    def hasJar = { dir ->
-                        dir.isDirectory() && new File(dir, 'android.jar').isFile()
-                    }
-                    def apiLevel = { dir ->
-                        def m = dir.name =~ /^android-(\d+)/
-                        m.find() ? (m.group(1) as int) : -1
-                    }
-                    def plainPlatform = { dir -> dir.name ==~ /android-\d+/ ? 1 : 0 }
-                    def platformOrder = { a, b ->
-                        (apiLevel(a) <=> apiLevel(b)) ?:
-                            (plainPlatform(a) <=> plainPlatform(b)) ?:
-                            (a.name <=> b.name)
-                    }
-                    def best = null
-                    def sdk = null
-                    try {
-                        if (androidExt.hasProperty('compileSdk') &&
-                            androidExt.compileSdk != null) {
-                            sdk = androidExt.compileSdk.toString()
-                        }
-                    } catch (Exception ignored) {
-                    }
-                    if (!sdk) {
-                        try {
-                            if (androidExt.hasProperty('compileSdkVersion') &&
-                                androidExt.compileSdkVersion != null) {
-                                sdk = androidExt.compileSdkVersion.toString()
-                            }
-                        } catch (Exception ignored) {
-                        }
-                    }
-                    if (sdk) {
-                        def wanted = new File(
-                            platformsDir,
-                            sdk.startsWith('android-') ? sdk : "android-${sdk}"
-                        )
-                        if (hasJar(wanted)) {
-                            best = wanted
-                        }
-                    }
-                    if (best == null) {
-                        def installed = (platformsDir.listFiles() ?: []).findAll(hasJar)
-                        if (!installed.isEmpty()) {
-                            best = installed.max(platformOrder as Comparator)
-                        }
-                    }
-                    if (best != null) {
-                        bootJars << new File(best, 'android.jar')
-                    }
-                }
-            }
-        }
+        def bootJars = androidPlatform.files
 
         def collectAndroidClasspath = { String sourceSet, filesList, scope ->
             def order = []
@@ -1678,12 +1667,14 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             if (variantOutputs[name] != null) {
                 comp.java_output = variantOutputs[name]
             }
+            if (androidPlatform.unavailable != null) {
+                vlieNoteResolutionFailure(proj.path, name, androidPlatform.unavailable, '')
+            }
             module.compilations << comp
         }
     } catch (Exception failure) {
         vlieNoteResolutionError(proj.path, 'android', 'Android model', failure)
     }
-    return selectedVariantName
 }
 // Extract projects serially so dependency resolution holds the right project lock.
 allprojects {
@@ -1908,6 +1899,17 @@ allprojects {
                     return dep.path
                 } catch (MissingPropertyException ignored) {
                     return dep.dependencyProject.path
+                }
+            }
+            // Declared project edges are available without resolving external artifacts.
+            // A source-less producer still needs its classpath for its readers.
+            def referencedProjects = [] as Set
+            rootProject.allprojects.each { p ->
+                p.configurations.each { conf ->
+                    conf.dependencies.withType(ProjectDependency).each { dep ->
+                        def target = projectDependencyPath(dep)
+                        if (target != p.path) referencedProjects << target
+                    }
                 }
             }
             // The compilation of its own project that a project dependency
@@ -2223,7 +2225,17 @@ allprojects {
                     ss.name == 'main' ? 'compile' : (ss.name == 'test' ? 'test' : ss.name)
                 }
                 def compilationRoots = [:].withDefault { [] }
-                def androidVariant = 'debug'
+                def androidExt = proj.extensions.findByName('android')
+                def androidPlatform = null
+                if (androidExt != null) {
+                    try {
+                        androidPlatform = vlieAndroidPlatform(proj, androidExt)
+                    } catch (Exception failure) {
+                        androidPlatform = [variant: null, variantName: 'debug', files: [],
+                            unavailable: "Android SDK boot classpath unavailable: ${vlieFirstLine(failure)}".toString()]
+                    }
+                }
+                def androidVariant = androidPlatform?.variantName ?: 'debug'
                 def useStandardSourceSets = hasStandardSourceSets(proj)
 
                 if (useStandardSourceSets) {
@@ -2373,10 +2385,12 @@ allprojects {
                         }
                     }
                 }
+                def hasReaders = module.source_roots.any { it.language != null } ||
+                    referencedProjects.contains(proj.path)
                 def readsClasspathOf = { ss ->
-                    !module.source_roots.isEmpty() || compilationNames.contains(ss.name)
+                    hasReaders || compilationNames.contains(ss.name)
                 }
-                def readsModuleClasspath = !module.source_roots.isEmpty() || !compilationNames.isEmpty()
+                def readsModuleClasspath = hasReaders || !compilationNames.isEmpty()
 
                 def directDeps = new HashSet()
                 if (useStandardSourceSets) {
@@ -2400,10 +2414,15 @@ allprojects {
                     proj.sourceSets.each { ss ->
                         def scope = compilationScope(ss)
                         def names = [ss.implementationConfigurationName, ss.apiConfigurationName]
+                        if (!readsClasspathOf(ss)) {
+                            names << ss.compileClasspathConfigurationName
+                        }
                         names.each { confName ->
                             def conf = proj.configurations.findByName(confName)
                             if (conf) {
-                                conf.dependencies.withType(org.gradle.api.artifacts.ProjectDependency).each { dep ->
+                                def declared = confName == ss.compileClasspathConfigurationName ?
+                                    conf.allDependencies : conf.dependencies
+                                declared.withType(ProjectDependency).each { dep ->
                                     def exported = (confName == ss.apiConfigurationName)
                                     def depPath = projectDependencyPath(dep)
                                     def edge = [
@@ -2412,12 +2431,12 @@ allprojects {
                                         exported: exported,
                                     ]
                                     def target = projectDependencyCompilation(dep)
-                                    if (target == null) {
+                                    if (target == null && readsClasspathOf(ss)) {
                                         // The resolved classpath identifies a
                                         // custom outgoing variant's producer.
                                         return
                                     }
-                                    if (target != 'main') {
+                                    if (target != null && target != 'main') {
                                         edge.compilation = target
                                     }
                                     module.module_deps << edge
@@ -2432,14 +2451,11 @@ allprojects {
                         def conf = proj.configurations.findByName(
                             ss.compileClasspathConfigurationName
                         )
-                        if (!conf || !conf.canBeResolved) {
+                        if (!conf || !conf.canBeResolved || !readsClasspathOf(ss)) {
                             return
                         }
                         def files = [] as Set
-                        // A module without source roots reads classpaths only
-                        // for its bytecode-bearing sets; keep its other edges.
-                        vlieResolvableFiles(proj, readsClasspathOf(ss) ? ss.name : null,
-                            ss.compileClasspath, files)
+                        vlieResolvableFiles(proj, ss.name, ss.compileClasspath, files)
                         try {
                             conf.incoming.resolutionResult.allComponents.each { component ->
                                 def cid = component.id
@@ -2849,38 +2865,12 @@ allprojects {
                         }
                         module.compilations << compilation
                     }
-                } else if (proj.extensions.findByName('android') != null) {
-                    androidVariant = vlieAndroidModel(proj, module, ownerOf, internJar)
+                } else if (androidPlatform != null) {
+                    vlieAndroidModel(proj, module, ownerOf, internJar, androidPlatform)
                 }
 
                 module.dependency_refs = module.dependency_refs.findAll {
                     !ownOutputs.contains(vlieOutputKey(new File(model.jar_pool[it.ref].path)))
-                }
-
-                def sourceConf = proj.configurations.findByName('compileClasspath')
-                if (sourceConf && sourceConf.canBeResolved) {
-                    try {
-                        // Lenient, so one dependency that doesn't resolve, or
-                        // ships no sources, leaves the others theirs.
-                        def artifacts = sourceConf.resolvedConfiguration.lenientConfiguration.artifacts
-                        def sourceDeps = artifacts.collect { art ->
-                            def mid = art.moduleVersion.id
-                            "${mid.group}:${mid.name}:${mid.version}:sources"
-                        }
-                        def detached = proj.configurations.detachedConfiguration(
-                            *sourceDeps.collect { proj.dependencies.create(it) }
-                        )
-                        detached.transitive = false
-                        detached.resolvedConfiguration.lenientConfiguration.artifacts.each { art ->
-                            def mid = art.moduleVersion.id
-                            def gav = "${mid.group}:${mid.name}:${mid.version}"
-                            def pooled = model.jar_pool.find { it.id == gav }
-                            if (pooled) {
-                                pooled.source_path = art.file.absolutePath
-                            }
-                        }
-                    } catch (Exception ignored) {
-                    }
                 }
 
                 try {
@@ -2945,7 +2935,7 @@ allprojects {
                     } catch (Throwable failure) {
                         logger.warn("Cannot read Kotlin plugin version for ${proj.path}: $failure")
                     }
-                    def android = proj.extensions.findByName('android') != null
+                    def android = androidPlatform != null
                     // AGP names compiler tasks and generated directories by variant,
                     // while its source roots belong to main, test and androidTest.
                     def variantSets = [main:androidVariant, test:androidVariant+'UnitTest',
@@ -3151,6 +3141,12 @@ allprojects {
                             if (!c.classpath.any { it.ref == idx }) c.classpath << [ref:idx]
                             if (!module.dependency_refs.any { it.ref == idx && it.scope == name })
                                 module.dependency_refs << [ref:idx,scope:name]
+                        }
+                        if (c.target_platform == 'android' && androidPlatform != null) {
+                            androidPlatform.files.each { addArchive(it, null) }
+                            if (androidPlatform.unavailable != null) {
+                                vlieNoteResolutionFailure(proj.path, name, androidPlatform.unavailable, '')
+                            }
                         }
                         // A source set of one platform compiles against that platform's variant of
                         // each producer; only a shared source set reads the metadata variant.
@@ -3380,6 +3376,33 @@ allprojects {
                         module.exported_classpath = exportedOrder.unique()
                     }
                 }
+                def sourceConf = proj.configurations.findByName('compileClasspath')
+                if (sourceConf && sourceConf.canBeResolved &&
+                        (readsModuleClasspath || module.source_roots.any { it.language != null })) {
+                    try {
+                        // Lenient, so one dependency that doesn't resolve, or
+                        // ships no sources, leaves the others theirs.
+                        def artifacts = sourceConf.resolvedConfiguration.lenientConfiguration.artifacts
+                        def sourceDeps = artifacts.collect { art ->
+                            def mid = art.moduleVersion.id
+                            "${mid.group}:${mid.name}:${mid.version}:sources"
+                        }
+                        def detached = proj.configurations.detachedConfiguration(
+                            *sourceDeps.collect { proj.dependencies.create(it) }
+                        )
+                        detached.transitive = false
+                        detached.resolvedConfiguration.lenientConfiguration.artifacts.each { art ->
+                            def mid = art.moduleVersion.id
+                            def gav = "${mid.group}:${mid.name}:${mid.version}"
+                            def pooled = model.jar_pool.find { it.id == gav }
+                            if (pooled) {
+                                pooled.source_path = art.file.absolutePath
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+
                 def compileJava = proj.tasks.findByName('compileJava')
                 if (compileJava) {
                     def args = vlieReadJavacArgs(proj, 'main', compileJava)

@@ -436,9 +436,10 @@ compiled root:
   `unresolved_only` failure report of a model without per-compilation
   flags). Completeness is evaluated per compilation view, so an
   incomplete view (such as a KMP target whose classpath failed to
-  resolve, or a test compilation with a failed test-only generator) does
-  not suppress diagnostics on a complete sibling view of the same source
-  file. A Maven compilation with a declared generator output missing
+  resolve, an Android compilation missing its required SDK, or a test
+  compilation with a failed test-only generator) does not suppress
+  diagnostics on a complete sibling view of the same source file. A
+  Maven compilation with a declared generator output missing
   after an interrupted or skipped generation or processor compilation
   phase uses this same incomplete view even when dependency-list
   recovery resolves its classpath. The same per-root claims classify

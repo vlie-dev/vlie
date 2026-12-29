@@ -864,7 +864,13 @@ Generation failure attribution is persisted beside
 `.vlie/sync-output.json` in `.vlie/sync-generation.json` until
 publication or discard so interrupted model recovery preserves generator
 incompleteness. Android boot archives carry a path without Maven
-coordinates.
+coordinates. Java and Kotlin Android compilations share the selected
+variant's boot classpath. When the Android plugin cannot supply it,
+sync looks for the configured compile SDK in the plugin SDK directory,
+`local.properties`, or the Android SDK environment variables. A missing
+required platform is reported against each affected compilation and
+marks its classpath incomplete. An installed SDK for a different API
+level cannot satisfy that platform requirement.
 
 Maven sync reads the effective `kotlin-maven-plugin` configuration for
 compiler versions, arguments, JVM target, plugins and plugin options and
@@ -1302,12 +1308,15 @@ drop):
   `vlie check` indexes the whole tree. Scalability comes from
   deduplicating every JAR and class directory once in `jar_pool` (keyed
   by absolute path via `internJar`, REQ-8701) and skipping external
-  classpath resolution for modules with no source roots, no existing
-  unanalyzed compiler output, and no source-bearing compile task writing
-  a declared unanalyzed output (recomputed fresh on every sync while
-  keeping those modules and their `module_deps`, REQ-8702). Parallel
-  subproject resolution is avoided because Gradle's cross-project
-  configuration locks serialize or fail
+  classpath and source JAR resolution for modules with no Java or Kotlin
+  source roots, no existing unanalyzed compiler output, no source-bearing
+  compile task writing a declared unanalyzed output, and no incoming
+  declared project dependency. Resource roots do not count as language
+  roots. The init script computes the project dependency readers from
+  declared configurations without resolving them, recomputes the skip on
+  every sync, and keeps those modules and their declared `module_deps`
+  (REQ-8702). Parallel subproject resolution is avoided because Gradle's
+  cross-project configuration locks serialize or fail
   (`"was attempted without an exclusive lock"`). Source sets resolve
   leniently via `lenientConfiguration.getArtifacts` and
   `conf.incoming.artifactView { it.lenient = true }` inside `catch`
@@ -1349,9 +1358,11 @@ drop):
   their associated source sets. A module without source roots resolves
   and reports the compile classpaths of its source sets with existing
   unanalyzed compiler outputs or source-bearing compile tasks writing
-  declared unanalyzed outputs. Other source sets in that module are read
-  only for module edges. A Kotlin target, source set or compilation
-  whose reading throws is reported as
+  declared unanalyzed outputs. A module referenced by another project's
+  declared dependency resolves its compile classpaths and source JARs
+  even without language roots. Otherwise unused source sets contribute
+  declared module edges without reading their classpaths. A Kotlin
+  target, source set or compilation whose reading throws is reported as
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
   The init script collects each module's `unresolvedModuleDependencies`,
   the failures of the lenient artifact view, classpath and

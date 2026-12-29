@@ -653,15 +653,16 @@ per-module jar sets once references are resolved.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-28
+- revised: 2026-12-29
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle/output_tests.rs]
+- tests: [crates/vlie-project/src/sync/gradle/output_tests.rs,
+  crates/vlie-project/src/sync/gradle/resolution_tests.rs]
 
-Gradle sync SHOULD skip classpath resolution for modules with no source
-roots, no existing unanalyzed compiler output, and no source-bearing
-compile task writing a declared unanalyzed output, recomputing the skip
-on every sync and never skipping a module other modules depend on
-through project dependency edges.
+Gradle sync SHOULD skip classpath and source JAR resolution for modules
+with no Java or Kotlin source roots, no existing unanalyzed compiler
+output, and no source-bearing compile task writing a declared
+unanalyzed output, recomputing the skip on every sync and never skipping
+a module other modules depend on through project dependency edges.
 
 ## REQ-8704
 
@@ -727,7 +728,9 @@ release running on a compatible JVM. When a Maven source generation or
 annotation processor compilation phase is skipped or interrupted, sync
 MUST preserve available outputs and record unavailable declared
 generator outputs on their owning compilations independently of
-dependency recovery.
+dependency recovery. Gradle sync MUST capture the configured Android
+platform SDK archive when available and mark the affected Android
+compilations incomplete when the required platform is unavailable.
 
 ## REQ-8722
 

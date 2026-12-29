@@ -214,9 +214,10 @@ they mutate shared Git, Maven, and Gradle caches:
   over `crates/vlie-project`, sync-related `vlie-common` modules, and
   `tools/vlie-capture`. The model includes available Maven generated
   roots and compilation-specific flags for unavailable generator and
-  annotation processor outputs. The corpus check consumes the same
-  incomplete-compilation diagnostic contract as workspace bootstrap
-  (REQ-7028, SPC-0150). A model is re-synced automatically on
+  annotation processor outputs, and flags Gradle Android compilations
+  whose required platform SDK is unavailable. The corpus check consumes
+  the same incomplete-compilation diagnostic contract as workspace
+  bootstrap (REQ-3750, REQ-7028, SPC-0150). A model is re-synced automatically on
   `--resync`, when it doesn't load, when its stamp differs from the
   current fingerprint, or when any external archive or class directory
   in `jar_pool` or `modules[*].dependencies` is absent from disk
